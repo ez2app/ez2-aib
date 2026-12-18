@@ -19388,10 +19388,12 @@ lateChecks.push((async () => {
       vm.createContext(ctx); vm.runInContext(src, ctx);
       const key = (v) => { inp.value = v; const e = { target: inp, key: 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
       const click = (go) => { const el = { getAttribute: () => go, closest: (q) => (q === '[data-cmdgo]' ? el : null) }; const e = { target: el, prevented: false, preventDefault() { this.prevented = true; } }; H.click(e); return e; };
-      return { X: w.__r40Cmd, H, inp, key, click, opened, html: (s) => w.__r40Cmd.rows(s).map((r) => r.h) }; };
+      return { X: w.__r40Cmd, win: w, H, inp, key, click, opened, html: (s) => w.__r40Cmd.rows(s).map((r) => r.h) }; };
     // 共同對話也攔:不送給任何 AI,那一行畫在共同對話;單席照舊
     const g = mkG('shared', true), eg = g.key('/login'), hg = g.html('shared').pop() || '', ex = g.key('/model gpt5'), hx = g.html('shared').length;
     ok(eg.prevented && hg.includes('── /login 這裡不能用;要登入請按左下「AI 登入」 ──') && hx === 1 && !ex.prevented && g.html('seat_x').length === 0, 'reason: r46_nothere_shared_blocked ' + hg);
+    { const b = mkG('shared', true), hint = []; b.win.__wsSay = (t, k) => hint.push(k + ' ' + t); b.key('/login'); const o = mkG('seat_x', true), h2 = []; o.win.__wsSay = (t) => h2.push(t); o.key('/login');
+      const t = '/login 這裡不能用;要登入請按左下「AI 登入」'; ok(hint.join() === 'err ' + t && !h2.length && tr('en', t) === '/login cannot be used here; sign in with "AI sign-in" at the bottom left' && tr('ja', t) !== t && tr('ko', t) !== t, 'reason: r46_nothere_shared_said ' + JSON.stringify([hint, tr('en', t)])); } // 共同對話的訊息流被群組那一層蓋著,輸入框下面也要說
     { const b = mkG('shared', true), el = { getAttribute: () => null, closest: (q) => (q === '[data-send]' ? el : null) }, e = { target: el, stop: 0, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stop++; } };
       b.inp.value = '/login'; b.H.click(e); ok(e.prevented && e.stop === 1 && (b.html('shared').pop() || '').includes('── /login 這裡不能用'), 'reason: r46_nothere_shared_send_button ' + JSON.stringify([e.prevented, e.stop])); } // 共同對話按送出鈕,跟 Enter 同一條
     // 去處鈕:有外框才放;字照那一格的名字;點了開那一格;沒去處的(doctor)不放
@@ -19408,7 +19410,7 @@ lateChecks.push((async () => {
       vm.createContext(q); vm.runInContext(f + 'this.r = slItems().map((x) => x.name).join();', q); ok(q.r === 'compact' && k.X.notHere('co')[0].name === 'color', 'reason: r46_nothere_listed_once ' + q.r); } // CLI 清單有 /color:可選的那幾組不列,只在灰的那組
     ok(W2.includes("actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort("), 'reason: r46_nothere_shared_row_drawn');
     const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
-    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}') && XC.includes('.slpop .slr.off{cursor:default}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
+    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b,.slpop .slr.off>small{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
     // 外框開那一格:只收三個鍵;已開著不再按(lbOpen 再按一次會收起)
     const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  const LB_GO = '), A.indexOf('  window.r40acct = {'));
     const runLb = (cur, up) => { const calls = []; const b = { lbOpen: (x) => calls.push(x), LBC: cur, document: { querySelector: () => (up ? {} : null) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openLb("ai"), openLb("host"), openLb("x")];', b); return [b.r, calls]; };

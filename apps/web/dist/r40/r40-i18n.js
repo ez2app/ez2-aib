@@ -945,11 +945,15 @@
     ['── 已經是 {x} ──', ['── Already using {x} ──', '── すでに {x} です ──', '── 이미 {x} 사용 중 ──']],
     ['── {x} 已送出 ──', ['── {x} sent ──', '── {x} を送信しました ──', '── {x} 보냄 ──']],
     ['── {x} 這裡不能用;這版 AIB 還不能做 ──', ['── {x} cannot be used here; this AIB version cannot do it yet ──', '── {x} はここでは使えません。この AIB ではまだできません ──', '── {x}은(는) 여기서 쓸 수 없습니다. 이 AIB 버전은 아직 못 합니다 ──']],
+    ['{x} 這裡不能用;這版 AIB 還不能做', ['{x} cannot be used here; this AIB version cannot do it yet', '{x} はここでは使えません。この AIB ではまだできません', '{x}은(는) 여기서 쓸 수 없습니다. 이 AIB 버전은 아직 못 합니다']],
     ['── {x} 這裡不能用;要換顏色請按左下「佈景」 ──', ['── {x} cannot be used here; change colors with "Theme" at the bottom left ──', '── {x} はここでは使えません。色は左下の「テーマ」で変えてください ──', '── {x}은(는) 여기서 쓸 수 없습니다. 색은 왼쪽 아래 「테마」에서 바꾸세요 ──']],
+    ['{x} 這裡不能用;要換顏色請按左下「佈景」', ['{x} cannot be used here; change colors with "Theme" at the bottom left', '{x} はここでは使えません。色は左下の「テーマ」で変えてください', '{x}은(는) 여기서 쓸 수 없습니다. 색은 왼쪽 아래 「테마」에서 바꾸세요']],
     // r46 slash_refused(18992):aibd 不讓頁面打給席的指令
     ['這個指令不能從 AIB 打給 AI;什麼都沒送出', ['This command cannot be sent to an AI from AIB; nothing was sent', 'このコマンドは AIB から AI に送れません。何も送っていません', '이 명령은 AIB에서 AI에게 보낼 수 없습니다. 아무것도 보내지 않았습니다']],
     ['── {x} 這裡不能用;要登入請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign in with "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログインは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그인은 왼쪽 아래 「AI 로그인」에서 ──']],
+    ['{x} 這裡不能用;要登入請按左下「AI 登入」', ['{x} cannot be used here; sign in with "AI sign-in" at the bottom left', '{x} はここでは使えません。ログインは左下の「AI ログイン」から', '{x}은(는) 여기서 쓸 수 없습니다. 로그인은 왼쪽 아래 「AI 로그인」에서']],
     ['── {x} 這裡不能用;要登出請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign out from "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログアウトは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그아웃은 왼쪽 아래 「AI 로그인」에서 ──']],
+    ['{x} 這裡不能用;要登出請按左下「AI 登入」', ['{x} cannot be used here; sign out from "AI sign-in" at the bottom left', '{x} はここでは使えません。ログアウトは左下の「AI ログイン」から', '{x}은(는) 여기서 쓸 수 없습니다. 로그아웃은 왼쪽 아래 「AI 로그인」에서']],
     ['對不到「{x}」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:', ['No match for "{x}". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:', '「{x}」に一致しません。↑↓ で選んで Enter を押すか、席の設定で変えてください。この席で選べるもの:', '「{x}」와(과) 맞는 것이 없습니다. ↑↓로 하나 골라 Enter를 누르거나 자리 설정에서 바꾸세요. 이 자리에서 고를 수 있는 것:']],
     ['「{x}」沒有完全對上;用 ↑↓ 選一個再按 Enter,或到席位設定換:', ['"{x}" is not an exact match. Pick one with ↑↓ and press Enter, or change it in seat settings:', '「{x}」は完全には一致しません。↑↓ で選んで Enter を押すか、席の設定で変えてください:', '「{x}」와(과) 정확히 맞지 않습니다. ↑↓로 하나 골라 Enter를 누르거나 자리 설정에서 바꾸세요:']],
     // 截完 → 進入設計(b58db 12-17 r45;18992 design_put,afb95 L1)

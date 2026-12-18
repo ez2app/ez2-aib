@@ -406,9 +406,9 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* r46 這裡不能用的指令(9ad07 (d)):對話那一行與斜線選單灰列後面的去處鈕;選單那一列字變淡、不能選(鈕照常亮,能點) */
 .cmdgo{margin-left:8px;padding:1px 10px;font:inherit;font-size:12px;line-height:1.6;color:var(--gold);background:none;border:1px solid var(--gold);border-radius:999px;cursor:pointer}
 .cmdgo:hover,.cmdgo:focus-visible{background:var(--gold);color:var(--bg)}
-.slpop .slr.off{cursor:default}
+.slpop .slr.off{cursor:default;opacity:1}
 .slpop .slr.off:hover{background:none}
-.slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}
+.slpop .slr.off>b,.slpop .slr.off>small{opacity:.65}
 /* r46 附件上限小窗(9ad07 (e)):body 底下一層、置中;底色 / 字 / 線照變數,深 / 淺 / 奶油都讀得到 */
 .atldlg{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
 .atlbox{max-width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:14px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.35)}

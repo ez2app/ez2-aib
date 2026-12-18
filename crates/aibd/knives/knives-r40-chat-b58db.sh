@@ -1479,12 +1479,12 @@ k r40/r40-i18n.js "'這裡不能用 · 改用左下的 AI 登入': [" "'這裡�
 # CK667 灰列後面沒寫改去哪裡(reason: r46_nothere_menu_list)
 k r40/r40-cmd.js "const GO_HINT = { ai: '改用左下的 AI 登入'," "const GO_HINT = { ai: '',"
 # CK668 灰列跟可選的一樣亮,看不出不能選(reason: r46_nothere_grey_drawn)
-k r40/r40-extra.css ".slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}" ""
+k r40/r40-extra.css ".slpop .slr.off>b,.slpop .slr.off>small{opacity:.65}" ""
 # CK669 顏色的去處還寫不存在的「設定 → 外觀」(reason: r45_cmd_enter —— r40 沒有那一頁,顏色在左下「佈景」)
 k r40/r40-cmd.js "color: '要換顏色請按左下「佈景」'" "color: '要換顏色請到「設定 → 外觀」'"
-# CK838 /color 在可選的和灰的兩組各列一次(reason: r46_nothere_listed_once)
+# CK846 /color 在可選的和灰的兩組各列一次(reason: r46_nothere_listed_once)
 k ws.js "if (seen.has(k) || nhas(k)) return;" "if (seen.has(k)) return;"
-# CK839 共同對話打 /login 按送出鈕,照樣送給全部 AI(reason: r46_nothere_shared_send_button)
+# CK847 共同對話打 /login 按送出鈕,照樣送給全部 AI(reason: r46_nothere_shared_send_button)
 k r40/r40-cmd.js "      if (nope(s, c)) { e.preventDefault();" "      if (s && nope(s, c)) { e.preventDefault();"
 # CK670 附件上限不看 aibd 回報,永遠 4(reason: r46_att_max_from_aibd —— Andy「截圖上限開放至8張」;9ad07「頁面以 aibd 回報的上限為準」)
 k ws.js "const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };" "const attMax = () => ATT_OLD;"
@@ -1530,6 +1530,10 @@ k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면​ 모두, 
 k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
 # CK691 英文那一小句沒翻(reason: r40_r22_model_menu —— 四語)
 k r40/r40-data.js "'{a} · 還不知道版號': '{a} · version not known yet'" "'{a} · 還不知道版號x': '{a} · version not known yet'"
+# CK848 共同對話打 /login 攔下了卻看不到說明(那一行被群組那一層蓋著)(reason: r46_nothere_shared_said)
+k r40/r40-cmd.js "if (sh && typeof window.__wsSay === 'function') window.__wsSay(m, 'err');" ""
+# CK849 灰的那一列淡兩次,字看不見(reason: r46_nothere_grey_drawn)
+k r40/r40-extra.css ".slpop .slr.off{cursor:default;opacity:1}" ".slpop .slr.off{cursor:default}"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

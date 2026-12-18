@@ -187,7 +187,10 @@
   function nope(s, c) {
     const sh = !s && typeof window.__seatMode === 'function' && window.__seatMode() === 'shared';
     if (!(s || sh) || !c || !Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) return false;
-    say(s || 'shared', '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn', GO[c.name]); return true;
+    const m = '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做');
+    say(s || 'shared', m, 'warn', GO[c.name]);
+    if (sh && typeof window.__wsSay === 'function') window.__wsSay(m, 'err'); // 共同對話的訊息流由 chat-group40 那一層蓋著,上面那一行看不到 ⇒ 輸入框下面也寫一次
+    return true;
   }
   // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
   let E2at = 0;
