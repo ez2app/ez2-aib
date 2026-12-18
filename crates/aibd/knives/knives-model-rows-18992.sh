@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19, LJ1–LJ8 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8, XB1–XB9 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -19,6 +19,9 @@ la() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 lj() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::every_list_left_unshown_says_why \
         -- cargo test -p aibd --locked --lib model_seen::tests::every_list_left_unshown_says_why; }
+lk() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail seat_skills::tests::a_login_is_read_from_the_answers_account_and_a_logged_out_one_never_passes \
+        -- cargo test -p aibd --locked --lib seat_skills::tests::a_login_is_read_from_the_answers_account_and_a_logged_out_one_never_passes; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -64,15 +67,16 @@ la crates/aibd/src/model_seen.rs '        (1..=60).contains(&r.len())' '        
 la crates/aibd/src/model_seen.rs '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id))' \
    '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id) || true)'
 # LV16 (H4) tokenSource none counts as logged in (red on logged_out_taken not_logged_in)
-la crates/aibd/src/seat_skills.rs '        Some("none") => Err("not_logged_in"),' '        Some("none") if false => Err("not_logged_in"),'
+la crates/aibd/src/seat_skills.rs '        Some(Value::String(t)) if t == "none" => Err("not_logged_in"),' \
+   '        Some(Value::String(t)) if t == "none" && false => Err("not_logged_in"),'
 # LV17 (H4) an error answer counts (red on logged_out_taken error_answer)
 la crates/aibd/src/seat_skills.rs '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") {' \
    '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") && false {'
 # LV18 (H1) another file names the list (red on list_read_elsewhere)
 lo crates/aibd/src/workspace.rs '        let hidden = seen.only_account(crate::account_relay::new_seat_account);' \
    '        let hidden = seen.only_account(crate::account_relay::new_seat_account); let _ = "SEEN_CLI_LIST";'
-# LV19 (H4, 9ad07 12-18: never guessed) a missing or empty tokenSource counts as logged in (red on logged_out_taken no_token_source)
-la crates/aibd/src/seat_skills.rs '        None | Some("") => Err("no_token_source"),' '        None | Some("") => Ok(()),'
+# LV19 (H4, 9ad07 12-18: never guessed; afb95 C5) a tokenSource that is not a string counts as logged in (red on logged_out_taken no_token_source)
+la crates/aibd/src/seat_skills.rs '        Some(_) => Err("no_token_source"),' '        Some(_) => Ok(()),'
 # LJ1–LJ8 (9ad07 12-18 pv8: a list left out is never silent; journal only, nothing shown changes)
 # LJ1 a list hidden for no account says account_differs (red on none_now_not_said)
 lj crates/aibd/src/model_seen.rs '                let why = if now.is_none() || b.cli_list_by.is_none() {' \
@@ -96,3 +100,26 @@ lj crates/aibd/src/model_seen.rs '        .take(MAX_DROPPED_JOURNAL)' '        .
 # LJ8 a list not believed is silent (red on not_believed_silent)
 lj crates/aibd/src/model_seen.rs '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})],' \
    '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})].into_iter().filter(|_| false).collect(),'
+# XB1–XB9 (pv8 18992 FACTS-pv8-real-model-list 12-18: a real login gives no tokenSource; afb95 H4 kept)
+# XB1 an answer with no account object counts as logged in (red on logged_out_taken no_account)
+lk crates/aibd/src/seat_skills.rs '        None => Err("no_account"),' '        None => Ok(()),'
+# XB2 no tokenSource and nothing naming the account counts (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs '            if named {' '            if named || true {'
+# XB3 an empty word names the account (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs '        .is_some_and(|w| !w.is_empty() && w != "none")' '        .is_some_and(|w| w != "none")'
+# XB4 apiProvider names the account (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs 'const LOGIN_FIELDS: [&str; 4] = ["subscriptionType", "email", "apiKeySource", "organization"];' \
+   'const LOGIN_FIELDS: [&str; 5] = ["subscriptionType", "email", "apiKeySource", "organization", "apiProvider"];'
+# XB5 the real logged-in shape (no tokenSource, account named) is refused (red on login_not_taken real_shape)
+lk crates/aibd/src/seat_skills.rs '            let named = LOGIN_FIELDS.iter().any(|f| present(account.get(*f)));' \
+   '            let named = LOGIN_FIELDS.iter().any(|f| present(account.get(*f)) && false);'
+# XB6–XB9 (afb95 REVIEW-H4-login-shape-pv8 C5: both ways)
+# XB6 tokenSource none with a subscriptionType counts as logged in (red on logged_out_taken not_logged_in)
+lk crates/aibd/src/seat_skills.rs '        Some(Value::String(t)) if t == "none" => Err("not_logged_in"),' \
+   '        Some(Value::String(t)) if t == "none" && !account.contains_key("subscriptionType") => Err("not_logged_in"),'
+# XB7 an empty tokenSource counts as logged in (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs '        Some(Value::String(_)) => Err("no_token_source"),' '        Some(Value::String(_)) => Ok(()),'
+# XB8 a non-string tokenSource counts as logged in (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs '        Some(_) => Err("no_token_source"),' '        Some(_) => Ok(()),'
+# XB9 a field saying none names the account (red on logged_out_taken no_token_source)
+lk crates/aibd/src/seat_skills.rs '        .is_some_and(|w| !w.is_empty() && w != "none")' '        .is_some_and(|w| !w.is_empty())'

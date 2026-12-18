@@ -1210,6 +1210,29 @@ mod tests {
         }
     }
 
+    /// afb95 REVIEW-H4-login-shape-pv8 C2: what a login answer journals is a fixed why only,
+    /// never a value of its account.
+    #[test]
+    fn a_login_answer_journals_its_why_and_never_its_account() {
+        for account in [
+            json!({"subscriptionType": "zz-sub-value", "email": "zz@example.invalid"}),
+            json!({"tokenSource": "none", "organization": "zz-org-value"}),
+            json!({"tokenSource": "", "apiKeySource": "zz-key-source"}),
+        ] {
+            let v = json!({"type": "control_response", "response": {"subtype": "success",
+                "request_id": "x", "response": {"account": account}}});
+            let login = crate::seat_skills::login_of(&v);
+            let said = format!(
+                "{login:?} {}",
+                json!(list_lines("claude", login, &[], true))
+            );
+            assert!(
+                !said.contains("zz"),
+                "reason: account_value_journalled {said}"
+            );
+        }
+    }
+
     /// afb95 H1: the CLI's list is shown only: no source file but this one names it (the version
     /// body is filled here), so no gate, bill or model choice reads it.
     #[test]

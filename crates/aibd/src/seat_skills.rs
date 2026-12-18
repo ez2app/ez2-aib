@@ -196,23 +196,54 @@ pub fn models_of_seat(seat: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// aibd's own `initialize` was answered with success by a logged-in program (afb95 H4): the
-/// answer's `account.tokenSource` names a source of credentials (any word but `none`); else why
-/// not: `error_answer`, `no_token_source` (missing or empty: never guessed) or `not_logged_in`.
-/// Measured logged out (claude 2.1.351, 9ad07 12-18 probe): `{"tokenSource": "none",
-/// "apiProvider": "firstParty"}`; what a logged-in one says is not_yet.
+/// aibd's own `initialize` was answered with success by a logged-in program (afb95 H4): a
+/// success answer whose `account` is an object that [`logged_in`] reads as logged in; else why
+/// not: `error_answer` (not success), `no_account` (no account object) or [`logged_in`]'s why.
 pub fn login_of(v: &Value) -> Result<(), &'static str> {
     let r = v.get("response");
     if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") {
         return Err("error_answer");
     }
     match r
-        .and_then(|r| r.pointer("/response/account/tokenSource"))
-        .and_then(Value::as_str)
+        .and_then(|r| r.pointer("/response/account"))
+        .and_then(Value::as_object)
     {
-        None | Some("") => Err("no_token_source"),
-        Some("none") => Err("not_logged_in"),
-        Some(_) => Ok(()),
+        Some(account) => logged_in(account),
+        None => Err("no_account"),
+    }
+}
+
+/// Fields of a logged-in `account` that name it when `tokenSource` is absent ([`logged_in`];
+/// afb95 REVIEW-H4-login-shape-pv8 C1: never `apiProvider`, which a logged-out one gives too).
+const LOGIN_FIELDS: [&str; 4] = ["subscriptionType", "email", "apiKeySource", "organization"];
+
+/// A [`LOGIN_FIELDS`] value that names the account (afb95 C1): a word, not empty, not `none`.
+/// Only tested: never kept, journalled or traced (C2).
+fn present(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str)
+        .is_some_and(|w| !w.is_empty() && w != "none")
+}
+
+/// The one place the logged-in shape of claude's `account` is read (18992 FACTS-pv8-real-model-
+/// list 12-18: real logged-in seats of claude 2.1.351 gave no `tokenSource` string, all 11
+/// refused). `tokenSource` `none` is logged out and wins (measured, fake key: `{"tokenSource":
+/// "none", "apiProvider": "firstParty"}`); another word is logged in; `""` or not a string,
+/// never guessed. Absent: logged in only when a [`LOGIN_FIELDS`] field is [`present`];
+/// `apiProvider` never counts. Only a fixed word comes out, never a value of the account.
+fn logged_in(account: &serde_json::Map<String, Value>) -> Result<(), &'static str> {
+    match account.get("tokenSource") {
+        Some(Value::String(t)) if t == "none" => Err("not_logged_in"),
+        Some(Value::String(t)) if !t.is_empty() => Ok(()),
+        Some(Value::String(_)) => Err("no_token_source"),
+        Some(_) => Err("no_token_source"),
+        None => {
+            let named = LOGIN_FIELDS.iter().any(|f| present(account.get(*f)));
+            if named {
+                Ok(())
+            } else {
+                Err("no_token_source")
+            }
+        }
     }
 }
 
@@ -330,6 +361,88 @@ pub fn list_body(body: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 H4 as read from a real login (FACTS-pv8-real-model-list-18992-1218): an answer
+    /// with no `tokenSource` but its account named is logged in; `none` wins over any field; an
+    /// error answer, no account object, an empty or odd source, or only `apiProvider`, never.
+    #[test]
+    fn a_login_is_read_from_the_answers_account_and_a_logged_out_one_never_passes() {
+        let with = |account: Value, sub: &str| {
+            json!({"type": "control_response", "response": {"subtype": sub, "request_id": "x",
+                "response": {"account": account}}})
+        };
+        for (account, what) in [
+            (
+                json!({"subscriptionType": "max", "apiProvider": "firstParty"}),
+                "real_shape",
+            ),
+            (json!({"email": "x"}), "email_only"),
+            (json!({"organization": "x"}), "organization_only"),
+            (json!({"apiKeySource": "x"}), "key_source_only"),
+            (json!({"tokenSource": "oauth"}), "old_shape"),
+        ] {
+            assert_eq!(
+                login_of(&with(account, "success")),
+                Ok(()),
+                "reason: login_not_taken {what}"
+            );
+        }
+        for (v, why) in [
+            (
+                with(
+                    json!({"tokenSource": "none", "apiProvider": "firstParty"}),
+                    "success",
+                ),
+                "not_logged_in",
+            ),
+            (
+                with(
+                    json!({"tokenSource": "none", "subscriptionType": "max"}),
+                    "success",
+                ),
+                "not_logged_in",
+            ),
+            (
+                with(json!({"tokenSource": "", "email": "x"}), "success"),
+                "no_token_source",
+            ),
+            (
+                with(json!({"tokenSource": null, "email": "x"}), "success"),
+                "no_token_source",
+            ),
+            (
+                with(json!({"apiProvider": "firstParty"}), "success"),
+                "no_token_source",
+            ),
+            (
+                with(json!({"subscriptionType": "", "email": 7}), "success"),
+                "no_token_source",
+            ),
+            (
+                with(
+                    json!({"apiKeySource": "none", "subscriptionType": "none"}),
+                    "success",
+                ),
+                "no_token_source",
+            ),
+            (
+                with(json!({"tokenSource": 7, "email": "x"}), "success"),
+                "no_token_source",
+            ),
+            (with(json!("max"), "success"), "no_account"),
+            (
+                json!({"type": "control_response", "response": {"subtype": "success",
+                "request_id": "x", "response": {}}}),
+                "no_account",
+            ),
+            (
+                with(json!({"subscriptionType": "max"}), "error"),
+                "error_answer",
+            ),
+        ] {
+            assert_eq!(login_of(&v), Err(why), "reason: logged_out_taken {why}");
+        }
+    }
 
     fn answer(id: &str) -> Value {
         json!({"type": "control_response", "response": {"subtype": "success",
