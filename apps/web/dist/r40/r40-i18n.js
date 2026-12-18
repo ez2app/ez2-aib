@@ -65,6 +65,7 @@
     '上傳 SVG…': ['Upload SVG…', 'SVG をアップロード…', 'SVG 업로드…'],
     'SVG 檔,最多 32 KB,要有 viewBox;可以會動': ['SVG file, up to 32 KB, with a viewBox; it may be animated', 'SVG ファイル、32 KB まで、viewBox 必須。アニメーション可', 'SVG 파일, 최대 32 KB, viewBox 필요; 움직여도 됨'],
     '底色(10 種,亮色主題另有一份)': ['Background colour (10 choices; the light theme has its own set)', '背景色(10 種類。ライトテーマには別のセット)', '배경색(10가지; 밝은 테마는 따로 한 벌)'],
+    '最近使用': ['Recently used', '最近使ったもの', '최근 사용'],
     '自訂': ['Custom', 'カスタム', '사용자 지정'],
     '做事時也留在家(只在頭像亮狀態,不搬走)': ['Stay home while working (only the avatar shows the state; it does not move)', '作業中もホームにいる(アバターに状態を表示するだけで移動しない)', '일하는 동안에도 집에 머묾(아바타에 상태만 표시, 이동 안 함)'],
     '做事也留在家': ['Stays home while working', '作業中もホーム', '일할 때도 집에'],

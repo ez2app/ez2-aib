@@ -1151,7 +1151,7 @@ k r40/r40-model.js "if (!live(b)) return { text: tr('{b} 換模型要重新啟�
 # CK704 不看這一席自己的清單,不在清單的也送(aibd 會改走重新啟動)(reason: r45_cmd_model_set_paths —— M4)
 k r40/r40-model.js "if (!L || !L.some((x) => x && (x.value === m || x.resolvedModel === m))) return" "if (false) return"
 # CK705 沒換成那一行不標 warn,看起來像換好了(reason: r45_cmd_model_not_a_message —— M4)
-k r40/r40-cmd.js "if (r && r.text) say(s, r.text, r.bad ? 'warn' : '');" "if (r && r.text) say(s, r.text, '');"
+k r40/r40-cmd.js "if (r && r.text) fin(r.text, r.bad ? 'warn' : '');" "if (r && r.text) say(s, r.text, '');"
 # CK692 連按兩次開著,/compact 等指令第一下就寫「已送出」(其實沒送)(reason: r45_cmd_enter_twice —— aeb5c VERIFY-r45-pv7 M3,Andy 撞到)
 k r40/r40-cmd.js "const sends = e.metaKey || e.ctrlKey || !enter2On() ||" "const sends = true || e.metaKey || e.ctrlKey || !enter2On() ||"
 # CK694 /compact 等其他指令第一下照寫「已送出」(reason: r45_cmd_enter_twice —— M3 其他斜線指令同一條)
@@ -1412,6 +1412,10 @@ k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
 k r40/r40-owner.js "first.shown.map((x) => [kt(String((x && x.k) || ''))," "first.shown.map((x) => [(String((x && x.k) || '')),"
 # CK835 列的值也拿去換(帳號取名叫「上限」就被改掉;reason: r46_cap_rows_four_lang)
 k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
+# CK836 有結果了，「送出中…」那一行還留著(r45_cmd_model_not_a_message)
+k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
+# CK837 「最近使用」少了日文(r46_slash_recent_lang)
+k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

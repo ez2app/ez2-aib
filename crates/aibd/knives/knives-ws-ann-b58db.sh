@@ -125,6 +125,8 @@ k ws.js "  function annBtns() { const a0 = annFocusFrom(); annBtns0(); annFocusB
 k ws.js "e.stopPropagation(); ANN.el.focus({ preventScroll: true }); } // 改字框收起來" "e.stopPropagation(); } // 改字框收起來"
 # AN58 改字框按 Enter 放好字收起來,焦點掉到 body(reason: r45_ann_focus_after_text)
 k ws.js "t._i = null; ANN.el.focus({ preventScroll: true }); annDraw();" "t._i = null; annDraw();"
+# AN59 復原之後只是點一下選取，「重做」就沒了(reason: r46_ann_select_keeps_redo)
+k ws.js "ANN.future = ANN.fut0 || [];" ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

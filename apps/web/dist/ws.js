@@ -8845,7 +8845,7 @@
   // 復原:每次改之前存一份(搬、改大小、換色、刪、新增、改字都一樣);裁切會換座標 ⇒ 裁切後清掉
   // 馬賽克被搬走 / 刪掉:原本那一塊畫紅虛線、狀態列寫一行(9ad07 讀碼 2;不多問,⌘Z 復原時一起收掉)
   const annUnveil = (r) => { (ANN.unveil = ANN.unveil || []).push(Object.assign({}, r)); const st = ANN.el && ANN.el.querySelector('[data-annst]'); if (st) { st.textContent = '這塊不再遮住了(⌘Z 可以放回去)'; st.classList.add('bad'); } };
-  const annSnap = () => { ANN.past.push(JSON.stringify(ANN.ops)); if (ANN.past.length > 100) ANN.past.shift(); ANN.future = []; };
+  const annSnap = () => { ANN.past.push(JSON.stringify(ANN.ops)); if (ANN.past.length > 100) ANN.past.shift(); ANN.fut0 = ANN.future; ANN.future = []; };
   const annTol = (e) => ((e && e.pointerType === 'touch' ? 22 : 10) / (ANN.k || 1)); // 觸控點選範圍 44 px 見方
   const annMeasure = (o) => { try { const x = ANN.cv.getContext('2d'); x.save(); x.font = `700 ${o.f || 22}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; const w = x.measureText(String(o.s || '')).width; x.restore(); return w; } catch (e) { return String(o.s || '').length * (o.f || 22) * 0.9; } };
   // 選到時浮出的編輯列(§6):只放那一種能改的;放在東西上方，上面不夠就放下面，不超出圖;搬 / 改大小中先收起
@@ -8914,7 +8914,7 @@
     if (ANN.grab) { const p = annPt(e), o = ANN.ops[ANN.sel]; if (o) { if (ANN.grab.k === 'mv') annMoveOp(o, p.x - ANN.grab.p.x, p.y - ANN.grab.p.y); else annSizeOp(o, ANN.grab.k, p); } if (Math.hypot(p.x - ANN.grab.p.x, p.y - ANN.grab.p.y) > 0) ANN.grab.moved = true; if (ANN.grab.k === 'mv') ANN.grab.p = p; annDraw(); return annPop(); }
     if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
   function annUp() {
-    if (ANN.grab) { const o = ANN.ops[ANN.sel], was = ANN.grab.r0; if (!ANN.grab.moved) ANN.past.pop(); else if (o && o.t === 'mosaic' && was) annUnveil(was); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉
+    if (ANN.grab) { const o = ANN.ops[ANN.sel], was = ANN.grab.r0; if (!ANN.grab.moved) { ANN.past.pop(); ANN.future = ANN.fut0 || []; } else if (o && o.t === 'mosaic' && was) annUnveil(was); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉,「重做」清單放回去(aeb5c VERIFY-r45-pv4 L2)
     const D = ANN.drag; ANN.drag = null; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) };
     if (!ANN.crop) { if (r.w > 8 && r.h > 8) annCrop(r); else annDraw(); return; }

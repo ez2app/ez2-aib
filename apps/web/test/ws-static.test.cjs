@@ -12195,6 +12195,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     // Andy 12-15(經 9ad07)四組:最近使用 / 自訂(skill_list + origin custom)/ AIB(origin aib,空的不顯示)/ 品牌(origin claude,標題寫牌子);同名只列在最前面那組;舊 aibd 沒 origin:builtin → 品牌、其他 → 自訂
     const OWN = { s1: { seat_id: 's1', skills: [{ name: 'compact', desc: '壓縮對話', hint: '<指示>', aliases: [], kind: 'builtin', origin: 'claude' }, { name: 'review-pr', desc: '同名', kind: 'custom', origin: 'custom' }, { name: 'my-cmd', desc: '<b>x</b>', aliases: ['mc'], kind: 'custom', origin: 'custom' }, { name: 'aib-handoff', desc: '交接', kind: 'custom', origin: 'aib' }, { name: 'dup-x', desc: 'aib 那份', origin: 'aib' }, { name: 'dup-x', desc: '品牌那份', kind: 'builtin', origin: 'claude' }, { name: 'old-b', desc: '舊內建', kind: 'builtin' }, { name: 'old-c', desc: '舊自訂', kind: 'custom' }] }, s2: { seat_id: 's2', skills: [{ name: 'codex-own', desc: 'c', kind: 'builtin', origin: 'claude' }] } };
     const g = mkS({ acts: ['skill_list', 'seat_skills'], ssk: OWN }); g.type('/'); await flushS(); await flushS();
+    { const iz = read('apps/web/dist/r40/r40-i18n.js'); ok(/'最近使用': \['Recently used', '[^'\u4e00-\u9fff]*最近[^']*', '[^'\u4e00-\u9fff]+'\],/.test(iz), 'reason: r46_slash_recent_lang'); } // 組名「最近使用」三語(aeb5c VERIFY-r45-pv8c2b L)
     const gh = g.pop.outerHTML, hd = [...gh.matchAll(/<div class="slg" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]);
     ok(JSON.stringify(hd) === '["自訂","AIB","Claude"]' && JSON.stringify(names(gh)) === '["my-cmd","old-c","refactor","review-pr","aib-handoff","dup-x","compact","old-b"]' && gh.includes('<i class="slhint">&lt;指示&gt;</i>') && gh.includes('&lt;b&gt;x&lt;/b&gt;') && gh.includes('aib 那份') && !gh.includes('品牌那份') && JSON.stringify(g.acts.filter((x) => x[0] === 'seat_skills')) === '[["seat_skills",{"seat_id":"s1"}]]', 'reason: slash_four_groups ' + JSON.stringify(hd) + ' ' + names(gh));
     g.type('/mc'); ok(JSON.stringify(names(g.pop.outerHTML)) === '["my-cmd"]' && !g.pop.outerHTML.includes('>AIB<'), 'reason: slash_own_alias_filter ' + g.pop.outerHTML);
@@ -19195,7 +19196,7 @@ lateChecks.push((async () => {
     const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
     const c1 = clk('/model sonnet'), v1 = d.inp.value, c2 = clk('hello'); await new Promise((r) => setTimeout(r, 0));
     const rr = d.rows().slice(-2), bad = mk('seat_x'); bad.win.parent.r40model.cmdSet = () => Promise.resolve({ text: '沒換成:x', bad: true }); bad.key('/model sonnet'); await new Promise((r) => setTimeout(r, 0));
-    ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr[0] === '── 換成 Sonnet 5.5:送出中… ──' && rr[1] === '── 已換好:claude-sonnet-5-5 ──'
+    ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr.length === 1 && rr[0] === '── 已換好:claude-sonnet-5-5 ──' /* 有結果就換掉「送出中…」,不留兩行 */
       && ((bad.X.rows('seat_x').pop() || {}).h || '').includes('class="ev cmdline warn"'), 'reason: r45_cmd_model_not_a_message ' + JSON.stringify([c1.prevented, v1, c2.prevented, d.st.sets, rr]));
   }
   { // aeb5c VERIFY-r45-pv7 M3:「連按兩次 Enter 送出」開著(預設)⇒ /compact 等指令第一下只換行:不寫已送出;0.5 秒內第二下(游標前是換行)ws.js 真的送,這時才寫已送出;⌘Enter 一下就送;/model 不走這條(M4 一律攔下)
@@ -19422,7 +19423,8 @@ lateChecks.push((async () => {
     ok(moved === JSON.stringify({ x: 30, y: 30, w: 100, h: 60 }) && back === JSON.stringify({ x: 10, y: 10, w: 100, h: 60 }) && again === moved && m.ANN.sel === null
       && c.ANN.sel === 0 && c.ANN.ops.length === 1 && JSON.stringify(c.ANN.ops[0].r) === JSON.stringify(RECT().r) && c.ANN.past.length === 0
       && d.ANN.ops.length === 2 && d.ANN.sel === 1 && JSON.stringify(d.ANN.ops[0].r) === JSON.stringify(RECT().r) && a.ANN.ops.length === 2 && JSON.stringify(a.ANN.ops[0].r) === JSON.stringify(RECT().r),
-      'reason: r45_ann_select_move ' + JSON.stringify([moved, back, c.ANN.sel, d.ANN.ops.length, a.ANN.ops.length])); }
+      'reason: r45_ann_select_move ' + JSON.stringify([moved, back, c.ANN.sel, d.ANN.ops.length, a.ANN.ops.length]));
+    const z = H({ ops: [RECT()] }); z.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); z.F.annMove({ p: { x: 30, y: 60 } }); z.F.annUp(); z.F.annUndo(false); z.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); z.F.annUp(); const kept = z.ANN.future.length; z.F.annUndo(true); ok(kept === 1 && JSON.stringify(z.ANN.ops[0].r) === moved, 'reason: r46_ann_select_keeps_redo ' + kept); } // 復原之後點一下選取,「重做」還在(aeb5c VERIFY-r45-pv4 L2)
   // 拖白點改大小(框是對角固定、箭頭拖那一端),⌘Z 復原;號碼工具點在已有的東西上 = 選到，不放新號碼
   { const z = H({ ops: [RECT()], sel: 0 }); z.F.annDown({ p: { x: 110, y: 70 }, pointerId: 1 }); z.F.annMove({ p: { x: 150, y: 100 } }); z.F.annUp(); const big = JSON.stringify(z.ANN.ops[0].r); z.F.annUndo(false);
     const ar = H({ ops: [ARR()], sel: 0 }); ar.F.annDown({ p: { x: 120, y: 200 }, pointerId: 1 }); ar.F.annMove({ p: { x: 150, y: 240 } }); ar.F.annUp();

@@ -78,8 +78,9 @@
   // 對話裡的那一行淡字(這一頁記著，ws.js seatWin 叫 rows 接進去)
   const ROWS = new Map(); let rn = 0;
   function say(s, text, kind) {
-    const L = ROWS.get(s) || []; L.push({ t: new Date().toISOString(), text, kind: kind || '', i: ++rn }); if (L.length > 50) L.shift(); ROWS.set(s, L);
+    const L = ROWS.get(s) || [], x = { t: new Date().toISOString(), text, kind: kind || '', i: ++rn }; L.push(x); if (L.length > 50) L.shift(); ROWS.set(s, L);
     if (typeof window.__wsRender === 'function') window.__wsRender();
+    return x;
   }
   const rows = (s) => (ROWS.get(s) || []).map((x) => ({ t: x.t, h: `<div class="ev cmdline${x.kind ? ' ' + x.kind : ''}" role="status" data-k="cmd:${x.i}">── ${esc(x.text)} ──</div>` }));
   // 選單
@@ -141,8 +142,8 @@
     const i = inp(); if (i) { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); }
     const W = window.parent && window.parent !== window ? window.parent : null, X = W && W.r40model;
     if (!X || typeof X.cmdSet !== 'function') { say(s, '/model 這裡還不能換;請在席位設定換', 'warn'); return; }
-    say(s, '換成 ' + (m.label || m.id) + ':送出中…'); // afb95 N1:送出前不說「已換成」
-    X.cmdSet(s, brandOf(s, m.id), m.id).then((r) => { if (r && r.text) say(s, r.text, r.bad ? 'warn' : ''); }, () => say(s, '沒換成:沒有回應', 'warn'));
+    const w = say(s, '換成 ' + (m.label || m.id) + ':送出中…'), fin = (t, k) => { w.text = t; w.kind = k; if (typeof window.__wsRender === 'function') window.__wsRender(); }; // 有結果就換掉「送出中…」那一行，不留兩行(Andy 12-18 17:41 截圖); afb95 N1:送出前不說「已換成」
+    X.cmdSet(s, brandOf(s, m.id), m.id).then((r) => { if (r && r.text) fin(r.text, r.bad ? 'warn' : ''); }, () => fin('沒換成:沒有回應', 'warn'));
   }
   // /model 這一行(Enter 與按送出鈕共用):一律攔下,不當訊息送
   function modelCmd(s, c) {
