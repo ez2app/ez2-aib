@@ -1210,6 +1210,16 @@ k ws.js "    if (SL_OFF.has(String(name).toLowerCase())) return; // 灰掉的不
 k ws.css ".md-ul li.md-chk{list-style:none}" ""
 # CK685 勾選項沒帶 md-chk,圓點拿不掉(reason: md_list_task —— 舊的清單形狀那條先紅;r46_md_task_one_mark 同一件事排在後面)
 k ws.js $'h += `<li${box ? \' class="md-chk"\' : \'\'}>' 'h += `<li>'
+# CK726 光棒那組沒標 cur(第二階不亮)(reason: slash_three_tone_group —— Andy 12-18 三階底色)
+k ws.js '<div class="slgrp${sel >= off && sel < off + Xs.length ? '"' cur'"' : '"''"'}" role="group"' '<div class="slgrp" role="group"'
+# CK727 每組都標 cur(三階分不出來)(reason: slash_three_tone_group)
+k ws.js '${sel >= off && sel < off + Xs.length ? '"' cur'"' : '"''"'}' ' cur'
+# CK728 第二階沒寫底色(reason: slash_three_tone_css)
+k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}' '.slpop .slgrp.cur{}'
+# CK729 第三階跟第二階一樣深(reason: slash_three_tone_css)
+k ws.css 'color-mix(in srgb,var(--text) 12%,var(--panel))' 'color-mix(in srgb,var(--text) 6%,var(--panel))'
+# CK730 滑鼠在別列時鍵盤那列仍亮(兩列第三階)(reason: slash_three_tone_css)
+k ws.css '.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}' ''
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

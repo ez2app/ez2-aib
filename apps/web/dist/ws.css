@@ -2776,12 +2776,19 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr{display:flex;align-items:baseline;gap:10px;min-width:0;padding:6px 10px;border-radius:8px;cursor:pointer}
 .slpop .slr b{font-weight:600;color:var(--gold2);white-space:nowrap}
 .slpop .slr small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
-.slpop .slr.on,.slpop .slr:hover{background:color-mix(in srgb,var(--gold) 12%,var(--panel))}
+/* 三階底色(Andy 12-18):第一階 = 底;第二階 = 光棒在的那組(cur,或滑鼠在的那組)整塊;第三階 = 光棒 / 滑鼠那一列。
+   拿 --text 混進 --panel:深底變亮、淺底(淺色 / 奶油)變深;第三階再加一點重點色。只用佈景變數 */
+.slpop{--sl2:color-mix(in srgb,var(--text) 6%,var(--panel));--sl3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 12%,var(--panel)))}
+.slpop .slgrp{border-radius:8px}
+.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}
+.slpop:has(.slr:hover) .slgrp.cur:not(:has(.slr:hover)){background:none}
+.slpop .slr.on,.slpop .slr:hover{background:var(--sl3)}
+.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}
 .slpop .slr.off{opacity:.5;cursor:default}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
 .slpop .slg{padding:6px 10px 2px;color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.04em}
-.slpop .slg~.slg{margin-top:4px;border-top:1px solid color-mix(in srgb,var(--gold2) 30%,transparent);padding-top:8px}
+.slpop .slgrp~.slgrp{margin-top:4px}.slpop .slgrp~.slgrp .slg{border-top:1px solid color-mix(in srgb,var(--gold2) 30%,transparent);padding-top:8px}
 .slpop .slr .slhint{font-style:normal;color:var(--dim);white-space:nowrap;font-size:12px}
 .slpop .slr .slkind{font-style:normal;font-size:10px;padding:0 5px;border:1px solid var(--line,#555);border-radius:6px;color:var(--dim);white-space:nowrap}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}

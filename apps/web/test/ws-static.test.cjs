@@ -12230,6 +12230,16 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
       hd.type('/'); hd.F.slPut('heapdump'); const v1 = hd.inp.value; hd.type('/'); hd.F.slPut('clear'); const v2 = hd.inp.value;
       ok(/<div class="slr[^"]* off" aria-disabled="true" role="option"[^>]*data-slpick="heapdump"/.test(h) && !/data-slpick="clear"[^>]*aria-disabled/.test(h) && !/off" aria-disabled="true" role="option"[^>]*data-slpick="clear"/.test(h) && v1 === '/' && v2.startsWith('/clear'), 'reason: slash_heapdump_grey ' + JSON.stringify([h.slice(0, 400), v1, v2]));
     }
+    { // Andy 12-18 15:57(經 9ad07)三階底色:光棒在的那組整塊 cur(第二階)、那一列 on(第三階)、其他組都不帶;光棒移到下一組 cur 跟著走
+      const t3 = mkS({ acts: ['skill_list', 'seat_skills'], ssk: OWN }); t3.type('/'); await flushS(); await flushS();
+      const grpOf = (h) => [...h.matchAll(/<div class="slgrp( cur)?" role="group" aria-label="([^"]*)"><div class="slg" role="presentation">([^<]*)<\/div>/g)].map((m) => (m[1] ? '*' : '') + m[2]);
+      const onIn = (h) => { const m = /<div class="slgrp cur"[^>]*>(.*?)(?=<div class="slgrp|<div class="slft|$)/.exec(h); return m ? (/class="slr on"[^>]*data-slpick="([^"]+)"/.exec(m[1]) || [])[1] : null; };
+      const a0 = t3.pop.outerHTML; for (let k = 0; k < 4; k++) t3.F.slKey(kev('ArrowDown')); const a4 = t3.pop.outerHTML;
+      ok(JSON.stringify(grpOf(a0)) === '["*自訂","AIB","Claude"]' && onIn(a0) === 'my-cmd' && JSON.stringify(grpOf(a4)) === '["自訂","*AIB","Claude"]' && onIn(a4) === 'aib-handoff' && (a0.match(/slgrp cur/g) || []).length === 1, 'reason: slash_three_tone_group ' + JSON.stringify([grpOf(a0), onIn(a0), grpOf(a4), onIn(a4)]));
+      const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+      const v2 = /\.slpop\{--sl2:color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\);--sl3:color-mix\(in srgb,var\(--gold\) \d+%,color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\)\)\}/.exec(css);
+      ok(v2 && +v2[1] > 0 && +v2[2] > +v2[1] && css.includes('.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}') && css.includes('.slpop .slr.on,.slpop .slr:hover{background:var(--sl3)}') && css.includes('.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}') && css.includes('.slpop:has(.slr:hover) .slgrp.cur:not(:has(.slr:hover)){background:none}'), 'reason: slash_three_tone_css ' + (v2 ? v2[0] : 'no --sl2/--sl3'));
+    }
   })());
   // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
   ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');
