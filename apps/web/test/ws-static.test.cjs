@@ -6974,7 +6974,8 @@ lateChecks.push((async () => {
     const n = mkA({ noSet: true }); n.T.attOver(0); const hn = n.T.atlHtml();
     const o = mkA({ ver: {} }); o.T.attOver(1); const ho = o.T.atlHtml(); const x = mkA(); const hx = x.T.atlHtml();
     ok(h.includes('role="dialog" aria-modal="true"') && h.includes('<b id="atlh">一次最多 8 個</b>') && h.includes('<p>這次有 3 個沒放進來。</p>') && h.includes('data-atlnum min="1" max="12" step="1" value="8"') && h.includes('data-atlset') && h.includes('data-atlgo>前往設定') && h.includes('data-atlok>知道了')
-      && c.CT.note === '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個' && !hn.includes('data-atlgo') && !hn.includes('沒放進來') && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改') && !ho.includes('data-atlnum') && hx === '', 'reason: r46_att_over_dialog ' + h.slice(0, 400)); }
+      && c.CT.note === '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個' && !hn.includes('data-atlgo') && !hn.includes('沒放進來') && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改') && !ho.includes('data-atlnum') && hx === '', 'reason: r46_att_over_dialog ' + h.slice(0, 400));
+    { const g = mkA(); g.T.attOver(2, 8); const hg = g.T.atlHtml(); g.T.attOver(1); const h1 = g.T.atlHtml(); ok(hg.includes('<p>這次先送 8 個,還有 2 個留在輸入框,可以再送一次。</p>') && !hg.includes('沒放進來') && h1.includes('這次有 1 個沒放進來') && !h1.includes('這次先送'), 'reason: r46_att_over_shared_says_sent ' + hg.slice(0, 300)); } }
   // 小窗裡當場改:範圍外不送;範圍內送 attach_limit_set {max},這一框和外框讀到的都換;page_only 照說
   { const outer = { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } }, c = mkA({ outer }); c.T.attOver(1);
     await c.T.atlSave(13); const bad = c.T.ATL.msg && c.T.ATL.msg.text, n0 = c.calls.length; await c.T.atlSave(10);
@@ -18308,19 +18309,31 @@ lateChecks.push((async () => {
   const sayBox = (o) => { const b = { sent: [], said: [], SE: [{ id: 'abcde', n: '甲' }], PO: [], tid: 't_1', sig: '', MEM: new Set(), IMG_ONLY: '(圖片)', ROOM_MAX: 32,
     window: { __compose: { take: () => ({ re: '', imgs: o.imgs }), add: (k) => b.back.push(k) } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
     known: (L) => L, members: async () => {}, openThread: async () => {}, pull: () => {}, putImgs: o.put, wsSay: (t, k) => b.said.push((k ? k + ':' : '') + t), console: { warn() {} },
-    act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; throw e; } return {}; } };
+    act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; e.body = o.errBody; throw e; } return {}; } };
     vm.createContext(b); vm.runInContext(cd.slice(cd.indexOf('  window.__say = (body, to) => {'), cd.indexOf('  /* 共同對話的 📸')) + '\nthis.go = window.__say;', b); return b; };
   const wait = () => new Promise((r) => setTimeout(r, 30));
   const a1 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a1.go('看這張', []); await wait();
   const a2 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a2.go('', []); await wait();
   const a3 = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: 'media_not_allowed' }); a3.go('有圖', []); await wait();
   const a4 = sayBox({ imgs: ['md_abc123'], put: async (L) => L }); a4.go('有圖', []); await wait();
-  { const run = async (n, max) => { const over = [], b = sayBox({ imgs: Array.from({ length: n }, (_, i) => 'md_pic' + i), put: async (L) => L }); if (max) { b.window.__attMax = () => max; b.window.__attOver = (k) => over.push(k); } b.go('看圖', []); await wait(); return [((b.sent[0] || {}).media || []).length, b.back.length, over.join()].join('/'); };
-    const r = [await run(8, 8), await run(10, 8), await run(6, 0)]; ok(r.join() === '8/0/,8/2/2,4/2/' && fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('window.__attMax = attMax; window.__attOver = attOver;'), 'reason: r46_group_images_follow_limit ' + r); } // 共同對話一次 8 張都送;超過的放回框裡、跳小窗,不丟
-  ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字$/.test(a1.said.pop())
-    && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.length === 0
-    && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(media_not_allowed\),只送了字$/.test(a3.said.pop())
+  { const run = async (n, max) => { const over = [], b = sayBox({ imgs: Array.from({ length: n }, (_, i) => 'md_pic' + i), put: async (L) => L }); if (max) { b.window.__attMax = () => max; b.window.__attOver = (k, s) => over.push(k + '+' + s); } b.go('看圖', []); await wait(); return [((b.sent[0] || {}).media || []).length, b.back.length, over.join()].join('/'); };
+    const r = [await run(8, 8), await run(10, 8), await run(6, 0)]; ok(r.join() === '8/0/,8/2/2+8,4/2/' && fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('window.__attMax = attMax; window.__attOver = attOver;'), 'reason: r46_group_images_follow_limit ' + r); }
+  ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字;圖還在輸入框$/.test(a1.said.pop())
+    && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.join() === 'shot'
+    && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(AIB 沒收下\),只送了字;圖還在輸入框$/.test(a3.said.pop())
     && a4.sent.length === 1 && a4.sent[0].media.join() === 'md_abc123' && a4.said.pop() === '已送給全部 1 位;回答會回到這裡', 'reason: r40_grp_img_fail_drops_text ' + JSON.stringify([a1.sent, a1.said, a2.sent, a2.said, a3.sent, a3.said, a4.said]));
+  // 上限在別的分頁調低(aibd 400 too_many_attachments {max})⇒ 字不送,數字換掉,圖和字都放回,跳小窗(afb95 L1);別的圖失敗 ⇒ 字照送、圖也放回框裡,原因是白話
+  { const ev = [], b = sayBox({ imgs: Array.from({ length: 6 }, (_, i) => 'md_pic' + i), put: async (L) => L, fail: 'too_many_attachments', errBody: { max: 4, got: 6 } });
+    b.window.__attMax = () => 8; b.window.__attOver = (k, s) => ev.push('over ' + k + ' ' + s); b.window.__attSet = (n) => ev.push('set ' + n); b.window.__sharedBack = (t) => ev.push('back ' + t); b.go('看這六張', []); await wait();
+    ok(b.sent.length === 1 && b.back.length === 6 && ev.join() === 'set 4,back 看這六張,over 0 undefined' && b.said.pop() === 'err:沒送出:附件超過一次的上限;字和圖都放回輸入框了', 'reason: r46_group_too_many_puts_back ' + JSON.stringify([b.sent.length, b.back, ev, b.said]));
+    const why = async (code, body) => { const x = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: code }); x.go(body, []); await wait(); return [x.sent.length, x.back.length, x.said.pop()].join('/'); };
+    const w = [await why('invalid_request', '看圖'), await why('too_large', '看圖'), await why('invalid_request', '')];
+    ok(w[0] === '2/1/err:已送給全部 1 位;回答會回到這裡;圖沒送出(AIB 沒收下),只送了字;圖還在輸入框' && w[1].includes('圖沒送出(一張最多 12 MB)') && w[2] === '1/1/err:沒送出:圖送不進去(AIB 沒收下),圖還放著,可以再送一次' && !/invalid_request|too_large/.test(w.join()), 'reason: r46_group_image_why_plain ' + w.join(' | '));
+    const SB = (mode, inp, dr) => { const S = { mode, drafts: { shared: dr, seat_a: '' } }, i = { value: inp, n: 0, dispatchEvent() { this.n++; } }, c = { S, document: { getElementById: () => i }, Event: class {} }; vm.createContext(c); const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), k = W.indexOf('  function sharedBack(t) {'); vm.runInContext(W.slice(k, W.indexOf('\n  }\n', k) + 4) + '\nsharedBack("原本的字");', c); return [S.drafts.shared, i.value, i.n, S.drafts.seat_a].join('/'); };
+    const q = [SB('shared', '', ''), SB('shared', '新的', '新的'), SB('seat_a', '', '')];
+    ok(q[0] === '原本的字/原本的字/1/' && q[1] === '原本的字\n新的/原本的字\n新的/1/' && q[2] === '原本的字//0/', 'reason: r46_shared_back_not_in_seat ' + JSON.stringify(q)); }
+  { const c = { window: { __r40Cmd: { isNh: (n) => n === 'login' } } }; vm.createContext(c); const k = cd.indexOf('  const AT = '); vm.runInContext(cd.slice(k, cd.indexOf('  window.__atBad = ', k)) + '\nthis.n = window.__noAt;', c);
+    ok([c.n('/login'), c.n('/login 我'), c.n('/model opus'), c.n('大家好'), c.n('@甲 好')].join() === 'false,false,true,true,false', 'reason: r46_nothere_no_send_all_hint'); } // 共同對話一次 8 張都送;超過的放回框裡、跳小窗,不丟
 })());
 // 「AI 在做什麼」自訂格子(39ac5 12-16;9ad07 DESIGN-r40-ai-slots-9ad07-1216,Andy 同意):r40-aislots.js 的核心在 vm 裡用假時鐘實跑(介面跟 aeb5c 對過)
 {

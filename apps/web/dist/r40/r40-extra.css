@@ -415,7 +415,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .atlbox>b{display:block;font-size:16px;margin-bottom:6px}
 .atlbox>p{margin:6px 0;font-size:13px;line-height:1.5}
 .atlbox .atlset{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
-.atlbox .atlset input{width:64px}
+.atlbox .atlset input{width:64px;height:32px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit;color-scheme:dark}:root[data-theme=light] .atlbox .atlset input{color-scheme:light}
 .atlbox .atlmsg.bad{color:var(--red)}
 .atlbox .atlbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 /* r45 撞上限自動換帳號的倒數卡(r40-relay.js;外框右下，擺在輸入框 / 停止鈕上面，不蓋它們) */

@@ -277,6 +277,7 @@ kbd:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:normal}
 .cmdgo:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1));line-height:1.6}
 .atlbox>b:not(#r40fz){font-size:calc(16px*var(--fz,1))}
 .atlbox>p:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.5}
+.atlbox .atlset input:not(#r40fz){font-size:inherit;line-height:inherit}
 .rlc:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.5}
 .rlc .rlw:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .rlc .rls:not(#r40fz){font-size:calc(13px*var(--fz,1))}

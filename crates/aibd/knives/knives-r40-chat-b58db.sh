@@ -1534,6 +1534,24 @@ k r40/r40-data.js "'{a} · 還不知道版號': '{a} · version not known yet'" 
 k r40/r40-cmd.js "if (sh && typeof window.__wsSay === 'function') window.__wsSay(m, 'err');" ""
 # CK849 灰的那一列淡兩次,字看不見(reason: r46_nothere_grey_drawn)
 k r40/r40-extra.css ".slpop .slr.off{cursor:default;opacity:1}" ".slpop .slr.off{cursor:default}"
+# CK850 共同對話超過 aibd 的上限時,圖丟掉、字照送(reason: r46_group_too_many_puts_back —— afb95 L1)
+k r40/r40-chat-data.js "if (tooMany(e)) throw e; if (e" "if (e"
+# CK851 超過上限後頁面還照舊的數字(reason: r46_group_too_many_puts_back)
+k r40/r40-chat-data.js "if (mx && window.__attSet) window.__attSet(mx);" ""
+# CK852 整句沒送,字也沒放回輸入框(reason: r46_group_too_many_puts_back)
+k r40/r40-chat-data.js "if (typed.trim() && window.__sharedBack) window.__sharedBack(typed);" ""
+# CK853 字放回時跑進現在開著的那一席(reason: r46_shared_back_not_in_seat)
+k ws.js "const here = S.mode === 'shared', i = here ?" "const here = true, i = here ?"
+# CK854 圖沒送出的原因露代號(reason: r40_grp_img_fail_drops_text —— 舊的那條先紅;r46_group_image_why_plain 同一件事排在後面)
+k r40/r40-chat-data.js "'沒連上 AIB' : 'AIB 沒收下'; };" "'沒連上 AIB' : c; };"
+# CK855 圖沒送出就不見了(reason: r40_grp_img_fail_drops_text —— 舊的那條先紅;r46_group_image_why_plain 排在後面)
+k r40/r40-chat-data.js "只送了字;圖還在輸入框'; putBack();" "只送了字;圖還在輸入框';"
+# CK856 先送了 8 個卻寫「沒放進來」(reason: r46_group_images_follow_limit —— afb95 L2;人會重貼重送)
+k r40/r40-chat-data.js "window.__attOver(rest.length, imgs.length);" "window.__attOver(rest.length);"
+# CK857 小窗不說先送了幾個(reason: r46_att_over_shared_says_sent)
+k ws.js "ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0;" "ATL.sent = 0;"
+# CK858 打 /login 框下還寫「會送給全部」(reason: r46_nothere_no_send_all_hint —— afb95 N1)
+k r40/r40-chat-data.js "!String(v).match(AT) && !cmdOff(v);" "!String(v).match(AT);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

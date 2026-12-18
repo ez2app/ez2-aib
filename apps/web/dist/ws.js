@@ -8219,17 +8219,18 @@
   const attCap = () => { let a = null; try { const R = typeof window !== 'undefined' && window.parent !== window ? window.parent.r40data : null; a = attCapOf(R && R._ver); } catch (e) { a = null; } return a || attCapOf(typeof S !== 'undefined' ? S.version : null); };
   const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };
   const attFull = () => '附件一次最多 ' + attMax() + ' 個(圖、長文、檔案合計),先送出或拿掉一個';
-  const ATL = { open: false, miss: 0, busy: false, msg: null };
+  const ATL = { open: false, miss: 0, sent: 0, left: 0, busy: false, msg: null };
   // 外框的「設定」那一頁、捲到「附件上限」(r40acct.openSet);拿不到外框(舊頁)就不放這顆
   const atlSetFn = () => { try { const A = window.parent !== window && window.parent.r40acct; return A && typeof A.openSet === 'function' ? A.openSet : null; } catch (e) { return null; } };
-  function attOver(miss) { ATL.open = true; ATL.miss = Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; CT.note = attFull(); atlPaint(); }
-  if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
+  // sent:共同對話先送了幾個(多的留在輸入框,不是沒放進來;afb95 L2)
+  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; CT.note = attFull(); atlPaint(); }
+  if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; window.__attSet = (n) => attSetLocal(n); window.__sharedBack = sharedBack; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
   function atlHtml() {
     if (!ATL.open) return '';
     const a = attCap(), n = attMax(), can = !!(a && Number.isInteger(a.ceiling) && hasAct(ATL_SET) === true), lo = a && Number.isInteger(a.min) && a.min >= 1 ? a.min : 1, dis = ATL.busy ? ' disabled' : '';
     const set = can ? `<div class="atlset"><span>改成</span><input type="number" class="atlnum" data-atlnum min="${lo}" max="${a.ceiling}" step="1" value="${n}" aria-label="${esc('一次最多幾個(' + lo + '–' + a.ceiling + ')')}"${dis}><span>個</span><button type="button" class="k" data-atlset${dis}>改成這個數</button></div>` : !a ? `<p class="dim">${esc('這版 AIB 固定一次最多 ' + ATT_OLD + ' 個,要新版才能改')}</p>` : '';
     const m = ATL.msg ? `<p class="atlmsg${ATL.msg.bad ? ' bad' : ''}" role="${ATL.msg.bad ? 'alert' : 'status'}">${esc(ATL.msg.text)}</p>` : '';
-    return `<div class="atlbox" role="dialog" aria-modal="true" aria-labelledby="atlh"><b id="atlh">${esc('一次最多 ' + n + ' 個')}</b><p>${esc('圖、長文、檔案合計。')}</p>${ATL.miss ? `<p>${esc('這次有 ' + ATL.miss + ' 個沒放進來。')}</p>` : ''}${set}${m}<div class="atlbtns">${atlSetFn() ? '<button type="button" class="k" data-atlgo>前往設定</button>' : ''}<button type="button" class="k on" data-atlok>知道了</button></div></div>`;
+    return `<div class="atlbox" role="dialog" aria-modal="true" aria-labelledby="atlh"><b id="atlh">${esc('一次最多 ' + n + ' 個')}</b><p>${esc('圖、長文、檔案合計。')}</p>${ATL.sent ? `<p>${esc('這次先送 ' + ATL.sent + ' 個,還有 ' + ATL.left + ' 個留在輸入框,可以再送一次。')}</p>` : ''}${ATL.miss ? `<p>${esc('這次有 ' + ATL.miss + ' 個沒放進來。')}</p>` : ''}${set}${m}<div class="atlbtns">${atlSetFn() ? '<button type="button" class="k" data-atlgo>前往設定</button>' : ''}<button type="button" class="k on" data-atlok>知道了</button></div></div>`;
   }
   // 小窗是 body 底下一層(不跟著整頁重畫掉焦點);關了就拿掉
   function atlPaint() {
@@ -8251,6 +8252,12 @@
       attSetLocal(got); ATL.msg = { bad: false, text: '已改成一次最多 ' + got + ' 個' }; CT.note = '';
     } catch (e) { ATL.msg = { bad: true, text: rgCode(e) === 'page_only' ? '只能在這台 AIB 自己的頁面改。' : '沒改成:' + errText(e) }; }
     ATL.busy = false; atlPaint(); render();
+  }
+  // 共同對話整句沒送(afb95 L1)⇒ 字放回共同對話的輸入框;人已經換到別的對話就只放進共同對話的草稿,不會跑進那一席的框
+  function sharedBack(t) {
+    const here = S.mode === 'shared', i = here ? document.getElementById('inp') : null, cur = i ? i.value : String(S.drafts.shared || '');
+    S.drafts.shared = cur.trim() ? t + '\n' + cur : t;
+    if (i) { i.value = S.drafts.shared; i.dispatchEvent(new Event('input', { bubbles: true })); }
   }
   // 改好(或 aibd 回 too_many_attachments 帶的 max)⇒ 這一框與外框讀到的都換(不重抓 /version)
   function attSetLocal(n) {
