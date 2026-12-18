@@ -3247,6 +3247,7 @@ fn cap_chosen(seat: &str, now_go: bool) {
                 since,
                 at: t,
                 input,
+                said: false,
             },
         );
         return;
@@ -3546,6 +3547,7 @@ fn cap_look(
                 since,
                 at: t,
                 input,
+                said: false,
             },
         );
     }
@@ -3625,9 +3627,15 @@ async fn wait_noted(
         return;
     };
     let account = in_use(&read_book(&home), seat, f.name);
+    // what the cap counts from is after this text; in a turn the next look finds it
+    let input = st.sessions.last_input_at(seat);
+    let input = input.filter(|_| !st.sessions.in_turn(seat));
     let event = {
         let mut w = crate::relay_wait::waits();
         let new = crate::relay_wait::note(&mut w, seat, &account, why, work, now());
+        if let Some(w) = w.get_mut(seat) {
+            w.input = w.input.take().or(input);
+        }
         (new || always).then(|| crate::relay_wait::waits_event(seat, &w[seat]))
     };
     if let Some(e) = event {
@@ -4787,6 +4795,12 @@ pub fn ensure_started(st: Option<AppState>) {
                     if let Err(why) = r {
                         tracing::info!(seat = %seat, why, "{}", waits_word(why));
                         crate::relay_wait::moving(&seat, false);
+                        let again = crate::relay_wait::not_gone(&seat, now());
+                        let waits = crate::relay_wait::waits().get(&seat).cloned();
+                        if let Some(w) = waits.filter(|_| again) {
+                            let e = crate::relay_wait::waits_event(&seat, &w);
+                            append_event(&st, "account.relay_waits", e);
+                        }
                         // its own work is under way: it stays on the list, its mark kept, and
                         // goes once that is over (the wait itself was said by the stop)
                         if crate::relay_wait::keeps_waiting(why) {
@@ -11695,6 +11709,12 @@ mod tests {
         assert!(
             stop[ask..go].contains(concat!("look.wait, look.work, ", "true).await;")),
             "reason: refused_stop_not_said"
+        );
+        let pass = body("pub fn ensure_started(");
+        assert!(
+            pass.contains(concat!("waits.filter(|_| ", "again)"))
+                && pass.contains(concat!("relay_wait::not_", "gone(&seat, now())")),
+            "reason: did_not_go_not_said"
         );
         let one = body("async fn relay_one(");
         let held = one

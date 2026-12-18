@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RCP1–RCP37 (DESIGN-relay-wait-and-carry-18992-1219 r3 §2.2, §2.4–§2.6; afb95 0M 2L, aeb5c
-# 0M 4L; RCP25 on: the two code reviews of r46, afb95 L1 L2 N1, aeb5c L1 L2 L3 L5): a seat's own background work is waited for up to the cap, counted down on the same card,
+# RCP1–RCP41 (DESIGN-relay-wait-and-carry-18992-1219 r3 §2.2, §2.4–§2.6; afb95 0M 2L, aeb5c
+# 0M 4L; RCP25 on: the two code reviews of r46, afb95 L1 L2 N1, aeb5c L1 L2 L3 L5, afb95 L3): a seat's own background work is waited for up to the cap, counted down on the same card,
 # and stopped only when everything read again still says so; what still runs is said. Each rule,
 # broken, turns its test red. Run from the repo root.
 set -eu
@@ -98,7 +98,7 @@ wo_ crates/aibd/src/account_relay.rs '    last != input && !stuck_at_limit(faile
 # RCP27 an old failure hides work done after it (reason: new_work_stopped_early)
 wo_ crates/aibd/src/account_relay.rs '    last != input && !stuck_at_limit(failed, last, false)' '    last != input && !stuck_at_limit(failed.and(last), last, false)'
 # RCP28 a wait whose cap moved is not said (reason: new_cap_not_said)
-tu_ crates/aibd/src/relay_wait.rs '    seen' '    seen && now == 0'
+tu_ crates/aibd/src/relay_wait.rs '    w.cap_since.replace(now).is_some()' '    w.cap_since.replace(now).is_none()'
 # RCP29 a force no relay used is another whole wait (reason: another_whole_wait)
 un_ crates/aibd/src/relay_wait.rs '    if f.by == "cap" && w.cap_since == Some(f.at) {' '    if f.by == "cap" && w.cap_since == Some(f.since) {'
 # RCP30 an unused force cuts the wait of newer work (reason: new_work_stopped_early)
@@ -117,3 +117,11 @@ cr_ crates/aibd/src/relay_wait.rs '        self.seats.insert(seat.to_owned());' 
 la_ crates/aibd/src/account_relay.rs '            wait_noted(st, seat_id, look.wait, look.work, true).await;' '            wait_noted(st, seat_id, look.wait, look.work, in_turn).await;'
 # RCP37 a turn that came and went before the stop is not seen (reason: new_work_stopped_early)
 la_ crates/aibd/src/account_relay.rs '        || worked_since(' '        || f.input.is_none() && worked_since('
+# RCP38 a relay that did not come to the stop is not said (reason: did_not_go_not_said)
+fo_ crates/aibd/src/relay_wait.rs '    f.is_some_and(|f| !std::mem::replace(&mut f.said, true))' '    f.is_some_and(|f| std::mem::replace(&mut f.said, true))'
+# RCP39 it is said at every pass (reason: said_at_every_pass)
+fo_ crates/aibd/src/relay_wait.rs '    f.is_some_and(|f| !std::mem::replace(&mut f.said, true))' '    f.is_some_and(|f| !std::mem::replace(&mut f.said, false))'
+# RCP40 the pass does not say it (reason: did_not_go_not_said)
+la_ crates/aibd/src/account_relay.rs '                        if let Some(w) = waits.filter(|_| again) {' '                        if let Some(w) = waits.filter(|_| again && why.is_empty()) {'
+# RCP41 the new time of a wait a turn started over is the old one (reason: new_work_stopped_early)
+tu_ crates/aibd/src/relay_wait.rs '    w.cap_since.replace(now).is_some()' '    w.cap_since.is_some_and(|c| c <= now)'

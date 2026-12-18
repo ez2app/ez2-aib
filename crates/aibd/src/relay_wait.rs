@@ -174,18 +174,16 @@ pub fn note(
 /// One look at a seat that is not in a turn: the last text typed to it, and whether it `worked`
 /// on it. A turn of work starts the cap's clock over: what it left running is new, and was
 /// counted down after seconds because older work had used the thirty minutes up (afb95 r46 L1).
-/// Whether a wait that was looked at before is to be said again: its cap is at another time.
+/// Whether the wait is to be said again: its cap is at another time.
 pub fn turned(m: &mut Waits, seat: &str, input: Option<String>, worked: bool, now: u64) -> bool {
     let Some(w) = m.get_mut(seat).filter(|w| !w.moving) else {
         return false;
     };
-    let seen = w.input.is_some();
     w.input = input;
     if !worked || w.cap_since.is_none() {
         return false;
     }
-    w.cap_since = Some(now);
-    seen
+    w.cap_since.replace(now).is_some()
 }
 
 /// `account.relay_waits`: no account id, no command line. `cap_at`: when its countdown starts;
@@ -269,6 +267,8 @@ pub struct Force {
     pub at: u64,
     /// The last text typed to the seat then: after more work it is not for that work.
     pub input: Option<String>,
+    /// A pass came by and the relay did not get to the stop: said once ([`not_gone`]).
+    pub said: bool,
 }
 
 fn forces() -> MutexGuard<'static, BTreeMap<String, Force>> {
@@ -292,6 +292,16 @@ pub fn forced(seat: &str, now: u64) -> bool {
 pub fn force_taken(seat: &str, now: u64) -> Option<Force> {
     let holds = |f: &Force| now.saturating_sub(f.at) < FORCE_FOR_S;
     forces().remove(seat).filter(holds)
+}
+
+/// A relay of `seat` did not go. Is it one that was let go at the cap and did not even come to
+/// the stop (a letter on its way, moved a moment ago)? Then the page, which was told that the
+/// seat goes, is told that it waits: the first time only, the pass comes by every 30 s.
+pub fn not_gone(seat: &str, now: u64) -> bool {
+    let holds = |f: &&mut Force| now.saturating_sub(f.at) < FORCE_FOR_S;
+    let mut all = forces();
+    let f = all.get_mut(seat).filter(holds);
+    f.is_some_and(|f| !std::mem::replace(&mut f.said, true))
 }
 
 /// The [`Force`]s that ran out before a relay came to the stop, taken out.
@@ -850,6 +860,7 @@ mod tests {
             since: 1,
             at: 9,
             input: None,
+            said: false,
         };
         assert_eq!(may_stop(&f, Some(BACKGROUND), false, false), Ok(()));
         assert_eq!(may_stop(&f, None, false, false), Ok(()));
@@ -891,8 +902,8 @@ mod tests {
         let (mut m, mut c) = (waiting(BACKGROUND, 100), Counts::new());
         let text = |t: &str| Some(t.to_owned());
         assert!(
-            !turned(&mut m, "s", text("t1"), true, 110),
-            "reason: said_at_the_first_look"
+            turned(&mut m, "s", text("t1"), true, 110),
+            "reason: new_cap_not_said"
         );
         assert_eq!(
             m["s"].cap_since,
@@ -939,6 +950,7 @@ mod tests {
             since: 1,
             at,
             input: None,
+            said: false,
         };
         force(s, f("cap", 5000));
         let mine = |v: Vec<(String, Force)>| v.into_iter().filter(|(x, _)| x == s).count();
@@ -980,16 +992,22 @@ mod tests {
             since: 1,
             at: 1000,
             input: None,
+            said: false,
         };
         let s = "seat_force_once";
         assert!(!forced(s, 1000) && force_taken(s, 1000).is_none());
         force(s, f.clone());
         assert!(forced(s, 1001));
+        // no relay came to the stop: said once, and the force stands
+        assert!(not_gone(s, 1001), "reason: did_not_go_not_said");
+        assert!(!not_gone(s, 1031), "reason: said_at_every_pass");
+        let f = Force { said: true, ..f };
         assert_eq!(force_taken(s, 1001), Some(f.clone()));
         assert!(
             !forced(s, 1001) && force_taken(s, 1001).is_none(),
             "reason: force_used_twice"
         );
+        assert!(!not_gone(s, 1001), "reason: said_with_no_force");
         force(s, f);
         assert!(
             !forced(s, 1000 + FORCE_FOR_S) && force_taken(s, 1000 + FORCE_FOR_S).is_none(),
@@ -1039,6 +1057,7 @@ mod tests {
             since: 100,
             at: 1,
             input: None,
+            said: false,
         };
         assert_eq!(
             forced_event("s", &f, "observed_clean", Some(&after), 2000),
