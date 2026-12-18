@@ -13989,6 +13989,20 @@ lateChecks.push((async () => {
     && sh.includes("r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;")
     && sh.includes("r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')") && /\n\.pop \.tile\.off\{opacity:\.5;cursor:default\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r46_models_of_pick_hooked');
 }
+// (放在 r46_fz_sheets 前面:刀改 r40-extra.css 時紅在自己的原因,不先紅在字級表;aeb5c 12-19 L1)
+// r45 N2(aeb5c VERIFY-r44-f4bd1cb375 f-06 / f-09):成品卡「複製路徑」等小鈕用佈景的底與字(深 / 淺兩邊字對底 ≥ 4.5:1),不留瀏覽器預設
+{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
+  const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
+  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule);
+  // r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」與預覽層的「關閉」也要套同一條;對話框(chat.html)不載 shell.css,`.s` 沒別人管 ⇒ 漏了就是瀏覽器預設的白底配淺字
+  const sels = ((xc.match(/([^{}]*)\n\.qac \.qacb \.s\{/) || [])[1] || '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim()).filter(Boolean), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(xc.includes('\n.artvs .s{max-width:100%;overflow-wrap:anywhere;'), 'reason: r46_art_preview_btn_long_name'); // aeb5c 12-19 L2:很長的檔名不撐出泡泡
+  ok(sels.includes('.artvs .s') && sels.includes('.artlay header .s') && !ch.includes('shell.css') && ar.includes('<button type="button" class="s artv" data-artview=') && ar.includes('<div class="artvs">${view}</div>') && /<header>(?:(?!<\/header>).)*class="s" data-artx/.test(ar)
+    && (ar.match(/class="s(?: [a-z]+)?"/g) || []).length === 3, 'reason: r46_art_preview_btn_themed ' + JSON.stringify(sels)); }
 // r42 修(39ac5 WALK-r41f1e 找到,9ad07 派;r40-split S35d):切到「專案」看不到左欄時面板收掉、LBC 照留,回到對話要把面板放回(不然「功能」還亮著、點「外掛」第一下是關)(放在 r40_regen_equals_dist 前面:刀改 dist 的 shell.js 時先紅這一條)
 {
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
@@ -19608,19 +19622,6 @@ lateChecks.push((async () => {
   const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
   ok(/\n\.qac \.qacb>a\{color:var\(--gold\);/.test(xc) && xc.includes(':root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}') && [D.panel, D.panel2, D.bg].every((b) => cr(D.gold, b) >= 4.5) && ['#ffffff', L.panel2, L.bg].every((b) => cr(L['gold-tx'], b) >= 4.5), 'reason: r45_qa_link_readable ' + [cr(D.gold, D.panel).toFixed(2), cr(L['gold-tx'], L.panel2).toFixed(2)].join('/')); } // 淺色 --panel 寫成 #fff(三碼),用 #ffffff 算
-// r45 N2(aeb5c VERIFY-r44-f4bd1cb375 f-06 / f-09):成品卡「複製路徑」等小鈕用佈景的底與字(深 / 淺兩邊字對底 ≥ 4.5:1),不留瀏覽器預設
-{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
-  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
-  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
-  const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
-  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule);
-  // r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」與預覽層的「關閉」也要套同一條;對話框(chat.html)不載 shell.css,`.s` 沒別人管 ⇒ 漏了就是瀏覽器預設的白底配淺字
-  const sels = ((xc.match(/([^{}]*)\n\.qac \.qacb \.s\{/) || [])[1] || '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim()).filter(Boolean), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
-  ok(xc.includes('\n.artvs .s{max-width:100%;overflow-wrap:anywhere;'), 'reason: r46_art_preview_btn_long_name'); // aeb5c 12-19 L2:很長的檔名不撐出泡泡
-  ok(sels.includes('.artvs .s') && sels.includes('.artlay header .s') && !ch.includes('shell.css') && ar.includes('<button type="button" class="s artv" data-artview=') && ar.includes('<div class="artvs">${view}</div>') && /<header>(?:(?!<\/header>).)*class="s" data-artx/.test(ar)
-    && (ar.match(/class="s(?: [a-z]+)?"/g) || []).length === 3, 'reason: r46_art_preview_btn_themed ' + JSON.stringify(sels)); }
 // r45 N4(aeb5c VERIFY-r44-f4bd1cb375;9ad07 12-17「新停一席左欄 18 秒沒更新，要重整才看到…馬上顯示「停止中」」):
 //   AIB 停一席要等它收尾(session_stop 會等到停好才回),左欄從前要重整才變 ⇒ 按了「關閉」左欄那一位馬上寫「停止中…」,
 //   AIB 回那一段結束了寫「已停止」,沒關成照原樣;r40-stop 讀到 sessions 時最新那一段結束了也寫「已停止」、又在跑了拿掉
