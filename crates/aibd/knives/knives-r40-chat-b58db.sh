@@ -1397,7 +1397,7 @@ k r40/r40-acct.js "browser: ST.edB || null });" "browser: ST.edB });"
 k r40/r40-acct.js "has('acct_browser') && !!(r && r.rl) && Array.isArray(ST.brs);" "has('acct_browser') && Array.isArray(ST.brs);"
 # CK825 aibd 記的瀏覽器這台找不到就不列(選單掉回第一項,一存就被換掉)(reason: r46_acct_edit_browser_kept)
 k r40/r40-acct.js "if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push(" "if (false) L.push("
-# CK826 瀏覽器被拒還把框收掉(reason: r46_acct_edit_browser_refused)
+# CK826 瀏覽器被拒還把框收掉(reason: r46_acct_edit_refused)
 k r40/r40-acct.js "if (!bad) edShut();" "edShut();"
 # CK827 「編輯」不跟 <html lang>(reason: r46_acct_edit_four_lang)
 k r40/r40-acct.js "edit: ['編輯', 'Edit', '編集', '편집']" "edit: ['編輯', '編輯', '編輯', '編輯']"

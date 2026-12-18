@@ -13981,6 +13981,14 @@ lateChecks.push((async () => {
     try { vm.runInContext('this.out = npSetHtml();', ctx); } catch (e) { threw = String(e); }
     ok(!threw && ctx.out.includes('外掛區畫不出來') && ctx.out.includes('data-aradd="claude"'), 'reason: np_set_accounts_one_breaks_all ' + threw); }
 }
+{
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  // 挑選窗接線(shell.js 由 r40-split S57–S60 產生):列從 r40model.mRows 來、不能用的 off + aria-disabled、點了不選、沒記到帳號那一句(放在 r40_regen_equals_dist 前面:刀改 dist 的 shell.js 時先紅這一條;aeb5c L5)
+  ok(sh.includes("...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}")
+    && sh.includes("String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=")
+    && sh.includes("r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;")
+    && sh.includes("r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')") && /\n\.pop \.tile\.off\{opacity:\.5;cursor:default\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r46_models_of_pick_hooked');
+}
 // r42 修(39ac5 WALK-r41f1e 找到,9ad07 派;r40-split S35d):切到「專案」看不到左欄時面板收掉、LBC 照留,回到對話要把面板放回(不然「功能」還亮著、點「外掛」第一下是關)(放在 r40_regen_equals_dist 前面:刀改 dist 的 shell.js 時先紅這一條)
 {
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
@@ -16825,11 +16833,6 @@ lateChecks.push((async () => {
     const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); C6.X.mRows('claude', 'seat_41eda0123456789a', L); await tick();
     const C7 = M((q) => (q.seat_id === 'seat_41eda0123456789a' ? A.seat : A.none)); await C7.X.mReady('claude', 'seat_41eda0123456789a'); const rr = C7.X.mRows('claude', 'seat_41eda0123456789a', L);
     ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]) && rr.some((x) => x[3] === true) && C7.fetched.length === 1, 'reason: r46_models_of_ask ' + JSON.stringify([bodies, rr]));
-    // 挑選窗接線(shell.js 由 r40-split S57–S60 產生):列從 r40model.mRows 來、不能用的 off + aria-disabled、點了不選、沒記到帳號那一句
-    ok(sh.includes("...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}")
-      && sh.includes("String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=")
-      && sh.includes("r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;")
-      && sh.includes("r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')") && /\n\.pop \.tile\.off\{opacity:\.5;cursor:default\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r46_models_of_pick_hooked');
   }
   }
   // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
