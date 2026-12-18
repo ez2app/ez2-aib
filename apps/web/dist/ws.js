@@ -565,6 +565,7 @@
     if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { try { const M = window.parent !== window && window.parent.r40model; if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' }))); } catch (e) { /* 外框不在 */ } }
     netSeen(seats && seats.net_cards); // 3e53b net_cards 張數
     S.sessions = (sessions && sessions.sessions) || [];
+    if (typeof window !== 'undefined' && window.__r40Relay && window.__r40Relay.sess) window.__r40Relay.sess(S.sessions); // r46「還沒重新開」的席開起來了 ⇒ 收卡(r40-relay.js)
     // 519d0 自測 r3 M3:排隊中的場次(state pending)清單不帶位置;逐個讀 GET sessions/<id> 的 queue {position, slots},記下上限
     S.qv = S.qv || {};
     for (const x of S.sessions) if (x.state === 'pending' && x.id) soft(get('/api/v1/sessions/' + encodeURIComponent(x.id), opt)).then((r) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; const q = r && (r.queue || (r.session && r.session.queue)); if (q) { S.qv[x.id] = q; if (Number(q.slots) > 0) S.maxRun = Number(q.slots); } }).catch(() => {});
@@ -5359,7 +5360,7 @@
     : `<button type="button" class="ib tkstop" data-tickpause="1" title="急停:馬上停掉所有席的自動送(設定留著,之後可恢復)">⏸ 全部暫停自動送(${S.ticks.size} 席)</button>`);
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
   // 這一圈讀的事件種類(R1 types=):下面迴圈裡每一種都要在這裡(ws-static perf_worktree_types_cover_loop 核)
-  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed']).join(',');
+  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started']).join(',');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
     // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
@@ -5383,7 +5384,7 @@
         // 0eed7 VERIFY-tick L1:自動送的那句不在共同對話串 ⇒ 頁面從事件 seat.tick_sent / _skipped 畫一行(那句用 digest 對回目前的設定)
         for (const e of ev) if (e.type === 'seat.tick_stuck' && e.payload && (e.payload.seat || e.payload.seat_id)) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + 'stuck'); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat || e.payload.seat_id), stuck: Number(e.payload.rounds) || 3, why: String(e.payload.why || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
         for (const e of ev) if ((e.type === 'seat.tick_sent' || e.type === 'seat.tick_skipped') && e.payload && e.payload.seat_id) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + e.payload.seat_id); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat_id), sent: e.type === 'seat.tick_sent', dig: String(e.payload.digest || ''), why: String(e.payload.reason || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
-        for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e); // r45 換帳號倒數卡(r40-relay.js):重開頁面照歷史接著倒數，對話裡留一行
+        for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e); // r45 換帳號倒數卡(r40-relay.js):重開頁面照歷史接著倒數，對話裡留一行
         for (const e of ev) if (e.type === 'seat.merge_unsafe' && e.payload && e.payload.seat_id) (S.mergeStop || (S.mergeStop = {}))[e.payload.seat_id] = { at: e.occurred_at, why: String(e.payload.why || '') };
         if (r && r.next_cursor != null) WTR.cur = Number(r.next_cursor);
         if (ev.length < 500) break;
