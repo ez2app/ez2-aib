@@ -34,8 +34,19 @@ pub const RELAY_WAIT_MAX_S: u64 = 30 * 60;
 /// How long a [`Force`] holds. The pass takes the seats one after another, each with a stop and
 /// a start of its own, and a letter on its way holds a seat back: two minutes ran out before a
 /// late seat's turn came (aeb5c r46 L1, L2). It may be long because it is worth nothing once
-/// the seat did more work, and everything is read again before the stop ([`may_stop`]).
+/// the seat did more work, and everything is read again before the stop ([`may_stop`]). It is
+/// for a seat whose turn has not come: a try that did not come to the stop gives it back
+/// ([`not_gone`]). One that ran out is counted down again ([`unused`]), but not for a seat that
+/// left the waiting list (its account's end, a failed move): its wait is over, and the force
+/// went with it (afb95 N4).
 pub const FORCE_FOR_S: u64 = 600;
+
+/// A seat that was let go and did not come to the stop (a letter on its way) is counted down
+/// again this long after (9ad07 12-19).
+pub const AGAIN_AFTER_S: u64 = 300;
+
+/// That many times with no work of its own between: the next countdown is a whole wait away.
+pub const AGAIN_MAX: u32 = 3;
 
 /// The person said 「這次不換」 to a seat that is on the waiting list: it stays there (its own
 /// account's freeing finds it) and is not relayed until the person did something on it.
@@ -119,6 +130,16 @@ impl Work {
     }
 }
 
+/// What a seat had done at a look, by two times: work since is a change of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// The last text written to it.
+    pub typed: Option<String>,
+    /// The end of its last turn that did not fail on its account's limit: a program may begin
+    /// one by itself, with no text written (afb95 L5).
+    pub ended: Option<String>,
+}
+
 /// One seat's wait.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wait {
@@ -129,8 +150,10 @@ pub struct Wait {
     /// Since when the reason has been [`BACKGROUND`] without a break, and the seat did no work
     /// of its own ([`turned`]).
     pub cap_since: Option<u64>,
-    /// The last text typed to the seat, as the last look found it.
-    pub input: Option<String>,
+    /// What the seat had done, as the last look found it.
+    pub seen: Seen,
+    /// How many times it was let go and did not come to the stop ([`not_gone`]).
+    pub again: u32,
     pub work: Work,
     /// Its relay has stopped it and is starting it: the pass says how that ended.
     pub moving: bool,
@@ -154,7 +177,8 @@ pub fn note(
     let cap_since = (why == BACKGROUND).then(|| old.and_then(|w| w.cap_since).unwrap_or(now));
     let said = old.is_none_or(|w| w.why != why);
     let since = old.map_or(now, |w| w.since);
-    let input = old.and_then(|w| w.input.clone());
+    let seen = old.map(|w| w.seen.clone()).unwrap_or_default();
+    let again = old.filter(|_| cap_since.is_some()).map_or(0, |w| w.again);
     m.insert(
         seat.to_owned(),
         Wait {
@@ -162,7 +186,8 @@ pub fn note(
             why,
             since,
             cap_since,
-            input,
+            seen,
+            again,
             work,
             moving: false,
             forced: false,
@@ -171,18 +196,19 @@ pub fn note(
     said
 }
 
-/// One look at a seat that is not in a turn: the last text typed to it, and whether it `worked`
-/// on it. A turn of work starts the cap's clock over: what it left running is new, and was
+/// One look at a seat that is not in a turn: what it had done, and whether it `worked` since
+/// the last one. A turn of work starts the cap's clock over: what it left running is new, and was
 /// counted down after seconds because older work had used the thirty minutes up (afb95 r46 L1).
 /// Whether the wait is to be said again: its cap is at another time.
-pub fn turned(m: &mut Waits, seat: &str, input: Option<String>, worked: bool, now: u64) -> bool {
+pub fn turned(m: &mut Waits, seat: &str, seen: Seen, worked: bool, now: u64) -> bool {
     let Some(w) = m.get_mut(seat).filter(|w| !w.moving) else {
         return false;
     };
-    w.input = input;
+    w.seen = seen;
     if !worked || w.cap_since.is_none() {
         return false;
     }
+    w.again = 0;
     w.cap_since.replace(now).is_some()
 }
 
@@ -265,10 +291,8 @@ pub struct Force {
     /// Since when the seat waited.
     pub since: u64,
     pub at: u64,
-    /// The last text typed to the seat then: after more work it is not for that work.
-    pub input: Option<String>,
-    /// A pass came by and the relay did not get to the stop: said once ([`not_gone`]).
-    pub said: bool,
+    /// What the seat had done then: after more work it is not for that work.
+    pub seen: Seen,
 }
 
 fn forces() -> MutexGuard<'static, BTreeMap<String, Force>> {
@@ -288,20 +312,68 @@ pub fn forced(seat: &str, now: u64) -> bool {
     forces().get(seat).is_some_and(holds)
 }
 
-/// The [`Force`] of `seat`, used up: one stop, not the next one.
+/// The [`Force`] of `seat`, used up: one stop, not the next one ([`spent`]).
 pub fn force_taken(seat: &str, now: u64) -> Option<Force> {
     let holds = |f: &Force| now.saturating_sub(f.at) < FORCE_FOR_S;
-    forces().remove(seat).filter(holds)
+    let f = forces().remove(seat).filter(holds);
+    if f.is_some() {
+        used().insert(seat.to_owned());
+    }
+    f
 }
 
-/// A relay of `seat` did not go. Is it one that was let go at the cap and did not even come to
-/// the stop (a letter on its way, moved a moment ago)? Then the page, which was told that the
-/// seat goes, is told that it waits: the first time only, the pass comes by every 30 s.
-pub fn not_gone(seat: &str, now: u64) -> bool {
-    let holds = |f: &&mut Force| now.saturating_sub(f.at) < FORCE_FOR_S;
-    let mut all = forces();
-    let f = all.get_mut(seat).filter(holds);
-    f.is_some_and(|f| !std::mem::replace(&mut f.said, true))
+/// The seats whose [`Force`] was used by the try under way, with nothing said of its end yet.
+fn used() -> MutexGuard<'static, BTreeSet<String>> {
+    static U: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    U.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Was the [`Force`] of `seat` used, its end not said? Asked once: by whoever says it, else by
+/// the pass when the try is over, which says it then (aeb5c r5 L1).
+pub fn spent(seat: &str) -> bool {
+    used().remove(seat)
+}
+
+/// `seat` goes nowhere now: its wait is over, or its move failed. A [`Force`] of it must not be
+/// there when the seat waits again: it would be stopped with no countdown (aeb5c r5 L2).
+pub fn force_dropped(seat: &str) {
+    forces().remove(seat);
+}
+
+/// A try to relay `seat`, begun at `began`, did not go. Was the seat let go before it, and did
+/// the try not even come to the stop (a letter on its way, moved a moment ago)? Then the
+/// [`Force`] is given back: kept, it stopped the seat minutes after the page said that it waits
+/// for half an hour, with no card to say no to (afb95 M1, aeb5c M1). The next countdown is
+/// [`AGAIN_AFTER_S`] away, or a whole wait after [`AGAIN_MAX`] such tries; later when the seat
+/// worked since. Whether the wait is to be said, with its new time.
+pub fn not_gone(m: &mut Waits, seat: &str, began: u64, now: u64) -> bool {
+    let given = {
+        let mut all = forces();
+        let before = all.get(seat).is_some_and(|f| f.at <= began);
+        if before {
+            all.remove(seat)
+        } else {
+            None
+        }
+    };
+    let Some(f) = given else {
+        return false;
+    };
+    let Some(w) = m.get_mut(seat) else {
+        return false;
+    };
+    if w.cap_since.is_some_and(|c| c <= f.at) {
+        w.again = (w.again + 1) % AGAIN_MAX;
+        let wait = if w.again == 0 {
+            RELAY_WAIT_MAX_S
+        } else {
+            AGAIN_AFTER_S
+        };
+        w.cap_since = Some((now + wait).saturating_sub(RELAY_WAIT_MAX_S));
+    }
+    true
 }
 
 /// The [`Force`]s that ran out before a relay came to the stop, taken out.
@@ -859,8 +931,7 @@ mod tests {
             why: BACKGROUND,
             since: 1,
             at: 9,
-            input: None,
-            said: false,
+            seen: Seen::default(),
         };
         assert_eq!(may_stop(&f, Some(BACKGROUND), false, false), Ok(()));
         assert_eq!(may_stop(&f, None, false, false), Ok(()));
@@ -900,7 +971,10 @@ mod tests {
     fn a_turn_of_work_starts_the_cap_over() {
         let cap = 100 + RELAY_WAIT_MAX_S;
         let (mut m, mut c) = (waiting(BACKGROUND, 100), Counts::new());
-        let text = |t: &str| Some(t.to_owned());
+        let text = |t: &str| Seen {
+            typed: Some(t.to_owned()),
+            ended: None,
+        };
         assert!(
             turned(&mut m, "s", text("t1"), true, 110),
             "reason: new_cap_not_said"
@@ -949,8 +1023,7 @@ mod tests {
             why: BACKGROUND,
             since: 1,
             at,
-            input: None,
-            said: false,
+            seen: Seen::default(),
         };
         force(s, f("cap", 5000));
         let mine = |v: Vec<(String, Force)>| v.into_iter().filter(|(x, _)| x == s).count();
@@ -991,28 +1064,105 @@ mod tests {
             why: BACKGROUND,
             since: 1,
             at: 1000,
-            input: None,
-            said: false,
+            seen: Seen::default(),
         };
         let s = "seat_force_once";
         assert!(!forced(s, 1000) && force_taken(s, 1000).is_none());
         force(s, f.clone());
         assert!(forced(s, 1001));
-        // no relay came to the stop: said once, and the force stands
-        assert!(not_gone(s, 1001), "reason: did_not_go_not_said");
-        assert!(!not_gone(s, 1031), "reason: said_at_every_pass");
-        let f = Force { said: true, ..f };
+        assert!(!spent(s), "reason: said_with_no_force");
         assert_eq!(force_taken(s, 1001), Some(f.clone()));
+        assert!(spent(s), "reason: used_force_not_said");
+        assert!(!spent(s), "reason: said_at_every_pass");
         assert!(
             !forced(s, 1001) && force_taken(s, 1001).is_none(),
             "reason: force_used_twice"
         );
-        assert!(!not_gone(s, 1001), "reason: said_with_no_force");
+        assert!(!spent(s), "reason: said_with_no_force");
         force(s, f);
         assert!(
             !forced(s, 1000 + FORCE_FOR_S) && force_taken(s, 1000 + FORCE_FOR_S).is_none(),
             "reason: force_never_runs_out"
         );
+    }
+
+    /// 9ad07 12-19 (afb95 M1, aeb5c M1): the countdown ended, a letter was waiting, and it goes
+    /// in. The next pass must not stop the seat: the page is told the true time, and a new
+    /// countdown is seen first. The third time in a row it is a whole wait again.
+    #[test]
+    fn a_seat_held_by_a_letter_is_counted_down_again_before_it_is_stopped() {
+        let s = "seat_letter_waits";
+        let (mut m, mut c) = (Waits::new(), Counts::new());
+        note(&mut m, s, "a", BACKGROUND, Work::default(), 100);
+        let yes = |_: &str| true;
+        let let_go = |m: &Waits, at: u64| {
+            let f = Force {
+                by: "cap",
+                why: BACKGROUND,
+                since: m[s].since,
+                at,
+                seen: m[s].seen.clone(),
+            };
+            force(s, f);
+        };
+        let mut cap = 100 + RELAY_WAIT_MAX_S;
+        for away in [
+            AGAIN_AFTER_S,
+            AGAIN_AFTER_S,
+            RELAY_WAIT_MAX_S,
+            AGAIN_AFTER_S,
+        ] {
+            assert_eq!(
+                cap_step(&mut m, &mut c, &yes, 30, cap - 1),
+                CapLook::default(),
+                "reason: cap_too_early"
+            );
+            assert_eq!(cap_step(&mut m, &mut c, &yes, 30, cap).shown, [s]);
+            let go = cap + 30;
+            assert_eq!(cap_step(&mut m, &mut c, &yes, 30, go).go, [s]);
+            let_go(&m, go);
+            // the pass: the letter is there, the relay does not come to the stop
+            let now = go + 5;
+            assert!(
+                not_gone(&mut m, s, go + 1, now),
+                "reason: did_not_go_not_said"
+            );
+            assert!(
+                !forced(s, now) && force_taken(s, now + 30).is_none(),
+                "reason: stopped_with_no_countdown"
+            );
+            assert_eq!(
+                waits_event(s, &m[s])["cap_at"],
+                json!(now + away),
+                "reason: false_time_said"
+            );
+            assert!(!not_gone(&mut m, s, now, now), "reason: said_at_every_pass");
+            // the letter went in, its turn failed on the limit at once: no work of its own
+            assert!(!turned(&mut m, s, Seen::default(), false, now + 10));
+            note(&mut m, s, "a", BACKGROUND, Work::default(), now + 30);
+            cap = now + away;
+        }
+        // work of its own between two tries: not in a row, and its later time stays
+        assert_eq!(m[s].again, 1);
+        assert!(turned(&mut m, s, Seen::default(), true, cap));
+        assert_eq!(m[s].again, 0, "reason: not_in_a_row");
+        let_go(&m, cap - 5);
+        assert!(not_gone(&mut m, s, cap + 1, cap + 1));
+        assert_eq!(
+            (m[s].cap_since, m[s].again),
+            (Some(cap), 0),
+            "reason: new_work_stopped_early"
+        );
+        // given while the try was under way: it is for the next one
+        let_go(&m, cap + 50);
+        assert!(
+            !not_gone(&mut m, s, cap + 49, cap + 60),
+            "reason: force_taken_early"
+        );
+        assert!(forced(s, cap + 60), "reason: force_taken_early");
+        // the seat waits no more: nothing to say, and the force goes all the same
+        assert!(!not_gone(&mut Waits::new(), s, cap + 60, cap + 60));
+        assert!(!forced(s, cap + 60), "reason: stopped_with_no_countdown");
     }
 
     /// T4b, T3m, aeb5c r3 L4: what still runs is never said to be stopped; a process number
@@ -1056,8 +1206,7 @@ mod tests {
             why: BACKGROUND,
             since: 100,
             at: 1,
-            input: None,
-            said: false,
+            seen: Seen::default(),
         };
         assert_eq!(
             forced_event("s", &f, "observed_clean", Some(&after), 2000),
