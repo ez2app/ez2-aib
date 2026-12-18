@@ -51,11 +51,11 @@ ka '            let here = s.state != aib_store::ARCHIVED;' \
    a_writer_not_there_is_not_told_and_the_page_waits
 # FE5 the task is not moved back to code (寫程式)
 ka '            Some(steps) => moved_back(steps, item, &who, &from),' \
-   '            Some(steps) => item.is_empty().then(|| moved_back(steps, item, &who, &from)).flatten(),' \
+   '            Some(steps) => { if item.is_empty() { moved_back(steps, item, &who, &from); } },' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE6 the writer's letter does not say which line was sent back
 kk '                return Ok(Some((t.id.clone(), b.lines.clone())));' \
-   '                return Ok(Some((t.id.clone(), Vec::new())));' \
+   '                let _ = b; return Ok(Some((t.id.clone(), Vec::new())));' \
    a_not_ok_goes_back_to_the_latest_writer_with_its_lines_in_the_flows_voice
 # FE7 the writer is the first seat named, not the latest
 kf '         ORDER BY r.rowid DESC LIMIT 1",' \

@@ -243,7 +243,7 @@ kt '        let persona_ok = self.lists.personas.iter().any(|(u, _)| u == person
    the_breaker_proposes_and_the_person_restores
 # DTM15 (DTM6) a version writes no event
 kt '        journal_new(db, cx.store, FlowTable::TeamPlans, &row.id);' \
-   '        let _ = (journal_new, cx.store, &row.id);' \
+   '        let _ = (journal_new, cx.store, FlowTable::TeamPlans, &row.id);' \
    the_breaker_proposes_and_the_person_restores
 # DTM16 (DTM6) a version is not the next number
 kg '                version: last.unwrap_or(0) + 1,' \

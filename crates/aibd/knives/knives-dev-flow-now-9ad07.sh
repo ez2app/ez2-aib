@@ -63,7 +63,7 @@ kn '        let why = if passed_on { Why::TakeOff } else { Why::Aside };' \
    '        let why = if passed_on && on.len() > 9 { Why::TakeOff } else { Why::Aside };' \
    a_claim_that_would_be_refused_is_not_called
 # DNWK4 what a task needs is not looked at
-kc '                unmet: self.unmet(seat, id)?,' '                unmet: None,' \
+kc '                unmet: self.unmet(seat, id)?,' '                unmet: if false { self.unmet(seat, id)? } else { None },' \
    anothers_work_is_there_once_it_is_passed_and_merged
 # DNWK5 what the item above needs is not looked at
 kc '            if p.active && up.contains(&p.item.as_str()) {' \
@@ -91,7 +91,7 @@ kc '        if s.handed && self.head_moved(id, kind, done.as_deref())? {' \
    a_head_that_moved_calls_the_writer_and_not_the_reviewers
 # DNWK21 (18992 M2, aeb5c M1) passed work is called back by a head seen late
 kc '        Ok(head.as_deref() != Some(seen.as_str()) && !settled(self.db, id, kind)?)' \
-   '        Ok(head.as_deref() != Some(seen.as_str()))' \
+   '        Ok(head.as_deref() != Some(seen.as_str()) || (false && settled(self.db, id, kind)?))' \
    a_review_that_comes_late_does_not_call_passed_work_back
 # DNWK22 (18992 M1) a merge of another task of that seat counts as this one's
 kc '        let mut of = self.merged.iter().filter(|m| m.item == id);' \

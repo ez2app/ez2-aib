@@ -30,7 +30,7 @@ kq '    Ok(list.iter().any(|s| s == seat))' \
    urgent_by_coordinator
 # DRS3 (afb95 r1 L1) a seat sets the coordinator list itself
 kq '        (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now),' \
-   '        (QueueAct::CoordinatorsSet, By::Page(k) | By::Seat(k)) if true => coordinators_answer(q, k, body, now),' \
+   '        (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now), (QueueAct::CoordinatorsSet, By::Seat(k)) if !k.is_empty() => coordinators_answer(q, k, body, now),' \
    seat_sets_coordinators
 # DRS4 (aeb5c L1) a seat that stopped keeps its place: the next one never gets the turn
 kq '    let ended = |p: &&Place| gone(p.seat.as_str(), p.task.as_str());' \
@@ -95,7 +95,7 @@ kq 'pub const MEDIAN_LEAST: usize = 3;' \
    a_queue_says_about_how_long_only_after_three_turns
 # DRS19 (§2 急件) the seat that gave its place up for an urgent task goes to the back
 kq '                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, true, r.at_ms);' \
-   '                (p.turn, p.stop_asked, p.front, p.since_ms) = (false, false, false, r.at_ms);' \
+   '                (p.turn, p.stop_asked, p.front, p.since_ms, p.seq) = (false, false, false, r.at_ms, seq);' \
    urgent_asks_the_holder_to_stop_and_the_stopped_one_stands_first_again
 # DRS20 (§2 急件) the holder is asked to stop again at every urgent mark
 kq '            Some(h) if next.urgent && !h.urgent && !h.stop_asked => {' \
@@ -147,7 +147,7 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_clean.rs \
    -- cargo test -p aibd --locked --lib dev_flow_queue::tests::
 # DRS30 (afb95 r1, seat_cleaned) a seat's token confirms a cleaning
 kq '        (QueueAct::CleanConfirm, By::Page(k)) => clean_confirm_answer(q, k, body, now),' \
-   '        (QueueAct::CleanConfirm, By::Page(k) | By::Seat(k)) if true => clean_confirm_answer(q, k, body, now),' \
+   '        (QueueAct::CleanConfirm, By::Page(k)) => clean_confirm_answer(q, k, body, now), (QueueAct::CleanConfirm, By::Seat(k)) if !k.is_empty() => clean_confirm_answer(q, k, body, now),' \
    seat_cleaned
 # DRS31 (afb95 r2 N2) a list is confirmed twice
 kq '    if !q.db.cleanups_of(&list.id).map_err(read_failed)?.is_empty() {' \

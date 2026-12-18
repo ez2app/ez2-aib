@@ -63,7 +63,7 @@ kf '                    o.id != row.id' \
    the_same_post_and_quote_is_one_point
 # DDR12 (DDR8, 第 5 節) an AI settles its own idea
 kt '    if source == SOURCE_AI && state == POINT_DECIDED && !agrees {' \
-   '    if source == SOURCE_AI && state == POINT_DECIDED && false {' \
+   '    if source == SOURCE_AI && state == POINT_DECIDED && (!agrees && false) {' \
    an_ai_idea_is_never_decided_but_the_page_agrees_at_its_rev
 # DDR13 (DDR8) a rev is written on a rev that is not the one read
 kf '                if now.rev != read {' \

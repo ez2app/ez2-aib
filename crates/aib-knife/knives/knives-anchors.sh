@@ -75,7 +75,7 @@ kt() { python3 -I scripts/knife.py xtask/src/knife_testname.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-xtask --locked; }
 # KT1 a --test binary is read as the whole package
 kt '        return after("--test").map(|n| (pkg, Target::Test(n)));' \
-   '        return Some((pkg, Target::All)); // knife' \
+   '        let _ = Target::Test; return Some((pkg, Target::All)); // knife' \
   a_knife_for_a_unit_test_run_against_an_integration_binary_is_found
 # KT2 the files a test binary pulls in by #[path] are not read
 kt '            for rel in path_attrs(&text) {' \
