@@ -104,6 +104,7 @@
     edSame: ['沒有變，沒有存', 'Nothing changed, nothing saved', '変更がないので保存していません', '바뀐 것이 없어 저장하지 않았습니다'],
     edNo: ['沒改名:{w}', 'Not renamed: {w}', '名前を変更していません:{w}', '이름을 바꾸지 않았습니다: {w}'],
     edBrNo: ['瀏覽器沒存:{w}', 'Browser not saved: {w}', 'ブラウザを保存していません:{w}', '브라우저를 저장하지 않았습니다: {w}'],
+    edDfl: ['主帳號改名後，名稱不再跟著語系換', 'Once renamed, the main account’s name no longer follows the language', 'メインアカウントは名前を変えると、言語に合わせて変わらなくなります', '기본 계정은 이름을 바꾸면 언어에 따라 바뀌지 않습니다'],
     edLen: ['名稱要 1–40 字', 'The name must be 1–40 characters', '名前は 1〜40 文字にしてください', '이름은 1–40자여야 합니다'],
     bad_acct_label: ['名稱要 1–40 字，不能有看不見的字或控制字元', 'The name must be 1–40 characters, with no invisible or control characters', '名前は 1〜40 文字で、見えない文字や制御文字は使えません', '이름은 1–40자여야 하며 보이지 않는 문자나 제어 문자는 쓸 수 없습니다'],
     label_taken: ['這一家已經有同名的帳號', 'Another account of this provider already has this name', 'この会社の別のアカウントが同じ名前です', '이 회사의 다른 계정이 같은 이름을 쓰고 있습니다'],
@@ -156,13 +157,13 @@
       // 排序 / 額度(r42):pv、id、這一家第幾組 / 共幾組;Key 才有 cap(cap_usd 沒有 = 未設上限;spent_usd 本機累計)
       list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
         r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '', code: 'spent_code' in a ? a.spent_code : undefined } : null;
-        r.ed = { name: shownLabel(a) || '', br: typeof a.browser === 'string' ? a.browser : '' }; // r46 編輯框的起點:列上看到的名字、aibd 記的瀏覽器
+        r.ed = { name: shownLabel(a) || '', br: typeof a.browser === 'string' ? a.browser : '', dfl: a.label_kind === 'default' }; // r46 編輯框的起點:列上看到的名字、aibd 記的瀏覽器
         L.push(r); });
     }
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false, edAt: '', edV: '', edV0: '', edB: '', edB0: '', busyEd: false, brs: null }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false, edAt: '', edV: '', edV0: '', edB: '', edB0: '', edErr: '', busyEd: false, brs: null }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -183,7 +184,7 @@
     // r46 編輯:改名(acct_label)與重綁用的瀏覽器(acct_browser;能重綁的列、瀏覽器清單讀到了才出那一格);舊 aibd 兩個都沒有 ⇒ 不出鈕
     const edOk = (r) => !!r.ed && (has('acct_label') || brOk(r));
     const edBox = (r, k) => { if (ST.edAt !== r.mv.pv + ':' + r.mv.id || !edOk(r)) return ''; const dis = ST.busyEd ? ' disabled' : '';
-      const nm = has('acct_label') ? `<label>${esc(w('edName'))}<input class="field nm" type="text" maxlength="80" autocomplete="off" spellcheck="false" data-r40edv="${k}" value="${esc(ST.edV)}"${dis}></label>` : '';
+      const nm = has('acct_label') ? `<label>${esc(w('edName'))}<input class="field nm" type="text" maxlength="80" autocomplete="off" spellcheck="false" data-r40edv="${k}" value="${esc(ST.edV)}"${dis}></label>${ST.edErr ? `<small class="edwhy" role="alert" data-r40edwhy>${esc(ST.edErr)}</small>` : ''}${r.ed.dfl ? `<small class="edhint" data-r40edhint>${esc(w('edDfl'))}</small>` : ''}` : (ST.edErr ? `<small class="edwhy" role="alert" data-r40edwhy>${esc(ST.edErr)}</small>` : '');
       const L = brOk(r) ? ST.brs.slice() : null; if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push({ id: ST.edB, name: ST.edB }); // aibd 記的那個這台找不到了:照代號列著,不偷偷換掉
       const br = L ? `<label>${esc(w('edBr'))}<select class="pick" data-r40edb="${k}"${dis}><option value=""${ST.edB ? '' : ' selected'}>${esc(w('edBrPage'))}</option>${L.map((x) => `<option value="${esc(x.id)}"${x.id === ST.edB ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
       return `<div class="capin" data-r40edbox>${nm}${br} <button type="button" class="s g" data-r40edok="${k}"${dis}>${esc(w('edSave'))}</button> <button type="button" class="s" data-r40edx${dis}>${esc(w('cancel'))}</button></div>`; };
@@ -268,20 +269,20 @@
   }
   function edOpen(k) {
     const r = ST.rows[k]; if (!r || !r.ed || ST.busyEd || !(has('acct_label') || has('acct_browser'))) return;
-    ST.edAt = r.mv.pv + ':' + r.mv.id; ST.edV = ST.edV0 = r.ed.name; ST.edB = ST.edB0 = r.ed.br; ST.capAt = ''; ST.capV = ''; ST.msg = '';
+    ST.edAt = r.mv.pv + ':' + r.mv.id; ST.edV = ST.edV0 = r.ed.name; ST.edB = ST.edB0 = r.ed.br; ST.capAt = ''; ST.capV = ''; ST.msg = ''; ST.edErr = '';
     const at = ST.edAt, foc = () => { const i = document.querySelector('[data-r40edv]'); if (i && i.focus) i.focus(); };
     repaint(); foc();
     if (r.rl && !ST.brs) brLoad().then(() => { if (ST.edAt !== at || !ST.brs) return; const ae = document.activeElement, on = !!(ae && ae.matches && ae.matches('[data-r40edv]')); repaint(); if (on) foc(); });
   }
-  function edShut() { ST.edAt = ''; ST.edV = ST.edV0 = ''; ST.edB = ST.edB0 = ''; }
+  function edShut() { ST.edAt = ''; ST.edV = ST.edV0 = ''; ST.edB = ST.edB0 = ''; ST.edErr = ''; }
   async function edGo(k) {
     const r = ST.rows[k]; if (!r || !r.ed || ST.busyEd || ST.edAt !== r.mv.pv + ':' + r.mv.id) return;
     const id = r.mv.id, name = String(ST.edV || '').trim(), nameCh = has('acct_label') && name !== String(ST.edV0 || '').trim(), brCh = brOk(r) && ST.edB !== ST.edB0;
-    if (nameCh && !(Array.from(name).length >= 1 && Array.from(name).length <= 40)) { ST.msg = w('edNo', { w: w('edLen') }); ST.bad = true; repaint(); return; }
+    if (nameCh && !(Array.from(name).length >= 1 && Array.from(name).length <= 40)) { ST.edErr = w('edNo', { w: w('edLen') }); ST.msg = ''; repaint(); return; } // 沒存成的原因寫在框裡、名稱欄正下方(9ad07 12-18:寫在清單最底下看不到)
     if (!nameCh && !brCh) { edShut(); ST.msg = w('edSame'); ST.bad = false; repaint(); return; }
     const why = (e) => { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''); return W[c] ? w(c) : lwhy(c); };
     const said = []; let bad = false, shown = name || r.ed.name || r.n; // 沒有名字的列(舊 aibd)照列上那一串
-    ST.busyEd = true; ST.msg = ''; repaint();
+    ST.busyEd = true; ST.msg = ''; ST.edErr = ''; repaint();
     if (nameCh) {
       try { const x = await ST.act({ type: 'acct_label', id, label: name }); ST.edV0 = name; said.push(x && x.nothing === true ? w('edSame') : w('edDone', { l: name })); }
       catch (e) { bad = true; said.push(w('edNo', { w: why(e) })); }
@@ -292,7 +293,7 @@
       catch (e) { bad = true; said.push(w('edBrNo', { w: why(e) })); }
     }
     if (!bad) edShut(); // 有一樣沒存成:框留著(打的字還在),原因寫在下面
-    ST.busyEd = false; ST.msg = said.join(w('semi')); ST.bad = bad; ST.at = 0; load(); repaint();
+    ST.busyEd = false; if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else { ST.msg = said.join(w('semi')); ST.bad = false; } ST.at = 0; load(); repaint();
   }
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
   //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字

@@ -15412,15 +15412,15 @@ lateChecks.push((async () => {
     ok(JSON.stringify(edits(e1)) === JSON.stringify([{ type: 'acct_label', id: 'claude:k1', label: '工作' }]) && e1.own.length === 0 && e1.ST.msg === '已改名為「工作」' && e1.ST.bad === false && e1.ST.edAt === '' && e1.sent.some((b) => b.type === 'acct_list'),
       'reason: r46_acct_edit_rename_send ' + JSON.stringify([edits(e1), e1.own, e1.ST.msg]));
     // 4. 空的、41 個字 ⇒ 不送,框留著;40 個中文字(照碼點數,含一個表情符號)⇒ 送
-    const e4 = mkE(ED); e4.A.body(); e4.A._edOpen(2); e4.ST.edV = '   '; await e4.A._edGo(2); const m4a = e4.ST.msg; e4.ST.edV = '長'.repeat(41); await e4.A._edGo(2);
-    ok(edits(e4).length === 0 && m4a === '沒改名:名稱要 1–40 字' && e4.ST.msg === m4a && e4.ST.bad === true && e4.ST.edAt === 'claude:claude:k2' && e4.A.body().includes('data-r40edbox'), 'reason: r46_acct_edit_len_refused ' + JSON.stringify([edits(e4), m4a, e4.ST.msg]));
+    const e4 = mkE(ED); e4.A.body(); e4.A._edOpen(2); e4.ST.edV = '   '; await e4.A._edGo(2); const m4a = e4.ST.edErr; e4.ST.edV = '長'.repeat(41); await e4.A._edGo(2);
+    ok(edits(e4).length === 0 && m4a === '沒改名:名稱要 1–40 字' && e4.ST.edErr === m4a && e4.ST.msg === '' && /data-r40edv="2"[^>]*><\/label><small class="edwhy" role="alert" data-r40edwhy>沒改名:名稱要 1–40 字<\/small>/.test(e4.A.body()) && !e4.A.body().includes('role="status"') && e4.ST.edAt === 'claude:claude:k2' && e4.A.body().includes('data-r40edbox'), 'reason: r46_acct_edit_len_refused ' + JSON.stringify([edits(e4), m4a, e4.ST.msg]));
     e4.ST.edV = '長'.repeat(39) + '😀'; await e4.A._edGo(2); await tick();
     ok(edits(e4).length === 1 && edits(e4)[0].label === '長'.repeat(39) + '😀', 'reason: r46_acct_edit_len_code_points ' + JSON.stringify(edits(e4)));
     // 5. aibd 拒(同名 / 看不見的字 / 不是內建頁 / 找不到)⇒ 寫原因(這一頁的語言)、框與打的字留著、不接著送瀏覽器
     for (const [code, zh, en] of [['label_taken', '這一家已經有同名的帳號', 'Another account of this provider already has this name'], ['bad_acct_label', '名稱要 1–40 字，不能有看不見的字或控制字元', 'The name must be 1–40 characters, with no invisible or control characters'], ['page_only', '只有這台 AIB 的內建頁能改', 'Only this AIB\'s built-in page can change this'], ['acct', '找不到這組帳號，清單重新讀過了', 'This account was not found; the list was reloaded']]) {
       for (const [lang, say, pre] of [['zh-TW', zh, '沒改名:'], ['en', en, 'Not renamed: ']]) {
         const o = mkE(ED, lang); o.box.edErr = { acct_label: code }; o.A.body(); await o.A._brLoad(); o.A._edOpen(0); o.ST.edV = 'Work'; o.ST.edB = 'chrome'; await o.A._edGo(0); await tick();
-        ok(o.ST.msg === pre + say && o.ST.bad === true && o.ST.edAt === 'claude:claude' && o.ST.edV === 'Work' && edits(o).length === 1 && edits(o)[0].type === 'acct_label', 'reason: r46_acct_edit_refused ' + JSON.stringify([code, lang, o.ST.msg, edits(o)]));
+        ok(o.ST.edErr === pre + say && o.ST.msg === '' && o.A.body().includes('data-r40edwhy>' + (pre + say).replace(/'/g, '&#39;') + '</small>') && o.ST.edAt === 'claude:claude' && o.ST.edV === 'Work' && edits(o).length === 1 && edits(o)[0].type === 'acct_label', 'reason: r46_acct_edit_refused ' + JSON.stringify([code, lang, o.ST.edErr, edits(o)]));
       }
     }
     // 6. 瀏覽器:能重綁的列(訂閱)才有那一格,清單照 relogin_browsers(壞的項不列);選了 ⇒ acct_browser {id, browser};選「這個頁面的瀏覽器」⇒ browser null;API Key 的列沒有
@@ -15439,12 +15439,18 @@ lateChecks.push((async () => {
     const e8 = mkE(ED); e8.A.body(); await e8.A._brLoad(); e8.A._edOpen(0); e8.ST.edV = '公司'; e8.ST.edB = 'chrome'; await e8.A._edGo(0); await tick();
     ok(JSON.stringify(edits(e8).map((b) => b.type)) === '["acct_label","acct_browser"]' && e8.ST.msg === '已改名為「公司」;「公司」重綁改用 Google Chrome' && e8.ST.bad === false, 'reason: r46_acct_edit_both ' + e8.ST.msg);
     const e9 = mkE(ED); e9.box.edErr = { acct_browser: 'bad_acct_browser' }; e9.A.body(); await e9.A._brLoad(); e9.A._edOpen(0); e9.ST.edV = '公司'; e9.ST.edB = 'chrome'; await e9.A._edGo(0); await tick();
-    ok(e9.ST.msg === '已改名為「公司」;瀏覽器沒存:這個瀏覽器這台用不了' && e9.ST.bad === true && e9.ST.edAt === 'claude:claude' && e9.ST.edV0 === '公司', 'reason: r46_acct_edit_browser_refused ' + e9.ST.msg);
+    ok(e9.ST.edErr === '已改名為「公司」;瀏覽器沒存:這個瀏覽器這台用不了' && e9.ST.msg === '' && e9.ST.edAt === 'claude:claude' && e9.ST.edV0 === '公司', 'reason: r46_acct_edit_browser_refused ' + e9.ST.edErr);
+    // 8b. 原因寫在框裡(9ad07 12-18:清單最底下看不到);再存成功 / 取消 / 重開 ⇒ 那句收掉。主帳號還是預設名 ⇒ 框裡一行小字說改名後不再跟語系;改過名的、別的列沒有
+    { const o = mkE(ED); o.box.edErr = { acct_label: 'label_taken' }; o.A.body(); o.A._edOpen(1); o.ST.edV = 'Key B'; await o.A._edGo(1); await tick(); const hb = o.A.body(), bx = hb.slice(hb.indexOf('data-r40edbox'));
+      o.box.edErr = null; o.ST.edV = 'Key C'; await o.A._edGo(1); await tick();
+      ok(bx.includes('data-r40edwhy>沒改名:這一家已經有同名的帳號</small>') && bx.indexOf('data-r40edwhy') < bx.indexOf('data-r40edok') && !hb.includes('role="status"') && o.ST.edErr === '' && o.ST.msg === '已改名為「Key C」' && !o.A.body().includes('data-r40edwhy'), 'reason: r46_acct_edit_why_in_box ' + bx.slice(0, 500));
+      const m = mkE(ED); m.A.body(); m.A._edOpen(0); const h0 = m.A.body(); m.A._edOpen(1); const h1b = m.A.body(); const en0 = mkE(ED, 'en'); en0.A.body(); en0.A._edOpen(0);
+      ok(h0.includes('data-r40edhint>主帳號改名後，名稱不再跟著語系換</small>') && !h1b.includes('data-r40edhint') && en0.A.body().includes('data-r40edhint>Once renamed, the main account’s name no longer follows the language</small>'), 'reason: r46_acct_edit_default_hint ' + h0.slice(h0.indexOf('data-r40edbox'), h0.indexOf('data-r40edbox') + 500)); }
     // 9. 四語:鈕、框裡的字、結果
     const lg = ['en', 'ja', 'ko'].map((l) => { const o = mkE(ED, l); o.A.body(); o.A._edOpen(1); return o.A.body(); });
     ok(lg[0].includes('>Edit</button>') && lg[0].includes('<label>Name<input') && lg[0].includes('>Save</button>') && lg[0].includes('>Cancel</button>') && lg[1].includes('>編集</button>') && lg[1].includes('>保存</button>') && lg[2].includes('>편집</button>') && lg[2].includes('>저장</button>') && lg.every((x) => !x.includes('>編輯<') && !x.includes('>存<')),
       'reason: r46_acct_edit_four_lang ' + lg[0].slice(lg[0].indexOf('data-r40edbox') - 20, lg[0].indexOf('data-r40edbox') + 400));
-    const Wd = e1.A._w, WK = ['edit', 'edName', 'edSave', 'edBr', 'edBrPage', 'edDone', 'edBrDone', 'edSame', 'edNo', 'edBrNo', 'edLen', 'bad_acct_label', 'label_taken', 'acct', 'bad_acct_browser'];
+    const Wd = e1.A._w, WK = ['edit', 'edName', 'edSave', 'edBr', 'edBrPage', 'edDone', 'edBrDone', 'edSame', 'edNo', 'edBrNo', 'edLen', 'edDfl', 'bad_acct_label', 'label_taken', 'acct', 'bad_acct_browser'];
     const four = WK.map((k2) => ['zh-TW', 'en', 'ja', 'ko'].map((l) => { e1.de.lang = l; return Wd(k2); })); e1.de.lang = 'zh-TW';
     ok(four.every((x, i) => new Set(x).size === 4 && x.every((y) => y && y !== WK[i])), 'reason: r46_acct_edit_four_lang_words ' + JSON.stringify(four.filter((x) => new Set(x).size !== 4)));
   }

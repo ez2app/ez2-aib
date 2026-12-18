@@ -1403,6 +1403,11 @@ k r40/r40-acct.js "if (!bad) edShut();" "edShut();"
 k r40/r40-acct.js "edit: ['編輯', 'Edit', '編集', '편집']" "edit: ['編輯', '編輯', '編輯', '編輯']"
 # CK828 瀏覽器清單收進壞的項(沒有 name 的)(reason: r46_acct_edit_browser_pick)
 k r40/r40-acct.js "ST.brs = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');" "ST.brs = b.browsers.filter((x) => x);"
+# CK829 沒存成的原因寫回清單最底下(離編輯框很遠,看不到;9ad07 12-18)(reason: r46_acct_edit_refused;r46_acct_edit_why_in_box 也紅)
+k r40/r40-acct.js "if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else {" "if (false) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else {"
+# CK830 主帳號的框少了「改名後不再跟語系」那一行,或每一列都寫(reason: r46_acct_edit_default_hint)
+k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: false };"
+k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
