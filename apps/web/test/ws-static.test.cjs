@@ -16528,7 +16528,13 @@ lateChecks.push((async () => {
     return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap, fetched };
   };
   const a = mk('claude');
-  ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && !a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed');
+  ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed'); // L(b):找不到這一席也交給 ask(明講沒送出),不再讓 shell 默默改字
+  { // aeb5c VERIFY-r45-pv7-model L(b)(Andy r44 連選兩次沒反應):選了但不送的路都要寫一句,不送 act
+    const q = mk('claude'); await q.X.ask('+zz', 'claude:fable'); const t1 = q.X._st().note && q.X._st().note.text;
+    q.win.r40owner.act = (ty, b) => { q.acts.push([ty, b]); return new Promise(() => {}); }; q.X.ask('+k1', 'claude:fable'); q.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 10));
+    await q.X.ask('+k1', 'claude:haiku'); const t3 = q.X._st().note && q.X._st().note.text;
+    ok(t1 === '這一席的資料還沒讀到,沒有送出;請再選一次' && t3 === '上一次換模型還在送,這次沒有送出;等它寫好再選' && q.acts.length === 1, 'reason: r45_model_pick_never_silent ' + JSON.stringify([t1, t3, q.acts.length]));
+  }
   a.X.ask('+k1', 'claude:fable');
   ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
   a.tap({ r40m: 'no' });

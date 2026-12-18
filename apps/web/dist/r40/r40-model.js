@@ -16,7 +16,7 @@
       '換了會重新啟動這一位,對話會接回來': 'This restarts this AI; the conversation continues where it left off', '席位 {c}': 'Seat {c}', '取消': 'Cancel', '確定': 'Confirm',
       '沒換成:找不到這一位的完整席號,請重新整理': 'Not changed: the full seat id of this AI was not found. Reload the page', '沒換成:讀不到預設是哪個版本,請直接選一個版本': 'Not changed: could not tell which version the default is. Pick a version directly',
       '換成 {m}:送出中…': 'Changing to {m}: sending…', '把 {n}({c})從 {a} 換成 {b}': 'Change {n} ({c}) from {a} to {b}', '之後': 'After', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'Restarts this AI; Grok starts a new conversation and the old one stays in the record',
-      '重新啟動這一位,對話會接回來': 'Restarts this AI; the conversation continues', '{b} 換模型要重新啟動這一位;請在席位設定換': 'Changing the {b} model restarts this AI; change it in the seat settings', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'This seat cannot switch to {m} right away (it needs a restart); change it in the seat settings', '沒換成:{w}': 'Not changed: {w}', '這次沒換:你後來又選了別的版本,照後來那次換': 'Not changed this time: you picked another version right after, so that one is used', '沒有通過本人驗證': 'The owner check was not passed', '沒有回應': 'No response' },
+      '重新啟動這一位,對話會接回來': 'Restarts this AI; the conversation continues', '這一席的資料還沒讀到,沒有送出;請再選一次': "This seat's data hasn't loaded yet; nothing was sent. Please choose again", '上一次換模型還在送,這次沒有送出;等它寫好再選': 'The previous model change is still being sent; this one was not sent. Choose again when it finishes', '換成 {m}:確認中…': 'Switching to {m}: checking…', '{b} 換模型要重新啟動這一位;請在席位設定換': 'Changing the {b} model restarts this AI; change it in the seat settings', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'This seat cannot switch to {m} right away (it needs a restart); change it in the seat settings', '沒換成:{w}': 'Not changed: {w}', '這次沒換:你後來又選了別的版本,照後來那次換': 'Not changed this time: you picked another version right after, so that one is used', '沒有通過本人驗證': 'The owner check was not passed', '沒有回應': 'No response' },
     ja: { '從 {a} 換成 {b} · 比較貴': '{a} から {b} へ · 料金が高くなります', '從 {a} 換成 {b}': '{a} から {b} へ', '當場換，不用重新啟動': 'その場で切り替えます。再起動しません', '已換好:{m} · 當場換,沒有重新啟動': '切り替え完了:{m} · その場で切り替え、再起動なし', '已換好:{m} · 重新啟動過,對話接回來了': '切り替え完了:{m} · 再起動し、会話は続いています', '已換成 {m} · 這一輪做完就用新的': '{m} に変更 · このターンが終わると新しい版を使います', '已換好:{m}': '切り替え完了:{m}', '它正在做事,等這一輪做完再換': '作業中です。このターンが終わってから変更してください', '模型名稱不對': 'モデル名が正しくありません', '送出的內容不對,請重新整理再試': '送信内容が正しくありません。再読み込みしてもう一度お試しください', '只有這台內建的頁面能換模型': 'モデルを変更できるのは、このパソコンの内蔵ページだけです',
       '這一位沒有模式,換不了': 'このAIにはモードがないため変更できません', '找不到這一位': 'このAIが見つかりません', '這一位已封存': 'このAIはアーカイブ済みです', '這個版本不在清單裡,重開這個窗讀新清單再選': 'このバージョンは一覧にありません。このウィンドウを開き直し、新しい一覧から選んでください',
       '模型換了,但重新啟動沒成功;請按「開啟本席」': 'モデルは変更しましたが、再起動に失敗しました。「この席を開く」を押してください', '模型換了,但沒確認它停了;請到它那格看一下': 'モデルは変更しましたが、停止を確認できませんでした。このAIの枠を確認してください', '模型換了,正在重新啟動': 'モデルを変更しました。再起動しています',
@@ -24,7 +24,7 @@
       '換了會重新啟動這一位,對話會接回來': 'このAIを再起動します。会話はそのまま続きます', '席位 {c}': '席 {c}', '取消': 'キャンセル', '確定': '確定',
       '沒換成:找不到這一位的完整席號,請重新整理': '変更していません:このAIの完全な席番号が見つかりません。再読み込みしてください', '沒換成:讀不到預設是哪個版本,請直接選一個版本': '変更していません:既定がどのバージョンか読み取れません。バージョンを直接選んでください',
       '換成 {m}:送出中…': '{m} に変更:送信中…', '把 {n}({c})從 {a} 換成 {b}': '{n}({c})を {a} から {b} に変更', '之後': 'その後', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'このAIを再起動します。Grok は新しい会話を始め、元の会話は記録に残ります',
-      '重新啟動這一位,對話會接回來': 'このAIを再起動します。会話は続きます', '{b} 換模型要重新啟動這一位;請在席位設定換': '{b} のモデル変更にはこの AI の再起動が必要です。席の設定で変えてください', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'この席はその場で {m} に切り替えられません(再起動が必要)。席の設定で変えてください', '沒換成:{w}': '変更していません:{w}', '這次沒換:你後來又選了別的版本,照後來那次換': '今回は変更していません。直後に別の版を選んだので、そちらを使います', '沒有通過本人驗證': '本人確認を通過しませんでした', '沒有回應': '応答がありません' },
+      '重新啟動這一位,對話會接回來': 'このAIを再起動します。会話は続きます', '這一席的資料還沒讀到,沒有送出;請再選一次': 'この席の情報をまだ読み込めていないため送信していません。もう一度選んでください', '上一次換模型還在送,這次沒有送出;等它寫好再選': '前回のモデル変更を送信中のため、今回は送信していません。終わってから選んでください', '換成 {m}:確認中…': '{m} に切り替え:確認中…', '{b} 換模型要重新啟動這一位;請在席位設定換': '{b} のモデル変更にはこの AI の再起動が必要です。席の設定で変えてください', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'この席はその場で {m} に切り替えられません(再起動が必要)。席の設定で変えてください', '沒換成:{w}': '変更していません:{w}', '這次沒換:你後來又選了別的版本,照後來那次換': '今回は変更していません。直後に別の版を選んだので、そちらを使います', '沒有通過本人驗證': '本人確認を通過しませんでした', '沒有回應': '応答がありません' },
     ko: { '從 {a} 換成 {b} · 比較貴': '{a}에서 {b}(으)로 · 더 비쌉니다', '從 {a} 換成 {b}': '{a}에서 {b}(으)로', '當場換，不用重新啟動': '바로 바꿉니다. 다시 시작하지 않습니다', '已換好:{m} · 當場換,沒有重新啟動': '바꿨습니다: {m} · 바로 바꿈, 다시 시작 안 함', '已換好:{m} · 重新啟動過,對話接回來了': '바꿨습니다: {m} · 다시 시작했고 대화는 이어집니다', '已換成 {m} · 這一輪做完就用新的': '{m}(으)로 바꿈 · 이번 차례가 끝나면 새 버전을 씁니다', '已換好:{m}': '바꿨습니다: {m}', '它正在做事,等這一輪做完再換': '작업 중입니다. 이번 차례가 끝난 뒤 바꾸세요', '模型名稱不對': '모델 이름이 올바르지 않습니다', '送出的內容不對,請重新整理再試': '보낸 내용이 올바르지 않습니다. 새로 고친 뒤 다시 시도하세요', '只有這台內建的頁面能換模型': '모델은 이 컴퓨터의 내장 페이지에서만 바꿀 수 있습니다',
       '這一位沒有模式,換不了': '이 AI는 모드가 없어 바꿀 수 없습니다', '找不到這一位': '이 AI를 찾을 수 없습니다', '這一位已封存': '이 AI는 보관되었습니다', '這個版本不在清單裡,重開這個窗讀新清單再選': '이 버전은 목록에 없습니다. 이 창을 다시 열어 새 목록에서 고르세요',
       '模型換了,但重新啟動沒成功;請按「開啟本席」': '모델은 바꿨지만 다시 시작하지 못했습니다. 「이 자리 열기」를 누르세요', '模型換了,但沒確認它停了;請到它那格看一下': '모델은 바꿨지만 멈췄는지 확인하지 못했습니다. 해당 칸을 확인하세요', '模型換了,正在重新啟動': '모델을 바꿨습니다. 다시 시작하는 중입니다',
@@ -32,7 +32,7 @@
       '換了會重新啟動這一位,對話會接回來': '이 AI를 다시 시작합니다. 대화는 그대로 이어집니다', '席位 {c}': '자리 {c}', '取消': '취소', '確定': '확인',
       '沒換成:找不到這一位的完整席號,請重新整理': '바꾸지 않았습니다: 이 AI의 전체 자리 번호를 찾지 못했습니다. 새로 고치세요', '沒換成:讀不到預設是哪個版本,請直接選一個版本': '바꾸지 않았습니다: 기본값이 어느 버전인지 읽지 못했습니다. 버전을 직접 고르세요',
       '換成 {m}:送出中…': '{m}(으)로 바꾸기: 보내는 중…', '把 {n}({c})從 {a} 換成 {b}': '{n}({c})을(를) {a}에서 {b}(으)로 바꾸기', '之後': '그다음', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': '이 AI를 다시 시작합니다. Grok은 새 대화를 시작하고 원래 대화는 기록에 남습니다',
-      '重新啟動這一位,對話會接回來': '이 AI를 다시 시작합니다. 대화는 이어집니다', '{b} 換模型要重新啟動這一位;請在席位設定換': '{b} 모델을 바꾸려면 이 AI를 다시 시작해야 합니다. 자리 설정에서 바꾸세요', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': '이 자리는 {m}(으)로 바로 바꿀 수 없습니다(다시 시작 필요). 자리 설정에서 바꾸세요', '沒換成:{w}': '바꾸지 않았습니다: {w}', '這次沒換:你後來又選了別的版本,照後來那次換': '이번에는 바꾸지 않았습니다. 바로 뒤에 다른 버전을 골라서 그쪽으로 바꿉니다', '沒有通過本人驗證': '본인 확인을 통과하지 못했습니다', '沒有回應': '응답이 없습니다' },
+      '重新啟動這一位,對話會接回來': '이 AI를 다시 시작합니다. 대화는 이어집니다', '這一席的資料還沒讀到,沒有送出;請再選一次': '이 자리의 정보를 아직 읽지 못해 보내지 않았습니다. 다시 고르세요', '上一次換模型還在送,這次沒有送出;等它寫好再選': '이전 모델 변경을 보내는 중이라 이번 것은 보내지 않았습니다. 끝난 뒤 다시 고르세요', '換成 {m}:確認中…': '{m}(으)로 바꾸기: 확인 중…', '{b} 換模型要重新啟動這一位;請在席位設定換': '{b} 모델을 바꾸려면 이 AI를 다시 시작해야 합니다. 자리 설정에서 바꾸세요', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': '이 자리는 {m}(으)로 바로 바꿀 수 없습니다(다시 시작 필요). 자리 설정에서 바꾸세요', '沒換成:{w}': '바꾸지 않았습니다: {w}', '這次沒換:你後來又選了別的版本,照後來那次換': '이번에는 바꾸지 않았습니다. 바로 뒤에 다른 버전을 골라서 그쪽으로 바꿉니다', '沒有通過本人驗證': '본인 확인을 통과하지 못했습니다', '沒有回應': '응답이 없습니다' },
   };
   const lg = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
   const tr = (s, v) => { const T = TR[lg()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
@@ -64,7 +64,9 @@
 
   /** 開著的席選了一個模型:跟現在的不同才要問(同一個 = 照 shell 原本的路，什麼都不送) */
   function differs(u, v) {
-    const o = openOf(u), i = String(v).indexOf(':'); if (!o || !o.c || i < 0) return false;
+    const o = openOf(u), i = String(v).indexOf(':'); if (i < 0) return false;
+    // aeb5c VERIFY-r45-pv7-model L(b)(Andy r44 連選兩次沒反應):找不到這一席 ⇒ 不回 false(回 false = shell 只在頁面上改字、不送 act、也不說),交給 ask 明講沒送出
+    if (!o || !o.c) return true;
     const b = String(v).slice(0, i), m = String(v).slice(i + 1);
     // 同一版的另一個寫法(別名 opus = 說過的 claude-opus-5-5)不算換
     const R = window.r40data, cur = String(o.c.model || ''), mm = m || (R && R.dfltId ? R.dfltId(b) : ''); // 選「預設」= 它實際用的那一版
@@ -89,11 +91,16 @@
     try { const r = await Promise.race([plainAct({ type: 'seat_skills', seat_id: sid }), late]); const L = r && Array.isArray(r.models) ? r.models : []; return L.some((x) => x && (x.value === m || x.resolvedModel === m)); } catch (e) { return false; }
   }
   async function ask(u, v) {
-    const o = openOf(u), box = $o(), i = String(v).indexOf(':'); if (!o || !box || i < 0 || busy) return;
+    const o = openOf(u), box = $o(), i = String(v).indexOf(':'); if (i < 0) return;
+    // L(b):不送的路都寫一句(原本 return 什麼都沒有)
+    const here = () => { try { return S.sp; } catch (e) { return ''; } };
+    if (!o || !o.c) { note = { code: here(), text: tr('這一席的資料還沒讀到,沒有送出;請再選一次'), bad: true, until: Date.now() + 60000 }; return back(); }
+    if (busy) { note = { code: o.code, text: tr('上一次換模型還在送,這次沒有送出;等它寫好再選'), bad: true, until: Date.now() + 60000 }; return back(); }
+    if (!box) return; // 設定窗不在 = 選單也不在(這條路叫不到)
     const b = String(v).slice(0, i), m = String(v).slice(i + 1), was = String(o.c.model || '');
     const R1 = window.r40data, mm = m || (R1 && R1.dfltId ? R1.dfltId(b) : '');
     const a0 = ask0 = { u, b, m, was, code: o.code, n: o.n, live: false };
-    if (live(b)) { const ok = await liveSeat(o.code, mm); if (ask0 !== a0) return; a0.live = ok; } // 等的時候又選了別的:照後來那次
+    if (live(b)) { note = { code: o.code, text: tr('換成 {m}:確認中…', { m: nameOf(b, m) }), bad: false, until: Date.now() + 60000 }; inject(); const ok = await liveSeat(o.code, mm); if (ask0 !== a0) return; a0.live = ok; note = null; inject(); } // 等的時候又選了別的:照後來那次;等的那一下也寫一句
     if (ask0.live) {
       const R0 = window.r40data, p = pricier(b, was, m || (R0 && R0.dfltId ? R0.dfltId(b) : ''));
       if (p === false) return go(); // 當場換、不比較貴:不問
