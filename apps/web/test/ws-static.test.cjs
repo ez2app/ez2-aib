@@ -12242,6 +12242,10 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
       { const ft = /\n\.slpop \.slft\{position:sticky;bottom:0;padding:(\d+)px 10px (\d+)px;margin-top:(\d+)px;border-top:1px[^}]*font-size:(\d+)px\}/.exec(css), pad = /\n\.slpop\{scroll-padding-bottom:calc\((\d+)px \+ (\d+)px\*var\(--fz,1\)\)\}/.exec(css);
         // 固定的那一段 ≥ 內距 + 邊線 + 間距;跟著字放大的那一段 ≥ 一行字(字級 × 1.5);字放大時兩邊同一個倍數,所以不會又被蓋住
         ok(ft && pad && +pad[1] >= +ft[1] + +ft[2] + +ft[3] + 1 && +pad[2] >= Math.ceil(+ft[4] * 1.5), 'reason: slash_lit_row_clear_of_hint ' + JSON.stringify([ft && ft.slice(1), pad && pad.slice(1)])); }
+      { // 外框那層半透明的底(z-index 0、不接滑鼠)不能蓋在清單上:兩張清單要有自己的層
+        const cc = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'chat.css'), 'utf8');
+        const fr = /\n\.fr\{position:absolute;[^}]*background:color-mix\([^}]*pointer-events:none;z-index:(\d+)\}/.exec(cc), up = /\n\.box\.ctr:has\(>\.fr\)>\.slpop,\.box\.ctr:has\(>\.fr\)>\.atpop\{position:relative;z-index:(\d+)\}/.exec(css);
+        ok(fr && up && +up[1] > +fr[1], 'reason: slash_list_above_frame_tint ' + JSON.stringify([fr && fr[1], up && up[1]])); }
       const v2 = /\.slpop\{--sl2:color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\);--sl3:color-mix\(in srgb,var\(--gold\) \d+%,color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\)\)\}/.exec(css);
       ok(v2 && +v2[1] >= 12 && +v2[2] >= +v2[1] + 6 && css.includes('\n.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}') && /\n:root\[data-theme=light\] \.slpop\{--sl3:color-mix\(in srgb,var\(--gold\) (2[4-9]|3\d)%,color-mix\(in srgb,var\(--text\) (2[8-9]|3\d)%,var\(--panel\)\)\)\}/.test(css) && css.includes('\n.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind{color:var(--text)}') && css.includes('\n.slpop .slr.on{background:var(--sl3)}') && !/\.sl(r|grp):hover|has\(\.slr:hover\)/.test(css) && css.includes('\n.slpop .slgrp.cur .slr b{color:'), 'reason: slash_three_tone_css ' + (v2 ? v2[0] : 'no --sl2/--sl3'));
     }
@@ -14091,6 +14095,9 @@ lateChecks.push((async () => {
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
   ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):`<span class=\"lo num\">${p.d}</span>`)") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');
+  { // r46(b58db 12-19 看到):佈景編輯區的三顆鈕在殼頁面要有自己的底與字色,不是瀏覽器預設的白底
+    const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), lk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-look.js'), 'utf8');
+    ok(/class="go sm2" data-r40lksave/.test(lk) && /class="k sm2" data-r40lkcancel/.test(lk) && /\n\.lked \.lkb :is\(\.go,\.k\)\.sm2\{[^}]*background:none;color:var\(--text\)[^}]*\}/.test(ex) && /\n\.lked \.lkb \.go\.sm2\{background:var\(--gold\);[^}]*color:var\(--gold-ink\)[^}]*\}/.test(ex), 'reason: r46_look_edit_buttons_styled'); }
   // 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定時收起左欄面板 / 整頁 / 功能四顆,#lbp 鎖定期間 inert;.lockov 層數比 #lbp / .lbfull / .lbb / 字牌卡都高
   { const sh = r('shell.js'), lk = sh.slice(sh.indexOf('function lock(){'), sh.indexOf('function unlock(){')), ul = sh.slice(sh.indexOf('function unlock(){'), sh.indexOf('function sys(kind)'));
     const cs = (r('shell.css') + r('r40-extra.css')).replace(/\/\*[\s\S]*?\*\//g, ''), zOf = (sel) => { let z = -1; const re = /([^{}]+)\{([^}]*)\}/g; let m; while ((m = re.exec(cs))) if (m[1].trim() === sel) { const q = /z-index:(\d+)/.exec(m[2]); if (q) z = +q[1]; } return z; };

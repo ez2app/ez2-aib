@@ -15,4 +15,6 @@ k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{}
 k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{scroll-padding-bottom:calc(11px + 12px*var(--fz,1))}'
 # SH3 留的高度又寫死、不跟著字的大小(選「大」或自訂 22 時最後一列又被蓋住;slash_lit_row_clear_of_hint)
 k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{scroll-padding-bottom:30px}'
+# SH4 清單沒有自己的層,又被外框那層半透明的底蓋暗(slash_list_above_frame_tint)
+k ws.css '.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:relative;z-index:1}' '.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:static}'
 [ -z "$KNIFE_MISS" ] || exit 1

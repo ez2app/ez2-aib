@@ -429,6 +429,10 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .lked input[type=text]{flex:1;min-width:0;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
 .lked input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
 .lked .lkb{display:flex;gap:8px;flex-wrap:wrap}.lked .dim{margin:4px 0 8px;font-size:12.5px}
+/* 編輯區的「存起來 / 取消 / 刪掉」:這一頁沒有這兩種鈕的樣式,會剩瀏覽器預設的白底(深色上看不到字) */
+.lked .lkb :is(.go,.k).sm2{font:inherit;font-size:13px;line-height:20px;padding:5px 13px;border-radius:30px;border:1px solid var(--line2);background:none;color:var(--text);cursor:pointer}
+.lked .lkb .k.sm2:hover{border-color:var(--gold);color:var(--gold)}
+.lked .lkb .go.sm2{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
 /* r45 F4(9ad07 r44 VERIFY、照 Andy 選的 VIEW-light-accent):淺色裡還留著的深底 / 黑框 ⇒ 淺底、深字、重點色的細框。
    只動 9ad07 點名的四樣:「共同對話」「數據與設定」、「小 中 大」、工具列按鈕外框、上下兩顆拉把;字走 --gold-soft(淺色 × 三種重點色對 --gold-cap 都 ≥ 4.5,r44_light_accent_contrast) */
 :root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);color:var(--gold-soft);box-shadow:none}

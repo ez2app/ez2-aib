@@ -1263,6 +1263,8 @@ k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラ
 k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (true) { body.append(seg('lean',"
 # RS690 沙發時也不畫「往哪邊躺 / 躺多少」(反向;r46_classic_hides_lean_rows)
 k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (false) { body.append(seg('lean',"
+# RS691 佈景編輯區的鈕沒有樣式,剩瀏覽器預設的白底(r46_look_edit_buttons_styled)
+k r40-extra.css '.lked .lkb :is(.go,.k).sm2{font:inherit;' '.lkedx .lkb :is(.go,.k).sm2{font:inherit;'
 # RS672 字的大小不是預設時沒插這一頁的覆寫表(只設了 --fz,寫死 px 的字一個都不會變;r46_fz_apply)
 k r40-look.js "x.href = 'r40-size-' + DOC + '.css'; (document.head || h).append(x); }" "x.href = 'r40-size-' + DOC + '.css'; void x; }"
 # RS673 自訂字的大小沒有上限(打 25 也收,整頁撐破;r46_fz_apply)
