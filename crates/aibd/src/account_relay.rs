@@ -2552,6 +2552,20 @@ pub fn turn_account(seat: &str) -> Option<Value> {
     Some(account_said(&book, &id))
 }
 
+/// The code of the account `seat` runs on now ([`turn_account`]'s `id`; r46 afb95 M1: taken when
+/// the seat's program starts). Never a token, a path or a label.
+pub fn seat_account_id(seat: &str) -> Option<String> {
+    turn_account(seat).and_then(|a| a["id"].as_str().map(str::to_owned))
+}
+
+/// The label the book shows for account `id` (r46 `models_of`: the page gets the label only).
+pub fn label_of(id: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    let book = read_book(&home);
+    book.account(id)?;
+    Some(book.label(id))
+}
+
 /// [`turn_account`]'s words for account `id` of `book`.
 fn account_said(book: &Book, id: &str) -> Value {
     let a = book.account(id);

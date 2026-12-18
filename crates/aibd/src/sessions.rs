@@ -2379,7 +2379,12 @@ impl Sessions {
                 .then(|| {
                     let l = crate::seat_skills::request_line();
                     w.write_all(&l).and_then(|()| w.flush()).ok()?;
-                    Some((crate::seat_skills::begin(&id), Instant::now()))
+                    // r46 afb95 M1: the account the seat is opened on, kept with the ask
+                    let by = rec
+                        .seat_id
+                        .as_deref()
+                        .and_then(crate::account_relay::seat_account_id);
+                    Some((crate::seat_skills::begin(&id, by), Instant::now()))
                 })
                 .flatten();
             Arc::new(InputPipe {

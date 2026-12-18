@@ -62,7 +62,39 @@ pub struct Brand {
     /// version body shows the list only while that is the account a new seat takes (afb95 H2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_list_by: Option<String>,
+    /// r46 (Andy 12-18 「不同帳號，會影嚮那些模型可用、或不可用」; DESIGN-model-rows-per-account
+    /// r2): each account's own list, what its default runs and the models it was refused, keyed
+    /// by aibd's code for the account (never a token or a path), at most [`MAX_ACCOUNTS`], the
+    /// least recently heard left out. A file of before keeps its one list in `cli_list` /
+    /// `cli_list_by`: read into here ([`Seen::checked`]), never written there again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accounts: BTreeMap<String, Acct>,
 }
+
+/// One account's models (r46): what its CLI listed (name → id, the time that id was first listed
+/// so), what its default runs, the models it was refused (id → why and when), and when it was
+/// last heard.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acct {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub list: BTreeMap<String, Said>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Said>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unavailable: BTreeMap<String, Said>,
+    #[serde(default)]
+    pub at: String,
+}
+
+/// Most accounts kept a brand.
+pub const MAX_ACCOUNTS: usize = 8;
+/// Why a model is not usable on an account: what the CLI's error line said, as a fixed word (the
+/// line itself is never kept). Copilot's `Model "…" is not available`.
+pub const GONE_NOT_AVAILABLE: &str = "not_available";
+/// Grok's `Couldn't set model '…': … "unknown model id"`.
+pub const GONE_UNKNOWN_ID: &str = "unknown_model_id";
+/// The only words an account's `unavailable` keeps (in a [`Said`]'s `id` place: the why).
+pub const GONE_WHYS: [&str; 2] = [GONE_NOT_AVAILABLE, GONE_UNKNOWN_ID];
 
 /// The file's content.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,11 +199,14 @@ impl Seen {
         changed
     }
 
-    /// `brand`'s CLI, in a logged-in seat of account `by`, listed `rows` (name → id) at `at`:
-    /// the names it lists now, each with its id; one it no longer lists is dropped (unknown
-    /// again), one whose id is unchanged keeps its time; another account's list starts afresh.
-    /// `default` (that is [`Brand::default_said`]), a row of another shape (afb95 H3: left out,
-    /// never cut) and past [`MAX_OPENED`] are left out. Whether anything changed.
+    /// `brand`'s CLI, in a logged-in seat of account `by` (the account the seat was opened on,
+    /// afb95 M1), listed `rows` (name → id) at `at`: that account's list is the names it lists
+    /// now, each with its id; one it no longer lists is dropped (unknown again), one whose id is
+    /// unchanged keeps its time; the `default` row is what the account's default runs; other
+    /// accounts' lists are not touched (Andy 12-18: accounts differ). A row of another shape
+    /// (afb95 H3: left out, never cut) and past [`MAX_OPENED`] are left out; no account (or one
+    /// not of [`account_shape`]): nothing is written. Whether anything was written (the account's
+    /// time always is).
     pub fn learn_list(
         &mut self,
         brand: &str,
@@ -182,19 +217,21 @@ impl Seen {
         if !aib_seatopen::AIB2_BRANDS.contains(&brand) {
             return false;
         }
-        let by = by.filter(|a| account_shape(a)).map(str::to_owned);
+        let Some(by) = by.filter(|a| account_shape(a)) else {
+            return false;
+        };
         let b = self.brands.entry(brand.to_owned()).or_default();
-        let same_account = b.cli_list_by == by;
+        let a = b.accounts.entry(by.to_owned()).or_default();
         let mut now: BTreeMap<String, Said> = BTreeMap::new();
+        let mut default = None;
         for (name, id) in rows {
+            if name == LIST_DEFAULT && list_row_ok(brand, name, id) {
+                default = Some(id.clone());
+            }
             if name == LIST_DEFAULT || !list_row_ok(brand, name, id) || now.len() >= MAX_OPENED {
                 continue;
             }
-            let kept = b
-                .cli_list
-                .get(name)
-                .filter(|s| same_account && s.id == *id)
-                .cloned();
+            let kept = a.list.get(name).filter(|s| s.id == *id).cloned();
             now.insert(
                 name.clone(),
                 kept.unwrap_or_else(|| Said {
@@ -203,48 +240,151 @@ impl Seen {
                 }),
             );
         }
-        if now == b.cli_list && same_account {
-            return false;
-        }
-        b.cli_list = now;
-        b.cli_list_by = by;
+        let default = default.map(|id| {
+            a.default
+                .clone()
+                .filter(|d| d.id == id)
+                .unwrap_or_else(|| Said {
+                    id,
+                    at: at.to_owned(),
+                })
+        });
+        a.list = now;
+        a.default = default;
+        a.at = at.to_owned();
         true
     }
 
-    /// `brand`'s CLI answered with no login, a failed one, or an error (afb95 H4): its list is
-    /// not believed, and every row it gave is unknown again. Whether anything changed.
-    pub fn forget_list(&mut self, brand: &str) -> bool {
-        let Some(b) = self.brands.get_mut(brand) else {
+    /// `brand`'s CLI answered a seat of account `by` with no login, a failed one, or an error
+    /// (afb95 H4): that account's list is not believed, and every row it gave is unknown again;
+    /// other accounts' lists stay. Whether anything was there.
+    pub fn forget_list(&mut self, brand: &str, by: Option<&str>) -> bool {
+        let Some(by) = by else {
             return false;
         };
-        let had = !b.cli_list.is_empty() || b.cli_list_by.is_some();
-        b.cli_list.clear();
-        b.cli_list_by = None;
+        let Some(a) = self
+            .brands
+            .get_mut(brand)
+            .and_then(|b| b.accounts.get_mut(by))
+        else {
+            return false;
+        };
+        let had = !a.list.is_empty() || a.default.is_some();
+        a.list.clear();
+        a.default = None;
         had
     }
 
-    /// The lists of an account other than the one a new seat of the brand takes now
-    /// (`now_for(brand)`) are not shown (afb95 H2): left out of this copy, the file untouched.
-    /// Each brand whose list is left out, and why ([`WHY_NO_ACCOUNT`] when either side names
-    /// no account, else [`WHY_ACCOUNT_DIFFERS`]; 9ad07 12-18: never silent).
+    /// Past [`MAX_ACCOUNTS`] a brand, the least recently heard account is left out. Whether one
+    /// was.
+    pub fn evict(&mut self, brand: &str) -> bool {
+        let Some(b) = self.brands.get_mut(brand) else {
+            return false;
+        };
+        let mut gone = false;
+        while b.accounts.len() > MAX_ACCOUNTS {
+            let oldest = b
+                .accounts
+                .iter()
+                .min_by(|x, y| x.1.at.cmp(&y.1.at).then(x.0.cmp(y.0)))
+                .map(|(k, _)| k.clone());
+            let Some(k) = oldest else {
+                break;
+            };
+            b.accounts.remove(&k);
+            gone = true;
+        }
+        gone
+    }
+
+    /// What a new seat of each brand would run (`now_for(brand)`: the account it takes now) is
+    /// what this copy shows (afb95 H2, r46: each list answers its own account): that account's
+    /// list as the brand's `cli_list`, its default as `default_said`, its refused models added
+    /// to `unavailable`; the file untouched. Each brand that has lists but none for that
+    /// account, and why ([`WHY_NO_ACCOUNT`]: no account taken now; [`WHY_NOT_LISTED`]: that
+    /// account has no list yet; 9ad07 12-18: never silent).
     pub fn only_account(
         &mut self,
         now_for: impl Fn(&str) -> Option<String>,
     ) -> Vec<(String, &'static str)> {
         let mut hidden = Vec::new();
         for (brand, b) in &mut self.brands {
+            b.cli_list.clear();
+            b.cli_list_by = None;
             let now = now_for(brand.as_str());
-            if !b.cli_list.is_empty() && b.cli_list_by != now {
-                b.cli_list.clear();
-                let why = if now.is_none() || b.cli_list_by.is_none() {
-                    WHY_NO_ACCOUNT
-                } else {
-                    WHY_ACCOUNT_DIFFERS
-                };
-                hidden.push((brand.clone(), why));
+            let Some(a) = now.as_ref().and_then(|k| b.accounts.get(k)) else {
+                if b.accounts.values().any(|a| !a.list.is_empty()) {
+                    let why = if now.is_none() {
+                        WHY_NO_ACCOUNT
+                    } else {
+                        WHY_NOT_LISTED
+                    };
+                    hidden.push((brand.clone(), why));
+                }
+                continue;
+            };
+            b.cli_list = a.list.clone();
+            b.cli_list_by = now.clone();
+            if let Some(d) = &a.default {
+                b.default_said = Some(d.clone());
             }
+            b.unavailable.extend(a.unavailable.keys().cloned());
         }
         hidden
+    }
+
+    /// Account `by`'s CLI refused `model` (`why` one of [`GONE_WHYS`]) at `at` (afb95 M1: the
+    /// account the seat was opened on; none: nothing written). Whether anything changed.
+    pub fn refused(
+        &mut self,
+        brand: &str,
+        by: Option<&str>,
+        model: &str,
+        why: &str,
+        at: &str,
+    ) -> bool {
+        if !aib_seatopen::AIB2_BRANDS.contains(&brand) || !plain(model) || !GONE_WHYS.contains(&why)
+        {
+            return false;
+        }
+        let Some(by) = by.filter(|a| account_shape(a)) else {
+            return false;
+        };
+        let a = self
+            .brands
+            .entry(brand.to_owned())
+            .or_default()
+            .accounts
+            .entry(by.to_owned())
+            .or_default();
+        if a.unavailable.get(model).is_some_and(|g| g.id == why) {
+            return false;
+        }
+        if !a.unavailable.contains_key(model) && a.unavailable.len() >= MAX_IDS {
+            return false;
+        }
+        a.unavailable.insert(
+            model.to_owned(),
+            Said {
+                id: why.to_owned(),
+                at: at.to_owned(),
+            },
+        );
+        if a.at.is_empty() {
+            a.at = at.to_owned();
+        }
+        true
+    }
+
+    /// Account `by` ran `model` after all: not refused any more. Whether it was.
+    pub fn ran(&mut self, brand: &str, by: Option<&str>, model: &str) -> bool {
+        let Some(by) = by else {
+            return false;
+        };
+        self.brands
+            .get_mut(brand)
+            .and_then(|b| b.accounts.get_mut(by))
+            .is_some_and(|a| a.unavailable.remove(model).is_some())
     }
 
     /// What was read from a file, with everything that may not be kept left out (a file
@@ -276,18 +416,75 @@ impl Seen {
                     .take(MAX_IDS)
                     .collect(),
                 default_said: b.default_said.filter(|s| plain(&s.id) && time_shape(&s.at)),
-                cli_list: b
-                    .cli_list
-                    .into_iter()
-                    .filter(|(n, s)| list_row_ok(&brand, n, &s.id) && time_shape(&s.at))
-                    .take(MAX_OPENED)
-                    .collect(),
-                cli_list_by: b.cli_list_by.filter(|a| account_shape(a)),
+                cli_list: BTreeMap::new(),
+                cli_list_by: None,
+                accounts: accounts_checked(&brand, b.accounts, b.cli_list, b.cli_list_by),
             };
             out.brands.insert(brand, kept);
         }
         out
     }
+}
+
+/// A brand's accounts as read (afb95 M2): each key of [`account_shape`], its rows of their
+/// shape, its refused models plain with a known why, times of their shape; the [`MAX_ACCOUNTS`]
+/// most recently heard. A file of before (one list, `cli_list` of account `cli_list_by`) is read
+/// into its account unless that account has a list heard later (afb95 N1); with no account it
+/// is left out.
+fn accounts_checked(
+    brand: &str,
+    accounts: BTreeMap<String, Acct>,
+    old: BTreeMap<String, Said>,
+    old_by: Option<String>,
+) -> BTreeMap<String, Acct> {
+    let rows = |l: BTreeMap<String, Said>| -> BTreeMap<String, Said> {
+        l.into_iter()
+            .filter(|(n, s)| list_row_ok(brand, n, &s.id) && time_shape(&s.at))
+            .take(MAX_OPENED)
+            .collect()
+    };
+    let mut out: BTreeMap<String, Acct> = accounts
+        .into_iter()
+        .filter(|(k, a)| account_shape(k) && time_shape(&a.at))
+        .map(|(k, a)| {
+            let kept = Acct {
+                list: rows(a.list),
+                default: a
+                    .default
+                    .filter(|d| list_row_ok(brand, LIST_DEFAULT, &d.id) && time_shape(&d.at)),
+                unavailable: a
+                    .unavailable
+                    .into_iter()
+                    .filter(|(m, g)| {
+                        plain(m) && GONE_WHYS.contains(&g.id.as_str()) && time_shape(&g.at)
+                    })
+                    .take(MAX_IDS)
+                    .collect(),
+                at: a.at,
+            };
+            (k, kept)
+        })
+        .collect();
+    let old = rows(old);
+    if let (Some(by), false) = (old_by.filter(|a| account_shape(a)), old.is_empty()) {
+        let heard = old.values().map(|s| s.at.clone()).max().unwrap_or_default();
+        let a = out.entry(by).or_default();
+        if a.list.is_empty() || heard > a.at {
+            a.list = old;
+            a.at = a.at.clone().max(heard);
+        }
+    }
+    while out.len() > MAX_ACCOUNTS {
+        let oldest = out
+            .iter()
+            .min_by(|x, y| x.1.at.cmp(&y.1.at).then(x.0.cmp(y.0)))
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => out.remove(&k),
+            None => break,
+        };
+    }
+    out
 }
 
 /// The file at `path`, checked; nothing when it is not there, too large, a link, or not read.
@@ -420,12 +617,13 @@ pub fn list_from(
     let mut seen = load(path);
     let changed = match login {
         Ok(()) => seen.learn_list(brand, by, rows, &crate::sessions::now_rfc3339()),
-        Err(_) => seen.forget_list(brand),
+        Err(_) => seen.forget_list(brand, by),
     };
-    for line in list_lines(brand, login, rows, changed, keys) {
+    let evicted = seen.evict(brand);
+    for line in list_lines(brand, login, rows, changed, by.is_some(), evicted, keys) {
         journal_unknown(store, line);
     }
-    if changed && save(path, &seen).is_err() {
+    if (changed || evicted) && save(path, &seen).is_err() {
         tracing::warn!("model_seen: the models the CLI listed are not written");
     }
 }
@@ -482,11 +680,17 @@ pub fn add_set_rows(v: &mut Value, seen: &Seen, set_to: &BTreeMap<String, Vec<St
 
 /// Extract a model id from a CLI/server "model not available / unknown model id" error line.
 pub fn parse_unavailable_model(line: &str) -> Option<String> {
+    parse_unavailable(line).map(|(id, _)| id)
+}
+
+/// The model a CLI's error line refused, and why as a fixed word ([`GONE_WHYS`]; the line itself
+/// is never kept). claude's own refusal line has not been seen (r46 DESIGN §8): none here.
+pub fn parse_unavailable(line: &str) -> Option<(String, &'static str)> {
     // Copilot: `Execution failed: Model "claude-opus-5.5" is not available.`
     if let Some(rest) = line.split("Model \"").nth(1) {
         if let Some(id) = rest.split('"').next() {
             if rest.contains("is not available") && plain(id) {
-                return Some(id.to_owned());
+                return Some((id.to_owned(), GONE_NOT_AVAILABLE));
             }
         }
     }
@@ -494,48 +698,60 @@ pub fn parse_unavailable_model(line: &str) -> Option<String> {
     if let Some(rest) = line.split("Couldn't set model '").nth(1) {
         if let Some(id) = rest.split('\'').next() {
             if plain(id) {
-                return Some(id.to_owned());
+                return Some((id.to_owned(), GONE_UNKNOWN_ID));
             }
         }
     }
     None
 }
 
-/// Record that `model` was rejected as unavailable for `provider` on this account.
-pub fn mark_unavailable(provider: &str, model: &str) {
-    if !plain(model) || provider.is_empty() {
-        return;
-    }
-    let Some((_, path)) = HOME.get() else {
-        return;
-    };
-    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let mut seen = load(path);
-    let b = seen.brands.entry(provider.to_owned()).or_default();
-    if b.unavailable.insert(model.to_owned()) && save(path, &seen).is_err() {
-        tracing::warn!("model_seen: unavailable model not written");
-    }
-}
-
-/// Clear `model` from `provider`'s unavailable set once a seat succeeds on it.
-pub fn clear_unavailable(provider: &str, model: &str) {
-    if !plain(model) || provider.is_empty() {
-        return;
-    }
-    let Some((_, path)) = HOME.get() else {
+/// Record that `model` was refused (`why`) for `provider` on account `by`: the account the
+/// seat was opened on (afb95 M1). No account: nothing is written (never the brand as a whole),
+/// the journal says so.
+pub fn mark_unavailable(provider: &str, by: Option<&str>, model: &str, why: &str) {
+    let Some((store, path)) = HOME.get() else {
         return;
     };
+    if by.is_none() {
+        journal_unknown(store, json!({"provider": provider, "why": WHY_NO_ACCOUNT}));
+        return;
+    }
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut seen = load(path);
-    if let Some(b) = seen.brands.get_mut(provider) {
-        if b.unavailable.remove(model) && save(path, &seen).is_err() {
-            tracing::warn!("model_seen: unavailable model clear not written");
+    let at = crate::sessions::now_rfc3339();
+    if seen.refused(provider, by, model, why, &at) {
+        seen.evict(provider);
+        if save(path, &seen).is_err() {
+            tracing::warn!("model_seen: unavailable model not written");
         }
     }
 }
 
-/// A list's account is not the one a new seat takes now (the why of a [`LIST_UNKNOWN`] line).
-pub const WHY_ACCOUNT_DIFFERS: &str = "account_differs";
+/// Clear `model` from `provider`'s refused models once a seat of account `by` succeeds on it
+/// (and from the brand's set of before, which named no account).
+pub fn clear_unavailable(provider: &str, by: Option<&str>, model: &str) {
+    if !plain(model) || provider.is_empty() {
+        return;
+    }
+    let Some((_, path)) = HOME.get() else {
+        return;
+    };
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    let ran = seen.ran(provider, by, model);
+    let old = seen
+        .brands
+        .get_mut(provider)
+        .is_some_and(|b| b.unavailable.remove(model));
+    if (ran || old) && save(path, &seen).is_err() {
+        tracing::warn!("model_seen: unavailable model clear not written");
+    }
+}
+
+/// The account a new seat takes now has no list yet (the why of a [`LIST_UNKNOWN`] line).
+pub const WHY_NOT_LISTED: &str = "account_not_listed";
+/// An account's list was left out past [`MAX_ACCOUNTS`].
+pub const WHY_EVICTED: &str = "account_evicted";
 /// A list's seat, or a new seat now, names no account.
 pub const WHY_NO_ACCOUNT: &str = "no_account_recorded";
 /// A row's id is not of its brand's shape ([`list_row_ok`]); only its alias is said.
@@ -543,13 +759,20 @@ pub const WHY_ID_SHAPE: &str = "id_shape";
 /// Most rows left out for their shape journalled from one list.
 pub const MAX_DROPPED_JOURNAL: usize = 4;
 
+/// A name of the brand's own alias table ([`crate::model_list::CLAUDE_ALIASES`], or one with
+/// `[1m]`): the only names a journal line says (afb95 C2 N1: another name could look like a key).
+fn known_alias(n: &str) -> bool {
+    let base = n.strip_suffix("[1m]").unwrap_or(n);
+    crate::model_list::CLAUDE_ALIASES.contains(&base)
+}
+
 /// The names of `rows` left out for their shape (afb95 H3), at most [`MAX_DROPPED_JOURNAL`]: a
 /// name that is not an alias is said as "" (an id, or anything odd, is never journalled).
 fn shape_dropped(brand: &str, rows: &[(String, String)]) -> Vec<String> {
     rows.iter()
         .filter(|(n, id)| n != LIST_DEFAULT && !list_row_ok(brand, n, id))
         .map(|(n, _)| {
-            if alias_shape(n) {
+            if known_alias(n) {
                 n.clone()
             } else {
                 String::new()
@@ -587,18 +810,22 @@ pub fn rows_left_out(brand: &str, names: &[String]) {
 }
 
 /// What one start's answer journals (9ad07 12-18: never silent): a list not believed (`why`,
-/// and whether one was there), or each row left out for its shape. A list refused for
-/// `no_token_source` also says which account fields were there (`keys`: names of a fixed list
-/// only, never a value; afb95 REVIEW-H4-login-shape-pv8 C3, 9ad07 12-18: one preview try
-/// tells the real shape).
+/// and whether one was there), or each row left out for its shape; a logged-in list with no
+/// account to keep it under ([`WHY_NO_ACCOUNT`], r46 afb95 M1); an account left out past
+/// [`MAX_ACCOUNTS`] ([`WHY_EVICTED`], no account named). A list refused for `no_token_source`
+/// also says which account fields were there (`keys`: names of a fixed list only, never a
+/// value; afb95 REVIEW-H4-login-shape-pv8 C3, 9ad07 12-18: one preview try tells the real
+/// shape).
 fn list_lines(
     brand: &str,
     login: Result<(), &'static str>,
     rows: &[(String, String)],
     had: bool,
+    with_account: bool,
+    evicted: bool,
     keys: &[&'static str],
 ) -> Vec<Value> {
-    match login {
+    let mut lines: Vec<Value> = match login {
         Err(why) => {
             let mut line = json!({"provider": brand, "why": why, "had_list": had});
             if why == "no_token_source" {
@@ -606,11 +833,16 @@ fn list_lines(
             }
             vec![line]
         }
+        Ok(()) if !with_account => vec![json!({"provider": brand, "why": WHY_NO_ACCOUNT})],
         Ok(()) => shape_dropped(brand, rows)
             .into_iter()
             .map(|alias| json!({"provider": brand, "why": WHY_ID_SHAPE, "alias": alias}))
             .collect(),
+    };
+    if evicted {
+        lines.push(json!({"provider": brand, "why": WHY_EVICTED}));
     }
+    lines
 }
 
 /// The lists the version body hid, and why, as last journalled.
@@ -642,6 +874,113 @@ pub fn journal_hidden(hidden: &[(String, &'static str)]) {
     for (brand, why) in fresh {
         journal_unknown(store, json!({"provider": brand, "why": why}));
     }
+}
+
+/// The page act that reads one seat's account's models, or a new seat's: `models_of {seat_id}`
+/// or `models_of {brand}` (r46 DESIGN-model-rows-per-account r2 §4; built-in page only).
+pub const MODELS_OF: &str = "models_of";
+
+/// What a `models_of` asks: exactly one of a seat or a brand (afb95 M3).
+#[derive(Debug, PartialEq, Eq)]
+pub enum ModelsOf {
+    Seat(String),
+    Brand(String),
+}
+
+/// The ask of a `models_of` body; `models_of_fields` unless exactly one of `seat_id` / `brand` is
+/// a string.
+pub fn models_of_ask(body: &Value) -> Result<ModelsOf, &'static str> {
+    let field = |k: &str| match body.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => Ok(Some(s.clone())),
+        Some(_) => Err("models_of_fields"),
+    };
+    match (field("seat_id")?, field("brand")?) {
+        (Some(seat), None) => Ok(ModelsOf::Seat(seat)),
+        (None, Some(brand)) => Ok(ModelsOf::Brand(brand)),
+        _ => Err("models_of_fields"),
+    }
+}
+
+/// What the page is told of `brand`'s models on account `acct` (its code and the label the book
+/// shows; `None`: no account recorded, said so, never another account's list, afb95 M3): the
+/// account's label only (never its code), each name its CLI listed with the id it runs and the
+/// customer's words for it, whether the account was refused it and why; the models it was
+/// refused that its list does not name; what its default runs.
+pub fn models_answer(seen: &Seen, brand: &str, acct: Option<(&str, Option<String>)>) -> Value {
+    let Some((by, label)) = acct else {
+        return json!({"brand": brand, "account": null, "why": WHY_NO_ACCOUNT, "models": []});
+    };
+    let mut out = json!({"brand": brand, "account": {"label": label}, "models": []});
+    let Some(a) = seen.brands.get(brand).and_then(|b| b.accounts.get(by)) else {
+        out["why"] = json!(WHY_NOT_LISTED);
+        return out;
+    };
+    let words = |id: &str| crate::model_catalog::claude_label(id);
+    let mut rows = Vec::new();
+    for (name, s) in &a.list {
+        let gone = a.unavailable.get(&s.id).or_else(|| a.unavailable.get(name));
+        let mut r = json!({"name": name, "id": s.id, "model_id": s.id,
+            "version_label": words(&s.id), "at": s.at, "unavailable": gone.is_some()});
+        if let Some(g) = gone {
+            r["why"] = json!(g.id);
+        }
+        rows.push(r);
+    }
+    for (id, g) in &a.unavailable {
+        let named = a.list.iter().any(|(n, s)| s.id == *id || n == id);
+        if !named {
+            rows.push(
+                json!({"name": "", "id": id, "model_id": id, "version_label": words(id),
+                "at": g.at, "unavailable": true, "why": g.id}),
+            );
+        }
+    }
+    if rows.is_empty() {
+        out["why"] = json!(WHY_NOT_LISTED);
+    }
+    out["models"] = Value::Array(rows);
+    if let Some(d) = &a.default {
+        out["default_resolves"] =
+            json!({"model": null, "model_id": d.id, "version_label": words(&d.id)});
+    }
+    out
+}
+
+/// A `models_of` body answered (blocking: the store and the book are read): the answer, or the
+/// status and code it is refused with (400 `models_of_fields` / `unknown_brand`, 404
+/// `no_such_seat`, 503 `models_unavailable` before aibd's store is there).
+pub fn models_of_body(body: &Value) -> Result<Value, (u16, &'static str)> {
+    let ask = models_of_ask(body).map_err(|c| (400, c))?;
+    let Some((store, path)) = HOME.get() else {
+        return Err((503, "models_unavailable"));
+    };
+    let (brand, by, seat) = match ask {
+        ModelsOf::Seat(seat) => {
+            let meta = store
+                .seat_meta(&seat)
+                .map_err(|_| (503, "models_unavailable"))?
+                .ok_or((404, "no_such_seat"))?;
+            let by = crate::account_relay::seat_account_id(&seat);
+            (meta.provider, by, Some(seat))
+        }
+        ModelsOf::Brand(brand) => {
+            if !aib_seatopen::AIB2_BRANDS.contains(&brand.as_str()) {
+                return Err((400, "unknown_brand"));
+            }
+            let by = crate::account_relay::new_seat_account(&brand);
+            (brand, by, None)
+        }
+    };
+    let seen = load(path);
+    let acct = by
+        .as_deref()
+        .map(|id| (id, crate::account_relay::label_of(id)));
+    let mut out = models_answer(&seen, &brand, acct);
+    if let Some(seat) = seat {
+        out["seat_id"] = json!(seat);
+    }
+    Ok(out)
 }
 
 /// What is kept in `data`'s [`FILE`].
@@ -973,9 +1312,9 @@ mod tests {
     }
 
     /// r46 (9ad07 12-18, Andy 「沒有帶出數字版號，這非常重要」): the CLI's own list fills every
-    /// name it lists, from the latest seat start; a name it does not list stays unknown; a list
-    /// that changes moves the row; the newer of a seat's own line and the list wins (a tie: the
-    /// seat's line); nothing is read from a table.
+    /// name it lists for the account a new seat takes, from that account's latest start; a name
+    /// it does not list stays unknown; a list that changes moves the row; the newer of a seat's
+    /// own line and the list wins (a tie: the seat's line); nothing is read from a table.
     #[test]
     fn the_clis_own_list_fills_each_row_and_follows_the_latest_list() {
         let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
@@ -1001,27 +1340,27 @@ mod tests {
         // a seat opened as opus said an older id before the list was ever given
         assert!(s.learn("claude", Some("opus"), "claude-opus-5", &t(0)));
         assert!(s.learn_list("claude", me, &first, &t(1)));
-        let names: Vec<&str> = s.brands["claude"]
-            .cli_list
-            .keys()
-            .map(String::as_str)
-            .collect();
+        let mine = |s: &Seen| s.brands["claude"].accounts["claude:first"].clone();
+        let names: Vec<String> = mine(&s).list.keys().cloned().collect();
         assert_eq!(
             names,
             ["fable", "haiku", "opus", "sonnet"],
             "reason: listed_names"
         );
-        assert!(
-            !s.learn_list("claude", me, &first, &t(2)),
-            "reason: same_list_written_again"
+        assert_eq!(
+            mine(&s).default.map(|d| d.id).as_deref(),
+            Some("claude-opus-5-5"),
+            "reason: default_row_not_kept"
         );
         let body = |s: &Seen| {
+            let mut view = s.clone();
+            view.only_account(|_| Some("claude:first".to_owned()));
             let mut v = json!({"capabilities": {"providers": [
                 {"id": "claude", "models_source": "alias", "models": [
                     {"id": "opus", "source": "alias"}, {"id": "fable", "source": "alias"},
                     {"id": "sonnet", "source": "alias"}, {"id": "haiku", "source": "alias"},
                     {"id": "best", "source": "alias"}]}]}});
-            add_to(&mut v, s);
+            add_to(&mut v, &view);
             v["capabilities"]["providers"][0]["models"].clone()
         };
         let m = body(&s);
@@ -1053,6 +1392,7 @@ mod tests {
         assert_eq!(m[1]["seen_at"], t(3));
         assert_eq!(m[2]["seen_at"], t(1), "reason: unchanged_row_time_moved");
         assert!(m[3].get("seen_id").is_none(), "reason: dropped_row_kept");
+        assert_eq!(mine(&s).at, t(3), "reason: account_time_not_moved");
 
         // a seat opened as sonnet says a newer id: it wins; a tie (fable, 03:00) is the seat's
         assert!(s.learn("claude", Some("sonnet"), "claude-sonnet-5-6", &t(4)));
@@ -1069,128 +1409,23 @@ mod tests {
         );
         assert_eq!(m[1]["seen_source"], SEEN_SAID);
 
-        // kept across starts: the file is read back with the list
-        let back = serde_json::from_slice::<Seen>(&serde_json::to_vec(&s).unwrap())
-            .unwrap()
-            .checked();
+        // kept across starts: the file is read back with the accounts, never as the old fields
+        let text = serde_json::to_vec(&s).unwrap();
+        let back = serde_json::from_slice::<Seen>(&text).unwrap().checked();
         assert_eq!(
-            back.brands["claude"].cli_list, s.brands["claude"].cli_list,
+            back.brands["claude"].accounts, s.brands["claude"].accounts,
             "reason: listed_not_read_back"
         );
-        assert_eq!(back.brands["claude"].cli_list_by.as_deref(), me);
+        assert!(back.brands["claude"].cli_list.is_empty());
+        assert!(!String::from_utf8_lossy(&text).contains("cli_list_by"));
     }
 
-    /// afb95 H2–H4: a list is its account's (another account's starts afresh, and is shown only
-    /// while it is the account a new seat takes); a row of another shape is left out, never
-    /// cut; an answer with no login makes every row unknown again.
-    #[test]
-    fn every_list_left_unshown_says_why() {
-        let rows = |r: &[(&str, &str)]| -> Vec<(String, String)> {
-            r.iter()
-                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
-                .collect()
-        };
-        let mut s = Seen::default();
-        assert!(s.learn_list(
-            "claude",
-            Some("claude:first"),
-            &rows(&[("fable", "claude-fable-5-2")]),
-            "2026-12-18T01:00:00Z"
-        ));
-        // hidden: why it is, per side
-        let hid = |s: &Seen, now: Option<&str>| {
-            let now = now.map(str::to_owned);
-            s.clone().only_account(move |_| now.clone())
-        };
-        assert_eq!(
-            hid(&s, Some("claude:ab12")),
-            [("claude".to_owned(), WHY_ACCOUNT_DIFFERS)],
-            "reason: differs_not_said"
-        );
-        assert_eq!(
-            hid(&s, None),
-            [("claude".to_owned(), WHY_NO_ACCOUNT)],
-            "reason: none_now_not_said"
-        );
-        assert!(
-            hid(&s, Some("claude:first")).is_empty(),
-            "reason: shown_said_hidden"
-        );
-        let mut none_then = Seen::default();
-        none_then.learn_list(
-            "claude",
-            None,
-            &rows(&[("fable", "claude-fable-5-2")]),
-            "2026-12-18T01:00:00Z",
-        );
-        assert_eq!(
-            hid(&none_then, Some("claude:first")),
-            [("claude".to_owned(), WHY_NO_ACCOUNT)],
-            "reason: none_then_not_said"
-        );
-        // journalled once a reason; again when the reason changes or after it showed
-        let mut said = BTreeMap::new();
-        let differs = [("claude".to_owned(), WHY_ACCOUNT_DIFFERS)];
-        let no_acct = [("claude".to_owned(), WHY_NO_ACCOUNT)];
-        assert_eq!(
-            hidden_fresh(&mut said, &differs),
-            differs,
-            "reason: first_not_said"
-        );
-        assert!(
-            hidden_fresh(&mut said, &differs).is_empty(),
-            "reason: said_each_read"
-        );
-        assert_eq!(
-            hidden_fresh(&mut said, &no_acct),
-            no_acct,
-            "reason: new_why_not_said"
-        );
-        assert!(hidden_fresh(&mut said, &[]).is_empty());
-        assert_eq!(
-            hidden_fresh(&mut said, &no_acct),
-            no_acct,
-            "reason: hidden_again_not_said"
-        );
-        // a list not believed: always a line, with whether one was there
-        let lines = list_lines("claude", Err("not_logged_in"), &[], false, &[]);
-        assert_eq!(
-            lines,
-            [json!({"provider": "claude", "why": "not_logged_in", "had_list": false})],
-            "reason: not_believed_silent"
-        );
-        // rows left out for their shape: the alias only, never the id; `default` and good rows not
-        let odd = rows(&[
-            ("fable", "claude-fable-5-2"),
-            ("opus[1m]", "claude-opus-5-5[1m]"),
-            ("o p", "claude-x y"),
-            ("default", "Default (recommended)"),
-        ]);
-        let lines = list_lines("claude", Ok(()), &odd, true, &[]);
-        assert_eq!(
-            lines,
-            [
-                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": "opus[1m]"}),
-                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": ""}),
-            ],
-            "reason: dropped_row_not_said"
-        );
-        assert!(
-            !serde_json::to_string(&lines)
-                .unwrap()
-                .contains("claude-opus-5-5[1m]"),
-            "reason: id_journalled"
-        );
-        let many: Vec<(String, String)> = (0..10)
-            .map(|i| (format!("a{i}"), format!("gpt-{i}")))
-            .collect();
-        assert_eq!(
-            list_lines("claude", Ok(()), &many, true, &[]).len(),
-            MAX_DROPPED_JOURNAL,
-            "reason: dropped_not_capped"
-        );
-    }
-
+    /// r46 (Andy 12-18: accounts differ; afb95 H2–H4, M1, M2, N1): each account keeps its own
+    /// list (another account's start does not touch it) and is shown for that account only, both
+    /// ways; a row of another shape is left out, never cut; no login forgets that account's list
+    /// only; no account writes nothing; past eight the least recently heard account goes; a file
+    /// of before is read into its account unless that one was heard later; a refusal is its
+    /// account's, with a fixed why.
     #[test]
     fn a_list_is_its_accounts_of_its_shape_and_only_from_a_login() {
         let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
@@ -1214,49 +1449,218 @@ mod tests {
             ]),
             &t(1)
         ));
-        let names: Vec<&str> = s.brands["claude"]
-            .cli_list
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, ["fable", "opus[1m]"], "reason: odd_row_kept");
-        // another account's list, the same rows: starts afresh (its own time)
-        assert!(
-            s.learn_list(
-                "claude",
-                Some("claude:ab12"),
-                &rows(&[("fable", "claude-fable-5-2")]),
-                &t(2)
-            ),
-            "reason: other_account_list_not_taken"
-        );
+        let names = |s: &Seen, k: &str| -> Vec<String> {
+            s.brands["claude"]
+                .accounts
+                .get(k)
+                .map(|a| a.list.keys().cloned().collect())
+                .unwrap_or_default()
+        };
         assert_eq!(
-            s.brands["claude"].cli_list["fable"].at,
-            t(2),
-            "reason: other_accounts_time_kept"
+            names(&s, "claude:first"),
+            ["fable", "opus[1m]"],
+            "reason: odd_row_kept"
         );
+        // another account: its own list, the first one's untouched
+        assert!(s.learn_list(
+            "claude",
+            Some("claude:ab12"),
+            &rows(&[("haiku", "claude-haiku-5-5")]),
+            &t(2)
+        ));
         assert_eq!(
-            s.brands["claude"].cli_list_by.as_deref(),
-            Some("claude:ab12")
+            names(&s, "claude:first"),
+            ["fable", "opus[1m]"],
+            "reason: other_account_overwrote"
         );
-        // shown only while that is the account a new seat takes
-        let mut shown = s.clone();
-        shown.only_account(|_| Some("claude:first".to_owned()));
-        assert!(
-            shown.brands["claude"].cli_list.is_empty(),
-            "reason: other_accounts_list_shown"
-        );
-        let mut shown = s.clone();
-        shown.only_account(|_| Some("claude:ab12".to_owned()));
+        assert_eq!(names(&s, "claude:ab12"), ["haiku"]);
+        // shown for its own account only, both ways
+        let shown = |s: &Seen, k: &str| -> Vec<String> {
+            let mut v = s.clone();
+            v.only_account(|_| Some(k.to_owned()));
+            v.brands["claude"].cli_list.keys().cloned().collect()
+        };
         assert_eq!(
-            shown.brands["claude"].cli_list.len(),
-            1,
+            shown(&s, "claude:first"),
+            ["fable", "opus[1m]"],
             "reason: own_accounts_list_hidden"
         );
-        // an answer with no login: every row unknown again
-        assert!(s.forget_list("claude"), "reason: logged_out_list_kept");
-        assert!(s.brands["claude"].cli_list.is_empty());
-        assert!(!s.forget_list("claude"));
+        assert_eq!(
+            shown(&s, "claude:ab12"),
+            ["haiku"],
+            "reason: other_accounts_list_shown"
+        );
+        // no account: nothing written
+        assert!(
+            !s.learn_list(
+                "claude",
+                None,
+                &rows(&[("fable", "claude-fable-5-2")]),
+                &t(3)
+            ),
+            "reason: no_account_written"
+        );
+        assert!(!s.learn_list(
+            "claude",
+            Some("not an account!"),
+            &rows(&[("fable", "claude-fable-5-2")]),
+            &t(3)
+        ));
+        assert_eq!(s.brands["claude"].accounts.len(), 2);
+        // no login: that account's list only
+        assert!(
+            s.forget_list("claude", Some("claude:ab12")),
+            "reason: logged_out_list_kept"
+        );
+        assert!(
+            names(&s, "claude:ab12").is_empty(),
+            "reason: forget_kept_rows"
+        );
+        assert_eq!(
+            names(&s, "claude:first"),
+            ["fable", "opus[1m]"],
+            "reason: forget_cleared_other"
+        );
+        assert!(!s.forget_list("claude", Some("claude:ab12")));
+        assert!(!s.forget_list("claude", None));
+        // past eight accounts the least recently heard goes
+        let mut many = Seen::default();
+        for h in 1..=9u8 {
+            many.learn_list(
+                "claude",
+                Some(format!("claude:k{h}").as_str()),
+                &rows(&[("fable", "claude-fable-5-2")]),
+                &t(h),
+            );
+        }
+        assert!(many.evict("claude"), "reason: ninth_kept");
+        let left: Vec<String> = many.brands["claude"].accounts.keys().cloned().collect();
+        assert_eq!(left.len(), MAX_ACCOUNTS);
+        assert!(
+            !left.contains(&"claude:k1".to_owned()),
+            "reason: oldest_not_evicted"
+        );
+        assert!(!many.evict("claude"));
+        // refusals: the account's, a fixed why, none without an account
+        assert!(
+            s.refused(
+                "claude",
+                Some("claude:first"),
+                "claude-opus-5-5",
+                GONE_NOT_AVAILABLE,
+                &t(4)
+            ),
+            "reason: refusal_not_kept"
+        );
+        assert!(
+            !s.refused("claude", None, "claude-opus-5-5", GONE_NOT_AVAILABLE, &t(4)),
+            "reason: refused_without_account"
+        );
+        assert!(
+            !s.refused(
+                "claude",
+                Some("claude:first"),
+                "claude-x-1",
+                "it said so",
+                &t(4)
+            ),
+            "reason: odd_why_kept"
+        );
+        assert!(!s.brands["claude"].unavailable.contains("claude-opus-5-5"));
+        let mut view = s.clone();
+        view.only_account(|_| Some("claude:ab12".to_owned()));
+        assert!(
+            !view.brands["claude"]
+                .unavailable
+                .contains("claude-opus-5-5"),
+            "reason: refusal_shown_for_other_account"
+        );
+        assert!(s.ran("claude", Some("claude:first"), "claude-opus-5-5"));
+        assert!(!s.ran("claude", Some("claude:first"), "claude-opus-5-5"));
+        // a file of before: read into its account unless that account was heard later
+        let old = |by: Option<&str>, acct_at: Option<u8>| {
+            let mut b = Brand::default();
+            b.cli_list.insert(
+                "fable".into(),
+                Said {
+                    id: "claude-fable-5-1".into(),
+                    at: t(5),
+                },
+            );
+            b.cli_list_by = by.map(str::to_owned);
+            if let (Some(by), Some(h)) = (by, acct_at) {
+                let mut a = Acct {
+                    at: t(h),
+                    ..Acct::default()
+                };
+                a.list.insert(
+                    "fable".into(),
+                    Said {
+                        id: "claude-fable-5-3".into(),
+                        at: t(h),
+                    },
+                );
+                b.accounts.insert(by.to_owned(), a);
+            }
+            let mut v = Seen::default();
+            v.brands.insert("claude".into(), b);
+            v.checked().brands["claude"].clone()
+        };
+        let fable = |b: &Brand, k: &str| b.accounts.get(k).map(|a| a.list["fable"].id.clone());
+        assert_eq!(
+            fable(&old(Some("claude:old"), None), "claude:old").as_deref(),
+            Some("claude-fable-5-1"),
+            "reason: old_list_lost"
+        );
+        assert_eq!(
+            fable(&old(Some("claude:old"), Some(6)), "claude:old").as_deref(),
+            Some("claude-fable-5-3"),
+            "reason: old_over_newer"
+        );
+        assert_eq!(
+            fable(&old(Some("claude:old"), Some(4)), "claude:old").as_deref(),
+            Some("claude-fable-5-1"),
+            "reason: newer_old_list_lost"
+        );
+        assert!(
+            old(None, None).accounts.is_empty(),
+            "reason: old_list_no_account_kept"
+        );
+        // read checked: an odd account key, an odd why
+        let mut odd = Seen::default();
+        let b = odd.brands.entry("claude".into()).or_default();
+        b.accounts.insert(
+            "not an account!".into(),
+            Acct {
+                at: t(1),
+                ..Acct::default()
+            },
+        );
+        let mut a = Acct {
+            at: t(1),
+            ..Acct::default()
+        };
+        a.unavailable.insert(
+            "claude-x-1".into(),
+            Said {
+                id: "it said so".into(),
+                at: t(1),
+            },
+        );
+        b.accounts.insert("claude:first".into(), a);
+        let back = odd.checked();
+        assert_eq!(
+            back.brands["claude"].accounts.len(),
+            1,
+            "reason: odd_account_kept"
+        );
+        assert!(
+            back.brands["claude"].accounts["claude:first"]
+                .unavailable
+                .is_empty(),
+            "reason: odd_why_read"
+        );
+        // only a logged-in answer counts
         let answer = |token: Option<&str>, sub: &str| {
             json!({"type": "control_response", "response": {"subtype": sub, "request_id": "x",
                 "response": {"account": {"tokenSource": token}}}})
@@ -1351,7 +1755,7 @@ mod tests {
         let login = crate::seat_skills::login_of(&v);
         assert_eq!(login, Err("no_token_source"));
         let keys = crate::seat_skills::account_keys(&v);
-        let lines = list_lines("claude", login, &[], false, &keys);
+        let lines = list_lines("claude", login, &[], false, true, false, &keys);
         assert_eq!(
             lines[0]["account_keys"],
             json!(["tokenSource", "subscriptionType", "email"]),
@@ -1370,6 +1774,8 @@ mod tests {
             "claude",
             crate::seat_skills::login_of(&out),
             &[],
+            false,
+            true,
             false,
             &keys,
         );
@@ -1394,7 +1800,7 @@ mod tests {
             let keys = crate::seat_skills::account_keys(&v);
             let said = format!(
                 "{login:?} {}",
-                json!(list_lines("claude", login, &[], true, &keys))
+                json!(list_lines("claude", login, &[], true, true, false, &keys))
             );
             assert!(
                 !said.contains("zz"),
@@ -1495,8 +1901,229 @@ mod tests {
         );
     }
 
-    /// afb95 H1: the CLI's list is shown only: no source file but this one names it (the version
-    /// body is filled here), so no gate, bill or model choice reads it.
+    /// r46 DESIGN-model-rows-per-account r2 §4 (afb95 M3): `models_of` asks exactly one of a seat
+    /// or a brand; it answers one account's models with the account's label, never its code, and
+    /// says when there is no account (never another account's list instead).
+    #[test]
+    fn models_of_answers_one_account_and_never_its_code() {
+        let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
+        assert_eq!(
+            models_of_ask(&json!({"seat_id": "seat_a"})),
+            Ok(ModelsOf::Seat("seat_a".into()))
+        );
+        assert_eq!(
+            models_of_ask(&json!({"brand": "claude"})),
+            Ok(ModelsOf::Brand("claude".into()))
+        );
+        for bad in [
+            json!({}),
+            json!({"seat_id": "seat_a", "brand": "claude"}),
+            json!({"seat_id": 7}),
+            json!({"brand": ""}),
+        ] {
+            assert_eq!(
+                models_of_ask(&bad),
+                Err("models_of_fields"),
+                "reason: odd_ask_taken {bad}"
+            );
+        }
+        let mut s = Seen::default();
+        let rows: Vec<(String, String)> = [
+            ("default", "claude-opus-5-5"),
+            ("fable", "claude-fable-5-2"),
+            ("sonnet", "claude-sonnet-5-5"),
+        ]
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+        assert!(s.learn_list("claude", Some("claude:first"), &rows, &t(1)));
+        assert!(s.refused(
+            "claude",
+            Some("claude:first"),
+            "claude-sonnet-5-5",
+            GONE_NOT_AVAILABLE,
+            &t(2)
+        ));
+        assert!(s.refused(
+            "claude",
+            Some("claude:first"),
+            "claude-haiku-4",
+            GONE_UNKNOWN_ID,
+            &t(2)
+        ));
+        let none = models_answer(&s, "claude", None);
+        assert_eq!(none["why"], WHY_NO_ACCOUNT, "reason: no_account_not_said");
+        assert_eq!(none["models"], json!([]), "reason: other_account_shown");
+        let other = models_answer(&s, "claude", Some(("claude:ab12", Some("Work".into()))));
+        assert_eq!(other["why"], WHY_NOT_LISTED);
+        assert_eq!(other["models"], json!([]), "reason: other_account_shown");
+        let a = models_answer(&s, "claude", Some(("claude:first", Some("Home".into()))));
+        assert_eq!(a["account"], json!({"label": "Home"}));
+        let m = a["models"].as_array().unwrap();
+        assert_eq!(m.len(), 3, "reason: rows_missing {m:?}");
+        assert_eq!(m[0]["name"], "fable");
+        assert_eq!(
+            m[0]["version_label"], "Fable 5.2",
+            "reason: no_version_label"
+        );
+        assert_eq!(m[0]["unavailable"], false);
+        assert_eq!(m[1]["name"], "sonnet");
+        assert_eq!(m[1]["unavailable"], true, "reason: refusal_not_greyed");
+        assert_eq!(m[1]["why"], GONE_NOT_AVAILABLE);
+        assert_eq!(m[2]["name"], "", "reason: unlisted_refusal_named");
+        assert_eq!(m[2]["id"], "claude-haiku-4");
+        assert_eq!(m[2]["why"], GONE_UNKNOWN_ID);
+        assert_eq!(a["default_resolves"]["version_label"], "Opus 5.5");
+        assert!(
+            !a.to_string().contains("claude:first"),
+            "reason: account_code_shown"
+        );
+    }
+
+    /// 9ad07 12-18 (pv8, r46): a list not shown, a list not believed, a row left out, a list
+    /// with no account and an account left out are each journalled, with why; the alias only.
+    #[test]
+    fn every_list_left_unshown_says_why() {
+        let rows = |r: &[(&str, &str)]| -> Vec<(String, String)> {
+            r.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        let mut s = Seen::default();
+        assert!(s.learn_list(
+            "claude",
+            Some("claude:first"),
+            &rows(&[("fable", "claude-fable-5-2")]),
+            "2026-12-18T01:00:00Z"
+        ));
+        // hidden: why it is, per side
+        let hid = |s: &Seen, now: Option<&str>| {
+            let now = now.map(str::to_owned);
+            s.clone().only_account(move |_| now.clone())
+        };
+        assert_eq!(
+            hid(&s, Some("claude:ab12")),
+            [("claude".to_owned(), WHY_NOT_LISTED)],
+            "reason: differs_not_said"
+        );
+        assert_eq!(
+            hid(&s, None),
+            [("claude".to_owned(), WHY_NO_ACCOUNT)],
+            "reason: none_now_not_said"
+        );
+        assert!(
+            hid(&s, Some("claude:first")).is_empty(),
+            "reason: shown_said_hidden"
+        );
+        // journalled once a reason; again when the reason changes or after it showed
+        let mut said = BTreeMap::new();
+        let differs = [("claude".to_owned(), WHY_NOT_LISTED)];
+        let no_acct = [("claude".to_owned(), WHY_NO_ACCOUNT)];
+        assert_eq!(
+            hidden_fresh(&mut said, &differs),
+            differs,
+            "reason: first_not_said"
+        );
+        assert!(
+            hidden_fresh(&mut said, &differs).is_empty(),
+            "reason: said_each_read"
+        );
+        assert_eq!(
+            hidden_fresh(&mut said, &no_acct),
+            no_acct,
+            "reason: new_why_not_said"
+        );
+        assert!(hidden_fresh(&mut said, &[]).is_empty());
+        assert_eq!(
+            hidden_fresh(&mut said, &no_acct),
+            no_acct,
+            "reason: hidden_again_not_said"
+        );
+        // a list not believed: always a line, with whether one was there
+        let lines = list_lines("claude", Err("not_logged_in"), &[], false, true, false, &[]);
+        assert_eq!(
+            lines,
+            [json!({"provider": "claude", "why": "not_logged_in", "had_list": false})],
+            "reason: not_believed_silent"
+        );
+        // rows left out for their shape: the alias only, never the id; `default` and good rows not
+        let odd = rows(&[
+            ("fable", "claude-fable-5-2"),
+            ("opus[1m]", "claude-opus-5-5[1m]"),
+            ("o p", "claude-x y"),
+            ("zzzzzzzz", "gpt-6"),
+            ("default", "Default (recommended)"),
+        ]);
+        let lines = list_lines("claude", Ok(()), &odd, true, true, false, &[]);
+        assert_eq!(
+            lines,
+            [
+                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": "opus[1m]"}),
+                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": ""}),
+                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": ""}),
+            ],
+            "reason: dropped_row_not_said"
+        );
+        // a logged-in list with no account to keep it under; an account left out
+        assert_eq!(
+            list_lines("claude", Ok(()), &odd, false, false, false, &[]),
+            [json!({"provider": "claude", "why": WHY_NO_ACCOUNT})],
+            "reason: no_account_not_said"
+        );
+        assert_eq!(
+            list_lines("claude", Err("not_logged_in"), &[], false, true, true, &[])[1],
+            json!({"provider": "claude", "why": WHY_EVICTED}),
+            "reason: evicted_not_said"
+        );
+        assert!(
+            !serde_json::to_string(&lines)
+                .unwrap()
+                .contains("claude-opus-5-5[1m]"),
+            "reason: id_journalled"
+        );
+        let many: Vec<(String, String)> = (0..10)
+            .map(|i| (format!("a{i}"), format!("gpt-{i}")))
+            .collect();
+        assert_eq!(
+            list_lines("claude", Ok(()), &many, true, true, false, &[]).len(),
+            MAX_DROPPED_JOURNAL,
+            "reason: dropped_not_capped"
+        );
+    }
+
+    /// r46 afb95 M3: `models_of` is a page act of the built-in page only (as `seat_skills`): a
+    /// user folder's page is refused before anything is read.
+    #[test]
+    fn models_of_is_read_from_the_built_in_page_only() {
+        assert!(
+            crate::seat_input::PAGE_ACTS.contains(&MODELS_OF),
+            "reason: not_a_page_act"
+        );
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find(concat!("Some(crate::model_seen::", "MODELS_OF) => {"))
+            .expect("reason: no_arm");
+        let arm = &src[at..at + 600.min(src.len() - at)];
+        let gate = concat!(
+            "let models_to_a_user_page = ",
+            "held_as_user_page(&page).await;\n"
+        );
+        let gate_at = arm.find(gate).expect("reason: user_page_not_refused");
+        let read_at = arm.find("models_of_body(").expect("reason: no_read");
+        assert!(gate_at < read_at, "reason: read_before_gate");
+        assert!(
+            arm.contains("if models_to_a_user_page {"),
+            "reason: user_page_not_refused"
+        );
+        assert!(
+            arm.contains("\"page_only\""),
+            "reason: user_page_not_refused"
+        );
+    }
+
+    /// afb95 H1 (r46 widened, N2): the CLI's lists are shown only: no source file but this one
+    /// names them or an account's models (the version body and `models_of` are answered here), so
+    /// no gate, bill or model choice reads them.
     #[test]
     fn only_the_version_body_reads_the_clis_list() {
         let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
@@ -1514,10 +2141,22 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
-                for word in ["cli_list", "seen_source", "seen_row_of(", "SEEN_CLI_LIST"] {
+                for word in [
+                    "cli_list",
+                    "seen_source",
+                    "seen_row_of(",
+                    "SEEN_CLI_LIST",
+                    "model_seen::Acct",
+                    "GONE_WHYS",
+                ] {
                     if text.contains(word) {
                         found.push(format!("{} {word}", p.display()));
                     }
+                }
+                // r46 afb95 N2: the accounts' lists are read through model_seen's two answers
+                // only (the version body's and models_of)
+                if text.contains("model_seen") && text.contains(".accounts") {
+                    found.push(format!("{} .accounts", p.display()));
                 }
             }
         }
