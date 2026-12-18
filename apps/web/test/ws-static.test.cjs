@@ -15893,7 +15893,7 @@ lateChecks.push((async () => {
       'reason: r45_theme_soon ' + JSON.stringify(it)); }
   // r46 字的大小(39ac5 12-18;Andy「字的大小 很重要,做回來」;做法 pending/NOTE-r45-textsize-39ac5-1218.md):
   //   三格 + 自訂 12–20 整數 px,存 aib.r40.look 的 fz;不是 15 才設 --fz、插這一頁的 r40-size-<頁>.css;回 15 兩個都拿掉
-  { const L2 = {}, HEAD = [], st = {}, say = { textContent: '' };
+  { const L2 = {}, HEAD = [], st = {}, say = { textContent: '' }, warn = { innerHTML: '' };
     const mk = (tag) => ({ tagName: tag, remove() { const i = HEAD.indexOf(this); if (i >= 0) HEAD.splice(i, 1); } });
     const r2 = { dataset: {}, style: { setProperty: (k, v) => { st[k] = v; }, removeProperty: (k) => { delete st[k]; } } };
     const b2 = { window: {}, JSON, Object, String, Array, Number, Math, location: { pathname: '/r40/shell.html' },
@@ -15902,22 +15902,34 @@ lateChecks.push((async () => {
     vm.createContext(b2); vm.runInContext(lk, b2);
     const F = b2.window.r40look, Z = F._fz, rd2 = () => JSON.parse(L2['aib.r40.look'] || '{}').fz;
     const click = (v) => F._click({ target: { closest: () => ({ dataset: { r40fzs: String(v) } }) }, stopPropagation() {} });
-    const inp = (v, done) => { const t = { value: String(v), hasAttribute: (a) => a === 'data-r40fz', closest: (q) => (q === '.pb' ? { querySelector: () => say, querySelectorAll: () => [] } : null) }; Z.fzIn(t, done); };
+    const inp = (v, done) => { const t = { value: String(v), hasAttribute: (a) => a === 'data-r40fz', closest: (q) => (q === '.pb' ? { querySelector: (x) => (x === '[data-r40fzwarn]' ? warn : say), querySelectorAll: () => [] } : null) }; Z.fzIn(t, done); };
     const bad = [];
     if (Z.DOC !== 'shell' || HEAD.length || '--fz' in st) bad.push('start ' + Z.DOC + ' ' + HEAD.length);
     click(18); if (rd2() !== 18 || st['--fz'] !== '1.2' || HEAD.length !== 1 || HEAD[0].id !== 'r40fz' || HEAD[0].href !== 'r40-size-shell.css' || HEAD[0].rel !== 'stylesheet') bad.push('18 ' + rd2() + ' ' + st['--fz'] + ' ' + HEAD.length);
     click(13); if (rd2() !== 13 || st['--fz'] !== '0.8667' || HEAD.length !== 1) bad.push('13 ' + st['--fz'] + ' ' + HEAD.length);
     click(15); if (rd2() !== undefined || '--fz' in st || HEAD.length !== 0) bad.push('15 ' + rd2() + ' ' + HEAD.length);
     inp(1, false); if (rd2() !== undefined || say.textContent) bad.push('typing 1');
-    inp(25, true); if (rd2() !== undefined || !/12 到 20/.test(say.textContent) || HEAD.length) bad.push('25 ' + rd2() + ' ' + say.textContent);
+    inp(23, true); if (rd2() !== undefined || !/11 到 22/.test(say.textContent) || HEAD.length) bad.push('23 ' + rd2() + ' ' + say.textContent);
     inp(20, false); if (rd2() !== 20 || st['--fz'] !== '1.3333' || HEAD.length !== 1 || say.textContent) bad.push('20 ' + rd2() + ' ' + st['--fz']);
-    inp(11, true); inp(12.5, true); if (rd2() !== 20) bad.push('11/12.5 kept ' + rd2());
-    for (const v of ['"99"', '99', '12.5', '"x"', 'null', '11']) { L2['aib.r40.look'] = '{"accent":"gold","fz":' + v + '}'; if (F._read().fz !== 15) bad.push('read ' + v); }
+    if (!/左欄要往下捲/.test(warn.innerHTML) || !/data-r40fzs="15"/.test(warn.innerHTML)) bad.push('warn live 20');
+    inp(10, true); inp(23, true); inp(12.5, true); if (rd2() !== 20) bad.push('10/25/12.5 kept ' + rd2());
+    inp(16, false); if (warn.innerHTML !== '') bad.push('warn left at 16');
+    for (const v of ['"99"', '99', '12.5', '"x"', 'null', '10', '23', '25']) { L2['aib.r40.look'] = '{"accent":"gold","fz":' + v + '}'; if (F._read().fz !== 15) bad.push('read ' + v); }
     L2['aib.r40.look'] = '{"accent":"gold","fz":12}'; if (F._read().fz !== 12) bad.push('read 12');
     // 存的時候其他欄照留(底色、重點色、自訂)
     L2['aib.r40.look'] = '{"v":2,"ground":"paper","accent":"rose","myA":[["my1","我的","#123456"]]}'; click(18); { const o = JSON.parse(L2['aib.r40.look']); if (o.ground !== 'paper' || o.accent !== 'rose' || o.myA.length !== 1 || o.fz !== 18) bad.push('keep ' + L2['aib.r40.look']); }
-    const fh = F.body(); if (!fh.includes('<label class="lkfz"><span>自訂</span><input type="number" min="12" max="20" step="1" inputmode="numeric" data-r40fz value="18" aria-label="自訂字的大小(px)"><span>px</span></label>') || !fh.includes('class="on" aria-pressed="true" data-r40fzs="18">大</button>')) bad.push('body18');
+    const fh = F.body(); if (!fh.includes('<label class="lkfz"><span>自訂</span><input type="number" min="11" max="22" step="1" inputmode="numeric" data-r40fz value="18" aria-label="自訂字的大小(px)"><span>px</span></label>') || !fh.includes('class="on" aria-pressed="true" data-r40fzs="18">大</button>')) bad.push('body18');
     ok(bad.length === 0, 'reason: r46_fz_apply ' + bad.join(' | '));
+    // 字太大 / 太小的提醒(Andy「字過大時,要跳警示」):門檻和內容只在 FZWARN 一張表;面板照表畫;每句四語;表外沒有同一句
+    { const T = Z.FZWARN, I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), wb = [];
+      if (!Array.isArray(T) || T.length < 2 || T.some((x) => !(Number.isInteger(x[0]) && Number.isInteger(x[1]) && x[0] <= x[1] && x[0] >= Z.FZMIN && x[1] <= Z.FZMAX && typeof x[2] === 'string'))) wb.push('table');
+      for (let v = Z.FZMIN; v <= Z.FZMAX; v++) { const want = T.filter((x) => v >= x[0] && v <= x[1]).map((x) => x[2]), got = [...Z.fzWarn(v).matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
+        if (JSON.stringify(want) !== JSON.stringify(got) || (want.length > 0) !== Z.fzWarn(v).includes('data-r40fzs="15"')) wb.push('v' + v); }
+      if (Z.fzWarn(15) || Z.fzWarn(13) || Z.fzWarn(18)) wb.push('presets warn');
+      for (const x of T) { if (lk.split(x[2]).length !== 2) wb.push('twice ' + x[2]); if (!new RegExp("'" + x[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I)) wb.push('i18n ' + x[2]); }
+      for (const k of ['字這麼大,可能會影響:', '字這麼小,可能會:', '回到預設大小']) if (!I.includes("'" + k + "': [")) wb.push('i18n ' + k);
+      L2['aib.r40.look'] = '{"fz":20}'; if (!F.body().includes('<div data-r40fzwarn><div class="lkfzw" role="note">')) wb.push('body20');
+      ok(wb.length === 0, 'reason: r46_fz_warn ' + wb.join(' | ')); }
   }
   // 四張覆寫表跟來源對得上(r40-size.mjs --check);每條都帶 :not(#r40fz)、只有 font-size / line-height;每頁的來源清單照那一頁的 <link>
   { const { execFileSync } = require('child_process'); let chk = '';

@@ -61,7 +61,18 @@
   }
   /* ---------- 存讀 ---------- */
   const KEY = 'aib.r40.look', NMAX = 20, MYMAX = 12;
-  const FZ0 = 15, FZMIN = 12, FZMAX = 20, FZS = [['13', '小', 13], ['15', '中(預設)', 15], ['18', '大', 18]];
+  const FZ0 = 15, FZMIN = 11, FZMAX = 22, FZS = [['13', '小', 13], ['15', '中(預設)', 15], ['18', '大', 18]];
+  // 字太大 / 太小時面板上的提醒(Andy 12-18「字過大時,要跳警示,可能影嚮 xxx 外觀之類的」):門檻和會受影響的地方只寫在這一張表,
+  //   面板照表畫、檢查照表比。最大到 22:量到 24 時小視窗對話框上方的 AI 名字整個不見、左下分頁字被切,所以不開到 24。每一列 = [從幾 px 起(含), 到幾 px 止(含), 會怎樣];內容來自 Windows 測試機實量(pending/WIN-walk-39ac5-1218/r46fz)。
+  const FZWARN = [
+    [11, 12, '字比較小,有些地方可能不容易看清楚'],
+    [20, 22, '左欄要往下捲才看得到全部'],
+    [20, 22, '比較長的 AI 名字會被「…」截掉'],
+    [20, 22, '視窗比較小時,佈景面板也要往下捲'],
+    [20, 22, '視窗比較小時,對話框上方的 AI 名字幾乎看不到'],
+    [22, 22, '「AI 在做什麼」下面的代號會擠在一起'],
+  ];
+  const fzWarn = (v) => { const L = FZWARN.filter((x) => v >= x[0] && v <= x[1]); return L.length ? `<div class="lkfzw" role="note"><b>${v < FZ0 ? '字這麼小,可能會:' : '字這麼大,可能會影響:'}</b><ul>${L.map((x) => `<li>${x[2]}</li>`).join('')}</ul><button type="button" data-r40fzs="15">回到預設大小</button></div>` : ''; };
   const FZOK = (v) => Number.isInteger(v) && v >= FZMIN && v <= FZMAX;
   const BG = [['dark', '深色', '#0c0d10'], ['light', '淺色', '#f4f5f7'], ['paper', '奶油(護眼)', '#f6efda']];
   const BA = [['gold', '金(預設)', '#e0ab1f'], ['blue', '藍', '#4da6ff'], ['green', '綠', '#58c78b'], ['rose', '粉玫瑰金', '#d9a3ac']];
@@ -133,7 +144,7 @@
   function fzRow(L) {
     const own = !FZS.some((x) => x[2] === L.fz);
     return `<div class="seg">${FZS.map((x) => `<button type="button" class="${L.fz === x[2] ? 'on' : ''}" aria-pressed="${L.fz === x[2]}" data-r40fzs="${x[0]}">${x[1]}</button>`).join('')}</div>`
-      + `<label class="lkfz${own ? ' on' : ''}"><span>自訂</span><input type="number" min="${FZMIN}" max="${FZMAX}" step="1" inputmode="numeric" data-r40fz value="${L.fz}" aria-label="自訂字的大小(px)"><span>px</span></label><p class="dim lkfzs" data-r40fzsay role="status">${FZSAY || ''}</p>`;
+      + `<label class="lkfz${own ? ' on' : ''}"><span>自訂</span><input type="number" min="${FZMIN}" max="${FZMAX}" step="1" inputmode="numeric" data-r40fz value="${L.fz}" aria-label="自訂字的大小(px)"><span>px</span></label><p class="dim lkfzs" data-r40fzsay role="status">${FZSAY || ''}</p><div data-r40fzwarn>${fzWarn(L.fz)}</div>`;
   }
   let FZSAY = '';
   function body() {
@@ -204,7 +215,7 @@
     if (!raw) return;
     if (!FZOK(v)) { if (!done) return; FZSAY = '字的大小要是 ' + FZMIN + ' 到 ' + FZMAX + ' 的整數'; if (say) say.textContent = T(FZSAY); return; }
     FZSAY = ''; if (say) say.textContent = ''; const L = read(); L.fz = v; save(L); apply(L);
-    const p = t.closest && t.closest('.pb'); if (p) { for (const b of p.querySelectorAll('[data-r40fzs]')) { const on = Number(b.dataset.r40fzs) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lb = t.closest('.lkfz'); if (lb) lb.classList.toggle('on', !FZS.some((x) => x[2] === v)); }
+    const p = t.closest && t.closest('.pb'); if (p) { const w = p.querySelector('[data-r40fzwarn]'); if (w) w.innerHTML = fzWarn(v); for (const b of p.querySelectorAll('[data-r40fzs]')) { const on = Number(b.dataset.r40fzs) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lb = t.closest('.lkfz'); if (lb) lb.classList.toggle('on', !FZS.some((x) => x[2] === v)); }
   }
   // 預覽中沒按取消就把佈景面板關掉(點外面 / Esc / 換格):照存的值套回去、收掉編輯(afb95 L2)。只在編輯中、點或按鍵之後看一次
   const edGone = () => { if (!ED) return; for (const p of document.querySelectorAll('#lbp.up, .lbfull')) if (lbIs(p)) return; ED = null; apply(read()); };
@@ -215,6 +226,6 @@
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
   addEventListener('input', onInput, true);
   addEventListener('change', (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r40fz')) fzInput(e.target, true); }, true); // 打到一半(例如 18 的 1)不報錯,離開框才說
-  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC }, _fz: { FZ0, FZMIN, FZMAX, FZS, DOC, size, fzIn: fzInput } };
+  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC }, _fz: { FZ0, FZMIN, FZMAX, FZS, FZWARN, fzWarn, DOC, size, fzIn: fzInput } };
   if (root.__r40lookHook) root.__r40lookHook();
 })(typeof window !== 'undefined' ? window : globalThis);

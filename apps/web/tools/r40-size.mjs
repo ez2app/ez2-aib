@@ -112,9 +112,13 @@ function source(f) {
   }
   return fs.readFileSync(path.join(R40, f), 'utf8');
 }
+// 量過的補正(只在字的大小不是預設時才載入,預設畫面不受影響):
+//   .pp .ppn(對話框「AI 在做什麼」那一排的角色名)行高 1.2、overflow hidden:字放大到 18 起中文下緣被切 2px(Windows 測試機實量 19/17)⇒ 行高放到 1.4
+export const FIX = { chat: ['.pp .ppn:not(#r40fz){line-height:1.4}'], ez2: ['.pp .ppn:not(#r40fz){line-height:1.4}'] };
 export function build(doc) {
   let o = `/* r40-size-${doc}.css:tools/r40-size.mjs 產生,不要手改。字的大小不是預設時 r40-look.js 才插進來。來源(照載入順序):${DOCS[doc].join(' ')} */\n`;
   for (const f of DOCS[doc]) { const x = emit(parse(strip(source(f).replace(/\r\n/g, '\n')))); if (x) o += `/* ${f} */\n` + x; }
+  if (FIX[doc]) o += `/* 量過的補正 */\n${FIX[doc].join('\n')}\n`;
   return o;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

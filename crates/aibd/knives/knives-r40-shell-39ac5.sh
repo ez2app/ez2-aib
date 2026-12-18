@@ -1271,6 +1271,12 @@ k r40-look.js 'fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined }))' 'fz: undef
 k r40-look.js '    else if (!on && l) l.remove();' '    else if (!on && l) void l;'
 # RS676 對話框的覆寫表被手改(跟 ws.css 對不上;r46_fz_sheets)
 k r40-size-chat.css 'body:not(#r40fz){font-size:calc(15px*var(--fz,1))' 'body{font-size:calc(15px*var(--fz,1))'
+# RS678 字太大時面板上沒有提醒(Andy 12-18 要的警示不見;r46_fz_warn)
+k r40-look.js '<div data-r40fzwarn>${fzWarn(L.fz)}</div>' '<div data-r40fzwarn></div>'
+# RS679 提醒裡的「回到預設大小」按了不會回 15(r46_fz_apply)
+k r40-look.js '<button type="button" data-r40fzs="15">回到預設大小' '<button type="button" data-r40fzs="18">回到預設大小'
+# RS680 對話框角色名 18 px 下緣切 2px 的補正被拿掉(r46_fz_sheets)
+k r40-size-chat.css '.pp .ppn:not(#r40fz){line-height:1.4}' '.pp .ppn:not(#r40fz){}'
 # RS677 產生工具漏抄只寫關鍵字的 font 簡寫(預設時插表,button 的字從 15 變 11;r46_fz_sheets)
 python3 -I scripts/knife.py apps/web/tools/r40-size.mjs '  const w = v.trim();' '  const w = v;' \
   --expect-fail the_page_is_checked_without_a_browser \

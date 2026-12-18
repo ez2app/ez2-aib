@@ -120,6 +120,8 @@ kbd:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:normal}
 .lkfz:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .lkfz input:not(#r40fz){font-size:inherit;line-height:inherit}
 .lkfzs:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.lkfzw:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.lkfzw button:not(#r40fz){font-size:inherit;line-height:inherit}
 .lksoon .lks:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .lksoon .lks small:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
 .lb9 .order:not(#r40fz){font-size:calc(12px*var(--fz,1))}

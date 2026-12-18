@@ -1284,3 +1284,5 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .pcard .bl-link:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .pcard .bl-meta:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .pcard .bl-no:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+/* 量過的補正 */
+.pp .ppn:not(#r40fz){line-height:1.4}
