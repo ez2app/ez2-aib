@@ -99,6 +99,9 @@
     if (H.length === 1) { const m = H[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
     if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');
   }
+  // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
+  let E2at = 0;
+  const enter2On = () => { const c = document.querySelector('[data-enter2]'); return c ? c.checked === true : true; };
   // Enter:先看是不是指令(capture,在 ws.js 送出之前)
   document.addEventListener('keydown', (e) => {
     const t = e.target; if (!t || t.id !== 'inp' || e.isComposing) return;
@@ -109,12 +112,19 @@
     }
     if (e.key !== 'Enter' || e.shiftKey) return;
     const s = seat(), c = parse(t.value); if (!s || !c) return;
+    // aeb5c VERIFY-r45-pv7 M3(Andy 也撞到):ws.js「連按兩次 Enter 送出」開著(預設開)時,第一下只換行、不送。這一下不會送就不改字、不寫「已送出」,
+    //   讓 ws.js 照它的規則換行;0.5 秒內第二下(游標前是換行)ws.js 真的送,這時才寫已送出。⌘ / Ctrl+Enter 或沒開 = 這一下就送。/model 不走這條(M4:一律攔下走 seat_model_set)
+    const nl = t.selectionStart === t.selectionEnd && String(t.value).slice(0, t.selectionStart).endsWith('\n');
+    const sends = e.metaKey || e.ctrlKey || !enter2On() || (Date.now() - E2at <= 500 && nl);
+    const later = () => { E2at = Date.now(); }; // 跟 ws.js 的 E2.at 同一刻記:這一下只換行
+    if (sends) E2at = 0;
     if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {
       e.preventDefault(); e.stopImmediatePropagation();
       say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn');
       return;
     }
     if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
+    if (!sends) return later(); // /compact 等其他指令同一條:這一下不送就不說已送出
     say(s, '/' + c.name + ' 已送出');
   }, true);
   document.addEventListener('input', (e) => {

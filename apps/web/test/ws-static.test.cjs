@@ -18665,16 +18665,17 @@ lateChecks.push((async () => {
   ok(g.every((x, i) => x === (i === 5 ? 'claude-opus-5-5' : 'claude-fable-5-2')) && many === 3 && none === 0 && pre === 'claude-opus-5-5' && JSON.stringify(C.parse('/model Fable 5.2')) === JSON.stringify({ name: 'model', arg: 'Fable 5.2' }) && C.parse('hello') === null && JSON.stringify(C.parse('/model')) === JSON.stringify({ name: 'model', arg: '' }),
     'reason: r45_cmd_match ' + JSON.stringify([g, many, none]));
   // 頁面:Enter 時先看指令(capture),寬鬆對名字、選單、結果那一行、不能用的不送
-  const mk = (mode) => {
+  const mk = (mode, e2) => { // e2:輸入框旁「連按兩次 Enter 送出」的勾(沒給 = 沒勾,舊的這幾條照一下就送;true = 勾著;null = 頁上沒有那個勾 = 當開)
     const H = {}, made = [], st = { renders: 0, clicks: 0, sets: [] };
     const btn = { disabled: false, click() { st.clicks++; } };
     const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent(ev) { if (H.input) H.input({ target: inp }); } };
     const ctx = { window: { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: 'claude-opus-5-5' }), __wsRender: () => { st.renders++; },
-      parent: { r40model: { cmdSet: (sid, b, m) => { st.sets.push([sid, b, m]); return Promise.resolve({ text: '已換好:' + m, bad: false }); } } } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
-      document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() { el.gone = 1; } }; made.push(el); return el; }, body: { append() {} } } };
+      parent: { r40model: { cmdSet: (sid, b, m) => { st.sets.push([sid, b, m]); return Promise.resolve({ text: '已換好:' + m, bad: false }); } } } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => st.now || Date.now() }), JSON, RegExp,
+      document: { querySelector: (q) => (q === '[data-enter2]' && e2 !== null ? { checked: e2 === true } : null), addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() { el.gone = 1; } }; made.push(el); return el; }, body: { append() {} } } };
     vm.createContext(ctx); vm.runInContext(src, ctx);
     const key = (v, k, extra) => { inp.value = v; const e = Object.assign({ target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }, extra || {}); H.keydown(e); return e; };
-    return { X: ctx.window.__r40Cmd, H, win: ctx.window, inp, key, st, made, rows: () => ctx.window.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) };
+    const key2 = (ms, extra) => { if (ms) st.now = (st.now || Date.now()) + ms; const e = Object.assign({ target: inp, key: 'Enter', shiftKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }, extra || {}); H.keydown(e); return e; }; // 不換字,再按一下 Enter(ms = 隔多久)
+    return { X: ctx.window.__r40Cmd, H, win: ctx.window, inp, key, key2, st, made, rows: () => ctx.window.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) };
   };
   const a = mk('seat_x');
   const ea = a.key('/model Fable 5.2'), va = a.inp.value, ra = a.rows().pop();
@@ -18698,6 +18699,18 @@ lateChecks.push((async () => {
     ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr[0] === '── 換成 Sonnet 5.5:送出中… ──' && rr[1] === '── 已換好:claude-sonnet-5-5 ──'
       && ((bad.X.rows('seat_x').pop() || {}).h || '').includes('class="ev cmdline warn"'), 'reason: r45_cmd_model_not_a_message ' + JSON.stringify([c1.prevented, v1, c2.prevented, d.st.sets, rr]));
   }
+  { // aeb5c VERIFY-r45-pv7 M3:「連按兩次 Enter 送出」開著(預設)⇒ /compact 等指令第一下只換行:不寫已送出;0.5 秒內第二下(游標前是換行)ws.js 真的送,這時才寫已送出;⌘Enter 一下就送;/model 不走這條(M4 一律攔下)
+    const d = mk('seat_x', true), at = (v) => { d.inp.value = v; d.inp.selectionStart = d.inp.selectionEnd = v.length; };
+    const n0 = d.rows().length; d.st.now = 1e12;
+    at('/compact'); const f1 = d.key2(), v1 = d.inp.value, n1 = d.rows().length;
+    at('/compact\n'); const f2 = d.key2(150), v2 = d.inp.value, r2 = d.rows().pop();
+    const g = mk('seat_x', true), fg = g.key('/model sonnet');
+    const h = mk('seat_x', true), fh = h.key('/compact', 'Enter', { metaKey: true }), rh = h.rows().pop();
+    const o = mk('seat_x', null); o.st.now = 1e12; o.key('/compact'); o.inp.value = '/compact\n'; o.inp.selectionStart = o.inp.selectionEnd = o.inp.value.length; const late = o.key2(600); // 隔太久 = 又是第一下
+    ok(!f1.prevented && v1 === '/compact' && n1 === n0 && !f2.prevented && v2 === '/compact\n' && r2 === '── /compact 已送出 ──' && fg.prevented && g.st.sets.length === 1 && !fh.prevented && rh === '── /compact 已送出 ──' && o.rows().length === 0 && !late.prevented,
+      'reason: r45_cmd_enter_twice ' + JSON.stringify([f1.prevented, v1, n1, f2.prevented, v2, r2, fg.prevented, g.st.sets, rh, o.rows().length]));
+    ok(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('<input type="checkbox" class="e2c" data-enter2="1"${enter2On() ? \' checked\' : \'\'}>'), 'reason: r45_cmd_enter2_box_is_there'); // r40-cmd 看的就是 ws.js 畫的這個勾
+  }
   // 預覽 6 退件 A(Andy 12-18「沒有帶出數字版號,這非常重要」):aibd 給的是別名(fable / opus),名字照外框 verName 寫數字版號;
   //   還不知道是哪一版照外框寫的實話;外框拿不到照原 label;打別名照樣對得到;哪一家照這一席(copilot 也有 claude-* 的 id)
   {
@@ -18710,7 +18723,7 @@ lateChecks.push((async () => {
       const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => 'seat_x', __seatModels: () => ({ list: AL, cur: cur || 'opus' }), __wsRender() {} };
       const sets = []; w.parent = withParent ? { r40data: R, r40model: { cmdSet: (sid, b, m) => { sets.push([sid, b, m]); return new Promise(() => {}); } } } : withParent === null ? undefined : w; w.__sets = sets; // null = 沒有外框(window.parent 讀不到)
       const ctx = { window: w, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
-        document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() {} }; made.push(el); return el; }, body: { append() {} } } };
+        document: { querySelector: (q) => (q === '[data-enter2]' ? { checked: false } : null), addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() {} }; made.push(el); return el; }, body: { append() {} } } }; // 連按兩次沒勾:這一條看名字,一下就送
       vm.createContext(ctx); vm.runInContext(src, ctx);
       const key = (v, k) => { inp.value = v; const e = { target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
       return { X: w.__r40Cmd, inp, key, made, sets: () => w.__sets, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
