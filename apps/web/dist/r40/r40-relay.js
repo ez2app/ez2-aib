@@ -81,7 +81,7 @@
       delete st.wait[seat]; if (p.outcome === 'freed' || p.outcome === 'changed') push('waitend', { how: p.outcome }); // 換好、停掉、你按了不換:別的事件已經寫一行
       return true;
     }
-    if (e.type === 'account.relay_forced') { push('forced', { gone: listOf(p.stopped), still: listOf(p.still_running), unseen: p.stop === 'observed_clean' }); return true; }
+    if (e.type === 'account.relay_forced') { if (st.cd[seat]) st.cd[seat].waited = false; /* 真的停了 ⇒ 沒開起來要看得到紅卡(afb95 L4) */ push('forced', { gone: listOf(p.stopped), still: listOf(p.still_running), unseen: p.stop === 'observed_clean' }); return true; }
     if (mineW && (e.type === 'account.relay' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started' || (e.type === 'account.relay_chosen' && p.chose === 'skip'))) delete st.wait[seat];
     if (e.type === 'account.relay') {
       if (mine) delete st.cd[seat]; st.held.delete(seat); delete st.fail[seat];

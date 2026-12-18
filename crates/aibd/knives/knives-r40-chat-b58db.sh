@@ -1414,7 +1414,7 @@ k r40/r40-owner.js "first.shown.map((x) => [kt(String((x && x.k) || ''))," "firs
 k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 # CK836 有結果了，「送出中…」那一行還留著(r45_cmd_model_not_a_message)
 k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
-# CK837 「最近使用」少了日文(r46_slash_recent_lang)
+# CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
 k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

@@ -129,6 +129,8 @@ k r40/r40-relay.js "if (x.kind === 'skip') return x.from ?" "if (x.kind === 'ski
 k r40/r40-relay.js "!(c.waited && nowS > c.ends + STUCK_S)" "true"
 # RL60 看不到還有沒有程式在跑，不說(r46_relay_forced_unseen)
 k r40/r40-relay.js "unseen: p.stop === 'observed_clean'" "unseen: false"
+# RL61 已經停了又沒開起來，兩分鐘後卡片整張不見(r46_relay_forced_then_silent)
+k r40/r40-relay.js "if (st.cd[seat]) st.cd[seat].waited = false;" ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"
