@@ -19410,7 +19410,7 @@ lateChecks.push((async () => {
       vm.createContext(q); vm.runInContext(f + 'this.r = slItems().map((x) => x.name).join();', q); ok(q.r === 'compact' && k.X.notHere('co')[0].name === 'color', 'reason: r46_nothere_listed_once ' + q.r); } // CLI 清單有 /color:可選的那幾組不列,只在灰的那組
     ok(W2.includes("actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort("), 'reason: r46_nothere_shared_row_drawn');
     const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
-    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b,.slpop .slr.off>small{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
+    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
     // 外框開那一格:只收三個鍵;已開著不再按(lbOpen 再按一次會收起)
     const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  const LB_GO = '), A.indexOf('  window.r40acct = {'));
     const runLb = (cur, up) => { const calls = []; const b = { lbOpen: (x) => calls.push(x), LBC: cur, document: { querySelector: () => (up ? {} : null) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openLb("ai"), openLb("host"), openLb("x")];', b); return [b.r, calls]; };

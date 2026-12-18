@@ -1479,7 +1479,7 @@ k r40/r40-i18n.js "'這裡不能用 · 改用左下的 AI 登入': [" "'這裡�
 # CK667 灰列後面沒寫改去哪裡(reason: r46_nothere_menu_list)
 k r40/r40-cmd.js "const GO_HINT = { ai: '改用左下的 AI 登入'," "const GO_HINT = { ai: '',"
 # CK668 灰列跟可選的一樣亮,看不出不能選(reason: r46_nothere_grey_drawn)
-k r40/r40-extra.css ".slpop .slr.off>b,.slpop .slr.off>small{opacity:.65}" ""
+k r40/r40-extra.css ".slpop .slr.off>b{opacity:.65}" ""
 # CK669 顏色的去處還寫不存在的「設定 → 外觀」(reason: r45_cmd_enter —— r40 沒有那一頁,顏色在左下「佈景」)
 k r40/r40-cmd.js "color: '要換顏色請按左下「佈景」'" "color: '要換顏色請到「設定 → 外觀」'"
 # CK846 /color 在可選的和灰的兩組各列一次(reason: r46_nothere_listed_once)
