@@ -19120,7 +19120,17 @@ lateChecks.push((async () => {
     box.sessRead(); box.sessRead(); box.sessRead(); const a = calls; done(); await new Promise((r) => setTimeout(r, 0)); const b = calls; done(); await new Promise((r) => setTimeout(r, 0)); const c = calls;
     box.sessRead(); const d = calls;
     ok(hear && i > 0 && a === 1 && b === 2 && c === 2 && d === 3, 'reason: r45_stop_left_coalesce ' + JSON.stringify([hear, a, b, c, d]));
-  })()); }
+  })());
+  // r45(aeb5c VERIFY-r45-pv5-dd40421df5 M;9ad07):開頁那一下一席都沒在跑 ⇒ 空畫面沒有對話框、沒人叫 sessRead ⇒ 左欄空著時每 3 秒讀一次,有席進來或滿 40 次(兩分鐘)就停
+  { const e0 = rd.indexOf('    let emptyN = 0; const emptyT = setInterval('), e1 = rd.indexOf('\n', e0), line = rd.slice(e0, e1);
+    const eb = { S: { open: [] }, reads: 0, cleared: 0, fn: null, ms: 0 }; eb.sessRead = () => { eb.reads++; }; eb.setInterval = (f, ms) => { eb.fn = f; eb.ms = ms; return 7; }; eb.clearInterval = (t) => { if (t === 7) eb.cleared++; };
+    if (e0 > 0) vm.runInNewContext(line, eb);
+    const tick = (n) => { for (let q = 0; q < n; q++) eb.fn(); };
+    let r3 = -1, rIn = -1, cIn = -1, r40 = -1, c40 = -1;
+    if (eb.fn) { tick(3); r3 = eb.reads; eb.S.open.push(1); tick(1); rIn = eb.reads; cIn = eb.cleared; eb.S.open.length = 0; eb.reads = 0; eb.cleared = 0;
+      const eb2 = { S: { open: [] }, reads: 0, cleared: 0, fn: null }; eb2.sessRead = () => { eb2.reads++; }; eb2.setInterval = (f) => { eb2.fn = f; return 7; }; eb2.clearInterval = () => { eb2.cleared++; };
+      vm.runInNewContext(line, eb2); for (let q = 0; q < 41; q++) eb2.fn(); r40 = eb2.reads; c40 = eb2.cleared; }
+    ok(e0 > j && eb.ms === 3000 && r3 === 3 && rIn === 3 && cIn === 1 && r40 === 40 && c40 === 1, 'reason: r45_empty_page_rereads_sessions ' + JSON.stringify([e0 > j, eb.ms, r3, rIn, cIn, r40, c40])); } }
 // r45 f-10(aeb5c VERIFY-r44-f4bd1cb375 f-10)→ q_9d7271ca(Andy 定案新樣子):「回到最新」改成底邊正中的膠囊,底不透明(--gold-cap 是實色),
 //   字對底 ≥ 4.5:1:深 / 淺 × 金 / 藍 / 綠 六組都算(平常 --gold-pale 對 --gold-cap;有新訊息 --gold-deep 對 --gold / -hi / -lo 漸層三個點)
 { const wc = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');

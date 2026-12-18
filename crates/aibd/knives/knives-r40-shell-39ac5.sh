@@ -1243,6 +1243,10 @@ k r40-data.js "        if (!S.open.some((x) => x.code === want && x.st === 'ok')
 k ../ws.js "    if (S.whereBackAt && Date.now() - S.whereBackAt > 120000) { S.whereBack = ''; return; }" "    if (false) { S.whereBack = ''; return; }"
 # RS665 放回時沒記下是什麼時候放的(兩分鐘的期限永遠不到;r45_m3_back_not_after_long)
 k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack = kw; } };"
+# RS666 開頁時一席都還沒接回(空畫面)就不再讀 sessions(席都回來了還寫「還沒有開 AI」,要手動重整;aeb5c VERIFY-r45-pv5 M;r45_empty_page_rereads_sessions)
+k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (true) return clearInterval(emptyT); sessRead(); }, 3000);"
+# RS667 左欄已經有席了還一直讀(沒停;r45_empty_page_rereads_sessions)
+k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

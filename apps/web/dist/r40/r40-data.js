@@ -663,6 +663,9 @@
     //   r40stop.load(sessions → 停著的卡、R40_SESS 寫「已停止」);一陣子來好幾筆只多讀一次(讀著的時候又來 ⇒ 讀完再讀一次)
     let sessQ = 0;
     const sessRead = () => { if (!window.r40stop || sessQ++) return; Promise.resolve(window.r40stop.load()).finally(() => { const again = sessQ > 1; sessQ = 0; if (again) sessRead(); }); };
+    // r45(aeb5c VERIFY-r45-pv5 M;9ad07):換版後開頁那一下一席都還沒接回 ⇒ 「還沒有開 AI」那頁沒有對話框、沒有事件串流,沒人叫 sessRead,席都回來了這一頁也不知道
+    //   ⇒ 開頁後兩分鐘內,左欄還是空的就每 3 秒讀一次 sessions;有席進來(R40_SESS → liveAdd → draw)或滿 40 次就停
+    let emptyN = 0; const emptyT = setInterval(() => { if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);
     // 曲線那幾格第一次有點(例:CPU 第一次問是 null、下一次才有):對話框請外框送一次 {res},chat-gauge13 整張重畫才會幫那格開曲線(9ad07 12-15 CPU)
     addEventListener('message', (e) => {
       if (e.origin !== location.origin) return;
