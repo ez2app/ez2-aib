@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV18 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -60,12 +60,13 @@ la crates/aibd/src/model_seen.rs '        (1..=60).contains(&r.len())' '        
 # LV15 (H3) a claude row of another brand's id is kept (red on odd_row_kept)
 la crates/aibd/src/model_seen.rs '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id))' \
    '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id) || true)'
-# LV16 (H4) tokenSource none counts as logged in (red on logged_out_taken none)
-la crates/aibd/src/seat_skills.rs '            .is_some_and(|t| !t.is_empty() && t != "none")' \
-   '            .is_some_and(|t| !t.is_empty() && (t != "none" || true))'
-# LV17 (H4) an error answer counts (red on logged_out_taken error)
-la crates/aibd/src/seat_skills.rs '    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("success")' \
-   '    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("x")'
+# LV16 (H4) tokenSource none counts as logged in (red on logged_out_taken not_logged_in)
+la crates/aibd/src/seat_skills.rs '        Some("none") => Err("not_logged_in"),' '        Some("none") if false => Err("not_logged_in"),'
+# LV17 (H4) an error answer counts (red on logged_out_taken error_answer)
+la crates/aibd/src/seat_skills.rs '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") {' \
+   '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") && false {'
 # LV18 (H1) another file names the list (red on list_read_elsewhere)
 lo crates/aibd/src/workspace.rs '        seen.only_account(crate::account_relay::new_seat_account);' \
    '        seen.only_account(crate::account_relay::new_seat_account); let _ = "SEEN_CLI_LIST";'
+# LV19 (H4, 9ad07 12-18: never guessed) a missing or empty tokenSource counts as logged in (red on logged_out_taken no_token_source)
+la crates/aibd/src/seat_skills.rs '        None | Some("") => Err("no_token_source"),' '        None | Some("") => Ok(()),'

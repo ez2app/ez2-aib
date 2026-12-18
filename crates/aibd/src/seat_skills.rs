@@ -159,7 +159,7 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
         .seat_of(session)
         .and_then(|seat| crate::account_relay::turn_account(&seat))
         .and_then(|a| a["id"].as_str().map(str::to_owned));
-    crate::model_seen::list_from("claude", by.as_deref(), logged_in(&v), &listed_of(&models));
+    crate::model_seen::list_from("claude", by.as_deref(), login_of(&v), &listed_of(&models));
     let waiting = asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -197,15 +197,23 @@ pub fn models_of_seat(seat: &str) -> Vec<Value> {
 }
 
 /// aibd's own `initialize` was answered with success by a logged-in program (afb95 H4): the
-/// answer's `account.tokenSource` names a source of credentials (any word but `none`). Measured
-/// logged out only (claude 2.1.351); what a logged-in one says is not_yet, so a missing or empty
-/// one counts as not logged in and the list is not believed.
-pub fn logged_in(v: &Value) -> bool {
+/// answer's `account.tokenSource` names a source of credentials (any word but `none`); else why
+/// not: `error_answer`, `no_token_source` (missing or empty: never guessed) or `not_logged_in`.
+/// Measured logged out (claude 2.1.351, 9ad07 12-18 probe): `{"tokenSource": "none",
+/// "apiProvider": "firstParty"}`; what a logged-in one says is not_yet.
+pub fn login_of(v: &Value) -> Result<(), &'static str> {
     let r = v.get("response");
-    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("success")
-        && r.and_then(|r| r.pointer("/response/account/tokenSource"))
-            .and_then(Value::as_str)
-            .is_some_and(|t| !t.is_empty() && t != "none")
+    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") {
+        return Err("error_answer");
+    }
+    match r
+        .and_then(|r| r.pointer("/response/account/tokenSource"))
+        .and_then(Value::as_str)
+    {
+        None | Some("") => Err("no_token_source"),
+        Some("none") => Err("not_logged_in"),
+        Some(_) => Ok(()),
+    }
 }
 
 /// The `(value, resolvedModel)` pairs of [`models_of`]'s rows (both already checked there).

@@ -383,22 +383,58 @@ pub fn default_from_list(brand: &str, id: &str) {
     }
 }
 
+/// The journal's event when a brand's listed rows went back to unknown, with why (9ad07 12-18:
+/// never guessed, said).
+pub const LIST_UNKNOWN: &str = "model.list.unknown";
+
 /// What `brand`'s CLI itself listed (claude's `initialize` `models`, each `value` →
 /// `resolvedModel`) in a seat of account `by`: kept by [`Seen::learn_list`] when the seat is
-/// logged in, else every row unknown again ([`Seen::forget_list`]) (r46, 9ad07 12-18; afb95 H4).
-pub fn list_from(brand: &str, by: Option<&str>, logged_in: bool, rows: &[(String, String)]) {
-    let Some((_, path)) = HOME.get() else {
+/// logged in (`login` Ok), else every row unknown again ([`Seen::forget_list`]) and the journal
+/// says why ([`LIST_UNKNOWN`]) (r46, 9ad07 12-18; afb95 H4).
+pub fn list_from(
+    brand: &str,
+    by: Option<&str>,
+    login: Result<(), &'static str>,
+    rows: &[(String, String)],
+) {
+    let Some((store, path)) = HOME.get() else {
         return;
     };
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut seen = load(path);
-    let changed = if logged_in {
-        seen.learn_list(brand, by, rows, &crate::sessions::now_rfc3339())
-    } else {
-        seen.forget_list(brand)
+    let changed = match login {
+        Ok(()) => seen.learn_list(brand, by, rows, &crate::sessions::now_rfc3339()),
+        Err(why) => {
+            let dropped = seen.forget_list(brand);
+            if dropped {
+                journal_unknown(store, brand, why);
+            } else {
+                tracing::info!(brand, why, "model_seen: the CLI's list is not believed");
+            }
+            dropped
+        }
     };
     if changed && save(path, &seen).is_err() {
         tracing::warn!("model_seen: the models the CLI listed are not written");
+    }
+}
+
+fn journal_unknown(store: &aib_store::Store, brand: &str, why: &str) {
+    let Ok(id) = crate::sessions::new_id("ev_") else {
+        return;
+    };
+    let ev = aib_store::NewEvent {
+        event_id: id.clone(),
+        aggregate_type: "models".into(),
+        aggregate_id: id,
+        sequence: 1,
+        event_type: LIST_UNKNOWN.into(),
+        correlation_id: None,
+        occurred_at: crate::sessions::now_rfc3339(),
+        payload: json!({"provider": brand, "why": why}),
+    };
+    if store.append(vec![ev]).is_err() {
+        tracing::warn!("model_seen: the list gone unknown is not journalled");
     }
 }
 
@@ -965,18 +1001,20 @@ mod tests {
             json!({"type": "control_response", "response": {"subtype": sub, "request_id": "x",
                 "response": {"account": {"tokenSource": token}}}})
         };
-        assert!(
-            crate::seat_skills::logged_in(&answer(Some("oauth"), "success")),
+        assert_eq!(
+            crate::seat_skills::login_of(&answer(Some("oauth"), "success")),
+            Ok(()),
             "reason: login_not_taken"
         );
         for (v, why) in [
-            (answer(Some("none"), "success"), "none"),
-            (answer(Some(""), "success"), "empty"),
-            (answer(None, "success"), "missing"),
-            (answer(Some("oauth"), "error"), "error"),
+            (answer(Some("none"), "success"), "not_logged_in"),
+            (answer(Some(""), "success"), "no_token_source"),
+            (answer(None, "success"), "no_token_source"),
+            (answer(Some("oauth"), "error"), "error_answer"),
         ] {
-            assert!(
-                !crate::seat_skills::logged_in(&v),
+            assert_eq!(
+                crate::seat_skills::login_of(&v),
+                Err(why),
                 "reason: logged_out_taken {why}"
             );
         }
