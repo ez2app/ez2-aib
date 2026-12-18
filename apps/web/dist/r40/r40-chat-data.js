@@ -511,7 +511,8 @@
     const IMG_WHY = { too_large: '一張最多 12 MB', image_too_large: '一張最多 12 MB', too_many_pixels: '圖的尺寸太大', not_a_picture: '不是看得懂的圖檔', type_mismatch: '不是看得懂的圖檔', media_not_found: 'AIB 找不到這張圖', page_only: '只有 AIB 自己的畫面能送圖', media_page_only: '只有 AIB 自己的畫面能送圖' };
     const imgWhy = (e) => { const c = String((e && e.code) || ''), m = String((e && e.message) || ''); return Object.prototype.hasOwnProperty.call(IMG_WHY, c) ? IMG_WHY[c] : !c && e && !e.status && /[\u4e00-\u9fff]/.test(m) ? m : !c && !(e && e.status) ? '沒連上 AIB' : 'AIB 沒收下'; };
     const noImg = (e) => { if (body !== IMG_ONLY) { console.warn('r40 圖沒送出:', (e && (e.code || e.message)) || ''); imgNote = ';圖沒送出(' + imgWhy(e) + '),只送了字;圖還在輸入框'; putBack(); } if (body === IMG_ONLY) throw e; delete b.media; };
-    const putBack = (re) => { const C = window.__compose; if (!C) return; if (C.back) C.back(re || '', imgs); else for (const k of imgs) C.add(k); }; // re:整句沒送才帶(字已送出的,回覆也送出了)
+    const putBack = (re, noPics) => { const C = window.__compose, L = noPics ? [] : imgs; if (!C) return; if (C.back) C.back(re || '', L); else for (const k of L) C.add(k); }; // re:整句沒送才帶(字已送出的,回覆也送出了)
+    const textBack = () => { if (typed.trim() && window.__sharedBack) window.__sharedBack(typed); };
     const tooMany = (e) => !!e && e.code === 'too_many_attachments';
     members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }, noImg) : null))
       .then(() => send().catch((e) => { if (tooMany(e)) throw e; if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } if (b.media && body !== IMG_ONLY && e && (e.status === 400 || e.status === 403 || /media|picture|attach/.test(String(e.code || '')))) { noImg(e); return send(); } throw e; }))
@@ -519,10 +520,10 @@
         // aibd 說超過張數(別的分頁把上限調低,這一頁的數字是舊的;afb95 L1)⇒ 整句沒送:換成它說的數字,圖和字都放回輸入框,跳同一個小窗
         if (tooMany(e)) {
           const mx = e.body && Number.isInteger(e.body.max) ? e.body.max : 0; if (mx && window.__attSet) window.__attSet(mx);
-          putBack(c.re); if (typed.trim() && window.__sharedBack) window.__sharedBack(typed);
+          textBack(); putBack(c.re);
           if (typeof window.__attOver === 'function') window.__attOver(0); wsSay('沒送出:附件超過一次的上限;字和圖都放回共同對話的輸入框了', 'err'); return;
         }
-        if (body === IMG_ONLY && imgs.length && !(e && e.code === 'too_many')) { console.warn('r40 圖沒送出:', (e && (e.code || e.message)) || ''); if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []); for (const k of imgs) if (window.__compose) window.__compose.add(k); wsSay('沒送出:圖送不進去(' + imgWhy(e) + '),圖還放著,可以再送一次', 'err'); return; } say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+        if (body === IMG_ONLY && imgs.length && !(e && e.code === 'too_many')) { console.warn('r40 圖沒送出:', (e && (e.code || e.message)) || ''); if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []); for (const k of imgs) if (window.__compose) window.__compose.add(k); wsSay('沒送出:圖送不進去(' + imgWhy(e) + '),圖還放著,可以再送一次', 'err'); return; } putBack(c.re, !!imgNote); textBack(); say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
   /* 共同對話的 📸(39ac5 12-16,9ad07:盤點 ❌ 6,原本只塞一個 'shot' 字串、送出時整句沒了):

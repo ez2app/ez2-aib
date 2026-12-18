@@ -18340,6 +18340,8 @@ lateChecks.push((async () => {
     bx.window.__compose.back('q_1', ['第一張', '第二張']); bx.window.__compose.back('q_9', []); const q0 = [bx.comp.re].concat(bx.comp.imgs).join();
     const rr = [await rb({ fail: 'too_many_attachments', errBody: { max: 1 } }, '回這句'), await rb({ fail: 'invalid_request' }, ''), await rb({ fail: 'invalid_request' }, '回這句')];
     ok(rr.join() === 'q_1,q_1,' && q0 === 'q_1,第一張,第二張,第五張', 'reason: r46_group_reply_put_back ' + JSON.stringify([rr, q0])); // 字已送出的那種(第三個)不帶回覆
+    { const e2 = [], x = sayBox({ imgs: ['md_a00001'], re: 'q_1', put: async (L) => L }); x.PO.push({ id: 'q_1', from_seat: 'seat_abcde' }); x.window.__sharedBack = (t) => e2.push(t); x.act = async () => { throw new TypeError('Failed to fetch'); }; x.go('連不上時的字', []); await wait();
+      ok(e2.join() === '連不上時的字' && x.back.join() === 'md_a00001' && x.re === 'q_1' && /^err:沒送出:/.test(x.said.pop()), 'reason: r46_group_any_fail_puts_back ' + JSON.stringify([e2, x.back, x.re])); } // 連不上 ⇒ 字、圖、回覆都放回
     const why = async (code, body) => { const x = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: code }); x.go(body, []); await wait(); return [x.sent.length, x.back.length, x.said.pop()].join('/'); };
     const w = [await why('invalid_request', '看圖'), await why('too_large', '看圖'), await why('invalid_request', '')];
     ok(w[0] === '2/1/err:已送給全部 1 位;回答會回到這裡;圖沒送出(AIB 沒收下),只送了字;圖還在輸入框' && w[1].includes('圖沒送出(一張最多 12 MB)') && w[2] === '1/1/err:沒送出:圖送不進去(AIB 沒收下),圖還放著,可以再送一次' && !/invalid_request|too_large/.test(w.join()), 'reason: r46_group_image_why_plain ' + w.join(' | '));

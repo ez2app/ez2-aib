@@ -1539,7 +1539,7 @@ k r40/r40-chat-data.js "if (tooMany(e)) throw e; if (e" "if (e"
 # CK851 超過上限後頁面還照舊的數字(reason: r46_group_too_many_puts_back)
 k r40/r40-chat-data.js "if (mx && window.__attSet) window.__attSet(mx);" ""
 # CK852 整句沒送,字也沒放回輸入框(reason: r46_group_too_many_puts_back)
-k r40/r40-chat-data.js "if (typed.trim() && window.__sharedBack) window.__sharedBack(typed);" ""
+k r40/r40-chat-data.js "textBack(); putBack(c.re);" "putBack(c.re);"
 # CK853 字放回時跑進現在開著的那一席(reason: r46_shared_back_not_in_seat)
 k ws.js "const here = S.mode === 'shared', i = here ?" "const here = true, i = here ?"
 # CK854 圖沒送出的原因露代號(reason: r40_grp_img_fail_drops_text —— 舊的那條先紅;r46_group_image_why_plain 同一件事排在後面)
@@ -1563,9 +1563,11 @@ k ws.js "{ draftStore.drop(m); return; } DS.t = setTimeout" "{ } DS.t = setTimeo
 # CK863 淺色的去處鈕字太淡(reason: r46_nothere_grey_drawn —— aeb5c L3)
 k r40/r40-extra.css ":root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)" ":root[data-theme=light] .cmdgo{color:var(--gold)"
 # CK864 整句沒送、放回時少了「回覆某一句」,再按就送給全部(reason: r46_group_reply_put_back —— afb95 L3)
-k r40/r40-chat-data.js "putBack(c.re); if (typed.trim()" "putBack(); if (typed.trim()"
+k r40/r40-chat-data.js "textBack(); putBack(c.re);" "textBack(); putBack();"
 # CK865 只有圖的沒送,也少了回覆(reason: r46_group_reply_put_back)
 k r40/r40-chat-data.js "if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []);" ""
+# CK866 連不上 AIB 時,共同對話的字不見(reason: r46_group_any_fail_puts_back —— afb95 N6)
+k r40/r40-chat-data.js "putBack(c.re, !!imgNote); textBack(); say();" "say();"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
