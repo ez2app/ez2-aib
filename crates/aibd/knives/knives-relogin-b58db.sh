@@ -92,7 +92,8 @@ k aib-page.js "      if (!AUTH.swap) { AUTH.swap = true; AUTH.busyAt = 0; paintB
 # RL30 停在哪一席沒留,換完回到共同對話(relogin_ez2_frame_no_drafts)
 k ws.js "    if (DRAFTS_HERE) AIB_PAGE.keep('ws.where', () => (typeof S.mode === 'string' && /^seat_/.test(S.mode) ? S.mode : null));" ""
 # RL31 留了那一席但沒放回(r45_build_change_back_to_seat)
-k ws.js "if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; }" "S.whereBack = ''; }"
+#   39ac5 r45 M3:放回搬進 whereBackTry;單獨開 ws.js 那頁照舊直接換,刀改砍那一行(刀的意思不變)
+k ws.js "    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }" "    if (!R40_FRAME) { S.whereBack = ''; return; }"
 # RL32 有像鑰匙的行還是自己換,不等真人按(r45_build_change_held_once)
 k aib-page.js "    if (AUTH.plan.secret || AUTH.plan.long) { AUTH.hold = 'held'; paintBar(); return; }" "    if (AUTH.plan.long) { AUTH.hold = 'held'; paintBar(); return; }"
 # 彙總:不咬的把數

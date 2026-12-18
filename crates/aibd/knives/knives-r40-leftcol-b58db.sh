@@ -46,7 +46,8 @@ k r40/r40-data.js "if (was.stop) { was.stop = undefined; draw(); }" "if (was.sto
 # LC18 「停止中…」沒有四語(r45_stop_left_lang)
 k r40/r40-i18n.js "'停止中…': ['Stopping…'," "'停止中…': ['Stopping',"
 # LC19 對話框收到一席結束的事件不叫外框(別處停的席左欄還是要重整;r45_stop_left_events)
-k ws.js "{ try { parent.postMessage({ r40sess: 1 }, location.origin); }" "{ try { void 0; }"
+#   39ac5 r45 M3:接上串流那一行也送 r40sess,錨點改成事件那一行的 .test(blk)) 開頭(刀的意思不變)
+k ws.js ".test(blk)) { try { parent.postMessage({ r40sess: 1 }, location.origin); }" ".test(blk)) { try { void 0; }"
 # LC20 外框聽到了也不讀(r45_stop_left_coalesce)
 k r40/r40-data.js "e.source === CW.f.contentWindow) sessRead();" "e.source === CW.f.contentWindow) void 0;"
 # LC21 讀著的時候又來一筆就漏掉(r45_stop_left_coalesce)

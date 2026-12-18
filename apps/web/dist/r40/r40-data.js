@@ -553,9 +553,16 @@
     window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
     // r40-stop.js 再啟動成功的席:跟一進來就在跑的席一樣放進左欄(39ac5 12-16)
     // r40-stop.js 每次讀 sessions(開頁、打開停著的窗、按了再啟動)都交過來:AI 頁卡片的「使用中」跟著改,有變才重畫(R15;不另外輪詢)
+    // 在跑、左欄還沒有的那一席放進左欄(開頁那一次、之後每次讀 sessions 都走這裡;有放進去回 true)
+    //   r45 M3(aeb5c VERIFY-r45-pv3;9ad07):換版後新頁開起來時 aibd 還在一席一席接回,開頁那一下沒在跑的席以前就一直不進左欄、要手動重整
+    const liveAdd = (a, x) => {
+      if (S.open.some((o) => o.code === x.id)) return false;
+      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: api.pjOf(FULL[x.id]), seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
+      return true;
+    };
     window.R40_SESS = (L) => {
       const live = liveOf(L); let ch = false;
-      for (const p of api.D.people || []) for (const x of p.s || []) { const on = !x.old && live.has(FULL[x.id]); if (x.on !== on) { x.on = on; ch = true; } }
+      for (const p of api.D.people || []) for (const x of p.s || []) { const on = !x.old && live.has(FULL[x.id]); if (x.on !== on) { x.on = on; ch = true; } if (on && liveAdd(p, x)) ch = true; }
       // aeb5c N4:左欄開著的那幾位,最新那一段結束了(ended_at)寫「已停止」、又在跑了拿掉;sessions 裡沒有它的不動(剛開、還沒讀到)
       // 'ing'(剛按關閉、AIB 還沒回)遇到還在的段不動;結束了寫 'ed' / 'dirty';又在跑了拿掉
       for (const o of S.open) { const k = stopOf(L, FULL[o.code]); if (k !== undefined && (o.stop || '') !== k && (k || o.stop !== 'ing')) { o.stop = k || undefined; ch = true; } }
@@ -635,11 +642,7 @@
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code) /* R22:鍵在 主控台(給開發看) */);
     let live = 0;
-    for (const a of api.D.people) for (const x of a.s) {
-      if (!x.on || S.open.some((o) => o.code === x.id)) continue;
-      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: api.pjOf(FULL[x.id]), seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
-      live++;
-    }
+    for (const a of api.D.people) for (const x of a.s) if (x.on && liveAdd(a, x)) live++;
     // 9ad07 12-15(Andy:「⌘R 快,但不會回到預覽的多 AI,會被帶回專案」):重整前記下頂列分頁、開著的對話,左欄(SD.at / SD.tab)
     //   跟著寫進 aib.r40.sd;重整後頂列照記下的,對話等框裡那一席的鈕出來再換過去(框回 {room} 就停,最多 30 秒)
     addEventListener('pagehide', () => { try { const o = S.open.find((x) => x.k === S.room); sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, room: o ? o.code : '' })); sdKeep(); } catch (e) {} });
@@ -650,7 +653,9 @@
       let n = 0; const want = back.room;
       const t = setInterval(() => {
         const o = S.open.find((x) => x.k === S.room);
-        if ((o && o.code === want) || ++n > 50 || !S.open.some((x) => x.code === want)) return clearInterval(t);
+        if ((o && o.code === want) || ++n > 50) return clearInterval(t);
+        // r45 M3:那一席還在接回、還沒進左欄 ⇒ 這一輪先不送,等 liveAdd 放進來(最多 50 次 × 600ms = 30 秒)
+        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return;
         if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);
       }, 600);
     }

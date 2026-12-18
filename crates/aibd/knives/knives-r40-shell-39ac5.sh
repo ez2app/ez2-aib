@@ -71,7 +71,7 @@ k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origi
 # RS26 人與席不照 r40b 排(在跑的先、再新到舊),最近 8 位漏掉在跑的(r40_people_order;aeb5c VERIFY-r40-0 M3)
 k r40-data.js "(b.s.some((x) => x.on) - a.s.some((x) => x.on)) || " ""
 # RS27 在跑的席不算「開了」,共同對話寫「還沒有開 AI」(r40_live_seats_open;aeb5c VERIFY-r40-0 M1)
-k r40-data.js "      if (!x.on || S.open.some((o) => o.code === x.id)) continue;" "      if (true || S.open.some((o) => o.code === x.id)) continue;"
+k r40-data.js "    for (const a of api.D.people) for (const x of a.s) if (x.on && liveAdd(a, x)) live++;" "    for (const a of api.D.people) for (const x of a.s) if (false && liveAdd(a, x)) live++;"
 # RS28 專案卡的「—」沒標還沒接上,按了沒反應(r40_todo_marked_proj;Andy 12:4x)
 # 39ac5 12-16 重錨:S33p 把時間包成 <span class="lo num">(錨裡有 ' ` $,所以用 $'…')
 k shell.js $'(p.d===\'—\'?r40data.todo(p.id===\'aiflow\'?\'flow.date\':\'proj.date\'):`<span class="lo num">${p.d}</span>`)' $'`<span class="lo num">${p.d}</span>`'
@@ -1227,6 +1227,18 @@ k r40-host.js "out.push(it(isMac() ? '這台 Mac' : '這台電腦'," "out.push(i
 k r40-owner.js ": tr('確認是你本人'); };" ": tr('{h}:確認是你本人', { h: 'Touch ID' }); };"
 # RS657 本人驗證窗的 Mac 也寫成 Windows Hello(標題不照系統;r45_pv3_owner_title_by_os)
 k r40-owner.js "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Touch ID' })" "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Windows Hello' })"
+# RS658 讀 sessions 時不再把新跑起來的席放進左欄(換版後還在接回的席一直不出現;r45 M3 A;r45_m3_sess_adds_live)
+k r40-data.js " if (on && liveAdd(p, x)) ch = true; }" " }"
+# RS659 只有斷線又接上才請外框讀 sessions,第一次接上不讀(開頁到接上之間開起來的席漏掉;r45 M3 B;r45_m3_connect_asks_sess)
+k ../ws.js "      if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }" "      if (R40_FRAME && PUSH.up) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }"
+# RS660 框沒換到那一房也清掉 whereBack(之後不再試,換版前停的那一席回不去;r45 M3 C;r45_m3_back_waits_for_room)
+k ../ws.js "      D.go(c); if (D.cur === c) S.whereBack = '';" "      D.go(c); S.whereBack = '';"
+# RS661 r40 框裡又直接改 S.mode(這一層在 B、框還在共同對話 ⇒ B 的草稿出現在共同對話;r45 M3 C;r45_m3_back_waits_for_room)
+k ../ws.js "    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }" "    { S.mode = wb; S.whereBack = ''; return; }"
+# RS662 框裡加了席不再請這一層再試換房(要等下一次剛好重畫;r45 M3 C;r45_m3_back_waits_for_room)
+k r40-chat-data.js "    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack(); // r45 M3:換版前停的那一席剛進來 ⇒ 現在才換過去" "    // (拿掉)"
+# RS663 重整後要回去的那一席還沒進左欄就放棄(r45 M3 D;r45_m3_back_waits_for_seat)
+k r40-data.js "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return;" "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return clearInterval(t);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

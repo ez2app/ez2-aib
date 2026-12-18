@@ -16196,7 +16196,7 @@
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「待決」和右欄各一份 ⇒ 重畫後游標回到原本那一份
-    if (S.whereBack && S.seats.length) { if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; } // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1)
+    if (S.whereBack && S.seats.length) whereBackTry(); // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1;r40 框見 whereBackTry)
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';
@@ -16521,6 +16521,22 @@
     S.sending = false; S.atOpen = false; render();
     await tick(true);
   }
+  // 換版 / 重新配對前停的那一席放回(aeb5c M1)。r40 框(r45 M3,aeb5c VERIFY-r45-pv3 s2-07):直接改 S.mode 會讓這一層在 B、框還在共同對話,
+  //   B 的草稿出現在共同對話的輸入框、下面寫「會送給全部」,Enter 走群組送出 ⇒ 改成請框換房(__dlg.go,框的房間清單沒有 B 它就不換);
+  //   框真的換到 B 才清 whereBack,還沒有就留著,下一次重畫或框裡加了席(__wsWhereBack)再試。go 會點鈕 → setMode → render,所以排到下一輪做
+  let wbT = 0;
+  function whereBackTry() {
+    const wb = S.whereBack; if (!wb || !S.seats.length) return;
+    if (S.mode !== 'shared' || !seatById(wb)) { S.whereBack = ''; return; }
+    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }
+    if (wbT) return;
+    wbT = setTimeout(() => {
+      wbT = 0; const D = window.__dlg, c = wb.replace(/^seat_/, '').slice(0, 5);
+      if (S.whereBack !== wb || S.mode !== 'shared' || !D || typeof D.go !== 'function') return;
+      D.go(c); if (D.cur === c) S.whereBack = '';
+    }, 0);
+  }
+  if (typeof window !== 'undefined') window.__wsWhereBack = () => whereBackTry();
   function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
@@ -17854,6 +17870,8 @@
       if (PUSH.up && typeof flowFileRead === 'function') flowFileRead(); // 換版或退版後接上:流程檔打不打得開重看一次
       if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); } else if (typeof ppFirst === 'function') ppFirst();
       if (typeof railLoad === 'function') railLoad(); // 上次沒讀到側欄設定才會讀
+      // r45 M3:外框開頁讀 sessions 到這裡接上之間開起來的席,session.started 事件收不到 ⇒ 每次接上(第一次也算)都請外框再讀一次
+      if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }
       PUSH.up = true;
       const rd = r.body.getReader(), dec = new TextDecoder();
       let buf = '';

@@ -694,6 +694,7 @@
     if (tid) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
     if (window.__grp) window.__grp.changed();
     if (window.__dlg && window.__dlg.place) window.__dlg.place();
+    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack(); // r45 M3:換版前停的那一席剛進來 ⇒ 現在才換過去
   }
   addEventListener('message', (e) => {
     if (e.source !== parent || e.origin !== location.origin || !e.data) return;

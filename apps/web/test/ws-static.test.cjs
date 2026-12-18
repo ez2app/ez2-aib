@@ -8389,7 +8389,7 @@ const shortcutChecks = (async () => {
   { const pa = ws.indexOf('  const PUSH = { started: false'), pb = ws.indexOf('\n  }\n', ws.indexOf('  async function pushLoop() {', pa)) + 4;
     ok(pa > 0 && pb > pa, 'reason: pp_push_missing');
     const bx = { first: 0, read: 0, timers: 0 }; vm.createContext(bx);
-    vm.runInContext('const S = {}; const TAB = "0123456789abcdef"; const token = () => "t"; const tick = () => {}; const setTimeout = () => { this.timers++; }; const clearTimeout = () => {}; const ppFirst = () => { this.first++; }; const ppRead = () => { this.read++; };\n'
+    vm.runInContext('const R40_FRAME = false; const S = {}; const TAB = "0123456789abcdef"; const token = () => "t"; const tick = () => {}; const setTimeout = () => { this.timers++; }; const clearTimeout = () => {}; const ppFirst = () => { this.first++; }; const ppRead = () => { this.read++; };\n'
       + 'const fetch = async () => ({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }) }) } });\n' + ws.slice(pa, pb) + '\nthis.pushLoop = pushLoop; this.PUSH = PUSH; this.S = S;', bx);
     lateChecks.push((async () => { await bx.pushLoop(); ok(bx.first === 1 && bx.read === 0 && bx.PUSH.up === true && bx.timers === 1, 'reason: pp_open_read_on_connect ' + JSON.stringify([bx.first, bx.read]));
     await bx.pushLoop(); ok(bx.first === 1 && bx.read === 1, 'reason: pp_reconnect_reload ' + JSON.stringify([bx.first, bx.read])); })()); }
@@ -9060,11 +9060,23 @@ const shortcutChecks = (async () => {
       await two(stuck); const bare = mkWin('/r40/chat.html', null, true); bare.AIB_PAGE = undefined; await two(bare);
       ok(stuck.reloads.join() === 'reload' && took.join() === 'stash' && bare.reloads.join() === 'reload', 'reason: r45_build_change_top_stuck_still_swaps ' + JSON.stringify([stuck.reloads, took, bare.reloads]));
     })().catch((e) => { if (e && e.code === 'ERR_ASSERTION') throw e; ok(false, 'reason: r45_build_change_threw ' + (e && e.stack)); }));
-    // 換完回到原本那一席:席清單到了才放回;那一席不在了 ⇒ 共同對話;已經自己換到別的窗 ⇒ 不搶
-    { const i = ws.indexOf('    if (S.whereBack && S.seats.length)'), j = ws.indexOf('\n', i), line = ws.slice(i, j);
-      const run = (S, ids) => { vm.runInContext(line, vm.createContext({ S, seatById: (id) => (ids.includes(id) ? { seat_id: id } : null) })); return S; };
-      const early = run({ mode: 'shared', whereBack: 'seat_a', seats: [] }, []), back = run({ mode: 'shared', whereBack: 'seat_a', seats: [1] }, ['seat_a']), gone = run({ mode: 'shared', whereBack: 'seat_x', seats: [1] }, ['seat_a']), moved = run({ mode: 'seat_c', whereBack: 'seat_a', seats: [1] }, ['seat_a', 'seat_c']);
-      ok(i > 0 && early.mode === 'shared' && early.whereBack === 'seat_a' && back.mode === 'seat_a' && !back.whereBack && gone.mode === 'shared' && !gone.whereBack && moved.mode === 'seat_c' && ws.includes("    if (S.whereBack && S.seats.length) { if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; } // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1)\n    const seat = S.mode !== 'shared'"), 'reason: r45_build_change_back_to_seat ' + JSON.stringify([early, back, gone, moved])); }
+    // 換完回到原本那一席:席清單到了才放回;那一席不在了 ⇒ 共同對話;已經自己換到別的窗 ⇒ 不搶(單獨開 ws.js 那頁照舊直接換)
+    //   r45 M3(aeb5c VERIFY-r45-pv3 s2-07;9ad07):r40 框裡要請框換房(__dlg.go);框的房間清單還沒有那一席 ⇒ 不換、留著 whereBack,B 的草稿不會出現在共同對話;
+    //   框加了那一席(__wsWhereBack)再試,換到了才清
+    { const i = ws.indexOf('  let wbT = 0;\n  function whereBackTry() {'), j = ws.indexOf('\n  function setMode(m) {', i), fn = ws.slice(i, j);
+      const run = (S, ids, frame, dlg) => { const box = { S, seatById: (id) => (ids.includes(id) ? { seat_id: id } : null), R40_FRAME: !!frame, window: { __dlg: dlg }, setTimeout: (f) => { box.q.push(f); return 1; }, q: [] };
+        vm.runInContext(fn + '\nthis.go = whereBackTry; this.again = window.__wsWhereBack;', vm.createContext(box)); box.go(); return box; };
+      const flush = (b) => { while (b.q.length) b.q.shift()(); return b; };
+      const early = run({ mode: 'shared', whereBack: 'seat_a', seats: [] }, []).S, back = run({ mode: 'shared', whereBack: 'seat_a', seats: [1] }, ['seat_a']).S, gone = run({ mode: 'shared', whereBack: 'seat_x', seats: [1] }, ['seat_a']).S, moved = run({ mode: 'seat_c', whereBack: 'seat_a', seats: [1] }, ['seat_a', 'seat_c']).S;
+      ok(i > 0 && j > i && early.mode === 'shared' && early.whereBack === 'seat_a' && back.mode === 'seat_a' && !back.whereBack && gone.mode === 'shared' && !gone.whereBack && moved.mode === 'seat_c' && ws.includes('    if (S.whereBack && S.seats.length) whereBackTry();'), 'reason: r45_build_change_back_to_seat ' + JSON.stringify([early, back, gone, moved]));
+      // r40 框:框的房間清單(SE)還沒有 B ⇒ go 不換(cur 還是 ''),這一層留在共同對話、whereBack 留著;B 進了房間清單再叫 __wsWhereBack ⇒ 換過去、清掉
+      const SE = ['aaaaa'], dlg = { cur: '', calls: [], go(c) { this.calls.push(c); if (SE.includes(c)) { this.cur = c; box.S.mode = 'seat_' + c + 'xxxxxxxxx'; } } };
+      const box = run({ mode: 'shared', whereBack: 'seat_bbbbbxxxxxxxxx', seats: [1] }, ['seat_bbbbbxxxxxxxxx'], true, dlg); flush(box);
+      const wait = { mode: box.S.mode, wb: box.S.whereBack, cur: dlg.cur, calls: dlg.calls.slice() };
+      SE.push('bbbbb'); box.again(); flush(box);
+      const done = { mode: box.S.mode, wb: box.S.whereBack, cur: dlg.cur };
+      ok(wait.mode === 'shared' && wait.wb === 'seat_bbbbbxxxxxxxxx' && wait.cur === '' && wait.calls.join() === 'bbbbb' && done.cur === 'bbbbb' && done.mode === 'seat_bbbbbxxxxxxxxx' && done.wb === ''
+        && !/S\.mode = S\.whereBack/.test(ws) && read('apps/web/dist/r40/r40-chat-data.js').includes("    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack();"), 'reason: r45_m3_back_waits_for_room ' + JSON.stringify([wait, done])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -13790,7 +13802,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 28 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 30 /* r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房 */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -14129,15 +14141,23 @@ lateChecks.push((async () => {
         sdKeep: () => { kept++; }, draw: () => { draws++; }, sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, v) }, addEventListener: (k, f) => { L[k] = f; },
         setInterval: (f) => { T.push(f); return T.length; }, clearInterval: (i) => { T[i - 1] = null; }, location: { origin: 'o' } };
       vm.runInNewContext(d.slice(a0, a1), box); return { box, ss, L, posted, T, get draws() { return draws; }, get kept() { return kept; } }; };
-    const op = [{ k: 'a1', code: 'aaaaa' }, { k: 'b2', code: 'bbbbb' }];
+    const op = [{ k: 'a1', code: 'aaaaa', st: 'ok' }, { k: 'b2', code: 'bbbbb', st: 'ok' }];
     let x = run(null, op); x.box.S.tab = 'talk'; x.box.S.room = 'b2'; x.L.pagehide && x.L.pagehide();
     ok(a0 > 0 && a1 > a0 && x.ss.get('aib.r40.back') === '{"tab":"talk","room":"bbbbb"}' && x.kept === 1, 'reason: r40_reload_saves_place ' + x.ss.get('aib.r40.back'));
     x = run('{"tab":"talk","room":"bbbbb"}', op);
     ok(x.box.S.tab === 'talk' && x.draws === 1, 'reason: r40_reload_restores_tab ' + x.box.S.tab);
     x.T[0](); x.T[0](); const p1 = x.posted.length; x.box.S.room = 'b2'; x.T[0]();
     ok(p1 === 2 && x.posted.every((c) => c === 'bbbbb') && x.T[0] === null, 'reason: r40_reload_restores_room ' + JSON.stringify(x.posted));
-    x = run('{"tab":"nope","room":"zzzzz"}', op); x.T[0] && x.T[0]();
-    ok(x.box.S.tab === 'proj' && x.posted.length === 0 && x.T[0] === null, 'reason: r40_reload_bad_saved_ignored'); }
+    // r45 M3:記下的那一席不在左欄 ⇒ 不送、等到 50 次才收(以前一看沒有就收;換版後那一席常常還在接回)
+    x = run('{"tab":"nope","room":"zzzzz"}', op); for (let k = 0; k < 51 && x.T[0]; k++) x.T[0]();
+    ok(x.box.S.tab === 'proj' && x.posted.length === 0 && x.T[0] === null, 'reason: r40_reload_bad_saved_ignored');
+    // r45 M3(aeb5c VERIFY-r45-pv3;9ad07 D):要回去的那一席重整時還沒進左欄(還在接回)⇒ 先等;liveAdd 放進來(st ok)之後才請框換過去
+    const op2 = [{ k: 'a1', code: 'aaaaa', st: 'ok' }];
+    x = run('{"tab":"talk","room":"bbbbb"}', op2); const tk = () => { if (x.T[0]) x.T[0](); }; // 計時器被收掉了就不叫(不要讓這條在別處丟錯、跑不到自己的 reason)
+    tk(); tk(); const before = x.posted.length, alive = x.T[0] !== null;
+    op2.push({ k: 'b2', code: 'bbbbb', st: 'wait' }); tk(); const onWait = x.posted.length;
+    op2[1].st = 'ok'; tk(); const after = x.posted.slice();
+    ok(before === 0 && alive && onWait === 0 && after.join() === 'bbbbb' && x.T[0] !== null, 'reason: r45_m3_back_waits_for_seat ' + JSON.stringify({ before, alive, onWait, after })); }
   ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    \/\/ 放 body/.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
   // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
   {
@@ -14606,7 +14626,16 @@ lateChecks.push((async () => {
       ok(o.ai0 === 'u1,u2' && o.pj0 === '' && o.sent.join() === 'ls:aib-newuser-pins' && o.ls === '["u2","u3"]', 'reason: r40_pins_old_aibd ' + JSON.stringify(o));
       ok(!sh.includes('aib-newuser-pins') && !/localStorage\.setItem\(PINS/.test(sh) && sh.includes("let PIN=r40data.pins('ai'),PINP=r40data.pins('project');") && sh.includes("const savePin=()=>r40data.pinSave('ai',PIN),savePinP=()=>r40data.pinSave('project',PINP);"), 'reason: r40_pins_no_local_storage');
     })());
-    ok(/for \(const a of api\.D\.people\) for \(const x of a\.s\) \{\n\s*if \(!x\.on \|\| S\.open\.some\(\(o\) => o\.code === x\.id\)\) continue;\n\s*S\.open\.push\(\{[^\n]*st: 'ok' \}\);/.test(r('r40-data.js')), 'reason: r40_live_seats_open');
+    ok(r('r40-data.js').includes('    for (const a of api.D.people) for (const x of a.s) if (x.on && liveAdd(a, x)) live++;') && /const liveAdd = \(a, x\) => \{\n\s*if \(S\.open\.some\(\(o\) => o\.code === x\.id\)\) return false;\n\s*S\.open\.push\(\{[^\n]*st: 'ok' \}\);\n\s*return true;/.test(r('r40-data.js')), 'reason: r40_live_seats_open');
+    // r45 M3(aeb5c VERIFY-r45-pv3;9ad07 A):開頁之後才跑起來的席(換版後還在接回)⇒ 讀 sessions 時放進左欄、重畫一次;已經在左欄的不重複放;沒在跑的不放
+    { const d = r('r40-data.js'), i = d.indexOf('    const liveAdd = (a, x) => {'), j = d.indexOf('\n    };\n', d.indexOf('    window.R40_SESS = (L) => {', i)) + 7;
+      let draws = 0; const box = { S: { open: [{ code: 'aaaaa', st: 'ok' }] }, SD: { nm: {} }, FULL: { aaaaa: 'seat_aaaaa1', bbbbb: 'seat_bbbbb1', ccccc: 'seat_ccccc1' }, liveOf: (L) => new Set(L), stopOf: () => undefined,
+        api: { D: { people: [{ u: 'u1', n: '甲', b: '', r: '', s: [{ id: 'aaaaa', on: true }, { id: 'bbbbb', on: false, ai: 'claude', m: 'opus' }, { id: 'ccccc', on: false }] }] }, pjOf: () => '' },
+        seatName: (a, c) => a.n + c, liveModel: (b, m) => m, draw: () => { draws++; }, window: {} };
+      vm.runInNewContext(d.slice(i, j), box);
+      box.window.R40_SESS(['seat_aaaaa1', 'seat_bbbbb1']); const once = box.S.open.map((o) => o.code + ':' + o.st).join(), d1 = draws;
+      box.window.R40_SESS(['seat_aaaaa1', 'seat_bbbbb1']); const twice = box.S.open.length, d2 = draws;
+      ok(i > 0 && j > i && once === 'aaaaa:ok,bbbbb:ok' && d1 === 1 && twice === 2 && d2 === 1 && box.api.D.people[0].s[1].on === true && !box.S.open.some((o) => o.code === 'ccccc'), 'reason: r45_m3_sess_adds_live ' + JSON.stringify({ once, d1, twice, d2 })); }
     const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
@@ -19066,10 +19095,16 @@ lateChecks.push((async () => {
   ok(k && noLoad && [D.panel, D.bg].every((b) => cr(k, six(b)) >= 3) && [Lt.panel, Lt.bg].every((b) => cr(k, six(b)) >= 3), 'reason: r45_stop_left_dot_themes ' + J([k, D.panel, Lt.panel, k && cr(k, six(Lt.panel))])); }
 // r45 N4 之二:別處停的席(席窗的停止、AI 自己結束、API)— 對話框事件串流收到 session 開始 / 結束就叫外框讀一次;一陣子好幾筆只多讀一次
 { const R = (f) => fs.readFileSync(path.join(__dirname, '../dist/' + f), 'utf8'), ws = R('ws.js'), rd = R('r40/r40-data.js');
-  const ln = (ws.split('\n').find((l) => l.includes('parent.postMessage({ r40sess: 1 }, location.origin)')) || '');
+  const ln = (ws.split('\n').find((l) => l.includes('parent.postMessage({ r40sess: 1 }, location.origin)') && l.includes('.test(blk)')) || ''); // r45 M3 起接上串流那一行也送 r40sess,這裡看事件那一行
   const re = new RegExp((ln.match(/\/("type":"session\\\.\([a-z_|]+\)")\//) || [])[1] || 'x^');
   const hits = ['session.exited', 'session.stop_unconfirmed', 'session.started', 'session.killed', 'session.output', 'session.queued', 'session.slot_held'].map((t) => re.test('data: {"type":"' + t + '","id":1}'));
   ok(ln.trim().startsWith('if (R40_FRAME && ') && JSON.stringify(hits) === JSON.stringify([true, true, true, true, false, false, false]), 'reason: r45_stop_left_events ' + JSON.stringify([ln.slice(0, 160), hits]));
+  // r45 M3(aeb5c VERIFY-r45-pv3;9ad07 B):外框開頁讀 sessions 到這一框接上串流之間開起來的席,session.started 收不到 ⇒ 每次接上(第一次也算)都請外框再讀一次
+  { const c0 = ws.indexOf('      PUSH.fails = 0; S.live = true;'), c1 = ws.indexOf('      PUSH.up = true;', c0), seg = ws.slice(c0, c1);
+    const line = '      if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }\n';
+    const posted = [], run = (frame, up) => { const box = { R40_FRAME: frame, PUSH: { up }, parent: { postMessage: (m) => posted.push([frame, up, m.r40sess]) }, location: { origin: 'o' } }; vm.runInNewContext(line, box); };
+    run(true, false); run(true, true); run(false, false);
+    ok(c0 > 0 && c1 > c0 && seg.endsWith(line) && !/if \(PUSH\.up\) \{?[^\n]*r40sess/.test(seg) && JSON.stringify(posted) === '[[true,false,1],[true,true,1]]', 'reason: r45_m3_connect_asks_sess ' + JSON.stringify([c0, c1, posted])); }
   const i = rd.indexOf('    let sessQ = 0;'), j = rd.indexOf('\n', rd.indexOf('    const sessRead = ', i)), src = rd.slice(i, j);
   const box = vm.createContext({ window: {}, Promise }); let calls = 0, done = null;
   box.window.r40stop = { load: () => { calls++; return new Promise((ok2) => { done = ok2; }); } };
