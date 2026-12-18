@@ -3414,34 +3414,94 @@ fn is_shell(name: &str) -> bool {
     )
 }
 
-/// Processes under `root` (the seat's CLI) that a shell of it started: background commands,
-/// watchers, receipt launchers. The CLI itself, its shells, and what the CLI started with no
-/// shell between (its tool servers) are not counted. `procs` is `(pid, parent, name)`.
-pub fn work_under(root: u32, procs: &[(u32, u32, String)]) -> usize {
-    let mut n = 0;
+fn is_git(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.strip_suffix(".exe").unwrap_or(&n) == "git"
+}
+
+/// A process the Claude CLI itself keeps for the whole conversation, not the seat's work:
+/// git's file watcher, `git … fsmonitor--daemon run`, started through a shell (9ad07 FINDING
+/// 12-18: with it counted, a seat could wait for its relay and never go). Read from the
+/// command git was given, its options before it skipped: the same word as an argument of
+/// another command is not it. No command line read (`argv` empty) is not it either: what
+/// cannot be told counts as work. This lowers a wrong count and guards nothing: a program may
+/// take the name, and then only that one process is not waited for.
+pub fn cli_own(name: &str, argv: &[String]) -> bool {
+    if !is_git(name) {
+        return false;
+    }
+    let mut args = argv.iter().skip(1).map(String::as_str);
+    while let Some(a) = args.next() {
+        match a {
+            // git's own options whose value is the next argument
+            "-c" | "-C" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env" => {
+                args.next();
+            }
+            _ if a.starts_with('-') => {}
+            _ => return a == "fsmonitor--daemon",
+        }
+    }
+    false
+}
+
+/// A process now: its pid, its parent, its name, and (only of one named git) its command line.
+pub type ProcRow = (u32, u32, String, Vec<String>);
+
+/// The names of the processes under `root` (the seat's CLI) that a shell of it started:
+/// background commands, watchers, receipt launchers. The CLI itself, its shells, what the CLI
+/// started with no shell between (its tool servers) and the CLI's own watcher ([`cli_own`])
+/// are not counted; what runs under that watcher is.
+pub fn work_under(root: u32, procs: &[ProcRow]) -> Vec<String> {
+    let mut work = Vec::new();
     let mut todo: Vec<(u32, bool)> = vec![(root, false)];
     let mut seen = std::collections::BTreeSet::new();
     while let Some((pid, under_shell)) = todo.pop() {
         if !seen.insert(pid) {
             continue;
         }
-        for (c, _, name) in procs.iter().filter(|(c, p, _)| *p == pid && *c != pid) {
+        for (c, _, name, argv) in procs.iter().filter(|(c, p, ..)| *p == pid && *c != pid) {
             let sh = is_shell(name);
             if under_shell && !sh {
-                n += 1;
+                work.extend((!cli_own(name, argv)).then(|| name.clone()));
             }
             todo.push((*c, under_shell || sh));
         }
     }
-    n
+    work
 }
 
-/// `(pid, parent, name)` of every process now; `None` = not read.
-fn procs_now() -> Option<Vec<(u32, u32, String)>> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+/// What the log says a seat waits for: at most five names, each once, each at most 40
+/// characters, never a command line (it can hold paths and arguments).
+fn work_names(work: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in work {
+        let n: String = w.chars().take(40).collect();
+        if out.len() < 5 && !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// Every process now; `None` = not read. Command lines are read of those named git only.
+fn procs_now() -> Option<Vec<ProcRow>> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let out: Vec<(u32, u32, String)> = sys
+    let gits: Vec<sysinfo::Pid> = sys
+        .processes()
+        .iter()
+        .filter(|(_, p)| is_git(&p.name().to_string_lossy()))
+        .map(|(pid, _)| *pid)
+        .collect();
+    if !gits.is_empty() {
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&gits),
+            false,
+            ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
+        );
+    }
+    let out: Vec<ProcRow> = sys
         .processes()
         .iter()
         .map(|(pid, p)| {
@@ -3449,6 +3509,10 @@ fn procs_now() -> Option<Vec<(u32, u32, String)>> {
                 pid.as_u32(),
                 p.parent().map_or(0, sysinfo::Pid::as_u32),
                 p.name().to_string_lossy().into_owned(),
+                p.cmd()
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect(),
             )
         })
         .collect();
@@ -4038,12 +4102,17 @@ async fn seat_work(
         let lease = views.as_deref().is_some_and(|v| lease_busy(v, &code));
         let file_there = std::fs::symlink_metadata(aib_lease::hosts::config_path()).is_ok();
         let known = lease_state(views.as_deref(), file_there, &code);
-        let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
+        let kids: Option<Vec<String>> =
+            procs_now().map(|p| roots.iter().flat_map(|r| work_under(*r, &p)).collect());
         (lease, known, kids)
     })
     .await
     .map_err(|_| "procs_unread")?;
-    let busy = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids);
+    let receipts = crate::receipt_run::seat_in_flight(seat_id);
+    let busy = busy_why(lease, receipts, kids.as_ref().map(Vec::len));
+    if let (Some(why), Some(k)) = (busy, kids.as_deref().filter(|k| !k.is_empty())) {
+        tracing::info!(seat = %seat_id, why, n = k.len(), procs = ?work_names(k), "seat work: under way");
+    }
     Ok((running, busy, known))
 }
 
@@ -6406,21 +6475,177 @@ mod tests {
         held.owner = Some("@6770f".into());
         assert!(lease_busy(&[held], "6770f"));
         // CLI 10 → shell 11 → cargo 12 (work); CLI 10 → node 13 (its tool server, not work)
+        let p = |pid: u32, up: u32, name: &str| (pid, up, name.to_owned(), Vec::new());
         let procs = vec![
-            (10, 1, "claude".to_owned()),
-            (11, 10, "zsh".to_owned()),
-            (12, 11, "cargo".to_owned()),
-            (14, 12, "rustc".to_owned()),
-            (13, 10, "node".to_owned()),
-            (20, 1, "ssh".to_owned()),
+            p(10, 1, "claude"),
+            p(11, 10, "zsh"),
+            p(12, 11, "cargo"),
+            p(14, 12, "rustc"),
+            p(13, 10, "node"),
+            p(20, 1, "ssh"),
         ];
         assert_eq!(
-            work_under(10, &procs),
+            work_under(10, &procs).len(),
             2,
             "reason: background_command_missed"
         );
-        assert_eq!(work_under(10, &procs[..2]), 0);
-        assert_eq!(work_under(13, &procs), 0);
+        assert!(work_under(10, &procs[..2]).is_empty());
+        assert!(work_under(13, &procs).is_empty());
+    }
+
+    /// DESIGN-relay-wait-and-carry r1 §2.1 (afb95 L1, aeb5c P2 N1): the CLI's own file watcher
+    /// does not keep a seat from its relay; a real command beside or under it does, and so
+    /// does a git whose command line was not read.
+    #[test]
+    fn the_clis_own_file_watcher_is_not_the_seats_work() {
+        let argv = |line: &str| -> Vec<String> { line.split(' ').map(str::to_owned).collect() };
+        let row = |pid: u32, up: u32, line: &str| {
+            let a = argv(line);
+            (pid, up, a[0].clone(), a)
+        };
+        let seat = |more: &[ProcRow]| -> Vec<String> {
+            let mut v = vec![row(10, 1, "claude"), row(11, 10, "sh -c x")];
+            v.extend(more.iter().cloned());
+            work_under(10, &v)
+        };
+        for own in [
+            "git fsmonitor--daemon run",
+            "git -c core.fsmonitor=false -C /w fsmonitor--daemon run --ipc-threads=8",
+            "git --git-dir=/w/.git fsmonitor--daemon run",
+            "git.exe fsmonitor--daemon run",
+            "GIT.EXE fsmonitor--daemon run",
+        ] {
+            assert!(
+                seat(&[row(12, 11, own)]).is_empty(),
+                "reason: own_watcher_counted {own}"
+            );
+        }
+        for work in [
+            "git status",
+            "git xfsmonitor--daemon run",
+            "git fsmonitor--daemon-x run",
+            "git commit -m fsmonitor--daemon",
+            "git -C fsmonitor--daemon fetch",
+            "git -c fsmonitor--daemon",
+            "notgit fsmonitor--daemon run",
+            "cargo fsmonitor--daemon run",
+        ] {
+            assert_eq!(
+                seat(&[row(12, 11, work)]).len(),
+                1,
+                "reason: work_taken_as_the_watcher {work}"
+            );
+        }
+        assert_eq!(
+            seat(&[(12, 11, "git".to_owned(), Vec::new())]),
+            ["git"],
+            "reason: unread_command_line_taken_as_the_watcher"
+        );
+        // the watcher alone is left out: beside it and under it the count goes on
+        assert_eq!(
+            seat(&[
+                row(12, 11, "git fsmonitor--daemon run"),
+                row(13, 11, "cargo test")
+            ]),
+            ["cargo"],
+            "reason: work_beside_the_watcher_missed"
+        );
+        assert_eq!(
+            seat(&[
+                row(12, 11, "git fsmonitor--daemon run"),
+                row(13, 12, "cargo test")
+            ]),
+            ["cargo"],
+            "reason: work_under_the_watcher_missed"
+        );
+        // the log's names: five at most, each once, each cut short
+        let many: Vec<String> = ["a", "a", "b", "c", "d", "e", "f"]
+            .map(str::to_owned)
+            .into();
+        assert_eq!(
+            work_names(&many),
+            ["a", "b", "c", "d", "e"],
+            "reason: work_names_not_bounded"
+        );
+        assert_eq!(
+            work_names(&["x".repeat(99)])[0].len(),
+            40,
+            "reason: work_names_not_bounded"
+        );
+    }
+
+    /// The same with real processes: git's own watcher in a scratch repository, as a shell
+    /// starts it. (git has no watcher of its own on every Linux,
+    /// and the shell words are Unix ones.)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_real_git_watcher_under_a_shell_is_read_and_not_counted() {
+        use std::process::{Command, Stdio};
+        struct Kill(Vec<std::process::Child>, PathBuf);
+        impl Drop for Kill {
+            fn drop(&mut self) {
+                let _ = git(&self.1, &["fsmonitor--daemon", "stop"]);
+                for c in &mut self.0 {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
+        fn git(dir: &Path, args: &[&str]) -> bool {
+            Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        }
+        let t = tempfile::tempdir().unwrap();
+        assert!(git(t.path(), &["init", "-q"]));
+        // the outer shell stands for the CLI; the inner one starts the watcher, as the CLI does
+        let under = |inner: &str| {
+            Command::new("/bin/sh")
+                .args(["-c", "/bin/sh -c \"$1\"; :", "cli", inner])
+                .current_dir(t.path())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let mut up = Kill(Vec::new(), t.path().to_path_buf());
+        up.0.push(under(
+            "git -c core.fsmonitor=false fsmonitor--daemon run; :",
+        ));
+        let cli = up.0[0].id();
+        // wait for the git itself, its command line read
+        let mut found = None;
+        for _ in 0..200 {
+            let procs = procs_now().unwrap();
+            let shells: Vec<u32> = procs.iter().filter(|r| r.1 == cli).map(|r| r.0).collect();
+            let git = procs
+                .iter()
+                .find(|r| shells.contains(&r.1) && is_git(&r.2) && !r.3.is_empty());
+            if let Some(g) = git {
+                found = Some((g.3.clone(), work_under(cli, &procs)));
+                break;
+            }
+            // another program's start is no event of ours to wait for
+            #[allow(clippy::disallowed_methods)]
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let (line, work) = found.expect("reason: real_watcher_not_seen");
+        assert!(
+            line.iter().any(|a| a == "fsmonitor--daemon"),
+            "reason: real_command_line_not_read {line:?}"
+        );
+        assert!(work.is_empty(), "reason: own_watcher_counted {work:?}");
     }
 
     #[test]
