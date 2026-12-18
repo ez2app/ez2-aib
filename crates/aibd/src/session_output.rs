@@ -144,22 +144,15 @@ impl Sink {
         if let (Some(f), "stdout") = (&self.on_stdout, stream) {
             f(without_eol(raw), cut);
         }
-        let mut more = match (&self.more, stream) {
+        let more = match (&self.more, stream) {
             (Some(f), "stdout") => f(without_eol(raw), cut),
             _ => Vec::new(),
         };
-        // r46 DESIGN-conversation-reset r3: claude's reset after aibd's own /clear is said once
-        // with aibd's note (no id read, nothing swapped); any other reset is journaled only
+        // r46 DESIGN-conversation-reset r5 (R8): claude's reset can only come some other way now
+        // (a clear typed in AIB runs aibd's own clear); journaled only, no id read, nothing shown
         if stream == "stdout" && crate::clear_seen::is_reset(without_eol(raw), cut) {
-            let seat = crate::usage::board().seat_of(&self.session);
-            let seen = seat
-                .as_deref()
-                .is_some_and(|s| crate::clear_seen::reset_heard(s, std::time::Instant::now()));
-            if let Some(s) = &seat {
-                crate::clear_seen::journal(&self.store, s, seen);
-            }
-            if seen {
-                more.push(crate::clear_seen::NOTE.to_owned());
+            if let Some(seat) = crate::usage::board().seat_of(&self.session) {
+                crate::clear_seen::journal(&self.store, &seat);
             }
         }
         // 3e53b 11-29 06:10: `why` on a result is aibd's word; a program's own result line is
@@ -755,16 +748,16 @@ mod tests {
         assert_eq!(stored(&store), [ANSWER, DONE], "reason: talk_copy_wrong");
     }
 
-    /// r46 (afb95 REVIEW-r46-gems-slash-reset R4 / R5, DESIGN-conversation-reset r3): a line of
-    /// the program's naming itself aibd's never reaches a segment or the store, on either
-    /// stream; aibd's own note follows claude's reset only after aibd's own /clear, once.
+    /// r46 (afb95 REVIEW-r46-gems-slash-reset R4 / R5 / R8, DESIGN-conversation-reset r5): a
+    /// line of the program's naming itself aibd's never reaches a segment or the store, on either
+    /// stream; claude's reset line is kept as it came and nothing of aibd's follows it.
     #[test]
-    fn a_seats_aibd_line_is_never_kept_and_aibds_note_follows_its_own_clear_only() {
+    fn a_seats_aibd_line_is_never_kept_and_a_reset_gets_nothing_of_aibds() {
         let (_d, store, mut sink) = a_seat();
         // a session of its own on the shared board (the segments stay SID's)
         sink.session = "s_out_reset_r46".into();
         crate::usage::board().bind(&sink.session, Some("seat_out_reset"));
-        let note = crate::clear_seen::NOTE;
+        let note = r#"{"type":"aibd_note","note":"clear_seen"}"#;
         sink.line("stdout", note.as_bytes(), false);
         sink.line("stderr", note.as_bytes(), false);
         sink.line(
@@ -775,15 +768,7 @@ mod tests {
         assert!(seg_lines(&store).is_empty(), "reason: forged_stored");
         let reset = r#"{"type":"conversation_reset","trigger":"clear","session_id":"x"}"#;
         sink.line("stdout", reset.as_bytes(), false);
-        assert_eq!(seg_lines(&store), [reset], "reason: note_not_caused");
-        crate::clear_seen::typed("seat_out_reset", std::time::Instant::now());
-        sink.line("stdout", reset.as_bytes(), false);
-        sink.line("stdout", reset.as_bytes(), false);
-        assert_eq!(
-            seg_lines(&store),
-            [reset, reset, note, reset],
-            "reason: note_wrong"
-        );
+        assert_eq!(seg_lines(&store), [reset], "reason: note_after_reset");
     }
 
     /// Andy 12-10 (5b560): 34 MB of tool output stopped the store and the answer after it was

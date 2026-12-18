@@ -310,6 +310,99 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     }
 }
 
+/// r46 DESIGN-conversation-reset r5 (the person 12-18 via 9ad07: 「要確認之前有交接單，才清」):
+/// a `/clear` (`/reset`, `/new`) typed on the page to a claude seat is this clear, never the
+/// CLI's: the handoff current now stands for the one the page saw, every check of [`act`] holds
+/// (the seat's own registered note, its own path, newer than its last input, at most
+/// [`FRESH_S`] old, not in a turn, nothing stop-unconfirmed), the key is
+/// `typed:<sha256(seat, handoff at)>` (a clear that failed gives it back, so typing again
+/// retries). A seat whose clear asks the owner (dgrs, host) is pointed to 「交接並清空」: typing
+/// cannot carry the fingerprint ticket. Refused answers say `hint: handoff_first` when a
+/// handoff is what is missing; a clear answers `by: typed` and the note's file name and time
+/// (afb95 N1: never its contents). Nothing is written to the seat before any of this.
+pub async fn typed(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    seat_id: &str,
+    mode: Option<&str>,
+) -> Response {
+    if crate::seat_input::held_as_user_page(page).await {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "seat_clear_built_in_page_only",
+            "a seat is cleared from the built-in page only",
+        );
+    }
+    if page.carried {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "carried_pair_read_and_safe_only",
+            "a pairing carried over an update clears no seat; pair again",
+        );
+    }
+    match crate::repos::page_owner(mode) {
+        crate::repos::PageOwner::Free | crate::repos::PageOwner::Site => {}
+        crate::repos::PageOwner::Dgrs
+        | crate::repos::PageOwner::Host
+        | crate::repos::PageOwner::Unknown => return refuse(
+            StatusCode::CONFLICT,
+            "clear_use_button",
+            "this seat is cleared with 「交接並清空」, which asks the owner; typing /clear cannot",
+        ),
+    }
+    let Some(h) = crate::seat_now::board().handoffs().get(seat_id).cloned() else {
+        return hinted(refuse(
+            StatusCode::CONFLICT,
+            "no_handoff",
+            "hand off first: ask the seat to write its handoff (seat_handoff), then press 「交接並清空」 or type /clear again",
+        ))
+        .await;
+    };
+    let key: String = Sha256::digest(format!("{seat_id}\n{}", h.at).as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let body = json!({"type": KIND, "seat_id": seat_id, "handoff_at": h.at,
+        "idem_key": format!("typed:{key}")});
+    let r = act(st.clone(), *page, body).await;
+    if !r.status().is_success() {
+        return hinted(r).await;
+    }
+    let status = r.status();
+    let Ok(bytes) = axum::body::to_bytes(r.into_body(), 256 * 1024).await else {
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "cleared, answer not read",
+        );
+    };
+    let mut v: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+    v["by"] = json!("typed");
+    v["handoff"] = json!({"name": file_name(&h.path), "at": h.at});
+    (status, Json(v)).into_response()
+}
+
+/// The last part of a path, by either separator (the file name only, afb95 N1).
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// A refusal whose code says a handoff is missing or no longer fits, with `hint: handoff_first`.
+async fn hinted(r: Response) -> Response {
+    let status = r.status();
+    let Ok(bytes) = axum::body::to_bytes(r.into_body(), 64 * 1024).await else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not cleared");
+    };
+    let mut v: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+    if matches!(
+        v["code"].as_str(),
+        Some("no_handoff" | "handoff_stale" | "handoff_path_outside" | "handoff_changed")
+    ) {
+        v["hint"] = json!("handoff_first");
+    }
+    (status, Json(v)).into_response()
+}
+
 /// The answer to a key already used: its first answer again, or a conflict when it was used for
 /// another clear or that clear still runs.
 fn used_key_answer(same_request: bool, status: u16, response: Value) -> Response {

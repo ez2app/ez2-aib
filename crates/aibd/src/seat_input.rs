@@ -3769,6 +3769,25 @@ pub async fn type_to_seat_as(
     let Some(meta) = meta else {
         refuse!(StatusCode::NOT_FOUND, "seat_not_found", "no such seat");
     };
+    // r46 DESIGN-conversation-reset r5 (the person 12-18: 「要確認之前有交接單，才清」): a clear
+    // typed to a claude seat never reaches the CLI; alone it is aibd's own clear (a fresh
+    // handoff note or nothing), with words after it refused; every answer here comes before
+    // anything is written to the seat
+    if meta.provider == "claude" {
+        match crate::clear_seen::typed_clear(text) {
+            crate::clear_seen::Typed::No => {}
+            crate::clear_seen::Typed::WithWords => refuse!(
+                StatusCode::CONFLICT,
+                "clear_takes_no_words",
+                "the words after /clear are not sent: tell the seat first so they go into its handoff, then type /clear alone",
+            ),
+            crate::clear_seen::Typed::Alone => {
+                return Err(Box::new(
+                    crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await,
+                ))
+            }
+        }
+    }
     let dgrs_on = DGRS_INPUT.load(std::sync::atomic::Ordering::SeqCst);
     // S107-userhtml (519d0 03:5x §3): a credential a user folder page got (marked when it was
     // redeemed), or any credential while a user page serves `/` (one paired on the built-in page
@@ -3808,15 +3827,6 @@ pub async fn type_to_seat_as(
             "only a safe seat takes input unless this machine set AIBD_SEAT_INPUT_DGRS=1",
         );
     }
-    // r46 DESIGN-conversation-reset r3: the person's own /clear is noted before it is written
-    // (claude may answer before the write returns), so its reset is said on the page
-    let clear = !user_page && {
-        let kept = crate::seat_skills::commands_kept(seat_id);
-        crate::clear_seen::is_clear(text, &crate::clear_seen::clear_names(kept.as_deref()))
-    };
-    if clear {
-        crate::clear_seen::typed(seat_id, std::time::Instant::now());
-    }
     let sessions = st.sessions.clone();
     let sid = seat_id.to_owned();
     let len = text.len();
@@ -3824,9 +3834,6 @@ pub async fn type_to_seat_as(
     let written =
         tokio::task::spawn_blocking(move || sessions.write_input_as(&sid, &line, ask.as_ref()))
             .await;
-    if clear && !matches!(written, Ok(Ok(_))) {
-        crate::clear_seen::forget(seat_id);
-    }
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         // S89-live-4 (0eed7 C): a queued seat is told it waits for a slot, and how many run at once

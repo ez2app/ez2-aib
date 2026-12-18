@@ -119,16 +119,6 @@ fn asked() -> &'static Mutex<HashMap<String, Arc<Asked>>> {
     A.get_or_init(Default::default)
 }
 
-/// The commands `seat`'s last answer listed (as the page is given them), or `None` when it said
-/// none ([`crate::clear_seen::clear_names`]).
-pub fn commands_kept(seat: &str) -> Option<Vec<Value>> {
-    kept()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(seat)
-        .map(|(_, _, list)| list.clone())
-}
-
 /// Session `session` was asked: its first text waits on what is returned.
 pub fn begin(session: &str) -> Arc<Asked> {
     let a = Arc::new(Asked::default());
