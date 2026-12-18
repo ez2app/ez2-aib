@@ -943,7 +943,7 @@ mod tests {
             Some(("7ebca".into(), "7ebca-dmready".into()))
         );
         assert_eq!(
-            receipt_key("100.116.110.31-7ebca-wsco-2017cdd5f-r2"),
+            receipt_key("192.0.2.7-7ebca-wsco-2017cdd5f-r2"),
             Some(("7ebca".into(), "7ebca-wsco".into()))
         );
         assert_eq!(receipt_key("andymini-nohex"), None);
