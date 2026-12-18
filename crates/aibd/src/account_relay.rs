@@ -2910,6 +2910,16 @@ fn book_moved(seat: &str) -> bool {
         .contains(seat)
 }
 
+/// `seat_id` went on on its next account: its book move is over, and whether it had one. Part
+/// of "once": while the entry is there a seat not in a turn counts as stuck ([`relay_one`]) and
+/// would go on again with no handoff (afb95 REVIEW-NOTE-rj8-fix r2 M1).
+fn book_move_done(seat_id: &str) -> bool {
+    let mut moved = book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    moved.remove(seat_id)
+}
+
 /// The running seats that should move now: not in a turn, of a relay family, the account they
 /// run is full, and another of their order is free and not disabled.
 pub fn seats_to_move(
@@ -3698,6 +3708,16 @@ pub fn limit_failed_at(seat_id: &str) -> Option<String> {
         .cloned()
 }
 
+/// `seat_id` went on on its next account: its limit record goes, only its own. Called once by
+/// the relay that moved it; a second relay needs a turn of its own that fails on the next
+/// account's limit (RJ8; aeb5c REVIEW-NOTE-rj8-r2 N2).
+fn limit_record_gone(seat_id: &str) {
+    let mut failed = limit_failed()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    failed.remove(seat_id);
+}
+
 /// The context files aibd wrote for a seat that went on in a new conversation
 /// (`relay-ctx-<seat>.md`, aibd's private folder): deleted once the program read them, at the
 /// end of its first turn (afb95 2A M2).
@@ -3795,14 +3815,8 @@ async fn relay_rejoin(
         return Err(DISABLE_STOPPED);
     }
     // once: a second relay needs a turn of its own that fails on the next account's limit
-    limit_failed()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(seat_id);
-    let by_book = book_moves()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(seat_id);
+    limit_record_gone(judged.seat_id());
+    let by_book = book_move_done(seat_id);
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };
@@ -5953,10 +5967,7 @@ async fn disable_rejoin(
     let how = RelayHow::Disabled;
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
-    limit_failed()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(seat_id);
+    limit_record_gone(seat_id);
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };
@@ -6819,16 +6830,47 @@ mod tests {
         );
         let re = &code[code.find("async fn relay_rejoin(").unwrap()..];
         let re = &re[..re.find("\n}\n").unwrap()];
+        // RJ8: the two records go after the next account is picked (none to go to: both stay)
+        // and before the seat starts again; each of these is there exactly once, so a second
+        // line of the same words cannot stand in for one taken away
         let stop = re
             .find("stop_for_relay(st, seat_id).await?;")
             .expect("reason: rejoined_unstopped");
-        let gone = re
-            .find(".remove(seat_id);")
+        let pick = re
+            .find("relay_pick(home, seat_id, judged.family(), how, t)")
+            .expect("reason: record_gone_before_pick");
+        let gone_is = concat!("limit_record_", "gone(judged.seat_id());");
+        let book_is = concat!("let by_book = book_move_", "done(seat_id);");
+        let gone = re.find(gone_is).expect("reason: record_kept_after_relay");
+        let book = re
+            .find(book_is)
+            .expect("reason: book_move_kept_after_relay");
+        let start = re
+            .find("crate::revive::rejoin_held(st, seat_id)")
             .expect("reason: record_kept_after_relay");
-        let start = re.find("crate::revive::rejoin_held(st, seat_id)").unwrap();
+        assert!(stop < pick, "reason: rejoined_unstopped");
         assert!(
-            stop < gone && gone < start,
-            "reason: record_kept_after_relay"
+            pick < gone && pick < book,
+            "reason: record_gone_before_pick"
+        );
+        assert!(gone < start, "reason: record_kept_after_relay");
+        assert!(book < start, "reason: book_move_kept_after_relay");
+        for words in [
+            "stop_for_relay(st, seat_id).await?;",
+            "relay_pick(home, seat_id, judged.family(), how, t)",
+            gone_is,
+            book_is,
+            "crate::revive::rejoin_held(st, seat_id)",
+        ] {
+            assert_eq!(
+                re.matches(words).count(),
+                1,
+                "reason: not_once_in_rejoin {words}"
+            );
+        }
+        assert!(
+            !re.contains(".remove(seat_id)"),
+            "reason: record_taken_beside_the_one_place"
         );
         assert!(re.contains("\"handoff\": false"), "reason: page_not_told");
         assert_eq!(rejoin_said("B"), "沒有交接，直接接續換到 B");
@@ -6845,6 +6887,109 @@ mod tests {
         ctx_file_written("seat_t2a_ctx", f.clone());
         turn_ended("seat_t2a_ctx", None);
         assert!(!f.exists(), "reason: context_file_kept");
+    }
+
+    /// RJ8 (afb95 REVIEW-NOTE-rj8-fix r2 M1 C1 C2 C5, aeb5c REVIEW-NOTE-rj8-r2 L3–L6): going on
+    /// on the next account takes the seat's limit record and its book move away, its own only;
+    /// after that it is not stuck until a turn of its own fails again. The records are written
+    /// with [`record_turn_end`] and fixed times: no `turn_ended`, nothing of the machine's home
+    /// is read. The account-disabled relay takes the limit record the same way, after its pick.
+    #[test]
+    fn a_seat_that_went_on_is_stuck_again_only_after_a_turn_of_its_own() {
+        const ME: &str = "seat_rj8_went_on_only_here";
+        const OTHER: &str = "seat_rj8_beside_only_here";
+        const LIMIT: &str = "You've hit your limit · resets 3pm (Asia/Taipei)";
+        const INPUT: &str = "2026-12-15T08:00:00.000Z";
+        const FAILED: &str = "2026-12-15T08:00:05.000Z";
+        const REJOIN_LINE_AT: &str = "2026-12-15T08:00:09.000Z";
+        const FAILED_AGAIN: &str = "2026-12-15T08:00:20.000Z";
+        let fail = |seat: &str, at: &str| {
+            let mut m = limit_failed()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            record_turn_end(&mut m, seat, Some(LIMIT), at);
+        };
+        let stuck = |seat: &str, last_input: &str| {
+            stuck_at_limit(limit_failed_at(seat).as_deref(), Some(last_input), false)
+        };
+        fail(ME, FAILED);
+        fail(OTHER, FAILED);
+        assert!(
+            stuck(ME, INPUT) && stuck(OTHER, INPUT),
+            "reason: limit_not_kept"
+        );
+        // C5: the line aibd writes to the seat after the relay is a later "last written": the
+        // failure before it does not count (the second layer, when that write went through)
+        assert!(
+            !stuck(ME, REJOIN_LINE_AT),
+            "reason: failure_before_rejoin_line_taken"
+        );
+        // the write did not go through (the last written stays INPUT): only the record's going
+        // keeps the seat from going on again
+        limit_record_gone(OTHER);
+        assert!(stuck(ME, INPUT), "reason: another_seats_record_taken");
+        assert!(
+            limit_failed_at(OTHER).is_none() && !stuck(OTHER, INPUT),
+            "reason: record_kept_after_relay"
+        );
+        limit_record_gone(ME);
+        assert!(!stuck(ME, INPUT), "reason: record_kept_after_relay");
+        // a second relay needs a turn of its own that fails
+        fail(ME, FAILED_AGAIN);
+        assert!(stuck(ME, REJOIN_LINE_AT), "reason: second_failure_not_kept");
+        limit_record_gone(ME);
+        // the book's move: while it is there the seat counts as stuck (relay_one)
+        book_moves()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend([ME.to_owned(), OTHER.to_owned()]);
+        assert!(book_moved(ME) && book_moved(OTHER));
+        assert!(book_move_done(OTHER), "reason: book_move_not_said");
+        assert!(book_moved(ME), "reason: another_seats_book_move_taken");
+        assert!(!book_moved(OTHER), "reason: book_move_kept_after_relay");
+        assert!(!book_move_done(OTHER), "reason: book_move_said_twice");
+        assert!(
+            book_move_done(ME) && !book_moved(ME),
+            "reason: book_move_kept_after_relay"
+        );
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let one = &code[code.find("async fn relay_one(").unwrap()..];
+        let one = &one[..one.find("\n}\n").unwrap()];
+        assert!(
+            one.contains("    ) || (book_moved(seat_id) && !st.sessions.in_turn(seat_id));\n"),
+            "reason: book_move_not_read_as_stuck"
+        );
+        // the account-disabled relay: the same record, after its pick, before the start
+        let dis = &code[code.find("async fn disable_rejoin(").unwrap()..];
+        let dis = &dis[..dis.find("\n}\n").unwrap()];
+        let gone_is = concat!("limit_record_", "gone(seat_id);");
+        let pick = dis
+            .find("relay_pick(home, seat_id, family_name, how, t)")
+            .expect("reason: disabled_record_gone_before_pick");
+        let gone = dis
+            .find(gone_is)
+            .expect("reason: disabled_record_kept_after_relay");
+        let start = dis
+            .find("crate::revive::rejoin_held(st, seat_id)")
+            .expect("reason: disabled_record_kept_after_relay");
+        assert!(pick < gone, "reason: disabled_record_gone_before_pick");
+        assert!(gone < start, "reason: disabled_record_kept_after_relay");
+        for words in [
+            "relay_pick(home, seat_id, family_name, how, t)",
+            gone_is,
+            "crate::revive::rejoin_held(st, seat_id)",
+        ] {
+            assert_eq!(
+                dis.matches(words).count(),
+                1,
+                "reason: not_once_in_disable_rejoin {words}"
+            );
+        }
+        assert!(
+            !dis.contains(".remove(seat_id)"),
+            "reason: record_taken_beside_the_one_place"
+        );
     }
 
     /// 用量上限 §3 (afb95 r1): a preview gets the parent's OAuth accounts only, their order,
