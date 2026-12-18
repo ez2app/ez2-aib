@@ -8227,7 +8227,7 @@
   // 外框的「設定」那一頁、捲到「附件上限」(r40acct.openSet);拿不到外框(舊頁)就不放這顆
   const atlSetFn = () => { try { const A = window.parent !== window && window.parent.r40acct; return A && typeof A.openSet === 'function' ? A.openSet : null; } catch (e) { return null; } };
   // sent:共同對話先送了幾個(多的留在輸入框,不是沒放進來;afb95 L2)
-  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; ATL.val = null; CT.note = attFull(); atlPaint(); }
+  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; ATL.val = null; ATL.note = CT.note = attFull(); atlPaint(); }
   if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; window.__attSet = (n) => attSetLocal(n); window.__sharedBack = sharedBack; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
   function atlHtml() {
     if (!ATL.open) return '';
@@ -8245,7 +8245,8 @@
     if (el.innerHTML !== h) el.innerHTML = h;
     if (first) { const b = el.querySelector('[data-atlok]'); if (b && b.focus) b.focus(); }
   }
-  function atlClose() { ATL.open = false; ATL.busy = false; ATL.msg = null; atlPaint(); const i = document.getElementById('inp'); if (i && i.focus) i.focus(); }
+  function atlClose() { ATL.open = false; ATL.busy = false; ATL.msg = null; atlPaint(); if (CT.note && CT.note === ATL.note) { CT.note = ''; render(); } // 小窗已經說過,關了框上那一行就收(不然附件拿完還掛著;aeb5c L3)
+    const i = document.getElementById('inp'); if (i && i.focus) i.focus(); }
   async function atlSave(v) {
     const a = attCap(); if (ATL.busy || !a || !Number.isInteger(a.ceiling) || hasAct(ATL_SET) !== true) return;
     const lo = Number.isInteger(a.min) && a.min >= 1 ? a.min : 1;

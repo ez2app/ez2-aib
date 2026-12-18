@@ -1568,6 +1568,10 @@ k r40/r40-chat-data.js "textBack(); putBack(c.re);" "textBack(); putBack();"
 k r40/r40-chat-data.js "if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []);" ""
 # CK866 連不上 AIB 時,共同對話的字不見(reason: r46_group_any_fail_puts_back —— afb95 N6)
 k r40/r40-chat-data.js "putBack(c.re, !!imgNote); textBack(); say();" "say();"
+# CK867 附件拿完了,「附件一次最多 N 個」還掛著(reason: r46_att_note_gone_after_close —— aeb5c L3)
+k ws.js "if (CT.note && CT.note === ATL.note) { CT.note = ''; render(); }" ""
+# CK868 附件說明那一行在淺色太淡(reason: r46_att_note_gone_after_close)
+k r40/r40-extra.css ":root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}" ""
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -6974,7 +6974,7 @@ lateChecks.push((async () => {
     const c = { S, CT: { note: '', att: [], txt: [], fil: [] }, window: w, calls, esc: (v) => String(v).replace(/</g, '&lt;'), render() {}, errText: (e) => String(e && e.message), rgCode: (e) => String((e && e.code) || ''),
       hasAct: (t) => ((S.version && S.version.capabilities && S.version.capabilities.acts) || []).includes(t),
       act: async (t, body) => { calls.push([t, body]); if (o.fail) throw Object.assign(new Error('x'), { code: o.fail }); return { max: body.max }; } };
-    vm.createContext(c); vm.runInContext(ws.slice(a, b) + '\nthis.T = { attMax, attCap, attOver, atlHtml, atlSave, attSetLocal, ATL, attFull };', c); return c; };
+    vm.createContext(c); vm.runInContext(ws.slice(a, b) + '\nthis.T = { attMax, attCap, attOver, atlHtml, atlSave, atlClose, attSetLocal, ATL, attFull };', c); return c; };
   // 數字從哪裡來:這一框讀到的 aibd;外框的先看;沒報 / 怪值 = 4
   const vals = [mkA().T.attMax(), mkA({ ver: {} }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: 0 } } } }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: '8' } } } }).T.attMax(), mkA({ outer: { capabilities: { attach: { max: 6, min: 1, ceiling: 12 } } } }).T.attMax()];
   ok(vals.join() === '8,4,4,4,6' && !/ATT_MAX/.test(ws) && !/最多 4 (個|張)/.test(ws.replace(/^\s*\/\/.*$/gm, '')) && ws.includes("最多 ${attMax()} 個)</span>"), 'reason: r46_att_max_from_aibd ' + vals.join());
@@ -6984,6 +6984,7 @@ lateChecks.push((async () => {
     const o = mkA({ ver: {} }); o.T.attOver(1); const ho = o.T.atlHtml(); const x = mkA(); const hx = x.T.atlHtml();
     ok(h.includes('role="dialog" aria-modal="true"') && h.includes('<b id="atlh">一次最多 8 個</b>') && h.includes('<p>這次有 3 個沒放進來。</p>') && h.includes('data-atlnum min="1" max="12" step="1" value="8"') && h.includes('data-atlset') && h.includes('data-atlgo>前往設定') && h.includes('data-atlok>知道了')
       && c.CT.note === '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個' && !hn.includes('data-atlgo') && !hn.includes('沒放進來') && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改') && !ho.includes('data-atlnum') && hx === '', 'reason: r46_att_over_dialog ' + h.slice(0, 400));
+    { const z = mkA(); z.document = { getElementById: () => null }; z.T.attOver(1); const n1 = z.CT.note; z.T.atlClose(); const n2 = z.CT.note; z.T.attOver(1); z.CT.note = '截圖沒成功'; z.T.atlClose(); ok(n1 === z.T.attFull() && n2 === '' && z.CT.note === '截圖沒成功' && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8').includes(':root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}'), 'reason: r46_att_note_gone_after_close ' + JSON.stringify([n1, n2, z.CT.note])); }
     { const g = mkA(); g.T.attOver(2, 8); const hg = g.T.atlHtml(); g.T.attOver(1); const h1 = g.T.atlHtml(); ok(hg.includes('<p>這次先送 8 個,還有 2 個留在輸入框,可以再送一次。</p>') && !hg.includes('沒放進來') && h1.includes('這次有 1 個沒放進來') && !h1.includes('這次先送'), 'reason: r46_att_over_shared_says_sent ' + hg.slice(0, 300)); } }
   // 小窗裡當場改:範圍外不送;範圍內送 attach_limit_set {max},這一框和外框讀到的都換;page_only 照說
   { const outer = { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } }, c = mkA({ outer }); c.T.attOver(1);
