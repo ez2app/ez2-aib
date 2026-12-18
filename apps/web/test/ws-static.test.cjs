@@ -18795,7 +18795,7 @@ lateChecks.push((async () => {
       fetch: async (u, o) => { const b = JSON.parse(o.body); sent.push(b); return { ok: true, status: 200, json: async () => reply(b) }; },
       document: { querySelectorAll: () => els, addEventListener() {}, createElement: () => ({ setAttribute() {}, append() {} }), body: { append() {} } } };
     ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.r40qaCards = (cards) => cards.map((c) => '[card ' + c.kind + ' ' + (c.name || c.path) + ']').join('');
-    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent };
+    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent, ctx };
   };
   const txt = '做好了，截圖 ~/.ez2-aib/pending/SHOTS-x/a1.png,頁面 ~/.ez2-aib/pending/VIEW-x.html';
   const a = mk(['file_cards', 'file_view'], () => ({ cards: [{ kind: 'image', name: 'a1.png', sha: null, in_scope: true, path: '~/.ez2-aib/pending/SHOTS-x/a1.png' }, { kind: 'file', name: 'VIEW-x.html', path: '~/.ez2-aib/pending/VIEW-x.html', in_scope: true }] }));
@@ -18803,6 +18803,14 @@ lateChecks.push((async () => {
   ok(h0.includes('📎 2 個成品') && h0.includes('讀取中…') && a.sent.length === 1 && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'file_cards', seat: 'seat_x', paths: ['~/.ez2-aib/pending/SHOTS-x/a1.png', '~/.ez2-aib/pending/VIEW-x.html'] })
     && h1.includes('[card image a1.png][card file VIEW-x.html]') && h1.includes('data-artview="o:s1:9" data-artidx="1"') && a.R.badge(txt, 'o:s1:9').includes('📎 2 個成品') && a.R.block('沒有路徑', 'k2', 's') === '' && a.R.badge('沒有', 'k') === '',
     'reason: r44_arts_cards ' + JSON.stringify([h0.slice(0, 200), h1.slice(0, 300), a.sent]));
+  // r46:圖片卡的真形狀(artifact.rs card():kind image 沒有 path 欄)⇒ 按「預覽」送出去的是回覆裡原本的路徑,不是檔名;名字裡的順序照 paths
+  { const el = () => { const e = { setAttribute() {}, append() {}, remove() {}, focus() {}, querySelector: (q) => (e['q' + q] = e['q' + q] || el()) }; return e; };
+    const p1 = '~/.ez2-aib/pending/SHOTS-x/a1.png', p2 = '~/.ez2-aib/pending/VIEW-x.html', p3 = '~/.ez2-aib/pending/b2.png';
+    const im = (n) => ({ kind: 'image', sha: null, name: n, w: 10, h: 10, bytes: 5, in_scope: true, posted_by: 'seat_x', from: 'reply' });
+    const g = mk(['file_cards', 'file_view'], (b) => (b.type === 'file_cards' ? { cards: [im('a1.png'), { kind: 'file', name: 'VIEW-x.html', path: p2, in_scope: true, missing: false }, im('b2.png')] } : { mime: 'image/png', b64: 'AA==' }));
+    g.ctx.document.createElement = el; g.R.block(p1 + ' ' + p2 + ' ' + p3, 'o:i', 'seat_x'); await new Promise((r) => setImmediate(r));
+    for (const i of [0, 1, 2]) await g.R._view('o:i', i);
+    const asked = g.sent.filter((b) => b.type === 'file_view').map((b) => b.path); ok(JSON.stringify(asked) === JSON.stringify([p1, p2, p3]), 'reason: r46_art_image_path ' + JSON.stringify(asked)); }
   const b = mk(['qa_list'], () => ({}));
   const hb = b.R.block(txt, 'o:s1:9', 'seat_x');
   ok(b.sent.length === 0 && hb.includes('這版 AIB 還不能預覽檔案') && hb.includes('data-artcopy="~/.ez2-aib/pending/VIEW-x.html"') && !hb.includes('data-artview') && hb.includes('<code data-no-t>'), 'reason: r44_arts_old_aibd ' + hb.slice(0, 300));
@@ -19575,6 +19583,7 @@ lateChecks.push((async () => {
   ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule);
   // r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」與預覽層的「關閉」也要套同一條;對話框(chat.html)不載 shell.css,`.s` 沒別人管 ⇒ 漏了就是瀏覽器預設的白底配淺字
   const sels = ((xc.match(/([^{}]*)\n\.qac \.qacb \.s\{/) || [])[1] || '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim()).filter(Boolean), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(xc.includes('\n.artvs .s{max-width:100%;overflow-wrap:anywhere;'), 'reason: r46_art_preview_btn_long_name'); // aeb5c 12-19 L2:很長的檔名不撐出泡泡
   ok(sels.includes('.artvs .s') && sels.includes('.artlay header .s') && !ch.includes('shell.css') && ar.includes('<button type="button" class="s artv" data-artview=') && ar.includes('<div class="artvs">${view}</div>') && /<header>(?:(?!<\/header>).)*class="s" data-artx/.test(ar)
     && (ar.match(/class="s(?: [a-z]+)?"/g) || []).length === 3, 'reason: r46_art_preview_btn_themed ' + JSON.stringify(sels)); }
 // r45 N4(aeb5c VERIFY-r44-f4bd1cb375;9ad07 12-17「新停一席左欄 18 秒沒更新，要重整才看到…馬上顯示「停止中」」):

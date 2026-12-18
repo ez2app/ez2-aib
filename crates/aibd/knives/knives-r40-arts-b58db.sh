@@ -33,6 +33,10 @@ k r40/r40-arts.js "if (r.secret_withheld === true) body.textContent = '這個檔
 k r40/r40-extra.css '.artvs .s,.artlay header .s,' '.artlay header .s,'
 # AR12 預覽層的「關閉」同一種漏法(reason: r46_art_preview_btn_themed)
 k r40/r40-extra.css '.artvs .s,.artlay header .s,' '.artvs .s,'
+# AR13 圖片卡按「預覽」拿檔名去問(aibd 回 out_of_scope,大圖看不到;reason: r46_art_image_path)
+k r40/r40-arts.js "return x.path || (c.cards.length === c.paths.length ? c.paths[i] : '') || x.name || '';" "return x.path || x.name || '';"
+# AR14 很長的檔名把鈕撐出泡泡(aeb5c L2;reason: r46_art_preview_btn_long_name)
+k r40/r40-extra.css '.artvs .s{max-width:100%;overflow-wrap:anywhere;' '.artvs .s{'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-arts-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-arts-b58db: 全咬"

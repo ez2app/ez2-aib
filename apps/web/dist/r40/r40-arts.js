@@ -70,15 +70,17 @@
   // 預覽層：圖片看大圖、md 前 200 行純文字、html 放沙盒;Esc / 點外面 / ✕ 關
   let lay = null;
   function shut() { if (lay) { lay.remove(); lay = null; } }
+  // 圖片卡 aibd 不回 path(只有 name);file_cards 照順序一個路徑回一張 ⇒ 用回覆裡原本那個路徑去問(範圍由 aibd 當場重查)。拿檔名去問會回 out_of_scope,大圖看不到
+  const pathAt = (c, i) => { const x = c.cards[i] || {}; return x.path || (c.cards.length === c.paths.length ? c.paths[i] : '') || x.name || ''; };
   async function view(k, i) {
     const c = C.get(k), x = c && c.cards && c.cards[i]; if (!x) return;
-    const p = x.path || x.name || '';
+    const p = pathAt(c, i);
     shut(); lay = document.createElement('div'); lay.className = 'artlay'; lay.setAttribute('role', 'dialog'); lay.setAttribute('aria-modal', 'true');
     lay.innerHTML = `<div class="artbox"><header><b data-no-t>${esc(x.name || name(p))}</b><button type="button" class="s" data-artx>關閉</button></header><div class="artbody">讀取中…</div></div>`;
     document.body.append(lay); lay.querySelector('[data-artx]').focus();
     const body = lay.querySelector('.artbody'); const mine = lay;
     try {
-      const r = await act({ type: 'file_view', seat: c.seat, path: x.path || p });
+      const r = await act({ type: 'file_view', seat: c.seat, path: p });
       if (lay !== mine) return;
       if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';
       else if (r.b64 && /^image\/(png|jpeg|gif|webp)$/.test(String(r.mime || ''))) { body.innerHTML = ''; const im = document.createElement('img'); im.alt = x.name || ''; im.src = 'data:' + r.mime + ';base64,' + r.b64; body.append(im); }
@@ -95,5 +97,5 @@
     const go = t.closest('[data-artsgo]'); if (go) { const k = go.dataset.artsgo; requestAnimationFrame(() => { const b = [...document.querySelectorAll('[data-arts]')].find((x) => x.dataset.arts === k); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lay) { e.preventDefault(); shut(); } });
-  window.__r40Arts = { block, badge, find, _c: C };
+  window.__r40Arts = { block, badge, find, _c: C, _view: view };
 })();
