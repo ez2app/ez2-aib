@@ -1328,6 +1328,26 @@ k ws.js 'filter((m) => m && m.id && !m.cli);' 'filter((m) => m && m.id);'
 k r40/r40-cmd.js 'const first = mx === null, same' 'if (!P || !pop) return; const first = false, same'
 # CK804 斜線清單同上:補發的 mousemove 把光棒從第 0 列搶走(reason: r45_menu_one_lit)
 k ws.js 'const first = SL.mx == null, same' 'if (!SL.open) return; const first = false, same'
+# CK742 這個帳號不能用的列沒灰(reason: r46_models_of_rows —— 18992 DESIGN-model-rows-per-account r2,afb95 M4:頁面灰、點不到)
+k r40/r40-model.js "m.unavailable === true ? tr(MO_WHY[m.why] || MO_WHY.not_available) : '', m.unavailable === true]" "'', false]"
+# CK743 沒記到帳號也照 models_of 列(空清單,人沒得選)(reason: r46_models_of_rows —— 18992 r2 補:沒帳號紀錄照 /version 列、不灰)
+k r40/r40-model.js "if (!r || !r.account) return base;" "if (!r) return base;"
+# CK744 舊 aibd 沒有 models_of 也去問(reason: r46_models_of_rows)
+k r40/r40-model.js "if (!b || !moHas()) return null;" "if (!b) return null;"
+# CK745 每畫一次挑選窗就問一次(不是 8 秒內不重讀)(reason: r46_models_of_rows —— 18992 r2 第 3 點)
+k r40/r40-model.js "Date.now() - o.at >= 8000" "Date.now() - o.at >= 0"
+# CK746 回來的品牌跟問的不同也照用(reason: r46_models_of_rows)
+k r40/r40-model.js "|| r.brand !== b) return;" ") return;"
+# CK747 開著的席也只問品牌(新席的帳號),不是這一席跑的帳號(reason: r46_models_of_ask —— afb95 M3 不借新席的帳號)
+k r40/r40-model.js "return sid ? 'seat:' + sid : 'brand:' + b;" "return 'brand:' + b;"
+# CK748 挑選窗的模型列不從 mRows 來(照舊 MODELS,不分帳號)(reason: r46_models_of_pick_hooked —— r40-split S57)
+k r40/shell.js "...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(" "...MODELS[b]&&(false&&r40model.mRows?r40model.mRows("
+# CK749 不能用的列沒標 off / aria-disabled(reason: r46_models_of_pick_hooked —— S58)
+k r40/shell.js $'${st===\'不能用\'?\' off" aria-disabled="true\':\'\'}' ''
+# CK750 點不能用的列照樣選(reason: r46_models_of_pick_hooked —— S59)
+k r40/shell.js "if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')]" "if(false&&[...document.querySelectorAll('#pop .tile.off')]"
+# CK751 不能用的列看起來跟一般列一樣(reason: r46_models_of_pick_hooked)
+k r40/r40-extra.css ".pop .tile.off{opacity:.5;cursor:default}" ".pop .tile.off{}"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

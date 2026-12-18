@@ -7,7 +7,7 @@
   },
   "shell.css": {
    "tool": "r40-split",
-   "sha256": "f59b4004b2a5b0ea77c5fc3ecc1586feb1a2a9d647bf2d4a09218ad5415f763e"
+   "sha256": "fb9e94927a9ddfcef659206aa1d828197def429af0653fa380110c98801846b7"
   },
   "shell.html": {
    "tool": "r40-split",
@@ -15,7 +15,7 @@
   },
   "shell.js": {
    "tool": "r40-split",
-   "sha256": "cd9c15d0655c2ef16a8dd479ff030c746010b1814e2ccf911bf802d092367c61"
+   "sha256": "380380fddf2a1e73e14a3d07386815b8189ad1cb3d10fd1fbcff76b096258d08"
   },
   "chat-brands.css": {
    "tool": "r40-chat",
@@ -71,7 +71,7 @@
   },
   "flow.html": {
    "tool": "r40-flow",
-   "sha256": "1969990656d52c36e9927f4e19425968e9680b4eb7e82090f607e87fa7cec087"
+   "sha256": "71ca48fc0a2089e7d754c70667b661a5ae4c0cf998912edc417d5010302a8d01"
   },
   "flow.js": {
    "tool": "r40-flow",

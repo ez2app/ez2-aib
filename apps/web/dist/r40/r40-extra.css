@@ -472,3 +472,5 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .sys[data-r40pvdlg] .r40pvwh{flex:0 1 auto;min-height:3.2em;max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;width:100%;margin:10px auto;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .sys[data-r40pvdlg]>.acts{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+/* r46 每帳號模型清單(b58db 12-18):模型挑選窗裡這個帳號不能用的列(shell.js S58 標 off、S59 點了不選) */
+.pop .tile.off{opacity:.5;cursor:default}

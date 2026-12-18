@@ -16741,6 +16741,33 @@ lateChecks.push((async () => {
     const K = ['compact', 'c', 'clear', 'CLEAR', 'bad name', 'zw\u200b', 'a'.repeat(65), 'ok', 'comp', 'x'.repeat(64)].map((n) => C.X.cmdKnown('seat_q', n));
     ok(first === null && JSON.stringify(K) === '[true,true,true,true,false,false,false,false,false,true]' && C.fetched.length === 1 && C.fetched[0][1] === 'seat_skills' && C.acts.length === 0, 'reason: r45_slash_list_names ' + JSON.stringify([first, K, C.fetched.length]));
   }
+  { // r46 每帳號模型清單(18992 DESIGN-model-rows-per-account r2;afb95 M3 / M4):models_of {seat_id} / {brand};不能用的列灰 + 原因;沒記到帳號 ⇒ 照 MODELS、不灰、一句實話;沒有 act ⇒ 不問
+    const L = [['', '預設(x)'], ['fable', 'Fable 5.2(claude-fable-5-2)'], ['opus', 'Opus 5.5(claude-opus-5-5)']], tick = () => new Promise((r) => setTimeout(r, 10));
+    const A = { seat: { brand: 'claude', account: { label: '公司' }, default_resolves: { model: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' },
+      models: [{ name: 'fable', id: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', unavailable: true, why: 'not_available' }, { name: 'opus', id: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5', unavailable: false }, { name: '', id: 'gpt-x', model_id: null, version_label: null, unavailable: true, why: 'unknown_model_id' }, { name: 'd', id: 'default', unavailable: false }] },
+      none: { brand: 'claude', account: null, why: 'no_account_recorded', models: [] }, nodef: { brand: 'claude', account: { label: '個人' }, default_why: 'no_default_listed', models: [{ name: 'haiku', id: 'haiku', model_id: null, version_label: null, unavailable: false }] } };
+    const M = (reply) => { const C = mk('claude'); let n = 0; C.win.r40data = { _ver: { capabilities: { acts: ['seat_skills', 'models_of'] } } }; C.win.__ssk = (b) => ({ status: 200, j: typeof reply === 'function' ? reply(b) : reply }); C.ctx = C; return C; };
+    const C1 = M(A.seat); const draws = []; C1.win.__draws = draws;
+    const r0 = C1.X.mRows('claude', '41eda', L); await tick(); const r1 = C1.X.mRows('claude', '41eda', L), again = C1.X.mRows('claude', '41eda', L);
+    const C2 = M(A.none), n0 = C2.X.mRows('claude', '41eda', L); await tick(); const n1 = C2.X.mRows('claude', '41eda', L), note = C2.X.mNote('claude', '41eda');
+    const C3 = M(A.nodef); C3.X.mRows('claude', 'new', L); await tick(); const d1 = C3.X.mRows('claude', 'new', L);
+    const C4 = mk('claude'); C4.win.r40data = { _ver: { capabilities: { acts: ['seat_skills'] } } }; const x1 = C4.X.mRows('claude', '41eda', L); await tick();
+    const C5 = M(Object.assign({}, A.seat, { brand: 'codex' })); C5.X.mRows('claude', '41eda', L); await tick(); const w1 = C5.X.mRows('claude', '41eda', L);
+    const base = JSON.stringify(L.map(([k, n]) => [k, n, '', false]));
+    ok(JSON.stringify(r0) === base && JSON.stringify(r1) === JSON.stringify([['', 'Opus 5.5(claude-opus-5-5)', '', false], ['fable', 'Fable 5.2(claude-fable-5-2)', '這個帳號不能用這個模型', true], ['opus', 'Opus 5.5(claude-opus-5-5)', '', false], ['gpt-x', 'gpt-x', '這個名字對不到模型', true]])
+      && JSON.stringify(again) === JSON.stringify(r1) && C1.fetched.length === 1 && C1.fetched[0][1] === 'models_of' && JSON.parse(JSON.stringify(C1.fetched[0][2])).Authorization !== undefined
+      && JSON.stringify(n0) === base && JSON.stringify(n1) === base && note === '這一席還沒記到是哪個帳號;哪些不能用還不知道' && C1.X.mNote('claude', '41eda') === ''
+      && JSON.stringify(d1) === JSON.stringify([['', '預設(x)', '這個帳號沒有列預設的模型', false], ['haiku', 'haiku', '', false]]) && C3.fetched.length === 1
+      && JSON.stringify(x1) === base && C4.fetched.length === 0 && JSON.stringify(w1) === base,
+      'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, note, d1, x1, C4.fetched.length, w1]));
+    const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); await tick();
+    ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]), 'reason: r46_models_of_ask ' + JSON.stringify(bodies));
+    // 挑選窗接線(shell.js 由 r40-split S57–S60 產生):列從 r40model.mRows 來、不能用的 off + aria-disabled、點了不選、沒記到帳號那一句
+    ok(sh.includes("...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}")
+      && sh.includes("String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=")
+      && sh.includes("r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;")
+      && sh.includes("r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')") && /\n\.pop \.tile\.off\{opacity:\.5;cursor:default\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r46_models_of_pick_hooked');
+  }
   }
   // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
   { const D = a.X._done, m = 'X';

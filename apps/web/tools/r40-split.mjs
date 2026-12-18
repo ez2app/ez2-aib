@@ -329,6 +329,12 @@ js = once(js, "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(at.get(a.k)??1e4+
 js = once(js, "const b=slot.getBoundingClientRect();Object.assign(h.style,", "const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();Object.assign(h.style,", 'S56');
 // S57 預覽 8 C6(b58db 12-18;aeb5c C5,9ad07):模型挑選窗「現在選的」那一格,席存完整 id(claude-haiku-5-5)、清單是別名(haiku)時也亮(照 r40data.sameVer)
 js = once(js, "<button class=\"tile ${v===PK.v?'on':''}\"", "<button class=\"tile ${v===PK.v||(PK.f==='model'&&window.r40data&&r40data.sameVer&&v.split(':')[0]===String(PK.v).split(':')[0]&&r40data.sameVer(v.split(':')[0],v.slice(v.indexOf(':')+1),String(PK.v).slice(String(PK.v).indexOf(':')+1)))?'on':''}\"", 'S57');
+// S58–S61 r46 每帳號模型清單(b58db 12-18;18992 DESIGN-model-rows-per-account r2,afb95 M3 / M4,9ad07):模型挑選窗的列改由 r40model.mRows 給
+//   (這一席跑的帳號的清單;沒有 act / 沒記到帳號 ⇒ 照 MODELS);不能用的列灰、點不到、寫原因;沒記到帳號時上面寫一句實話
+js = once(js, "...MODELS[b].map(([k,n])=>[b+':'+k,n,''])]}", "...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}", 'S58');
+js = once(js, "String(PK.v).indexOf(':')+1)))?'on':''}\" data-pv=\"${esc(v)}\"", "String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=\"${esc(v)}\"", 'S59');
+js = once(js, "if(window.r40brand)r40brand.ask(u,v);return}", "if(window.r40brand)r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;", 'S60');
+js = once(js, "`:''}<div class=\"tiles\">${L.map(([v", "`:''}${PK.f==='model'&&window.r40model&&r40model.mNote?(n=>n?`<p class=\"hint\">${esc(n)}</p>`:'')(r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')):''}<div class=\"tiles\">${L.map(([v", 'S61');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
