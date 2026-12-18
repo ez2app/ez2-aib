@@ -13,8 +13,8 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
 k r40/r40-cmd.js "replace(/[\s._\-]+/g, '')" "replace(/[_]+/g, '')"
 # CM2 只打家族名(fable)對不到(r45_cmd_match)
 k r40/r40-cmd.js "const pre = L.filter((m) => keys(m).some((x) => x && x.startsWith(k))); if (pre.length) return pre;" ""
-# CM3 對不到也照送給 CLI(r45_cmd_enter)
-k r40/r40-cmd.js "if (H.length > 1) open(s, H); else open(s, L, '對不到「'" "if (H.length > 1) open(s, H); else return void (L, '對不到「'"
+# CM3 對不到也照送(r45_cmd_enter;M-a 後錨點跟 modelCmd 的 open)
+k r40/r40-cmd.js "    open(s, H.length ? H : L, miss(c.arg, H.length), true);" "    if (!H.length) return void setModel(s, { id: c.arg.trim() }); open(s, H, miss(c.arg, H.length), true);"
 # CM4 單打 /model 不跳選單(r45_cmd_model_version_shown;M4 後錨點跟 modelCmd,原本守它的 r45_cmd_enter 改成走 seat_model_set)
 k r40/r40-cmd.js "      open(s, L); return;" "      return;"
 # CM5 對到了不換成 CLI 認得的 id,照打的字送 seat_model_set(r45_cmd_enter;M4 後錨點跟 modelCmd)

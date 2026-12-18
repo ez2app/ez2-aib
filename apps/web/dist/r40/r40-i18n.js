@@ -853,7 +853,8 @@
     ['── {x} 這裡不能用;外掛到「功能 → 外掛」開關 ──', ['── {x} cannot be used here; turn plugins on or off in Features → Plugins ──', '── {x} はここでは使えません。プラグインは「機能 → プラグイン」で切り替えます ──', '── {x}은(는) 여기서 쓸 수 없습니다. 플러그인은 「기능 → 플러그인」에서 켜고 끕니다 ──']],
     ['── {x} 這裡不能用;要登入請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign in with "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログインは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그인은 왼쪽 아래 「AI 로그인」에서 ──']],
     ['── {x} 這裡不能用;要登出請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign out from "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログアウトは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그아웃은 왼쪽 아래 「AI 로그인」에서 ──']],
-    ['對不到「{x}」。這一席可選:', ['No match for "{x}". This seat can use:', '「{x}」に一致しません。この席で選べるもの:', '「{x}」와(과) 맞는 것이 없습니다. 이 자리에서 고를 수 있는 것:']],
+    ['對不到「{x}」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:', ['No match for "{x}". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:', '「{x}」に一致しません。↑↓ で選んで Enter を押すか、席の設定で変えてください。この席で選べるもの:', '「{x}」와(과) 맞는 것이 없습니다. ↑↓로 하나 골라 Enter를 누르거나 자리 설정에서 바꾸세요. 이 자리에서 고를 수 있는 것:']],
+    ['「{x}」沒有完全對上;用 ↑↓ 選一個再按 Enter,或到席位設定換:', ['"{x}" is not an exact match. Pick one with ↑↓ and press Enter, or change it in seat settings:', '「{x}」は完全には一致しません。↑↓ で選んで Enter を押すか、席の設定で変えてください:', '「{x}」와(과) 정확히 맞지 않습니다. ↑↓로 하나 골라 Enter를 누르거나 자리 설정에서 바꾸세요:']],
     // 截完 → 進入設計(b58db 12-17 r45;18992 design_put,afb95 L1)
     ['已存成設計稿:{x}', ['Saved as a design: {x}', 'デザインとして保存しました:{x}', '디자인으로 저장했습니다: {x}']],
     ['沒存成設計稿:{x}', ['Not saved as a design: {x}', 'デザインとして保存していません:{x}', '디자인으로 저장하지 않았습니다: {x}']],

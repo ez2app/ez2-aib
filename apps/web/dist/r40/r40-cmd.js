@@ -1,7 +1,7 @@
 // r45 指令跟 CLI 一樣好用(b58db 12-17;Andy 20:57「使用跟 CLI 裡的體驗一樣」,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以;9ad07 派)
 // - 單打 /model(或 /model 加空白)⇒ 輸入框上方跳選單:↑↓ 選、Enter 確定、Esc 關，滑鼠也能點;現在用的那個標綠點;繼續打字就過濾
 // - 名字寬鬆：去空白、大小寫、. - _ 都不算(「Fable 5.2」「fable5.2」「fable」「claude-fable-5-2」同一個)
-//   只對到一個 ⇒ 走 act seat_model_set 當場換(跟席位設定同一條;M4:不當一句話送給 CLI);兩個以上 ⇒ 選單只列對到的;對不到 ⇒ 不送，列出可選的
+//   完整對到一個 ⇒ 走 act seat_model_set 當場換(跟席位設定同一條;M4);其他(兩個以上 / 只對到一部分 / 對不到)⇒ 不送，選單不預選(預覽 8 M-a)
 // - 指令送出後對話裡一定有一行淡字(/model Fable 5.2 已送出 / 已經是 X / /compact 已送出 / 這裡不能用 + 去哪裡做);送出前不說「已換成」(afb95 N1),CLI 的回覆照畫
 // - 模型清單先用 aibd capabilities.providers 的 models(ws.js mswList);18992 的 seat_skills models / current / cost_rank / 當場換 定了再接
 // - 選單是 body 底下一個 fixed 的層，照輸入框的位置擺(不蓋輸入框);不用 MutationObserver、不用計時器、不寫瀏覽器儲存
@@ -17,10 +17,18 @@
     const pre = L.filter((m) => keys(m).some((x) => x && x.startsWith(k))); if (pre.length) return pre;
     return L.filter((m) => keys(m).some((x) => x && x.includes(k)));
   }
+  // 預覽 8 M-a(aeb5c 試編 8ca5051175 p5-outoflist,9ad07):直接換只認「完整相等」(小寫、去空白 . - _ 後一樣;同 S3,不認開頭一樣 / 包含);
+  //   完整的名字有:id、顯示名、id 去掉 claude、家族名(顯示名空白後面的版號去掉:「Fable 5.2」⇒ fable;id 不拆,gpt 不算 gpt-5)。只對到一部分 / 對不到 ⇒ 選單不預選、Enter 不送
+  function exact(q, list) {
+    const L = Array.isArray(list) ? list.filter((m) => m && m.id) : [], k = norm(q);
+    if (!k) return [];
+    const fam = (m) => { const l = String(m.label || ''), f = l.replace(/\s+\d[\d.]*$/, ''); return f !== l ? norm(f) : ''; };
+    return L.filter((m) => [norm(m.id), norm(m.label), norm(String(m.id).replace(/^claude/i, '')), fam(m)].some((x) => x && x === k));
+  }
   const parse = (t) => { const m = /^\s*\/([A-Za-z][\w:-]*)(?:\s+([\s\S]*?))?\s*$/.exec(String(t || '')); return m ? { name: m[1].toLowerCase(), arg: m[2] || '' } : null; };
   // 這裡用不了的(只在 CLI 自己的視窗裡有)⇒ 不送，寫去處;沒有去處寫「這版 AIB 還不能做」
   const NOT_HERE = { doctor: '', color: '要換顏色請到「設定 → 外觀」', focus: '', 'reload-plugins': '外掛到「功能 → 外掛」開關', 'terminal-setup': '', login: '要登入請按左下「AI 登入」', logout: '要登出請按左下「AI 登入」' };
-  const api = { norm, match, parse, NOT_HERE };
+  const api = { norm, match, exact, parse, NOT_HERE };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,14 +77,17 @@
     if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); document.body.append(pop); }
     pop.innerHTML = html; place();
   }
-  function open(s, items, note) { P = { seat: s, items, sel: Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (P.sel < 0) P.sel = 0; draw();
+  // nosel:名字沒有完整對上時打開的選單 ⇒ 不預選(sel = -1),人自己按 ↑↓ 或點一列才算選了(M-a)
+  function open(s, items, note, nosel) { P = { seat: s, items, sel: nosel ? -1 : Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (!nosel && P.sel < 0) P.sel = 0; draw();
     // M2(aeb5c VERIFY-r45-pv7-model):打開選單時請外框重讀 /version;有變(某一列剛知道版號)就照新的名字重畫,不用 ⌘R
     const R = window.parent && window.parent !== window && window.parent.r40data;
     if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});
   }
+  // 沒有完整對上時選單上的那句(對不到 / 只對到一部分):補怎麼做
+  const miss = (q, n) => (n ? '「' + q + '」沒有完全對上;用 ↑↓ 選一個再按 Enter,或到席位設定換:' : '對不到「' + q + '」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:');
   function shut() { if (pop) { pop.remove(); pop = null; } P = null; }
   function choose(k) {
-    if (!P) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return;
+    if (!P || !(k >= 0)) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return; // 沒選(-1)⇒ 不送
     shut();
     if (m.id === models(s).cur) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
     setModel(s, m);
@@ -99,9 +110,10 @@
       open(s, L); return;
     }
     if (!L.length) { setModel(s, { id: c.arg.trim() }); return; } // 這一家沒有清單:照打的名字送 seat_model_set,aibd 自己擋清單外的
-    const H = match(c.arg, L);
-    if (H.length === 1) { const m = H[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
-    if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');
+    const E = exact(c.arg, L);
+    if (E.length === 1) { const m = E[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
+    const H = E.length ? E : match(c.arg, L);
+    open(s, H.length ? H : L, miss(c.arg, H.length), true);
   }
   // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S5):頁面自己攔的先判(NOT_HERE、OFF、/model),再看這一席的清單(外框 r40model.cmdKnown);
   //   清單到了、沒有這個名字 ⇒ 不送;在清單裡或清單還沒到 ⇒ 照送,那一行寫實話「已交給」(S5:不寫已執行、不寫等它回覆 —— /clear 不回文字)
@@ -120,7 +132,7 @@
   document.addEventListener('keydown', (e) => {
     const t = e.target; if (!t || t.id !== 'inp' || e.isComposing) return;
     if (P) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); P.sel = (P.sel + (e.key === 'ArrowDown' ? 1 : -1) + P.items.length) % Math.max(1, P.items.length); draw(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); const n = Math.max(1, P.items.length); P.sel = P.sel < 0 ? (e.key === 'ArrowDown' ? 0 : n - 1) : (P.sel + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; draw(); return; }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); choose(P.sel); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); shut(); return; }
     }
@@ -145,7 +157,7 @@
   document.addEventListener('input', (e) => {
     const t = e.target; if (!t || t.id !== 'inp') return;
     const s = seat(), c = parse(t.value);
-    if (P) { if (!c || c.name !== 'model') { shut(); return; } const L = models(P.seat).list || []; P.items = c.arg ? match(c.arg, L) : L; P.note = P.items.length ? '' : '對不到「' + c.arg + '」。這一席可選:'; if (!P.items.length) P.items = L; P.sel = Math.min(P.sel, P.items.length - 1); draw(); return; }
+    if (P) { if (!c || c.name !== 'model') { shut(); return; } const L = models(P.seat).list || []; const E = c.arg ? exact(c.arg, L) : [], H = c.arg ? (E.length ? E : match(c.arg, L)) : L; P.items = H.length ? H : L; P.note = !c.arg || E.length === 1 ? '' : miss(c.arg, H.length); P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : Math.min(P.sel, P.items.length - 1); draw(); return; } // M-a:打了字 ⇒ 只有完整對上一個才預選它
     if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list);
     if (s && c) known(s, ''); // 打了 / 就先請外框讀這一席的清單(按 Enter 時多半已經到了)
   }, true);

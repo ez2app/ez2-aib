@@ -1220,6 +1220,18 @@ k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}
 k ws.css 'color-mix(in srgb,var(--text) 12%,var(--panel))' 'color-mix(in srgb,var(--text) 6%,var(--panel))'
 # CK730 滑鼠在別列時鍵盤那列仍亮(兩列第三階)(reason: slash_three_tone_css)
 k ws.css '.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}' ''
+# CK731 對不到 / 只對到一部分時選單又預選第一列(連按兩次 Enter 就換成人沒打的模型)(reason: r45_cmd_model_miss_no_preselect —— 預覽 8 M-a,aeb5c p5-outoflist)
+k r40/r40-cmd.js "open(s, H.length ? H : L, miss(c.arg, H.length), true);" "open(s, H.length ? H : L, miss(c.arg, H.length));"
+# CK732 沒選(-1)按 Enter 也送第一列(reason: r45_cmd_model_miss_no_preselect)
+k r40/r40-cmd.js "if (!P || !(k >= 0)) return;" "if (!P) return; k = Math.max(0, k);"
+# CK733 只對到一部分(fab)也當成對到、直接換(reason: r45_cmd_model_miss_no_preselect —— S3 完整相等)
+k r40/r40-cmd.js "    const E = exact(c.arg, L);" "    const E = match(c.arg, L);"
+# CK734 選單開著時打字過濾,光棒留在舊位置(reason: r45_cmd_model_miss_no_preselect)
+k r40/r40-cmd.js "P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : Math.min(P.sel, P.items.length - 1);" "P.sel = Math.max(0, Math.min(P.sel, P.items.length - 1));"
+# CK735 對不到那句沒寫怎麼做(reason: r45_cmd_enter)
+k r40/r40-cmd.js "用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'" "這一席可選:'"
+# CK736 完整名字改成開頭一樣也算(reason: r45_cmd_model_miss_no_preselect)
+k r40/r40-cmd.js "fam(m)].some((x) => x && x === k)" "fam(m)].some((x) => x && x.startsWith(k))"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

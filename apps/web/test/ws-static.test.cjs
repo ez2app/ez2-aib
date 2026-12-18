@@ -18749,7 +18749,7 @@ lateChecks.push((async () => {
   const ee = a.key('/color'), re = a.rows().pop();
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
-  ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
+  ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:' && ec.prevented && pc && vc === '/model '
     && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
@@ -18771,6 +18771,22 @@ lateChecks.push((async () => {
     const tr2 = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc2, box); return box.r40i18n.t(x); };
     const LL = [r1, r2, r3].flatMap((x) => ['en', 'ja', 'ko'].map((l) => tr2(l, x)));
     ok(LL.every((x, i) => x && x !== [r1, r2, r3][Math.floor(i / 3)] && x.startsWith('── ') && x.includes(['/no-such-cmd', '/compact', '/heapdump'][Math.floor(i / 3)])), 'reason: r45_slash_lines_four_languages ' + JSON.stringify(LL));
+  }
+  { // 預覽 8 M-a(aeb5c 試編 p5-outoflist):/model 對不到或只對到一部分 ⇒ 選單不預選;Enter(第一下、第二下)不送;按 ↓ 或點一列才送;送出鈕同一條;完整名字(含家族名)照舊直接換
+    const m = mk('seat_x', true); m.st.now = 1e12;
+    const e1 = m.key('/model gpt-9'), p1 = Object.assign({}, m.X._st() || {}), h1 = (m.made[m.made.length - 1] || {}).innerHTML || '';
+    const e2 = m.key('/model gpt-9'), e3 = m.key2(100), n3 = m.st.sets.length, v3 = m.inp.value;
+    m.key('/model gpt-9', 'ArrowDown'); const sd = (m.X._st() || {}).sel; m.key('/model gpt-9', 'Enter'); const n4 = m.st.sets.length;
+    const q = mk('seat_x'), eq = q.key('/model fab'), pq = Object.assign({}, q.X._st() || {}); q.key('/model fab', 'Enter'); const nq = q.st.sets.length;
+    q.inp.value = '/model gpt-9'; q.H.input({ target: q.inp }); const pi = Object.assign({}, q.X._st() || {}); q.key('/model gpt-9', 'Enter'); const ni = q.st.sets.length;
+    q.inp.value = '/model Sonnet 5.5'; q.H.input({ target: q.inp }); const ps = (q.X._st() || {}).sel, pn = ((q.X._st() || {}).items || []).map((x) => x.id).join();
+    const b2 = mk('seat_x'), clk = (v) => { b2.inp.value = v; const e = { target: { closest: (x) => (x === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; b2.H.click(e); return e; };
+    const cb = clk('/model gpt-9'), pb = Object.assign({}, b2.X._st() || {}); b2.key('/model gpt-9', 'Enter'); const nb = b2.st.sets.length;
+    const f = mk('seat_x'); f.key('/model fable'); const f1 = f.st.sets.map((x) => x[2]).join();
+    ok(e1.prevented && p1.sel === -1 && p1.items.length === 4 && !/class="cmdr on"/.test(h1) && /對不到「gpt-9」;用 ↑↓ 選一個再按 Enter,或到席位設定換/.test(p1.note) && e2.prevented && e3.prevented && n3 === 0 && v3 === '/model gpt-9'
+      && sd === 0 && n4 === 1 && m.st.sets[0][2] === 'claude-fable-5-2' && eq.prevented && pq.sel === -1 && pq.items.length === 1 && /沒有完全對上/.test(pq.note) && nq === 0 && pi.sel === -1 && ni === 0 && ps === 0 && pn === 'claude-sonnet-5-5'
+      && cb.prevented && pb.sel === -1 && nb === 0 && f1 === 'claude-fable-5-2' && JSON.stringify(C.exact('fab', ML)) === '[]' && C.exact('fable', ML).length === 1 && C.exact('gpt', [{ id: 'gpt-5' }]).length === 0,
+      'reason: r45_cmd_model_miss_no_preselect ' + JSON.stringify([e1.prevented, (p1.items || []).length, h1.slice(0, 200), p1.note, e2.prevented, e3.prevented, (pq.items || []).length, pq.note, cb.prevented, p1.sel, n3, v3, sd, n4, pq.sel, nq, pi.sel, ni, ps, pb.sel, nb, f1]));
   }
   { // M4:整行打完按送出鈕也攔下走 seat_model_set(不當訊息送);一般的話照送;回來那一行照 cmdSet 寫,沒換成標 warn
     const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
@@ -18821,8 +18837,8 @@ lateChecks.push((async () => {
     && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], ") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
-  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
-  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
+  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
 })());
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
