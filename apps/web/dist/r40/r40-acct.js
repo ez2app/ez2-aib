@@ -610,7 +610,14 @@
   // 換語系(<html lang> 改了)就重畫面板，新加的字跟著換
   try { new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (_) { /* 沒有 MutationObserver 就等下一次重畫 */ }
 
-  window.r40acct = { _lbIs: lbIs, _repaint: repaint,
+  // r46 對話框「這裡不能用」那一行的去處鈕(r40-cmd.js goTo 經 parent 叫):開外框左下那一格(shell.js lbOpen);已開著就不動(lbOpen 再按一次會收起)
+  const LB_GO = ['ai', 'theme'];
+  function openLb(k) {
+    if (!LB_GO.includes(k) || typeof lbOpen !== 'function') return false;
+    if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;
+    lbOpen(k); return true;
+  }
+  window.r40acct = { _lbIs: lbIs, _repaint: repaint, openLb,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = o.ver || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
     body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _edOpen: edOpen, _edGo: edGo, _brLoad: brLoad, _w: w, // ws-static 在 vm 裡實跑
   };

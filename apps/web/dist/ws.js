@@ -7530,7 +7530,7 @@
       const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };
       return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${tfs(n.t, null, false)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${tfs(n.t, fullT(n.t), false)}</div></div></div></div>` };
     });
-    const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
+    const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort((a, b) => a.t.localeCompare(b.t)); // r46:共同對話裡打了這裡不能用的指令,那一行(r40-cmd)也畫在這裡
     return tlCap('shared', foldMsgList(allRows, 'shared')); // 9ad07 12-15:共同對話也只畫最近 TL_CAP 列,更早的留在資料裡,按「看更早」再畫
   }
   // 席與席之間的一對一信:寄件席 → 收件席,跟真人的話分開一個樣子
@@ -7997,7 +7997,8 @@
     const P = slProvs(SL.ctx), q = SL.q.toLowerCase();
     const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1), ord = (a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name);
     const seen = new Set(), A = [], X = [], B = [];
-    const take = (arr, x) => { const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x); };
+    const X0 = typeof window !== 'undefined' ? window.__r40Cmd : null, nhas = (k) => !!(X0 && typeof X0.isNh === 'function' && X0.isNh(k)); // 這裡不能用的不放進可選的那幾組(CLI 清單有 /color),只在下面灰的那組列一次
+    const take = (arr, x) => { const k = x.name.toLowerCase(); if (seen.has(k) || nhas(k)) return; seen.add(k); arr.push(x); };
     for (const x of (SL.list || []).filter((y) => slOn(y, P))) take(A, Object.assign({ g: 'a' }, x));
     const own = [];
     for (const id of slSeatIds(SL.ctx)) for (const x of (SSK[id] && SSK[id].list) || []) own.push({ name: x.name, description: String(x.desc || ''), hint: String(x.hint || ''), aliases: Array.isArray(x.aliases) ? x.aliases : [], o: sskOrigin(x) });
@@ -8038,8 +8039,13 @@
     // 三階底色(Andy 12-18 15:57,經 9ad07):每組(標題 + 列)包一層 slgrp;光棒在的那組帶 cur = 第二階,光棒那一列 = 第三階,其他組 = 第一階(底色見 ws.css slgrp)
     const grp = (t, Xs, off, why, fine) => (Xs.length ? `<div class="slgrp${sel >= off && sel < off + Xs.length ? ' cur' : ''}" role="group" aria-label="${esc(t)}"><div class="slg" role="presentation">${esc(t)}</div>${Xs.map((x, k) => row(x, k + off)).join('')}</div>` : why && (!SL.q || !fine) ? `<div class="slgrp" role="group" aria-label="${esc(t)}"><div class="slg" role="presentation">${esc(t)}</div><div class="slwhy">${esc(why())}</div></div>` : '');
     const body = grp('最近使用', Rc, 0) + grp('自訂', A, Rc.length, slWhy, !!SL.list && !SL.err) + grp('AIB', X, Rc.length + A.length) + grp(brand, B, Rc.length + A.length + X.length, sskWhy, !/^讀不到/.test(sskWhy()));
-    if (!body) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
-    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
+    // r46(Andy「/login 應該一樣要帶出 /login 但灰階 後面補 要用 左下的 AI登入取代」;9ad07 (d)):這裡不能用的指令打到對得上就列在最後一組,
+    //   灰的、aria-disabled、沒有 data-slpick ⇒ 不在 L 裡:↑↓ 跳過、Enter / Tab 不放進框;後面寫去哪裡做,有去處的放同一顆去處鈕(r40-cmd 接點)。表只在 r40-cmd.js
+    const NH = typeof window !== 'undefined' && window.__r40Cmd && typeof window.__r40Cmd.notHere === 'function' ? window.__r40Cmd.notHere(SL.q) : [];
+    const nhRow = (x) => `<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>/${esc(x.name)}</b><small>${esc('這裡不能用 · ' + x.hint)}</small>${typeof window.__r40Cmd.goBtn === 'function' ? window.__r40Cmd.goBtn(x.go) : ''}</div>`;
+    const nh = NH.length ? `<div class="slg" role="presentation">${esc('這裡不能用')}</div>${NH.map(nhRow).join('')}` : '';
+    if (!body && !nh) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
+    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${nh}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
   }
   // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠「移動」到哪一列,光棒(SL.sel)就到哪一列,Enter 送的就是亮的那一列;hover 不自己上色(ws.css)。
   //   不在重畫時跟滑鼠位置(鍵盤移過去、滑鼠沒動 ⇒ 不搶回);座標沒變的 mousemove(捲動 / 重畫時瀏覽器補發的)不算。就地換 class,不整塊重畫(捲動位置不跳)

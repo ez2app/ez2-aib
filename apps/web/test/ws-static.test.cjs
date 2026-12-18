@@ -19132,7 +19132,7 @@ lateChecks.push((async () => {
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
   ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:' && ec.prevented && pc && vc === '/model '
-    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
+    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請按左下「佈景」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
   const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
@@ -19309,10 +19309,53 @@ lateChecks.push((async () => {
     && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], ") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
-  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
-  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請按左下「佈景」 ──')];
+  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors with "Theme" at the bottom left ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
   { const x = '── /model Fable 5.2:這個帳號不能用這個模型;沒有送出 ──', T3 = ['en', 'ja', 'ko'].map((l) => tr(l, x)); // r46 灰的列那一行四語(y 已經是外框照語言給的原因)
     ok(T3[0] === '── /model Fable 5.2: 這個帳號不能用這個模型; not sent ──' && T3[1].endsWith('送信していません ──') && T3[2].endsWith('보내지 않았습니다 ──'), 'reason: r46_cmd_model_lang ' + JSON.stringify(T3)); }
+  // r46(Andy「/login 應該一樣要帶出 /login 但灰階 後面補 要用 左下的 AI登入取代…一樣要能 點擊帶到 AI登入 設定頁」;9ad07 (d)):這裡不能用的指令
+  {
+    const nh = (q) => JSON.stringify(C.notHere(q));
+    ok(nh('log') === JSON.stringify([{ name: 'login', hint: '改用左下的 AI 登入', go: 'ai' }, { name: 'logout', hint: '改用左下的 AI 登入', go: 'ai' }]) && nh('') === '[]' && nh('LOGIN') === JSON.stringify([{ name: 'login', hint: '改用左下的 AI 登入', go: 'ai' }])
+      && C.notHere('fo')[0].go === '' && C.notHere('fo')[0].hint === '這版 AIB 還不能做' && C.notHere('co')[0].go === 'theme' && !C.notHere('reload').length && !C.notHere('d').length
+      && Object.keys(C.NOT_HERE).every((n) => C.notHere(n).some((x) => x.name === n)) && Object.keys(C.GO).every((n) => n in C.NOT_HERE), 'reason: r46_nothere_menu_list ' + nh('log'));
+    const mkG = (mode, acct) => { const H = {}, opened = []; const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: () => null, dispatchEvent() {} };
+      const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: '' }), __wsRender() {} };
+      w.parent = acct ? { r40acct: { openLb: (k) => { opened.push(k); return true; } } } : w;
+      const ctx = { window: w, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
+        document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => ({ style: {}, setAttribute() {}, remove() {} }), body: { append() {} } } };
+      vm.createContext(ctx); vm.runInContext(src, ctx);
+      const key = (v) => { inp.value = v; const e = { target: inp, key: 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
+      const click = (go) => { const el = { getAttribute: () => go, closest: (q) => (q === '[data-cmdgo]' ? el : null) }; const e = { target: el, prevented: false, preventDefault() { this.prevented = true; } }; H.click(e); return e; };
+      return { X: w.__r40Cmd, H, inp, key, click, opened, html: (s) => w.__r40Cmd.rows(s).map((r) => r.h) }; };
+    // 共同對話也攔:不送給任何 AI,那一行畫在共同對話;單席照舊
+    const g = mkG('shared', true), eg = g.key('/login'), hg = g.html('shared').pop() || '', ex = g.key('/model gpt5'), hx = g.html('shared').length;
+    ok(eg.prevented && hg.includes('── /login 這裡不能用;要登入請按左下「AI 登入」 ──') && hx === 1 && !ex.prevented && g.html('seat_x').length === 0, 'reason: r46_nothere_shared_blocked ' + hg);
+    { const b = mkG('shared', true), el = { getAttribute: () => null, closest: (q) => (q === '[data-send]' ? el : null) }, e = { target: el, stop: 0, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stop++; } };
+      b.inp.value = '/login'; b.H.click(e); ok(e.prevented && e.stop === 1 && (b.html('shared').pop() || '').includes('── /login 這裡不能用'), 'reason: r46_nothere_shared_send_button ' + JSON.stringify([e.prevented, e.stop])); } // 共同對話按送出鈕,跟 Enter 同一條
+    // 去處鈕:有外框才放;字照那一格的名字;點了開那一格;沒去處的(doctor)不放
+    const k = mkG('seat_x', true); k.key('/login'); k.key('/focus'); k.key('/color'); const [hl, hd, hc] = k.html('seat_x'); const ck = k.click('ai'); k.click('theme');
+    const n = mkG('seat_x', false); n.key('/login'); const hn = n.html('seat_x').pop() || '';
+    ok(hl.includes(' <button type="button" class="cmdgo" data-cmdgo="ai">AI 登入</button>') && !/cmdgo/.test(hd) && hc.includes('data-cmdgo="theme">佈景</button>') && ck.prevented && k.opened.join() === 'ai,theme' && !/cmdgo/.test(hn) && hn.includes('這裡不能用'), 'reason: r46_nothere_go_button ' + JSON.stringify([hl, hd, hn, k.opened]));
+    // 選單灰列:不在可選清單(沒有 data-slpick、aria-disabled),後面寫去處 + 同一顆鈕;表只在 r40-cmd
+    const W2 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), line = W2.split('\n').find((x) => x.startsWith('    const nhRow = (x) =>'));
+    const box = { esc: (v) => String(v).replace(/</g, '&lt;'), window: { __r40Cmd: k.X } }; vm.createContext(box); vm.runInContext(line + '\nthis.f = nhRow;', box);
+    const gr = box.f(C.notHere('login')[0]);
+    ok(gr === '<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>/login</b><small>這裡不能用 · 改用左下的 AI 登入</small> <button type="button" class="cmdgo" data-cmdgo="ai">AI 登入</button></div>' && !/data-slpick/.test(line)
+      && /const L = document\.getElementById\('slpop'\) \? slItems\(\) : \[\];/.test(W2) && !/notHere/.test(W2.slice(W2.indexOf('  function slItems() {'), W2.indexOf('  function sskWhy() {'))) && !/login/.test(W2.slice(W2.indexOf('    const NH = '), W2.indexOf('    const nh = '))), 'reason: r46_nothere_menu_grey ' + gr);
+    { const f = (W2.match(/  function slItems\(\) \{[\s\S]*?\n  \}\n/) || [''])[0], q = { SL: { q: 'co', ctx: 'seat_x', list: [] }, SSK: { seat_x: { list: [{ name: 'color' }, { name: 'compact' }] } }, SL_MAX: 20, slProvs: () => [], slOn: () => true, slSeatIds: () => ['seat_x'], sskOrigin: () => 'claude', slHit: (z, x) => x.name.startsWith(z), slRecent: () => ['color'], window: { __r40Cmd: k.X }, Map, Set, Object, Array, String };
+      vm.createContext(q); vm.runInContext(f + 'this.r = slItems().map((x) => x.name).join();', q); ok(q.r === 'compact' && k.X.notHere('co')[0].name === 'color', 'reason: r46_nothere_listed_once ' + q.r); } // CLI 清單有 /color:可選的那幾組不列,只在灰的那組
+    ok(W2.includes("actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort("), 'reason: r46_nothere_shared_row_drawn');
+    const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}') && XC.includes('.slpop .slr.off{cursor:default}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
+    // 外框開那一格:只收三個鍵;已開著不再按(lbOpen 再按一次會收起)
+    const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  const LB_GO = '), A.indexOf('  window.r40acct = {'));
+    const runLb = (cur, up) => { const calls = []; const b = { lbOpen: (x) => calls.push(x), LBC: cur, document: { querySelector: () => (up ? {} : null) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openLb("ai"), openLb("host"), openLb("x")];', b); return [b.r, calls]; };
+    const [r1, c1] = runLb(null, false), [r2, c2] = runLb('ai', true);
+    ok(JSON.stringify(r1) === '[true,false,false]' && c1.join() === 'ai' && r2[0] === true && c2.length === 0, 'reason: r46_lb_open_once ' + JSON.stringify([r1, c1, r2, c2]));
+    const T4 = [tr('en', '這裡不能用 · 改用左下的 AI 登入'), tr('ja', '這裡不能用'), tr('ko', '這裡不能用 · 這版 AIB 還不能做'), tr('en', '── /color 這裡不能用;要換顏色請按左下「佈景」 ──')];
+    ok(T4.join('|') === 'Not available here · use AI sign-in at the bottom left|ここでは使えません|여기서 쓸 수 없음 · 이 AIB 버전에서는 아직 안 됩니다|── /color cannot be used here; change colors with "Theme" at the bottom left ──', 'reason: r46_nothere_four_languages ' + JSON.stringify(T4));
+  }
 })());
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');

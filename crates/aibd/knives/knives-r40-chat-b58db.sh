@@ -1456,6 +1456,36 @@ k r40/r40-set.js "const drOk = (n) => Number.isInteger(n) && n >= 1 && n <= 30;"
 k r40/r40-data.js "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return false;" "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 99)) return false;"
 # CK655 時間的月份少一(reason: r46_draft_restored_empty_box)
 k ws.js "d.getFullYear() + '-' + p(d.getMonth() + 1)" "d.getFullYear() + '-' + p(d.getMonth())"
+# CK657 共同對話裡打 /login 照樣送給全部 AI(reason: r46_nothere_shared_blocked —— 9ad07 (d)「共同對話也攔…不送給任何 AI」)
+k r40/r40-cmd.js "const sh = !s && typeof window.__seatMode === 'function' && window.__seatMode() === 'shared';" "const sh = false;"
+# CK658 對話那一行沒有去處鈕,「AI 登入」點不到(reason: r46_nothere_go_button —— Andy「一樣要能 點擊帶到 AI登入 設定頁」)
+k r40/r40-cmd.js "(g && canGo() ?" "(false && canGo() ?"
+# CK659 去處鈕按了沒反應(reason: r46_nothere_go_button)
+k r40/r40-cmd.js "if (g) { e.preventDefault(); goTo(g.getAttribute('data-cmdgo')); return; }" "if (g) { e.preventDefault(); return; }"
+# CK660 只打 / 就把這裡不能用的六個全列出來擋眼(reason: r46_nothere_menu_list)
+k r40/r40-cmd.js "const k = String(q || '').toLowerCase(); return k ?" "const k = String(q || '').toLowerCase(); return true ?"
+# CK661 選單的灰列變成能選、Enter 放進框(reason: r46_nothere_menu_grey)
+k ws.js '<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>' '<div class="slr" role="option" data-slpick="${esc(x.name)}"><b>'
+# CK662 選單沒有「這裡不能用」那組,打 /log 看不到 /login(reason: r46_nothere_grey_drawn —— Andy「/login 應該一樣要帶出 /login 但灰階」)
+k ws.js 'aria-label="skill 清單">${body}${nh}${L.length' 'aria-label="skill 清單">${body}${L.length'
+# CK663 共同對話裡攔下了卻沒畫那一行說明(reason: r46_nothere_shared_row_drawn)
+k ws.js "actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort(" "actRows()).sort("
+# CK664 AI 登入已開著再按去處鈕,反而收起來(reason: r46_lb_open_once)
+k r40/r40-acct.js "    if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;" "    if (false) return true;"
+# CK665 去處鈕可以開左下任何一格(不只兩個去處)(reason: r46_lb_open_once)
+k r40/r40-acct.js "if (!LB_GO.includes(k) || typeof lbOpen !== 'function') return false;" "if (typeof lbOpen !== 'function') return false;"
+# CK666 灰列的說明英文畫面還是中文(reason: r46_nothere_four_languages)
+k r40/r40-i18n.js "'這裡不能用 · 改用左下的 AI 登入': [" "'這裡不能用 · 改用左下的AI登入': ["
+# CK667 灰列後面沒寫改去哪裡(reason: r46_nothere_menu_list)
+k r40/r40-cmd.js "const GO_HINT = { ai: '改用左下的 AI 登入'," "const GO_HINT = { ai: '',"
+# CK668 灰列跟可選的一樣亮,看不出不能選(reason: r46_nothere_grey_drawn)
+k r40/r40-extra.css ".slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}" ""
+# CK669 顏色的去處還寫不存在的「設定 → 外觀」(reason: r45_cmd_enter —— r40 沒有那一頁,顏色在左下「佈景」)
+k r40/r40-cmd.js "color: '要換顏色請按左下「佈景」'" "color: '要換顏色請到「設定 → 外觀」'"
+# CK838 /color 在可選的和灰的兩組各列一次(reason: r46_nothere_listed_once)
+k ws.js "if (seen.has(k) || nhas(k)) return;" "if (seen.has(k)) return;"
+# CK839 共同對話打 /login 按送出鈕,照樣送給全部 AI(reason: r46_nothere_shared_send_button)
+k r40/r40-cmd.js "      if (nope(s, c)) { e.preventDefault();" "      if (s && nope(s, c)) { e.preventDefault();"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

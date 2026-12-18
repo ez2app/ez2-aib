@@ -29,8 +29,17 @@
   const parse = (t) => { const m = /^\s*\/([A-Za-z][\w:-]*)(?:\s+([\s\S]*?))?\s*$/.exec(String(t || '')); return m ? { name: m[1].toLowerCase(), arg: m[2] || '' } : null; };
   // 這裡用不了的(只在 CLI 自己的視窗裡有)⇒ 不送，寫去處;沒有去處寫「這版 AIB 還不能做」
   // r46(18992 FACTS-claude-commands-act-18992-1218 實測):/doctor 會交給模型、/reload-plugins 在席裡照做 ⇒ 不攔;/focus、/fast 從 AIB 送會回「這裡不能用」⇒ 攔;/color 會照做但只改席裡看不到的顏色 ⇒ 照舊導去外觀
-  const NOT_HERE = { color: '要換顏色請到「設定 → 外觀」', focus: '', fast: '', 'terminal-setup': '', login: '要登入請按左下「AI 登入」', logout: '要登出請按左下「AI 登入」' };
-  const api = { norm, match, exact, parse, NOT_HERE };
+  //   r40 沒有「設定 → 外觀」:顏色在左下「佈景」(r40-look)⇒ 字改成實際的去處(r46)
+  const NOT_HERE = { color: '要換顏色請按左下「佈景」', focus: '', fast: '', 'terminal-setup': '', login: '要登入請按左下「AI 登入」', logout: '要登出請按左下「AI 登入」' };
+  // r46(Andy「/login 應該一樣要帶出 /login 但灰階 後面補 要用 左下的 AI登入取代，送出後一樣在畫面上要有你的說明，一樣要能 點擊帶到 AI登入 設定頁」;9ad07 (d)):
+  //   每一個這裡不能用的指令同一套:斜線選單(ws.js slItems 經 notHere 拿，不自己抄表)列成灰的、不能選，後面寫改去哪裡;送出後那一行淡字照舊，後面多一顆去處鈕。
+  //   去處 = 外框左下那一格(shell.js LBP 的鍵:ai / theme);沒有去處的三個(fast、focus、terminal-setup)不放鈕
+  const GO = { color: 'theme', login: 'ai', logout: 'ai' };
+  const GO_NAME = { ai: 'AI 登入', theme: '佈景' };
+  const GO_HINT = { ai: '改用左下的 AI 登入', theme: '改到左下的「佈景」' };
+  // 斜線選單:打到開頭對得上的(沒打字不列,不擋眼)⇒ [{name, hint, go}]
+  const notHere = (q) => { const k = String(q || '').toLowerCase(); return k ? Object.keys(NOT_HERE).filter((n) => n.startsWith(k)).sort().map((n) => ({ name: n, hint: GO[n] ? GO_HINT[GO[n]] : '這版 AIB 還不能做', go: GO[n] || '' })) : []; };
+  const api = { norm, match, exact, parse, NOT_HERE, GO, notHere };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,12 +86,16 @@
   };
   // 對話裡的那一行淡字(這一頁記著，ws.js seatWin 叫 rows 接進去)
   const ROWS = new Map(); let rn = 0;
-  function say(s, text, kind) {
-    const L = ROWS.get(s) || [], x = { t: new Date().toISOString(), text, kind: kind || '', i: ++rn }; L.push(x); if (L.length > 50) L.shift(); ROWS.set(s, L);
+  function say(s, text, kind, go) {
+    const L = ROWS.get(s) || [], x = { t: new Date().toISOString(), text, kind: kind || '', go: GO_NAME[go] ? go : '', i: ++rn }; L.push(x); if (L.length > 50) L.shift(); ROWS.set(s, L);
     if (typeof window.__wsRender === 'function') window.__wsRender();
     return x;
   }
-  const rows = (s) => (ROWS.get(s) || []).map((x) => ({ t: x.t, h: `<div class="ev cmdline${x.kind ? ' ' + x.kind : ''}" role="status" data-k="cmd:${x.i}">── ${esc(x.text)} ──</div>` }));
+  // 去處鈕:外框拿得到(r40acct.openLb)才放;字照左下那一格的名字(「AI 登入」),點了開那一格
+  const canGo = () => { try { return !!(window.parent !== window && window.parent.r40acct && typeof window.parent.r40acct.openLb === 'function'); } catch (e) { return false; } };
+  const goBtn = (g) => (g && canGo() ? ` <button type="button" class="cmdgo" data-cmdgo="${g}">${esc(GO_NAME[g])}</button>` : '');
+  const rows = (s) => (ROWS.get(s) || []).map((x) => ({ t: x.t, h: `<div class="ev cmdline${x.kind ? ' ' + x.kind : ''}" role="status" data-k="cmd:${x.i}"><span>── ${esc(x.text)} ──</span>${goBtn(x.go)}</div>` }));
+  function goTo(g) { try { return GO_NAME[g] && canGo() ? window.parent.r40acct.openLb(g) === true : false; } catch (e) { return false; } }
   // 選單
   let pop = null, P = null; // P = {seat, items, sel, note}
   const inp = () => document.getElementById('inp');
@@ -170,6 +183,12 @@
     return false;
   }
   const handed = (s, c) => say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆');
+  // 這裡不能用的:單席和共同對話都攔(共同對話不送給任何 AI;9ad07 (d)),Enter 與送出鈕同一條;那一行寫在送出的那一窗
+  function nope(s, c) {
+    const sh = !s && typeof window.__seatMode === 'function' && window.__seatMode() === 'shared';
+    if (!(s || sh) || !c || !Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) return false;
+    say(s || 'shared', '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn', GO[c.name]); return true;
+  }
   // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
   let E2at = 0;
   const enter2On = () => { const c = document.querySelector('[data-enter2]'); return c ? c.checked === true : true; };
@@ -182,18 +201,15 @@
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); shut(); return; }
     }
     if (e.key !== 'Enter' || e.shiftKey) return;
-    const s = seat(), c = parse(t.value); if (!s || !c) return;
+    const s = seat(), c = parse(t.value); if (!c) return;
+    if (nope(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (!s) return;
     // aeb5c VERIFY-r45-pv7 M3(Andy 也撞到):ws.js「連按兩次 Enter 送出」開著(預設開)時,第一下只換行、不送。這一下不會送就不改字、不寫「已送出」,
     //   讓 ws.js 照它的規則換行;0.5 秒內第二下(游標前是換行)ws.js 真的送,這時才寫已送出。⌘ / Ctrl+Enter 或沒開 = 這一下就送。/model 不走這條(M4:一律攔下走 seat_model_set)
     const nl = t.selectionStart === t.selectionEnd && String(t.value).slice(0, t.selectionStart).endsWith('\n');
     const sends = e.metaKey || e.ctrlKey || !enter2On() || (Date.now() - E2at <= 500 && nl);
     const later = () => { E2at = Date.now(); }; // 跟 ws.js 的 E2.at 同一刻記:這一下只換行
     if (sends) E2at = 0;
-    if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn');
-      return;
-    }
     if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
     if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (!sends) return later(); // /compact 等其他指令同一條:這一下不送就不說已送出
@@ -209,13 +225,15 @@
   }, true);
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    const g = t.closest('[data-cmdgo]');
+    if (g) { e.preventDefault(); goTo(g.getAttribute('data-cmdgo')); return; } // 對話那一行、斜線選單灰列的去處鈕
     // 整行打完按送出鈕:/model 一樣攔下走 seat_model_set(M4)
     if (t.closest('[data-send]')) {
       const i = inp(), s = seat(), c = i && parse(i.value);
       if (s && c && c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); shut(); modelCmd(s, c); return; }
+      if (nope(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       // 其他指令按送出鈕:跟 Enter 同一條(這裡不能用 / 不開放 / 這一席沒有 ⇒ 不送;其他照送、寫已交給)
       if (s && c) {
-        if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) { e.preventDefault(); e.stopImmediatePropagation(); say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn'); return; }
         if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
         handed(s, c);
       }
@@ -225,5 +243,5 @@
     if (!t.closest('.cmdpop') && t.id !== 'inp') shut();
   }, true);
   window.addEventListener('resize', place);
-  window.__r40Cmd = { rows, open, shut, _st: () => P, _say: say };
+  window.__r40Cmd = { rows, open, shut, notHere, isNh: (n) => Object.prototype.hasOwnProperty.call(NOT_HERE, String(n || '').toLowerCase()), goBtn, _st: () => P, _say: say, _go: goTo };
 })();
