@@ -6888,6 +6888,14 @@ lateChecks.push((async () => {
   ok(JSON.stringify(box.ms.map((m) => m.used)) === '[false,false,false,false,true]', 'reason: model_seen_row_marked_used');
 }
 
+// r46 額度卡 / 開席下拉帶版號(Andy「沒有帶出數字版號，這非常重要」;9ad07 (b)):aibd 給 version_label ⇒「Fable 5.2(claude-fable-5-2)」;版號跟 id 一樣只寫一次;沒給照舊;model_id 怪字不寫
+{
+  const l = ws.split('\n').find((x) => x.includes('      const ms = p && Array.isArray(p.models)')), mr = ws.split('\n').find((x) => /^  const MODEL_RE = /.test(x));
+  const box = { p: { models: [{ id: 'fable', label: 'fable', source: 'alias', seen_id: 'claude-fable-5-2', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2' }, { id: 'sonnet', label: 'sonnet', source: 'alias', model_id: null, version_label: null }, { id: 'grok-4.2', label: 'Grok 4.2', model_id: 'grok-4.2', version_label: 'grok-4.2' }, { id: 'opus', label: 'opus', source: 'alias', model_id: 'x<b>', version_label: 'Opus 5.5' }] } };
+  vm.createContext(box); vm.runInContext(mr + '\n' + l + '\nthis.ms = ms;', box);
+  ok(JSON.stringify(box.ms.map((m) => m.label)) === '["Fable 5.2(claude-fable-5-2)","sonnet","grok-4.2","Opus 5.5"]', 'reason: r46_model_version_label ' + JSON.stringify(box.ms.map((m) => m.label)));
+}
+
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };

@@ -1416,6 +1416,10 @@ k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
 # CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
 k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
+# CK651 aibd 給了版號也不寫(reason: r46_model_version_label —— Andy「沒有帶出數字版號，這非常重要」)
+k ws.js "label: ((v, i) => (v ? v + (i && i !== v ? '(' + i + ')' : '') : ''))" "label: ((v, i) => '')"
+# CK652 版號跟 id 一樣時寫兩次(reason: r46_model_version_label)
+k ws.js "(v ? v + (i && i !== v ? '(' + i + ')' : '') : '')" "(v ? v + (i ? '(' + i + ')' : '') : '')"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
