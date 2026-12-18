@@ -157,7 +157,9 @@ pub fn slots_between(
     if t < start {
         t = start;
     }
-    while let Some(s) = next_slot(w, t, zone) {
+    loop {
+        // a zone that cannot be read is said, not taken as no time having come
+        let s = next_slot(w, t, zone)?;
         if s.at > to {
             break;
         }

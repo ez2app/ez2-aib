@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SJ1–SJ10 (seat_when.rs; 18992 12-18; DESIGN-seat-schedule-9ad07-1218 r1 r2, afb95
+# SJ1–SJ11 (seat_when.rs; 18992 12-18; DESIGN-seat-schedule-9ad07-1218 r1 r2, afb95
 # REVIEW-seat-schedule-jiff S1 C2 C3): a weekly time on local time; a skipped time runs once at the
 # first instant after, a repeated one the first time only; a run's key is the local date and the
 # schedule's time; jiff pinned. Each rule, broken, turns its own test red. Run from the repo root.
@@ -38,3 +38,6 @@ sj '            out.pop_front();' '            out.pop_back();' \
 # SJ10 (C2) a feature added to jiff is not seen
 sj 'tzdb-bundle-platform"] }"#;' 'tzdb-bundle-platform", "serde"] }"#;' \
    jiff_is_pinned_and_only_aibd_uses_it
+# SJ11 a zone that cannot be read is taken as no time having come
+sj '        let s = next_slot(w, t, zone)?;' '        let Some(s) = next_slot(w, t, zone) else { break };' \
+   the_times_between_two_instants_are_listed_oldest_first
