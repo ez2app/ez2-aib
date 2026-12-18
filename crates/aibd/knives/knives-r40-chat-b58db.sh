@@ -1368,6 +1368,12 @@ k r40/r40-i18n.js "['── /model {x}:{y};沒有送出 ──', [" "['── /m
 k r40/r40-model.js "(/^seat_[0-9a-f]{16}$/.test(seat) ? seat : full(seat))" "full(seat)"
 # CK761 mReady 不等這一次讀完就說好了(對話框選單拿不到灰)(reason: r46_models_of_ask)
 k r40/r40-model.js "return o ? o.p.then(() => {}, () => {}) : Promise.resolve(); }" "return Promise.resolve(); }"
+# CK805 /doctor 還在 NOT_HERE 裡攔下(18992 實測 doctor 會交給模型)(reason: r46_slash_measured)
+k r40/r40-cmd.js "  const NOT_HERE = { color:" "  const NOT_HERE = { doctor: '', color:"
+# CK806 /fast 沒攔,照送(從 AIB 送會回這裡不能用)(reason: r46_slash_measured)
+k r40/r40-cmd.js "focus: '', fast: '', 'terminal-setup'" "focus: '', 'terminal-setup'"
+# CK807 aibd 回 slash_refused 時頁面寫「沒送出:slash_refused」(露代號)(reason: r46_slash_measured)
+k ws.js "=== 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';" "=== 'slash_refused_x') return '';"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

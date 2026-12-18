@@ -28,7 +28,8 @@
   }
   const parse = (t) => { const m = /^\s*\/([A-Za-z][\w:-]*)(?:\s+([\s\S]*?))?\s*$/.exec(String(t || '')); return m ? { name: m[1].toLowerCase(), arg: m[2] || '' } : null; };
   // 這裡用不了的(只在 CLI 自己的視窗裡有)⇒ 不送，寫去處;沒有去處寫「這版 AIB 還不能做」
-  const NOT_HERE = { doctor: '', color: '要換顏色請到「設定 → 外觀」', focus: '', 'reload-plugins': '外掛到「功能 → 外掛」開關', 'terminal-setup': '', login: '要登入請按左下「AI 登入」', logout: '要登出請按左下「AI 登入」' };
+  // r46(18992 FACTS-claude-commands-act-18992-1218 實測):/doctor 會交給模型、/reload-plugins 在席裡照做 ⇒ 不攔;/focus、/fast 從 AIB 送會回「這裡不能用」⇒ 攔;/color 會照做但只改席裡看不到的顏色 ⇒ 照舊導去外觀
+  const NOT_HERE = { color: '要換顏色請到「設定 → 外觀」', focus: '', fast: '', 'terminal-setup': '', login: '要登入請按左下「AI 登入」', logout: '要登出請按左下「AI 登入」' };
   const api = { norm, match, exact, parse, NOT_HERE };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 

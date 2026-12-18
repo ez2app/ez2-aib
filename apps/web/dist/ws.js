@@ -16364,6 +16364,8 @@
     if (e.code === 'seat_mode_takes_no_input' || e.code === 'seat_takes_no_input') return '這一席的模式不收輸入';
     if (e.code === 'seat_input_busy') return '這一席正在收上一句,等一下再送';
     if (e.code === 'seat_input_closed') return '這一席的輸入已關(可能正在停)';
+    // r46(18992 slash 小分支):aibd 不讓頁面打給席的指令(/heapdump)回 400 slash_refused;什麼都沒送進席 ⇒ 寫白話,不露代號
+    if ((e.code || e.reason || (e.body && (e.body.code || e.body.reason))) === 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';
     if (e.code === 'stop_built_in_page_only') return '用戶資料夾有自己的頁時不能停席;把自己的頁移走才能做';
     if (e.code === 'session_not_found') return '找不到這一場(可能已經停了)';
     if (/^finger_(denied|expired|timeout)$/.test(String(e.code || e.reason || ''))) return (typeof fpSay === 'function' ? fpSay : (t) => t)('指紋沒通過或取消了,什麼都沒改'); // ebab8 11:52(Andy 截圖頂端露出 finger_denied)

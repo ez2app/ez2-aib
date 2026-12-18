@@ -867,7 +867,8 @@
     ['── {x} 已送出 ──', ['── {x} sent ──', '── {x} を送信しました ──', '── {x} 보냄 ──']],
     ['── {x} 這裡不能用;這版 AIB 還不能做 ──', ['── {x} cannot be used here; this AIB version cannot do it yet ──', '── {x} はここでは使えません。この AIB ではまだできません ──', '── {x}은(는) 여기서 쓸 수 없습니다. 이 AIB 버전은 아직 못 합니다 ──']],
     ['── {x} 這裡不能用;要換顏色請到「設定 → 外觀」 ──', ['── {x} cannot be used here; change colors in Settings → Appearance ──', '── {x} はここでは使えません。色は「設定 → 外観」で変えてください ──', '── {x}은(는) 여기서 쓸 수 없습니다. 색은 「설정 → 외관」에서 바꾸세요 ──']],
-    ['── {x} 這裡不能用;外掛到「功能 → 外掛」開關 ──', ['── {x} cannot be used here; turn plugins on or off in Features → Plugins ──', '── {x} はここでは使えません。プラグインは「機能 → プラグイン」で切り替えます ──', '── {x}은(는) 여기서 쓸 수 없습니다. 플러그인은 「기능 → 플러그인」에서 켜고 끕니다 ──']],
+    // r46 slash_refused(18992):aibd 不讓頁面打給席的指令
+    ['這個指令不能從 AIB 打給 AI;什麼都沒送出', ['This command cannot be sent to an AI from AIB; nothing was sent', 'このコマンドは AIB から AI に送れません。何も送っていません', '이 명령은 AIB에서 AI에게 보낼 수 없습니다. 아무것도 보내지 않았습니다']],
     ['── {x} 這裡不能用;要登入請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign in with "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログインは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그인은 왼쪽 아래 「AI 로그인」에서 ──']],
     ['── {x} 這裡不能用;要登出請按左下「AI 登入」 ──', ['── {x} cannot be used here; sign out from "AI sign-in" at the bottom left ──', '── {x} はここでは使えません。ログアウトは左下の「AI ログイン」から ──', '── {x}은(는) 여기서 쓸 수 없습니다. 로그아웃은 왼쪽 아래 「AI 로그인」에서 ──']],
     ['對不到「{x}」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:', ['No match for "{x}". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:', '「{x}」に一致しません。↑↓ で選んで Enter を押すか、席の設定で変えてください。この席で選べるもの:', '「{x}」와(과) 맞는 것이 없습니다. ↑↓로 하나 골라 Enter를 누르거나 자리 설정에서 바꾸세요. 이 자리에서 고를 수 있는 것:']],

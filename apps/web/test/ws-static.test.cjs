@@ -18947,6 +18947,16 @@ lateChecks.push((async () => {
   const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
   ok(s0 === -1 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  { // r46(18992 FACTS-claude-commands-act-18992-1218 實測):/doctor、/reload-plugins 照送(寫已交給);/fast、/focus 攔下寫這裡不能用;aibd 回 slash_refused ⇒ 白話、四語、不露代號
+    const d = mk('seat_x'), r = ['doctor', 'reload-plugins', 'fast', 'focus'].map((n) => { const e = d.key('/' + n); return [e.prevented, d.rows().pop() || '']; });
+    const W9 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ln = (W9.match(/\n    if \(\(e\.code \|\| e\.reason [^\n]*'slash_refused'\) return [^\n]*\n/) || [''])[0];
+    const sr = ln ? vm.runInNewContext('(e) => {' + ln + ' return ""; }') : () => '', I9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), say9 = '這個指令不能從 AIB 打給 AI;什麼都沒送出';
+    const got = [sr({ code: 'slash_refused' }), sr({ body: { code: 'slash_refused' } }), sr({ code: 'seat_input_busy' })];
+    ok(!r[0][0] && r[0][1] === '── 已把 /doctor 交給這一席;有沒有照做,看它的回覆 ──' && !r[1][0] && r[1][1] === '── 已把 /reload-plugins 交給這一席;有沒有照做,看它的回覆 ──'
+      && r[2][0] && r[2][1] === '── /fast 這裡不能用;這版 AIB 還不能做 ──' && r[3][0] && r[3][1] === '── /focus 這裡不能用;這版 AIB 還不能做 ──'
+      && got[0] === say9 && got[1] === say9 && got[2] === '' && !/slash_refused/.test(got[0]) && new RegExp("\\['" + say9 + "', \\['[^']+', '[^']+', '[^']+'\\]\\]").test(I9),
+      'reason: r46_slash_measured ' + JSON.stringify([r, got]));
+  }
   { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
     const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
     const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();
