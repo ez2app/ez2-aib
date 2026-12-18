@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK19 (SK15–SK19 r46 TERMINAL_ONLY by measurement, /heapdump refused; 18992 12-15; SK13 SK14 afb95 12-16 a preview reads none, the session said; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
+# SK1–SK20 (SK15–SK20 r46 TERMINAL_ONLY by measurement, /heapdump refused; 18992 12-15; SK13 SK14 afb95 12-16 a preview reads none, the session said; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
 # skills are read from the answer to aibd's own initialize only, claude's internal and terminal
 # commands left out, a non-builtin one said custom; only a claude stream-json seat is asked; the
 # answer is never kept as output; the first text waits for it, never past its end.
@@ -56,8 +56,10 @@ read_ 'pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];' 'pub const TERMI
 # SK16 heapdump listed (reason: heapdump_listed)
 hd_ "$K" '        && !REFUSED.contains(&name)' '        && !REFUSED.contains(&"x")'
 # SK17 a typed /heapdump goes to the seat (reason: heapdump_typed)
-hd_ "$K" '    REFUSED.iter().find(|r| **r == name).copied()' '    REFUSED.iter().find(|r| **r == name && name.is_empty()).copied()'
+hd_ "$K" '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| r.eq_ignore_ascii_case(name) && !name.is_empty() && false)'
+# SK20 (afb95 N1) /HEAPDUMP in capitals goes to the seat (reason: heapdump_typed)
+hd_ "$K" '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| **r == name)'
 # SK18 a longer name or a word in a sentence refused (reason: other_text_refused)
 hd_ "$K" '    let cmd = text.trim_start().strip_prefix('"'"'/'"'"')?;' '    let cmd = text.trim_start().trim_start_matches(|c: char| c != '"'"'/'"'"').strip_prefix('"'"'/'"'"')?;'
-# SK19 the input does not ask (reason: heapdump_typed)
+# SK19 the input does not ask (reason: heapdump_typed; a source-string check, afb95 N2)
 hd_ crates/aibd/src/seat_input.rs '    if let Some(n) = crate::seat_skills::refused_slash(text) {' '    if let Some(n) = crate::seat_skills::refused_slash(text).filter(|_| false) {'

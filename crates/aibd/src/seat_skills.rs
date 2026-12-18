@@ -32,7 +32,9 @@ pub const REQUEST_ID: &str = "aibd_skills_1";
 pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];
 /// The commands aibd never types to a seat (r46, 9ad07 on FACTS-claude-commands-act §5):
 /// `/heapdump` writes a heap snapshot and a diagnostics file of hundreds of MB onto the seat's
-/// HOME desktop. Not listed, and refused when typed ([`refused_slash`]).
+/// HOME desktop. Not listed, and refused when typed ([`refused_slash`]). This keeps a press in
+/// AIB from running it by mistake; it is not a defense line (afb95 REVIEW-r46-gems-slash-reset
+/// N3): the person typing in a terminal of their own still runs it.
 pub const REFUSED: [&str; 1] = ["heapdump"];
 /// The plugin name aibd's own skills come under (`--plugin-dir`, [`crate::seat_plugins`];
 /// FACTS-claude-initialize-commands: a plugin's skills are named `<plugin>:<name>`). Only the
@@ -389,11 +391,15 @@ fn text(v: Option<&Value>) -> Option<String> {
 
 /// The name of a [`REFUSED`] command when `text` is one typed as a command (`/name`, alone or
 /// with words after a space), `None` for any other text: a word inside a sentence, a longer
-/// name, no slash.
+/// name, no slash. Letters in any case (afb95 N1: the page compares in lower case, and
+/// whether claude does is not measured, so aibd refuses `/HeapDump` as well).
 pub fn refused_slash(text: &str) -> Option<&'static str> {
     let cmd = text.trim_start().strip_prefix('/')?;
     let name = cmd.split(char::is_whitespace).next().unwrap_or("");
-    REFUSED.iter().find(|r| **r == name).copied()
+    REFUSED
+        .iter()
+        .find(|r| r.eq_ignore_ascii_case(name))
+        .copied()
 }
 
 /// What the page is given of one command; `None` for one it does not list.
@@ -626,7 +632,14 @@ mod tests {
     /// it before anything is written.
     #[test]
     fn heapdump_is_not_listed_and_not_typed() {
-        for t in ["/heapdump", "  /heapdump", "/heapdump now", "/heapdump\tx"] {
+        for t in [
+            "/heapdump",
+            "  /heapdump",
+            "/heapdump now",
+            "/heapdump\tx",
+            "/HEAPDUMP",
+            "/HeapDump x",
+        ] {
             assert_eq!(
                 refused_slash(t),
                 Some("heapdump"),
