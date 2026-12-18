@@ -3855,6 +3855,15 @@ pub async fn type_to_seat_as(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
+    // r46 (9ad07 on FACTS-claude-commands-act §5): a command aibd never types (`/heapdump`
+    // writes hundreds of MB onto the seat's HOME desktop); refused before anything is written
+    if let Some(n) = crate::seat_skills::refused_slash(text) {
+        refuse!(
+            StatusCode::BAD_REQUEST,
+            "slash_refused",
+            &format!("/{n} is not typed to a seat from AIB"),
+        );
+    }
     let line = match typed_line(text, false) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
@@ -3874,6 +3883,27 @@ pub async fn type_to_seat_as(
     let Some(meta) = meta else {
         refuse!(StatusCode::NOT_FOUND, "seat_not_found", "no such seat");
     };
+    // r46 DESIGN-conversation-reset r5 (the person 12-18: 「要確認之前有交接單，才清」): a clear
+    // typed to a claude seat never reaches the CLI; alone it is aibd's own clear (a fresh
+    // handoff note or nothing), with words after it refused; every answer here comes before
+    // anything is written to the seat
+    if meta.provider == "claude" {
+        match crate::clear_seen::typed_clear(text) {
+            crate::clear_seen::Typed::No => {}
+            crate::clear_seen::Typed::WithWords => refuse!(
+                StatusCode::CONFLICT,
+                "clear_takes_no_words",
+                "the words after /clear are not sent: tell the seat first so they go into its handoff, then type /clear alone",
+            ),
+            crate::clear_seen::Typed::Alone => {
+                // boxed: the clear types aibd's own first line through this fn again (E0733)
+                return Err(Box::new(
+                    Box::pin(crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()))
+                        .await,
+                ));
+            }
+        }
+    }
     let dgrs_on = DGRS_INPUT.load(std::sync::atomic::Ordering::SeqCst);
     // S107-userhtml (519d0 03:5x §3): a credential a user folder page got (marked when it was
     // redeemed), or any credential while a user page serves `/` (one paired on the built-in page

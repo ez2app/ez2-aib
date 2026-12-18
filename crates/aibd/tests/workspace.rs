@@ -152,6 +152,11 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("/api/v1/tree")));
+    // r46: the page takes a typed /clear as aibd's own clear only where this is said
+    assert_eq!(
+        r.json["capabilities"]["typed_clear"], true,
+        "reason: typed_clear_not_said"
+    );
 
     // the persona cards a seat can be opened with: uid and name, no path, no hash (043dd);
     // §7-4 adds the uid of its usual second brain (null here: no seat opened with one)

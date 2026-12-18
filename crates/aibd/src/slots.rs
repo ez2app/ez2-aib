@@ -1707,6 +1707,9 @@ pub async fn answer(st: AppState, page: PageAccess, body: Value) -> Response {
             )
         }
     }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
+    }
     if !taken().take(&card) {
         return refuse(
             StatusCode::CONFLICT,
@@ -1775,6 +1778,9 @@ async fn answer_andy(
             "no_decision",
             "this item is not open on the 待人決策 list",
         );
+    }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
     }
     if !taken().take(card.as_str()) {
         return refuse(
