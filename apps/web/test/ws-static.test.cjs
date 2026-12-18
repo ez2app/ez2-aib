@@ -15898,6 +15898,14 @@ lateChecks.push((async () => {
     // 奶油 / 自訂底色時,寫死顏色的幾處跟著換;深 / 淺照舊
     ok(/:root\[data-ground\] \.head\.head\{background:linear-gradient\(var\(--hd1\),var\(--hd2\)\)\}/.test(xc) && /:root\[data-ground\] \.avcard\{background:var\(--panel\);color:var\(--cardtx\)\}/.test(xc) && lk.includes("if (P.ground) h.dataset.ground = P.ground; else delete h.dataset.ground;"), 'reason: r45_look_hardcoded_follow');
     const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); ok(ez.includes("lk.src = 'r40-look.js'") && cd.includes("lk.src = 'r40-look.js';"), 'reason: r45_look_three_frames'); }
+  // 預覽 7(Andy 12-18「這一顆太胖了,高度要與右上的 cpu / 溫度的膠囊一致」):回到最新 / 讀上一段 / 共同對話回到最新(三顆都是 .aibback)跟右上 .gs 同高;
+  //   箭頭圓跟著同高(不是只壓高度變扁);r40-widgets.css 在 chat.html 排在 ws.css 之後才蓋得過;ws.css 原本那條不動(舊畫面)
+  { const D = path.join(__dirname, '../dist/r40'), wc = fs.readFileSync(path.join(D, 'widgets/r40-widgets.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), ch = fs.readFileSync(path.join(D, 'chat.html'), 'utf8');
+    const px = (sel, prop) => { let v = null; for (const m of wc.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].split(',').map((x) => x.trim()).includes(sel)) { const x = new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*([\\d.]+)px').exec(m[2]); if (x) v = Number(x[1]); } return v; };
+    const g = px('.gs', 'height'), h = px('.aibback', 'height'), mh = px('.aibback', 'min-height'), iw = px('.aibback>i', 'width'), ih = px('.aibback>i', 'height'), sv = px('.aibback svg', 'width'), fs0 = px('.aibback', 'font-size');
+    ok(g && h === g && mh === g, 'reason: r45_back_cap_same_height ' + JSON.stringify([g, h, mh]));
+    ok(iw === g && ih === g && sv && sv < 18 && fs0 && fs0 < 14, 'reason: r45_back_cap_scaled_not_squashed ' + JSON.stringify([iw, ih, sv, fs0]));
+    ok(ch.indexOf('href="widgets/r40-widgets.css"') > ch.indexOf('href="../ws.css"') && ch.indexOf('href="../ws.css"') > 0 && /\.aibback\{[^}]*height:38px/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: r45_back_cap_load_order'); }
   // r45 主機膠囊(39ac5 12-17,9ad07 VIEW-hostcapsule-9ad07-1217):跟右上 .gs 同一顆 —— 高、邊、圈、底、圓角只寫在一條;主機頭頂高過膠囊頂
   { const D = path.join(__dirname, '../dist/r40'), wc = fs.readFileSync(path.join(D, 'widgets/r40-widgets.css'), 'utf8'), cc = fs.readFileSync(path.join(D, 'chat.css'), 'utf8'), xc = fs.readFileSync(path.join(D, 'r40-extra.css'), 'utf8');
     const ONE = '.gs,.send>.hb{height:32px;box-sizing:border-box;border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px var(--gold3);background:var(--gold-cap)}';

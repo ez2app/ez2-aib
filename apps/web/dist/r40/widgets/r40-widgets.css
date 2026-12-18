@@ -194,3 +194,14 @@
 /* 上緣「空間」格的面板(r40-space.js;樣子跟主機面板同一套 .hbpop) */
 .cbsp{position:fixed;z-index:40;overflow:auto;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:14px 16px;color:var(--text)}
 .cbsp label.row{cursor:pointer}.cbsp label.row input{margin:0 4px 0 0}
+/* 預覽 7(Andy 12-18「這一顆太胖了,高度要與右上的 cpu / 溫度的膠囊一致」;9ad07):對話裡「回到最新」、「讀上一段 / 看更早」、共同對話的回到最新(.gz-dn)
+   三顆同一套 .aibback(ws.css 38 px),在這裡改成跟右上那顆(.gs,上面那條 32 px;39ac5 r45_hostcap_one_rule 要那條一字不差)同一個數字。
+   兩顆都是外圈 2 px 光環、高度不含光環 ⇒ 同值就一樣高;ws-static r45_back_cap_same_height 從 .gs 那條讀數字來比。
+   箭頭圓、圖示、字級、左右內距照 32 / 38 等比縮,不只壓高度;ws.css 不動(舊畫面照舊)。這支在 chat.html 排在 ws.css 之後 ⇒ 同權重後者勝 */
+.aibback{height:32px;min-height:32px;font-size:12px}
+.aibback>i{width:32px;height:32px}
+.aibback svg{width:15px;height:15px}
+.aibback>span{padding:0 13px 0 9px}
+.aibback b{font-size:12.5px}
+.aibback .who{padding:0 10px 0 0}
+.aibback .who u{width:19px;height:19px;margin-left:-6px;font-size:9.5px}
