@@ -311,6 +311,8 @@ pub mod static_files;
 // ai_slots icons: the SVG cleaner (DESIGN-r40-ai-slots §9, 9ad07 12-16)
 pub mod svg_clean;
 pub mod talk_limit;
+// 附件一次幾個 (DESIGN-attach8-drafts-18992): the page's number, 8 by default, 1 to 12
+pub mod attach_limit;
 pub mod term_close;
 pub mod test_host_add;
 pub mod test_host_web;

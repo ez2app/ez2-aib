@@ -4,9 +4,9 @@
 
 //! DESIGN-seat-images r0 (9ad07 12-16, Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its own
 //! pictures on its thread post as bytes (`images`), never as a path aibd opens. PNG / JPEG / WebP
-//! only, 1 to 4, each at most 8 MB, kept as a page's are (place and camera out), read back by
-//! the built-in page only; a member of the thread only, at most 12 in 10 minutes; a page posts
-//! with `media`, and a seat cannot name a kept id.
+//! only, 1 to the page's number (8 by default), each at most 8 MB, kept as a page's are (place
+//! and camera out), read back by the built-in page only; a member of the thread only, at most 12
+//! in 10 minutes; a page posts with `media`, and a seat cannot name a kept id.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -164,7 +164,8 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
         (json!([b64(&gif)]), 415, "not_a_picture"),
         (json!([b64(&svg)]), 415, "not_a_picture"),
         (json!([b64(&big)]), 413, "image_too_large"),
-        (json!(vec![b64(&png); 5]), 400, "images_invalid"),
+        // past the page's number (8 unless the person set another): too_many_attachments
+        (json!(vec![b64(&png); 9]), 400, "too_many_attachments"),
         (json!([]), 400, "images_invalid"),
         (json!(["not base64!"]), 400, "images_invalid"),
         (json!(["/etc/hosts"]), 400, "images_invalid"),

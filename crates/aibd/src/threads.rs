@@ -924,11 +924,17 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "a post is 1 byte to 32 KiB",
         );
     }
-    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]` (1 to 4), the person's from the built-in
-    // page in this pairing only: each called seat gets the pictures in its own folder and their
-    // paths under the words it is typed; the post keeps the ids for the page
+    // DESIGN-attach8-drafts-18992: a post's pictures, the page's or a seat's own, at most the
+    // page's number (8 by default), counted before any is read: past it is 400
+    // too_many_attachments, as seat_input
+    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images")]) {
+        return r;
+    }
+    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]`, the person's from the built-in page in this
+    // pairing only: each called seat gets the pictures in its own folder and their paths under
+    // the words it is typed; the post keeps the ids for the page
     let Ok(media) = crate::media::attach_ids(body.get("media")) else {
-        return bad("media must be 1 to 4 picture ids");
+        return bad("media must be 1 to 12 picture ids");
     };
     if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {
         return refuse(

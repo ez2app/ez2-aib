@@ -81,6 +81,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
     crate::talk_limit::SET,
+    crate::attach_limit::SET,
     crate::rail_cfg::SET,
     crate::rail_cfg::STATUS,
     crate::hotkeys::GET,
@@ -93,6 +94,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::web_custom::RESTORE,
     crate::web_preview::ACT,
     crate::talk_limit::STATUS,
+    crate::attach_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
     crate::seat_move::MOVE,
@@ -827,6 +829,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "the message limit is set from the built-in page only",
+                );
+            }
+            // the attachments' number is the person's too (DESIGN-attach8-drafts-18992)
+            if matches!(
+                body.get("type").and_then(Value::as_str),
+                Some(crate::attach_limit::SET | crate::attach_limit::STATUS)
+            ) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the attachments' number is set from the built-in page only",
                 );
             }
             // FLOW 1.1 (做法 r2 L1): a seat creates no AI Dev Flow project in this part; 1.2 adds
@@ -2190,6 +2203,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::talk_limit::status().await
             };
         }
+        // how many attachments one text carries (DESIGN-attach8-drafts-18992, 9ad07 12-18): the
+        // built-in page in this pairing only, the message limit's gate
+        Some(k @ (crate::attach_limit::SET | crate::attach_limit::STATUS)) => {
+            if !crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the attachments' number is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if k == crate::attach_limit::SET {
+                crate::attach_limit::set(st, body, by).await
+            } else {
+                crate::attach_limit::status().await
+            };
+        }
         // 「加一台測試機」(DESIGN-add-test-host-b4297-1121): the built-in page in this pairing
         // only; adding or taking one away then needs the owner's fingerprint
         Some(
@@ -3291,15 +3321,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "body must be {type, seat_id, text}",
         );
     };
-    // 5b560 12-08: `media: [id …]` (1 to 4) puts the kept pictures into the seat's own folder
-    // and their paths under the words; the built-in page in this pairing only. A picture that
-    // is not there or a copy that fails sends nothing.
+    // 5b560 12-08: `media: [id …]` puts the kept pictures into the seat's own folder and their
+    // paths under the words; the built-in page in this pairing only. A picture that is not there
+    // or a copy that fails sends nothing.
     // SPEC-paste-any-file: `{file, name}` entries too, any file the page streamed to aibd
+    // DESIGN-attach8-drafts-18992: pictures, long texts and files together at most the page's
+    // number (8 by default), counted before any is read: past it is 400 too_many_attachments
+    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {
+        return r;
+    }
     let Ok(media) = crate::attach_file::parse_media(body.get("media")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "media must be 1 to 4 picture ids or {file, name}",
+            "media must be 1 to 12 picture ids or {file, name}",
         );
     };
     // DESIGN-sent-count-autofav r1 (afb95 L3): one idem_key is counted once in the sent history
