@@ -11,7 +11,8 @@
 //! At every level but `unlimited`, the two stops against seats talking without end stay: a cabin's
 //! [`crate::seat_send::CABIN_PER_HOUR`] in the hour stops the cabin until a person presses
 //! 繼續, and [`crate::seat_send::ROUND_LIMIT`] rounds between two seats with no person typing
-//! stops the pair. `unlimited` (Andy 12-18: 「一定要有一個設定是,全不設限」) lifts them both;
+//! stops the pair. `unlimited` (Andy 12-18: 「一定要有一個設定是,全不設限」) lifts them both, and
+//! a thread's [`crate::threads::QUIET_LIMIT`] posts in a row with no person;
 //! only the pace of [`crate::seat_send::PER_MINUTE`] a minute from one seat to another stays,
 //! against two seats answering each other in a tight loop. Like the counts themselves this is a
 //! pace, not a security line: a missing, unreadable or foreign file is `standard`.
@@ -138,6 +139,7 @@ pub fn status_of(level: Level) -> Value {
         "seat_per_hour": level.per_hour(),
         "cabin_per_hour": held.then_some(crate::seat_send::CABIN_PER_HOUR),
         "round_limit": held.then_some(crate::seat_send::ROUND_LIMIT),
+        "thread_quiet_limit": held.then_some(crate::threads::QUIET_LIMIT),
         "per_minute": crate::seat_send::PER_MINUTE,
     })
 }
@@ -249,6 +251,8 @@ mod tests {
             Value::Null,
             "reason: unlimited_says_rounds_held"
         );
+        assert_eq!(u["thread_quiet_limit"], Value::Null);
+        assert_eq!(s["thread_quiet_limit"], 20);
         assert_eq!(u["per_minute"], 6);
         assert_eq!(s["per_minute"], 6);
     }
