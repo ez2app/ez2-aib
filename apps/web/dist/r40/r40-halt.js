@@ -25,7 +25,7 @@
     if (!L.length) return st.done ? `<div class="hltc ok" role="status"><b>${esc(st.done)}</b></div>` : '';
     // 「先收起」只縮成一顆小標記，不送任何動作;再點就展開。不存:重開頁面、或又停一次，照樣整條出現(afb95 line3 L1)
     if (st.fold) return `<button type="button" class="hltp" data-hltfold="0" aria-expanded="false">${esc('AI 互傳暫停中')}</button>`;
-    return `<div class="hltc" role="alert">${L.map((c) => `<div class="hltr"><div class="hltt"><b>${esc(c.item)}</b>${L.length > 1 && c.cabin ? `<small class="num">${esc(c.cabin)}</small>` : ''}${c.why ? `<span>${esc(c.why)}</span>` : ''}${st.say[c.id] ? `<span class="bad">${esc(st.say[c.id])}</span>` : ''}</div><button type="button" data-hltgo="${esc(c.id)}"${st.busy ? ' disabled' : ''}>${st.busy === c.id ? '恢復中…' : '繼續傳信'}</button></div>`).join('')}<button type="button" class="hltf" data-hltfold="1" aria-expanded="true">${esc('先收起')}</button></div>`;
+    return `<div class="hltc" role="alert"><div class="hltl">${L.map((c) => `<div class="hltr"><div class="hltt"><b>${esc(c.item)}</b>${L.length > 1 && c.cabin ? `<small class="num">${esc(c.cabin)}</small>` : ''}${c.why ? `<span>${esc(c.why)}</span>` : ''}${st.say[c.id] ? `<span class="bad">${esc(st.say[c.id])}</span>` : ''}</div><button type="button" data-hltgo="${esc(c.id)}"${st.busy ? ' disabled' : ''}>${st.busy === c.id ? '恢復中…' : '繼續傳信'}</button></div>`).join('')}</div><button type="button" class="hltf" data-hltfold="1" aria-expanded="true">${esc('先收起')}</button></div>`;
   }
   const api = { pick, failWord, html };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -45,18 +45,19 @@
   const key = (c) => c.id + '|' + c.since;
   function draw() {
     if (!box) { box = document.createElement('div'); box.id = 'hlt'; document.body.append(box); }
-    const now = L.filter((c) => !gone.has(key(c))); st.fold = now.length > 0 && now.every((c) => fold.has(key(c)));
+    const now = L.filter((c) => !gone.has(key(c))), talk = place(); if (talk) peek = false;
+    st.fold = now.length > 0 && (now.every((c) => fold.has(key(c))) || (!talk && !peek)); // 別的分頁(AI、設定…)只在底下中間放小標記，不蓋那一頁的鈕;點了才整條
     const h = html(now, st);
     if (box.__h !== h) { box.__h = h; box.innerHTML = h; }
-    place(); box.hidden = !h; // 上鎖時由鎖屏蓋住(.lockov 的層比 #hlt 高)，解鎖就看得到
+    box.hidden = !h; // 上鎖時由鎖屏蓋住(.lockov 的層比 #hlt 高)，解鎖就看得到
   }
   // 擺在對話的金框裡、標題和上方把手下面，不蓋鈕;左欄拉寬拉窄跟著走(#chat 大小一變就重擺)。對話沒開著 ⇒ 用 r40-extra.css 的位置
-  let ro = null;
+  let ro = null, peek = false; // peek:在別的分頁點開了小標記
   function place() {
-    const ch = document.getElementById('chat'); if (!ch) return;
-    if (!ro && typeof ResizeObserver === 'function') { ro = new ResizeObserver(place); ro.observe(ch); }
+    const ch = document.getElementById('chat'); if (!ch) return false;
+    if (!ro && typeof ResizeObserver === 'function') { ro = new ResizeObserver(draw); ro.observe(ch); }
     const r = ch.getBoundingClientRect(), on = !ch.hidden && r.width > 0 && r.height > 0;
-    box.style.left = on ? Math.round(r.left + r.width / 2) + 'px' : ''; box.style.top = on ? Math.round(r.top + 52) + 'px' : ''; box.style.width = on ? Math.round(Math.min(640, r.width - 60)) + 'px' : '';
+    box.style.left = on ? Math.round(r.left + r.width / 2) + 'px' : ''; box.style.top = on ? Math.round(r.top + 52) + 'px' : ''; box.style.bottom = on ? 'auto' : ''; box.style.width = on ? Math.round(Math.min(640, r.width - 60)) + 'px' : ''; return on;
   }
   function take(list) { L = pick(list); for (const k of Object.keys(st.say)) if (!L.some((c) => c.id === k)) delete st.say[k]; draw(); }
   async function go(id) {
@@ -72,7 +73,7 @@
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
     const f = t.closest('#hlt [data-hltfold]');
-    if (f) { e.preventDefault(); const shut = f.getAttribute('data-hltfold') === '1'; for (const c of L) { if (shut) fold.add(key(c)); else fold.delete(key(c)); } draw(); const n = box.querySelector('[data-hltfold]'); if (n) n.focus({ preventScroll: true }); return; } // 焦點留在同一顆上
+    if (f) { e.preventDefault(); const shut = f.getAttribute('data-hltfold') === '1'; for (const c of L) { if (shut) fold.add(key(c)); else fold.delete(key(c)); } peek = !shut; draw(); const n = box.querySelector('[data-hltfold]'); if (n) n.focus({ preventScroll: true }); return; } // 焦點留在同一顆上
     const b = t.closest('#hlt [data-hltgo]'); if (!b) return;
     e.preventDefault(); go(b.getAttribute('data-hltgo'));
   });

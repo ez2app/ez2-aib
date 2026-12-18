@@ -22,7 +22,7 @@ k r40/r40-relay.js "if (mine) delete st.cd[seat]; st.held.delete(seat); delete s
 # RL6 同一筆事件收兩次(串流和歷史各一次;r45_relay_done_uses_relay_to)
 k r40/r40-relay.js "const k = keyOf(e); if (st.seen.has(k)) return false; st.seen.add(k);" ""
 # RL7 舊的倒數蓋掉新的(r45_relay_done_uses_relay_to)
-k r40/r40-relay.js "const old = st.cd[seat]; if (old && old.at > at) return false;" ""
+k r40/r40-relay.js "const old = st.cd[seat]; if ((old && old.at > at) ||" "const old = null; if ("
 # RL8 十位疊十張卡、沒有合併(r45_relay_many_one_card)
 k r40/r40-relay.js "    if (v.n === 1) {" "    if (v.n >= 1) {"
 # RL9 沒有「全部這次不換」(r45_relay_many_one_card)
@@ -105,6 +105,24 @@ k r40/r40-relay.js " || p.path === 'disabled') delete" ") delete"
 k r40/r40-acct.js "x.rejoin_failed === 'restart_refused' ? w('rjNoStart') : " ""
 # RL48 席早就開好了，重開頁面還是留著卡(r46_relay_not_started_reopen)
 k r40/r40-relay.js "if (e.type === 'account.relay_not_started') settle(ST, SS); post();" "post();"
+# RL49 換的時候它還有工作，卡停在「換帳號中」(r46_relay_waits_card)
+k r40/r40-relay.js "      if (mine) delete st.cd[seat]; delete st.fail[seat]; // 「換帳號中…」收掉" "      // 「換帳號中…」收掉"
+# RL50 在等工作做完，卡上寫成「換帳號中」(r46_relay_waits_card)
+k r40/r40-relay.js "if (c.wait) return 'wait';" ""
+# RL51 沒有上限的也寫最晚幾點(r46_relay_waits_no_cap)
+k r40/r40-relay.js "x.why === 'background_work' && x.cap ?" "true ?"
+# RL52 等待結束了，卡還在(r46_relay_wait_ends)
+k r40/r40-relay.js "delete st.wait[seat]; if (p.outcome" "if (p.outcome"
+# RL53 等到上限的倒數不說會停掉程式(r46_relay_cap_says_stops)
+k r40/r40-relay.js "x.state === 'cd' && x.kill ? killWord(x) : " ""
+# RL54 重開頁面讀到的倒數漏了會停掉程式(r46_relay_cap_says_stops)
+k r40/r40-relay.js "at: ends - 30, chose: '', kill: p.cap === true," "at: ends - 30, chose: '', kill: false,"
+# RL55 沒讀到寫成已經停了(r46_relay_forced_row)
+k r40/r40-relay.js "if (x.gone === null || x.still === null)" "if (false)"
+# RL56 日文少一句，露出中文(r46_relay_wait_lang)
+k r40/r40-i18n.js "'まだ切り替えません。作業が終わるのを待っています'" "'先不換帳號，等它做完手上的工作'"
+# RL57 重開頁面不讀這三種事件(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
+k ws.js "'account.relay_waits', 'account.relay_wait_end', 'account.relay_forced', 'seat.merge_unsafe'" "'seat.merge_unsafe'"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"

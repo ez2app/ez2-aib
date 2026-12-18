@@ -41,6 +41,8 @@ k ws.js "    if (D.cur !== c) { say(" "    if (false) { say("
 k ws.js "return openSeat(os.dataset.openseat);" "return setMode(os.dataset.openseat);"
 # SR16 那一列重畫後，滑鼠還在上面也不補(r46_send_row_back_after_redraw)
 k ws.js "if (el === SND && (!el || el.querySelector('.sndm'))) return;" "if (el === SND) return;"
+# SR17 箭頭鈕的名字蓋掉「出錯」，讀螢幕聽不到(r46_send_row_button_says_state)
+k ws.js "st.replace(/<[^>]*>/g, '')" "''"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-sendrow-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r46-sendrow-b58db: 全咬"

@@ -439,7 +439,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .snd .sndx{flex:none;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.snd .sndx .wkst{color:var(--gold2)}
 .snd .sndx:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
 /* r46 整艙停發(r40-halt.js):外框上方正中一條，頂列下面;鎖屏(.lockov)與窗(.ov)在它上面 */
-#hlt{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px))}
+#hlt{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#hlt>*{pointer-events:auto}
 #hlt[hidden]{display:none}
 .hltc{border:1px solid var(--red);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);padding:12px 16px;font-size:14px;line-height:1.5}
 .hltc.ok{border-color:var(--gold);text-align:center}
@@ -450,9 +450,9 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .hltt span{display:block;margin-top:2px;color:var(--dim);font-size:13px}.hltt span.bad{color:var(--red)}
 .hltr button{flex:none;min-height:40px;padding:8px 20px;border-radius:10px;border:1px solid var(--gold);background:var(--gold);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer}
 .hltr button:disabled{opacity:.6;cursor:default}
-.hltf{display:block;margin:8px 0 0 auto;min-height:32px;padding:4px 10px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;cursor:pointer}.hltf:hover{color:var(--text)}
+.hltc:not(.ok){display:flex;align-items:center;gap:10px}.hltl{flex:1;min-width:0}.hltf{flex:none;min-height:40px;padding:4px 8px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;cursor:pointer}.hltf:hover{color:var(--text)}
 .hltp{display:block;margin:0 auto;min-height:36px;padding:6px 16px;border-radius:18px;border:1px solid var(--red);background:var(--panel);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
-@media(max-width:640px){#hlt{top:104px}}
+@media(max-width:640px){.hltc:not(.ok){display:block}.hltf{display:block;margin-left:auto;min-height:32px}}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
 /* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */

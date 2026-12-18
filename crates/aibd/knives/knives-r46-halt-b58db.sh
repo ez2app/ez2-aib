@@ -38,11 +38,13 @@ k r40/r40-i18n.js "    '繼續傳信': [" "    '繼續': ['Continue', '続ける
 # HL14 「先收起」收不起來(r46_halt_fold)
 k r40/r40-halt.js "if (shut) fold.add(key(c));" "if (shut) ;"
 # HL15 收起之後又停一次，還是縮著(r46_halt_fold)
-k r40/r40-halt.js "now.every((c) => fold.has(key(c)));" "fold.size > 0;"
+k r40/r40-halt.js "(now.every((c) => fold.has(key(c))) ||" "(fold.size > 0 ||"
 # HL16 又蓋回標題和把手(r46_halt_inside_frame)
 k r40/r40-halt.js "Math.round(r.top + 52)" "Math.round(r.top + 14)"
 # HL17 說明又寫「按繼續」，跟鈕不一樣(r46_halt_card)
 k r40/r40-halt.js ".replace('就按繼續', '就按「繼續傳信」')" ""
+# HL18 在別的分頁整條蓋住那一頁的鈕(r46_halt_fold)
+k r40/r40-halt.js " || (!talk && !peek));" ");"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-halt-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r46-halt-b58db: 全咬"
