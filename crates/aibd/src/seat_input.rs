@@ -3782,9 +3782,11 @@ pub async fn type_to_seat_as(
                 "the words after /clear are not sent: tell the seat first so they go into its handoff, then type /clear alone",
             ),
             crate::clear_seen::Typed::Alone => {
+                // boxed: the clear types aibd's own first line through this fn again (E0733)
                 return Err(Box::new(
-                    crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await,
-                ))
+                    Box::pin(crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()))
+                        .await,
+                ));
             }
         }
     }
