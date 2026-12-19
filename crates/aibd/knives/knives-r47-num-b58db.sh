@@ -52,7 +52,7 @@ k ws.js '(?:\|\s*)?(?:\[[ xX]\]' '(?:\[[ xX]\]'
 # NM21 圈號沒認到(r47_num_list_shapes)
 k ws.js '.replace(/[\u2460-\u2468]/, (c) => c.charCodeAt(0) - 0x245F + ' '.replace(/[\u2469]/, (c) => c.charCodeAt(0) - 0x245F + '
 # NM22 方案 1: 沒認到(r47_num_list_shapes)
-k ws.js 'if (x.sep) m = x; }' '}'
+k ws.js 'if (x.n) m = x; } }' '} }'
 # NM23 「1 個檔改了」也當清單(r47_num_not_a_list)
 k ws.js 'return L.filter((c) => !c.weak || c.length > 1);' 'return L;'
 # NM24 選項自己是數字，照樣猜(r47_num_number_options)
@@ -65,6 +65,10 @@ k ws.js '|| (N && S.num.re)' ''
 k ws.js $'A[u].st === \'unsure\' ?' 'false ?'
 # NM28 卡還沒跟上就閃「收起來了」(r47_ask_shut_no_flash)
 k ws.js $'&& (nowOf(s.seat_id) || {}).state !== \'decide\') {' ') {'
+# NM29 方案一 的中文數字沒認到(r47_num_list_shapes)
+k ws.js $'(c) => NUM_ZH.indexOf(c) + 1 + \' \')' '(c) => c)'
+# NM30 標題只有號碼、後面沒字就不算(r47_num_list_shapes)
+k ws.js 'if (!m.n || (!m.rest && !sure)) continue;' 'if (!m.n || !m.rest) continue;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-num-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-num-b58db: 全咬"

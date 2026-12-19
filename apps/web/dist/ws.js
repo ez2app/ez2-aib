@@ -7094,9 +7094,9 @@
   const numHalf = (t) => String(t || '').replace(/[\uFF10-\uFF19]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); // 全形數字換半形
   const numD = (t) => { const d = numHalf(t).trim(); return /^[1-6]$/.test(d) ? d : ''; };
   // 一句開頭的號碼:n = 幾;sep = 後面有 . 、 ) : · 這類(是編號,不是「2 位」的 2)時的 n;rest = 後面的字。沒有號碼 ⇒ {}
-  const NUM_ZH = '一二三四五六七八九';
+  const NUM_ZH = '一二三四五六七八九', NUM_LAB = /(?:方案|選項|選擇|步驟|做法|作法|計畫|計劃|版本|方法|option|plan|step|choice|phase)$/i;
   function numLead(t) {
-    const l = numHalf(t).replace(/[\u2460-\u2468]/, (c) => c.charCodeAt(0) - 0x245F + '.').replace(/^([\s(\uFF08第]*)([一二三四五六七八九])(?=\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7]|\s*[個項點步種案])/, (m, a, c) => a + (NUM_ZH.indexOf(c) + 1));
+    const l = numHalf(t).replace(/[\u2460-\u2468]/, (c) => c.charCodeAt(0) - 0x245F + '.').replace(/[\u2474-\u247C]/, (c) => c.charCodeAt(0) - 0x2473 + '.').replace(/^\s*\[(\d{1,2})\]/, '$1.').replace(/^([\s(\uFF08]*第\s*)([一二三四五六七八九])/, (m, a, c) => a + (NUM_ZH.indexOf(c) + 1)).replace(/^([\s(\uFF08第]*)([一二三四五六七八九])(?=\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7]|\s*[個項點步種案])/, (m, a, c) => a + (NUM_ZH.indexOf(c) + 1));
     const m = /^[\s(\uFF08]*(第\s*\d{1,3}(?!\d)\s*[步個項點種題條]?|\d{1,3}(?!\d))(\uFE0F?\u20E3|\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7|](?!\d)|\s+[-\u2013\u2014]\s)?\s*(.*)$/.exec(l); if (!m) return {};
     const n = Number(/\d+/.exec(m[1])[0]); return { n, sep: m[2] ? n : 0, rest: m[3] };
   }
@@ -7104,11 +7104,12 @@
   function numLists(tx) {
     const L = []; let cur = null;
     for (const l0 of numHalf(tx).split('\n')) {
-      const l = l0.replace(/\*\*|\u2B50|`/g, '').replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:[-*+\u2022]\s+)?(?:\|\s*)?(?:\[[ xX]\]\s+)?/, '');
-      let m = numLead(l); if (!m.n) { const w = /^([^\s\d|:\uFF1A,\uFF0C\u3002]{1,8})\s*(\d{1,2}.*)$/.exec(l), x = w ? numLead(w[2]) : {}; if (x.sep) m = x; } // 方案 1:…
-      if (!m.n || !m.rest) continue;
-      if (m.n === 1) L.push(cur = Object.assign([], { weak: !m.sep })); else if (!cur || m.n !== cur.length + 1) { cur = null; continue; }
-      cur.push(m.rest.replace(/\s*\|\s*$/, '').trim());
+      const l = l0.replace(/\*\*|\u2B50|`|\\(?=[.)])/g, '').replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:[-*+\u2022]\s+)?(?:\|\s*)?(?:\[[ xX]\]\s+)?/, '').trim(), hd = /^\s*(?:>\s*)*#{1,6}\s/.test(l0);
+      // 前面有字的(方案 1:、方案一:、Option 1);有分隔、是標題、或那個字就是「方案」這類就算;都不是的要連著兩條
+      let m = numLead(l), lab = false; if (!m.n) { const w = /^([^\s\d|:\uFF1A,\uFF0C\u3002]{1,8}?)\s*([\d一二三四五六七八九].*)$/.exec(l); if (w) { lab = NUM_LAB.test(w[1]); const x = numLead(lab ? w[2].replace(/^[一二三四五六七八九]/, (c) => NUM_ZH.indexOf(c) + 1 + ' ') : w[2]); if (x.n) m = x; } }
+      const sure = !!(m.sep || lab || hd); if (!m.n || (!m.rest && !sure)) continue; // 標題、方案一 自己一行,後面沒字也算
+      if (m.n === 1) L.push(cur = Object.assign([], { weak: !sure })); else if (!cur || m.n !== cur.length + 1) { cur = null; continue; }
+      cur.push((m.rest || l).replace(/\s*\|\s*$/, '').trim());
     }
     return L.filter((c) => !c.weak || c.length > 1);
   }
