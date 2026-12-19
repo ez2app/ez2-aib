@@ -45,7 +45,7 @@ wl crates/aibd/src/work_folder.rs '    real(real(home.to_path_buf()).join(name))
 # WF18 a link on the way is not looked for when only names tell
 wl crates/aibd/src/work_folder.rs '            named.then(|| !linked_below(cwd, root))' '            named.then(|| !linked_below(cwd, cwd))' work_folder::tests::an_unread_real_path_goes_by_the_name
 # WF19 a record not read just now takes a work seat down for good
-wl crates/aibd/src/work_folder.rs '        Ok(()) | Err(NOT_READ) => to.clone(),' '        Ok(()) | Err(CODEX_OWN) => to.clone(),' work_folder::tests::what_a_seat_goes_down_to_by_its_folder
+wl crates/aibd/src/work_folder.rs '        Ok(()) | Err(NOT_READ) => to.clone(),' '        Ok(()) => to.clone(),' work_folder::tests::what_a_seat_goes_down_to_by_its_folder
 # WF20 going down gives what the seat did not have
 wl crates/aibd/src/work_folder.rs '            crate::perm_raise::lower_of(to, &lowest)' '            crate::perm_raise::lower_of(&lowest, &lowest)' work_folder::tests::what_a_seat_goes_down_to_by_its_folder
 # WF21 with no home known a sandboxed seat starts
