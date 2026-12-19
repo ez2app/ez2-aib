@@ -10,7 +10,8 @@ switches, folding, votes) is being designed; the sketch for times and dates is n
 ## 1. Principles
 1. **The AI writes only short text; AIB draws the layout.** Every seat's report looks the same. Broken syntax is shown
    as it was written; it may not turn blank or break.
-2. **Conclusion first, details after.** Words a ninth-grader understands, no internal codes. A seat is named with its
+2. **Conclusion first, details after.** The first line is one plain sentence, not the start of a block: notifications
+   and message lists show only that line, and the syntax would show. Words a ninth-grader understands, no internal codes. A seat is named with its
    name and its number together.
 3. **Nothing important is hidden.** What the person must decide and what went wrong is shown directly, not put in a tab
    or a fold. If it does end up inside one, the heading outside shows that label; the program does this, not the AI's
@@ -44,10 +45,12 @@ switches, folding, votes) is being designed; the sketch for times and dates is n
 | Status | Colour | When |
 |---|---|---|
 | In progress | blue | someone is working on it |
-| Done | green | finished, and checked |
+| Done | green | that seat says it is finished; whether it was checked is in the receipt |
 | Waiting for you | gold | moves only when the person says so |
 | Stuck | red | something is wrong and needs handling |
 
+- **A label is not a decision card.** It notifies no one and opens no card. What the person really must decide goes the
+  way decisions go.
 - The label is what that seat says itself, **not something AIB checked**; it must look different from AIB's own status.
 - **There are always words beside the colour.** No status made only of a colour or an icon, and no decorative icons.
 - Gold is kept for what matters most: waiting for you, due soon, now, the selected tab.
@@ -72,8 +75,9 @@ switches, folding, votes) is being designed; the sketch for times and dates is n
 ## 6. Ticks and note boxes
 - Ticks: a white tick on a green disc, an empty circle for not done, about 20px, level with the text; finished text is
   not struck through. They only show; they may not look as if they can be pressed.
-- At most one note box per message. AIB prints its title, "message content · important"; the AI cannot choose one, so
-  that it cannot write "AIB needs your approval".
+- At most one note box per message. AIB prints its title, "message content · important". There are three kinds only:
+  `IMPORTANT`, `WARNING`, `NOTE`; any other is shown as a plain quote. The AI cannot choose a title, so that it cannot
+  write "AIB needs your approval".
 - **Over the limit** (1 note box, 4 tabs, 6 steps): the rest is shown as it was written; nothing is dropped silently.
 
 ## 7. Security
