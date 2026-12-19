@@ -261,6 +261,12 @@ impl Brims {
         true
     }
 
+    /// The seats with a card up, and what each was held for.
+    pub fn up(&self) -> Vec<(String, Held)> {
+        let one = |(s, u): (&String, &Up)| (s.clone(), u.held.clone());
+        self.up.iter().map(one).collect()
+    }
+
     /// `seat` has an account again: its card goes.
     pub fn free(&mut self, seat: &str) {
         self.up.remove(seat);

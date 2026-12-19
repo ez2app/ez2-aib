@@ -372,6 +372,9 @@ fn refuse(status: StatusCode, reason: &str, message: &str) -> Response {
         .into_response()
 }
 
+/// The reason of a 「全不設限」 closed here and not in the file.
+pub const CLOSED_NOT_KEPT: &str = "talk_limit_closed_not_kept";
+
 fn not_written() -> Response {
     refuse(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -465,11 +468,17 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
     let was = crate::seat_send::level();
     // closing 「全不設限」 is a person's press: the conversations count from here; the three
     // other levels keep the mark there is
-    let quiet = if was == Level::Unlimited && level != Level::Unlimited {
+    let closes = was == Level::Unlimited && level != Level::Unlimited;
+    let quiet = if closes {
         i64::try_from(now).ok()
     } else {
         crate::seat_send::quiet_from()
     };
+    // towards fewer letters: in force before the file is written, and whether or not it is
+    // (aeb5c REVIEW-talk-open-code L3)
+    if closes {
+        crate::seat_send::set_level(level, quiet);
+    }
     let (b2, o2) = (by.clone(), open.clone());
     let wrote = tokio::task::spawn_blocking(move || {
         write_as(&data, level, &b2, at, quiet, o2.as_ref())?;
@@ -477,9 +486,20 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
     })
     .await;
     let Ok(Ok(said)) = wrote else {
-        return not_written();
+        if !closes {
+            return not_written();
+        }
+        let event = json!({"from": was.word(), "to": level.word(), "by": by, "at": now,
+            "kept": false});
+        crate::seats::side_event(&st, SET, "talk.limit.set", event).await;
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            CLOSED_NOT_KEPT,
+            "closed now, but it could not be kept: started again, AIB may open it again (這次關了,但存不進去,重開 AIB 可能又會打開)",
+        );
     };
     let from = match (&open, &said) {
+        _ if closes => was,
         (Some(o), Some(said)) => crate::seat_send::open_level(o.at, o.until, said),
         _ => crate::seat_send::set_level(level, quiet),
     };

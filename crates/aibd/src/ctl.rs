@@ -1952,6 +1952,37 @@ fn called_words(c: &Value) -> String {
     )
 }
 
+/// The called seats `thread_send` did not wake, for the seat that called them: each one, why, and
+/// when to call it again. Empty when every one was. `now`: unix seconds.
+fn not_woken_words(r: &Value, now: u64) -> String {
+    let one = |c: &Value| {
+        let seat = c["seat"].as_str().unwrap_or("?");
+        let why = match (c["why"].as_str(), c["until"].as_u64()) {
+            (Some("key"), _) => "帳號這個月的上限快用完,等真人調高或換月後再點一次".to_owned(),
+            (Some("disabled"), _) => "帳號停用了,等真人啟用後再點一次".to_owned(),
+            (_, Some(t)) => {
+                let min = t.saturating_sub(now).div_ceil(60).max(1);
+                let wait = if min < 120 {
+                    format!("{min} 分鐘")
+                } else {
+                    format!("{} 小時", min.div_ceil(60))
+                };
+                format!("帳號快滿,約 {wait}後再點一次")
+            }
+            _ => "帳號快滿,用量重置後再點一次".to_owned(),
+        };
+        format!("{seat}({why})")
+    };
+    let all: Vec<String> = r["not_woken"]
+        .as_array()
+        .map(|a| a.iter().map(one).collect())
+        .unwrap_or_default();
+    if all.is_empty() {
+        return String::new();
+    }
+    format!(";沒叫醒(不會自動補叫):{}", all.join("、"))
+}
+
 /// `thread_send`'s `images`: 1 to [`aibd::media::SEAT_IMAGES_MAX`] absolute paths, each a plain
 /// file of at most [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size
 /// again). A seat's own pictures stay 4 whatever the page's number (9ad07 12-18).
@@ -2032,14 +2063,18 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
         .as_array()
         .map(|a| a.iter().map(called_words).collect())
         .unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     Ok(format!(
-        "已貼出 {}{}",
+        "已貼出 {}{}{}",
         r["post"]["message_id"].as_str().unwrap_or("?"),
         if called.is_empty() {
             String::new()
         } else {
             format!(";點名:{}", called.join("、"))
-        }
+        },
+        not_woken_words(&r, now)
     ))
 }
 
@@ -5226,6 +5261,41 @@ mod tests {
             "reason: mood_not_passed"
         );
         assert_eq!(b["idem_key"], aibd::dev_flow_tool::idem_of(&json!(4)));
+    }
+
+    /// aeb5c REVIEW-talk-open-code M1: a called seat not woken is told to the seat that called
+    /// it, with why and when to call again, or it waits for an answer that never comes.
+    #[test]
+    fn a_seat_reads_which_called_seats_were_not_woken() {
+        let (mut c, server) = fake(vec![
+            r#"{"post":{"message_id":"msg_9","calls":[{"seat":"seat:c","state":"queued"}]},"not_woken":[{"seat":"seat_b","why":"key","until":null}]}"#,
+        ]);
+        c.token = "seat-token-xyz".into();
+        let mut out = Vec::new();
+        let input = concat!(
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"thread_send","arguments":{"thread_id":"t_0123456789abcdef","text":"請審","to":["b","c"]}}}"#,
+            "\n",
+        );
+        mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
+        server.join().unwrap();
+        let line: Value = serde_json::from_str(String::from_utf8(out).unwrap().trim()).unwrap();
+        let said = line["result"]["content"][0]["text"].as_str().unwrap_or("");
+        assert!(
+            said.contains("seat:c queued") && said.contains("沒叫醒") && said.contains("seat_b("),
+            "reason: not_woken_not_told {said}"
+        );
+        let words = |why: &str, until: Value| {
+            let one = json!({"seat": "seat_b", "why": why, "until": until});
+            not_woken_words(&json!({ "not_woken": [one] }), 1_000)
+        };
+        assert!(
+            words("window", json!(1_000 + 35 * 60)).contains("約 35 分鐘後"),
+            "reason: no_time_to_call_again"
+        );
+        assert!(words("window", json!(1_000 + 5 * 3600)).contains("約 5 小時後"));
+        assert!(words("window", Value::Null).contains("用量重置後"));
+        assert!(words("disabled", Value::Null).contains("啟用"));
+        assert_eq!(not_woken_words(&json!({"post": {}}), 1_000), "");
     }
 
     /// 519d0 常駐實跑 M 11-18: a seat opens a thread with the seats it names (as authors), and

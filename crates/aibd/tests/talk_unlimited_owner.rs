@@ -316,6 +316,11 @@ async fn the_owner_opens_it_and_only_the_same_words_or_a_full_account_stop() {
     assert_eq!(r.code, 429, "reason: let_on_past_the_cap {}", r.body);
     let up = cards(&d, &page, "talk.brimming").await;
     assert_eq!(up[0]["actions"], json!(["later"]), "reason: dead_button");
+    // the person sees to the account and no letter comes: the card goes as the page reads
+    book(&home, 10.0);
+    let up = cards(&d, &page, "talk.brimming").await;
+    assert!(up.is_empty(), "reason: card_stays_with_room_again {up:?}");
+    book(&home, 100.0);
 
     // TO14: past the conversation's twenty with no person, once its minute is over
     tokio::time::sleep(Duration::from_secs(61).saturating_sub(posted.elapsed())).await;
@@ -390,6 +395,24 @@ async fn the_owner_opens_it_and_only_the_same_words_or_a_full_account_stop() {
     assert_eq!(r.json["until"], first.json["until"]);
     let r = act(&d, &page, back(&first.json)).await;
     assert_eq!(r.code, 403, "reason: ticket_used_twice {}", r.body);
+
+    // closing it counts though the file cannot be written, and says so
+    let kept = data_path(dir.path()).join(aibd::talk_limit::FILE);
+    std::fs::remove_file(&kept).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("elsewhere"), &kept).unwrap();
+    let r = act(&d, &page, set("wide")).await;
+    assert_eq!(
+        (r.code, r.json["reason"].as_str()),
+        (500, Some(aibd::talk_limit::CLOSED_NOT_KEPT)),
+        "reason: not_kept_not_said {}",
+        r.body
+    );
+    assert_eq!(
+        aibd::seat_send::level(),
+        aibd::talk_limit::Level::Wide,
+        "reason: open_since_the_file_is_not_written"
+    );
+    std::fs::remove_file(&kept).unwrap();
 
     // TO2: a no leaves it as it was (last: a no cools the next window)
     act(&d, &page, set("wide")).await;

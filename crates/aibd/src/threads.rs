@@ -1036,21 +1036,21 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     let open = crate::seat_send::level() == crate::talk_limit::Level::Unlimited;
     // 「全不設限」 alone: a seat's own post (not its turn's answer aibd brings back) with words
     // this conversation had three times within the hour is not posted, before any count
-    let words = (open && !s.is_person() && s.auto_reply_to.is_none())
-        .then(|| crate::talk_same::print_hex(text));
+    let words = words_count(&s, open).then(|| crate::talk_same::print_hex(text));
     if let Some(w) = words.clone() {
         let (db, tid) = (st.messages.clone(), t.thread_id.clone());
         let Some(n) = blocking(move || db.same_words_posts(&tid, &w, at - 3600)).await else {
             return internal("thread not read");
         };
         let held = n >= crate::talk_same::TIMES as u64;
-        crate::seat_send::thread_same_words(&t.thread_id, held);
         if held {
+            crate::seat_send::thread_same_words(&t.thread_id, true);
             let code = crate::talk_same::CODE;
             tracing::info!(why = code, "thread_refused");
             return refuse(StatusCode::TOO_MANY_REQUESTS, code, crate::talk_same::WORDS);
         }
     }
+    let looked_at = words.is_some();
     let paced = pace(&recent, at, s.is_person());
     let lifted = quiet_lifted(&recent, open, crate::seat_send::quiet_from());
     if let Err(code) = paced.or_else(|c| if lifted { not_quiet(c) } else { Err(c) }) {
@@ -1248,6 +1248,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         None => return internal("post not written"),
     };
     if fresh {
+        if looked_at {
+            crate::seat_send::thread_same_words(&t.thread_id, false);
+        }
         let mut rows = vec![post.clone()];
         rows.extend(deliveries.iter().cloned());
         let _ = crate::messages::journal(
@@ -1333,6 +1336,12 @@ async fn called_now(
         }
         _ => Ok((woken, cc, not_woken)),
     }
+}
+
+/// Whether a post's words are looked at ([`crate::talk_same`]): a seat's own at 「全不設限」, not
+/// the person's, nor the answer of its turn that aibd brings back.
+fn words_count(s: &Sender, open: bool) -> bool {
+    open && !s.is_person() && s.auto_reply_to.is_none()
 }
 
 /// Whether the quiet limit does not stop a seat's post: at 「全不設限」, and after a person
@@ -2974,6 +2983,33 @@ mod tests {
         assert!(
             only_person.get("read_at").is_none(),
             "reason: empty_read_at"
+        );
+    }
+
+    /// TO35: an answer aibd brings back is not stopped for its words; a seat's own post is, at
+    /// 「全不設限」 alone.
+    #[test]
+    fn only_a_seats_own_post_has_its_words_looked_at() {
+        let who = |key: &str, carried: Option<&str>| Sender {
+            key: key.into(),
+            safe: false,
+            cabin: None,
+            with_body: true,
+            user_page: false,
+            host: false,
+            auto_reply_to: carried.map(str::to_owned),
+            auto_failed: None,
+            auto_limit: None,
+        };
+        assert!(words_count(&who("seat:a", None), true));
+        assert!(!words_count(&who("seat:a", None), false));
+        assert!(
+            !words_count(&who("seat:a", Some("q_1")), true),
+            "reason: carried_answer_looked_at"
+        );
+        assert!(
+            !words_count(&who("human:0123456789abcdef", None), true),
+            "reason: person_looked_at"
         );
     }
 
