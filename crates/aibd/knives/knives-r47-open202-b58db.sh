@@ -55,6 +55,10 @@ k r40/r40-data.js ', lost: !!(was && was.lost) });' ' });'
 k r40/r40-data.js 'e.code) && !o.lost) {' 'e.code)) {'
 # OP23 500 internal 當成一般失敗(r47_open_internal_not_sure)
 k r40/r40-data.js $'(e.status >= 500 && e.code === \'internal\')' 'false'
+# OP24 不確定的那一位標題還寫沒有開成(r47_open_lost_key_stays)
+k r40/r40-data.js $'notify(o.lost ? tr(\'不確定 {n} 有沒有開成\'' $'notify(false ? tr(\'不確定 {n} 有沒有開成\''
+# OP25 409 還叫人在左邊按重試(r47_open_conflict_words)
+k r40/r40-data.js $'e && e.code === \'idempotency_conflict\' ? o.err : ' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-open202-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-open202-b58db: 全咬"

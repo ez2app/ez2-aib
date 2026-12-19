@@ -7026,10 +7026,10 @@
   }
   // 待決卡什麼選項都拆不出來時的預設鈕(四語;跟 ASK_WORD 同一個 askLang)
   const NEED_DEF = {
-    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫', head: '等你決定', ans: '回答', move: '移至暫不處理', noq: '(這一席沒寫題目)', whyq: '為什麼問:', nowhy: '它沒說為什麼問', typeit: '這題請自己打字回答', sending: '送出中…', done: '已送給它', late: '已交給它,它做完這一回合就收到', yours: '你回了:', gone: '這題已經回過或收起來了;你剛按的沒有送出', unsure: '不確定有沒有送到。先看它有沒有接著做', redo: '再選一次', numsay: '會送出:', numraw: '照原字送出 {n}', numlist: '你要回的是題目,還是訊息裡的清單?', numused: '這題已經選過了', numnone: '這題沒有這個號碼', shut: '這題已經收起來了(它不等了,或別處已經回過)' },
-    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own', head: 'Your decision', ans: 'Answer', move: 'Move to Not now', noq: '(this seat wrote no question)', whyq: 'Why it asks: ', nowhy: 'It did not say why it asks', typeit: 'Please type your answer to this one', sending: 'Sending…', done: 'Sent', late: 'Handed over; it gets this when its current turn ends', yours: 'You answered: ', gone: 'This one was already answered or put aside; what you just pressed was not sent', unsure: 'Not sure it arrived. First check whether it carried on', redo: 'Choose again', numsay: 'Will send: ', numraw: 'Send {n} as typed', numlist: 'Are you answering the question, or the list in the message?', numused: 'This one was already chosen', numnone: 'This question has no such number', shut: 'This one was put away (it is no longer waiting, or it was answered elsewhere)' },
-    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く', head: 'あなたの判断待ち', ans: '回答', move: '保留に移す', noq: '(この席は質問を書いていません)', whyq: '質問の理由:', nowhy: '質問の理由は書かれていません', typeit: 'この質問は自分で入力して答えてください', sending: '送信中…', done: '送りました', late: '渡しました。今の作業が終わると届きます', yours: 'あなたの回答:', gone: 'この質問は回答済みか、しまわれています。今押した答えは送っていません', unsure: '届いたかどうか分かりません。続きを進めているか先に確認してください', redo: 'もう一度選ぶ', numsay: '送る内容:', numraw: '{n} のまま送る', numlist: '質問への答えですか、それともメッセージ内のリストですか?', numused: 'この質問はもう選んであります', numnone: 'この質問にその番号はありません', shut: 'この質問はしまわれました(もう待っていないか、別の場所で回答済みです)' },
-    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기', head: '결정 대기', ans: '답하기', move: '보류로 옮기기', noq: '(이 자리는 질문을 쓰지 않았습니다)', whyq: '묻는 이유: ', nowhy: '묻는 이유를 쓰지 않았습니다', typeit: '이 질문은 직접 입력해서 답해 주세요', sending: '보내는 중…', done: '보냈습니다', late: '전달했습니다. 지금 하는 일이 끝나면 받습니다', yours: '내 답: ', gone: '이미 답했거나 치워 둔 질문입니다. 방금 누른 답은 보내지 않았습니다', unsure: '도착했는지 확실하지 않습니다. 먼저 이어서 하고 있는지 보세요', redo: '다시 고르기', numsay: '보낼 내용: ', numraw: '{n} 그대로 보내기', numlist: '질문에 답하는 건가요, 메시지 안의 목록에 답하는 건가요?', numused: '이미 고른 질문입니다', numnone: '이 질문에는 그 번호가 없습니다', shut: '이 질문은 치워졌습니다(더 기다리지 않거나 다른 곳에서 답했습니다)' },
+    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫', head: '等你決定', ans: '回答', move: '移至暫不處理', noq: '(這一席沒寫題目)', whyq: '為什麼問:', nowhy: '它沒說為什麼問', typeit: '這題請自己打字回答', sending: '送出中…', done: '已送給它', late: '已交給它,它做完這一回合就收到', yours: '你回了:', gone: '這題已經回過或收起來了;你剛按的沒有送出', unsure: '不確定有沒有送到。先看它有沒有接著做', redo: '再選一次', numsay: '會送出:', numraw: '照原字送出 {n}', numlist: '你要回的是題目,還是訊息裡的清單?', numamb: '選項裡本來就有數字,你要的是哪一個?', numused: '這題已經選過了', numnone: '這題沒有這個號碼', shut: '這題已經收起來了(它不等了,或別處已經回過)' },
+    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own', head: 'Your decision', ans: 'Answer', move: 'Move to Not now', noq: '(this seat wrote no question)', whyq: 'Why it asks: ', nowhy: 'It did not say why it asks', typeit: 'Please type your answer to this one', sending: 'Sending…', done: 'Sent', late: 'Handed over; it gets this when its current turn ends', yours: 'You answered: ', gone: 'This one was already answered or put aside; what you just pressed was not sent', unsure: 'Not sure it arrived. First check whether it carried on', redo: 'Choose again', numsay: 'Will send: ', numraw: 'Send {n} as typed', numlist: 'Are you answering the question, or the list in the message?', numamb: 'The options have numbers of their own. Which one do you mean?', numused: 'This one was already chosen', numnone: 'This question has no such number', shut: 'This one was put away (it is no longer waiting, or it was answered elsewhere)' },
+    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く', head: 'あなたの判断待ち', ans: '回答', move: '保留に移す', noq: '(この席は質問を書いていません)', whyq: '質問の理由:', nowhy: '質問の理由は書かれていません', typeit: 'この質問は自分で入力して答えてください', sending: '送信中…', done: '送りました', late: '渡しました。今の作業が終わると届きます', yours: 'あなたの回答:', gone: 'この質問は回答済みか、しまわれています。今押した答えは送っていません', unsure: '届いたかどうか分かりません。続きを進めているか先に確認してください', redo: 'もう一度選ぶ', numsay: '送る内容:', numraw: '{n} のまま送る', numlist: '質問への答えですか、それともメッセージ内のリストですか?', numamb: '選択肢そのものに数字があります。どれのことですか?', numused: 'この質問はもう選んであります', numnone: 'この質問にその番号はありません', shut: 'この質問はしまわれました(もう待っていないか、別の場所で回答済みです)' },
+    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기', head: '결정 대기', ans: '답하기', move: '보류로 옮기기', noq: '(이 자리는 질문을 쓰지 않았습니다)', whyq: '묻는 이유: ', nowhy: '묻는 이유를 쓰지 않았습니다', typeit: '이 질문은 직접 입력해서 답해 주세요', sending: '보내는 중…', done: '보냈습니다', late: '전달했습니다. 지금 하는 일이 끝나면 받습니다', yours: '내 답: ', gone: '이미 답했거나 치워 둔 질문입니다. 방금 누른 답은 보내지 않았습니다', unsure: '도착했는지 확실하지 않습니다. 먼저 이어서 하고 있는지 보세요', redo: '다시 고르기', numsay: '보낼 내용: ', numraw: '{n} 그대로 보내기', numlist: '질문에 답하는 건가요, 메시지 안의 목록에 답하는 건가요?', numamb: '선택지 자체에 숫자가 있습니다. 어느 것인가요?', numused: '이미 고른 질문입니다', numnone: '이 질문에는 그 번호가 없습니다', shut: '이 질문은 치워졌습니다(더 기다리지 않거나 다른 곳에서 답했습니다)' },
   };
   const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };
   // raw:只要這一題的資料(對話裡那一份 askPut、答題紀錄 askRec 用),題目、選項、卡號跟待決畫的是同一份
@@ -7060,7 +7060,7 @@
   }
   // r47(Andy 12-19「在對話畫面上,先用 markdown 讓用戶直接按?他同時聯動待決」;DESIGN-r47-reply-buttons r6 §3):席用狀態列明寫選項的題目,也畫在那一席最新一段話下面。
   // 兩邊同一張卡、同一個 answer();S.askRec[卡號] = 這一頁按過的那一題(只在記憶體,重新整理就沒了)
-  const optSay = (o, i) => (i + 1) + ' · ' + o; // Andy 12-19「每個選項,都要標上號碼,這樣客戶也可以回 數字 等同回覆」:鈕上、待決、打數字送出的都是這一句
+  const optSay = (o, i) => (numLead(o).sep === i + 1 ? o : (i + 1) + ' · ' + o); // 自己已經寫了同一個號碼(「1. 甲」)就不再加一次。 Andy 12-19「每個選項,都要標上號碼,這樣客戶也可以回 數字 等同回覆」:鈕上、待決、打數字送出的都是這一句
   const askTyped = (O) => O.some((o) => /^\s*[\/!@#]/.test(o)); // 這幾種字開頭會被 AI 的程式當成指令或檔名:不出鈕,請人自己打(兩邊一樣)
   const askList = (O, said) => `<ul class="askl" data-no-t>${O.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>${said ? '' : `<div class="askst">${esc(needW('typeit'))}</div>`}`;
   const askSaid = (card, R, live) => `<div class="askst ${R.st}" role="status">${esc(needW(R.st))}${live && R.st === 'unsure' ? ` <button type="button" class="chip" data-askredo="${esc(card)}">${esc(needW('redo'))}</button>` : ''}</div>`;
@@ -7084,7 +7084,7 @@
     const add = []; // [第幾列後面, 字]
     const W = S.askSeen = S.askSeen || {}, w = W[s.seat_id]; // 上次畫過、沒回就不見的那一題:寫它收起來了,不要無聲消失(暫不處理的不寫)
     if (live) W[s.seat_id] = { card: live, q: q.q, why: q.why, own: [], at: last >= 0 ? rows[last].key : '' };
-    else if (w && S.aslots && !A[w.card] && !S.dismissed.has(w.card)) { const i = rows.findIndex((r) => r.key && r.key === w.at); if (i >= 0) add.push([i, askHtml(s.seat_id, w.card, w, { st: 'shut', text: null }, false)]); }
+    else if (w && S.aslots && !A[w.card] && !S.dismissed.has(w.card) && (nowOf(s.seat_id) || {}).state !== 'decide') { const i = rows.findIndex((r) => r.key && r.key === w.at); if (i >= 0) add.push([i, askHtml(s.seat_id, w.card, w, { st: 'shut', text: null }, false)]); }
     for (const k of Object.keys(A)) { const R = A[k]; if (R.seat !== s.seat_id || k === live || !R.own.length) continue; const i = R.at ? rows.findIndex((r) => r.key === R.at) : askWhen(rows, R.ts); if (i >= 0) add.push([i, askHtml(s.seat_id, k, R, R, false)]); }
     if (live) { const R = A[live]; if (!R) (S.askAt = S.askAt || {})[live] = last >= 0 ? rows[last].key : ''; const i = R ? (R.at ? rows.findIndex((r) => r.key === R.at) : askWhen(rows, R.ts)) : -1; add.push([i >= 0 ? i : last >= 0 ? last : rows.length - 1, askHtml(s.seat_id, live, R || q, R, true)]); }
     for (const [i, h] of add.sort((a, b) => b[0] - a[0])) rows.splice(i + 1, 0, { h });
@@ -7093,17 +7093,26 @@
   // r47 A2(DESIGN-r47-reply-buttons r7 §7a):在那位 AI 自己的對話整句只打 1–6 = 按那一顆。只認它最新一則裡的題;認不準就照一般的話送,或停下來問
   const numHalf = (t) => String(t || '').replace(/[\uFF10-\uFF19]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)); // 全形數字換半形
   const numD = (t) => { const d = numHalf(t).trim(); return /^[1-6]$/.test(d) ? d : ''; };
-  // 一段話裡每一個從 1 開始的清單(1. 1、 1) (1) 1️⃣,全形也算)
+  // 一句開頭的號碼:n = 幾;sep = 後面有 . 、 ) : · 這類(是編號,不是「2 位」的 2)時的 n;rest = 後面的字。沒有號碼 ⇒ {}
+  const NUM_ZH = '一二三四五六七八九';
+  function numLead(t) {
+    const l = numHalf(t).replace(/[\u2460-\u2468]/, (c) => c.charCodeAt(0) - 0x245F + '.').replace(/^([\s(\uFF08第]*)([一二三四五六七八九])(?=\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7]|\s*[個項點步種案])/, (m, a, c) => a + (NUM_ZH.indexOf(c) + 1));
+    const m = /^[\s(\uFF08]*(第\s*\d{1,3}(?!\d)\s*[步個項點種題條]?|\d{1,3}(?!\d))(\uFE0F?\u20E3|\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7|](?!\d)|\s+[-\u2013\u2014]\s)?\s*(.*)$/.exec(l); if (!m) return {};
+    const n = Number(/\d+/.exec(m[1])[0]); return { n, sep: m[2] ? n : 0, rest: m[3] };
+  }
+  // 一段話裡每一個從 1 開始的清單。寧可多認(aeb5c M1):標題 ## 1.、表格 | 1 |、①、1 ·、方案 1:、第 1 步、一、、全形、粗體都算;只有空格的(1 甲)要有兩條以上才算
   function numLists(tx) {
     const L = []; let cur = null;
-    for (const l of numHalf(tx).split('\n')) {
-      const m = /^\s*(?:>\s*)?(?:[-*]\s+)?(?:\*\*)?[(\uFF08]?(\d{1,2})(?:\uFE0F?\u20E3|[.\uFF0E\u3001)\uFF09:\uFF1A](?!\d))(?:\*\*)?\s*(\S.*)$/.exec(l); if (!m) continue;
-      const n = Number(m[1]);
-      if (n === 1) L.push(cur = []); else if (!cur || n !== cur.length + 1) { cur = null; continue; }
-      cur.push(m[2].replace(/\*\*|\u2B50|`/g, '').trim());
+    for (const l0 of numHalf(tx).split('\n')) {
+      const l = l0.replace(/\*\*|\u2B50|`/g, '').replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:[-*+\u2022]\s+)?(?:\|\s*)?(?:\[[ xX]\]\s+)?/, '');
+      let m = numLead(l); if (!m.n) { const w = /^([^\s\d|:\uFF1A,\uFF0C\u3002]{1,8})\s*(\d{1,2}.*)$/.exec(l), x = w ? numLead(w[2]) : {}; if (x.sep) m = x; } // 方案 1:…
+      if (!m.n || !m.rest) continue;
+      if (m.n === 1) L.push(cur = Object.assign([], { weak: !m.sep })); else if (!cur || m.n !== cur.length + 1) { cur = null; continue; }
+      cur.push(m.rest.replace(/\s*\|\s*$/, '').trim());
     }
-    return L;
+    return L.filter((c) => !c.weak || c.length > 1);
   }
+  const numBare = (o) => { const m = numLead(o); return m.sep ? m.rest : o; };
   // 題目寫完之後:那一回合做完了、也沒再開新的一回合 ⇒ 那一回合說的話;不然 null
   function askTurn(seatId, since) {
     const rows = outItems(seatId), e = rows.findIndex((r) => r.end && Date.parse(r.t) >= since); if (e < 0) return null;
@@ -7118,21 +7127,27 @@
     const A = S.askRec || {}, q = decideBox(s, true), card = q && q.own.length > 1 && !askTyped(q.own) ? q.card : '';
     if (card && !A[card]) {
       const T = S.wait[seatId] ? null : askTurn(seatId, Date.parse(card.slice(card.indexOf(':', 4) + 1))); if (!T) return null;
-      const o = q.own[d - 1], say = o && optSay(o, d - 1), odd = numLists(T.join('\n')).some((L) => L.join('\n') !== q.own.join('\n'));
-      return odd ? { key: 'list|' + card + '|' + (say || ''), msg: 'numlist', say: '', pick: say || '', card } : say ? { key: 'say|' + card + '|' + say, say, card } : { key: 'none|' + card, msg: 'numnone' };
+      const o = q.own[d - 1], say = o && optSay(o, d - 1), odd = numLists(T.join('\n')).some((L) => L.join('\n') !== q.own.map(numBare).join('\n'));
+      // 選項自己就是數字(2 位、3 位、4 位):打 3 可能是第 3 顆,也可能是「3 位」⇒ 兩顆都給,不猜
+      const own = q.own.map((x, i) => [numLead(x).n, optSay(x, i), i]), amb = own.some(([n, , i]) => n && n !== i + 1);
+      const picks = amb ? own.filter(([n, , i]) => i === d - 1 || n === Number(d)).map((x) => x[1]) : say ? [say] : [];
+      return odd || (amb && picks.length) ? { key: 'list|' + card + '|' + picks.join('|'), msg: odd ? 'numlist' : 'numamb', say: '', picks, card } : say ? { key: 'say|' + card + '|' + say, say, card } : { key: 'none|' + card, msg: 'numnone' };
     }
     // 剛回過、它還沒說新的話:第二次打數字先停一下
     const rows = outItems(seatId); let key = ''; for (let i = rows.length - 1; i >= 0 && !key; i--) if (rows[i].rawTx) key = rows[i].key;
-    return key && Object.keys(A).some((k) => A[k].seat === seatId && A[k].at === key && A[k].own.length) ? { key: 'used|' + key, msg: 'numused' } : null;
+    const u = key && Object.keys(A).reverse().find((k) => A[k].seat === seatId && A[k].at === key && A[k].own.length);
+    return u ? { key: 'used|' + key, msg: A[u].st === 'unsure' ? 'unsure' : 'numused' } : null;
   }
-  // 輸入框下面那一行;畫了哪一句記在 S.num,送出時要一樣才送(不在按 Enter 時重找)
-  function numHtml(seatId, text) {
-    const N = numOf(seatId, text); S.num = { seat: seatId, key: N ? N.key : '' }; if (!N) return '';
+  // 輸入框下面那一行;畫了哪一句記在 S.num,送出時要一樣才送(不在按 Enter 時重找)。
+  //   那一行是重畫換掉的、不是打字換的(席剛換了選項)⇒ 記 re,第一下 Enter 不送(aeb5c L1)
+  function numHtml(seatId, text, typed) {
+    const N = numOf(seatId, text), key = N ? N.key : '', P = S.num && S.num.seat === seatId ? S.num : null;
+    S.num = { seat: seatId, key, re: !typed && !!key && (!P || P.key !== key || !!P.re) }; if (!N) return '';
     const raw = `<button type="button" class="k" data-numraw="1">${esc(needW('numraw').replace('{n}', String(text).trim()))}</button>`;
-    return `<span>${N.say ? esc(needW('numsay')) + '<b>' + esc(N.say) + '</b>' : esc(needW(N.msg))}</span>${N.pick ? `<button type="button" class="k g" data-numpick="${esc(N.pick)}" data-numcard="${esc(N.card)}">${esc(N.pick)}</button>` : ''}${raw}`;
+    return `<span>${N.say ? esc(needW('numsay')) + '<b>' + esc(N.say) + '</b>' : esc(needW(N.msg))}</span>${(N.picks || []).map((x) => `<button type="button" class="k g" data-numpick="${esc(x)}" data-numcard="${esc(N.card)}">${esc(x)}</button>`).join('')}${raw}`;
   }
   const numBox = (s) => `<div class="numh" id="numh" data-no-t role="status">${numHtml(s.seat_id, S.drafts[s.seat_id])}</div>`;
-  function numPaint(text) { const b = document.getElementById('numh'); if (!b) return; const h = numHtml(S.mode, text); if (h || b.firstChild) b.innerHTML = h; }
+  function numPaint(text) { const b = document.getElementById('numh'); if (!b) return; const h = numHtml(S.mode, text, true); if (h || b.firstChild) b.innerHTML = h; }
   async function numSend(seat, card, say) {
     await answer(seat, card, say);
     const R = (S.askRec || {})[card]; if (!R || R.text !== say || !/^(done|late)$/.test(R.st)) return; // 沒送成:打的字留著
@@ -7142,7 +7157,7 @@
   function numGo(seat, typed) {
     const raw = S.numRaw; S.numRaw = false; if (raw || !numD(typed)) return false;
     const was = S.num && S.num.seat === seat ? S.num.key : '', N = numOf(seat, typed);
-    if ((N ? N.key : '') !== was) { numPaint(typed); return true; } // 題目換了、或那一行還沒畫出來:先畫,讓人看了再按一次
+    if ((N ? N.key : '') !== was || (N && S.num.re)) { numPaint(typed); return true; } // 題目換了、或那一行還沒畫出來:先畫,讓人看了再按一次
     if (!N) return false;
     if (N.say) numSend(seat, N.card, N.say);
     return true;

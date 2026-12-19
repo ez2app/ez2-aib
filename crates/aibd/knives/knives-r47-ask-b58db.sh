@@ -25,7 +25,7 @@ k ws.js 'if (R) render(); // 送出的當下' 'if (false) render(); // 送出的
 k ws.js "off = S.sending || R ? 'disabled' : '';" "off = '';"
 # AK8 連按兩下送兩次(r47_ask_one_send)
 k ws.js $'  async function answer(seat, card, text) {\n    if (!text || S.sending) return;' $'  async function answer(seat, card, text) {\n    if (!text) return;'
-# AK9 按完對話裡就不見，看不到選了哪個(r47_ask_chosen_both_sides)
+# AK9 按完對話裡就不見，看不到選了哪個(r47_ask_command_answered)
 k ws.js 'if (R.seat !== s.seat_id || k === live || !R.own.length) continue;' 'if (R.seat) continue;'
 # AK10 明確被拒也不還原(r47_ask_refused_restores)
 k ws.js 'else if (R) delete S.askRec[card];' ''
