@@ -15,8 +15,8 @@ mod harness;
 mod owner;
 use harness::{seat_dir, Daemon};
 use owner::{
-    act, data_of, earlier, keep_conversation, mode_of, open_raise, perm_base, raise, rows,
-    until_mode, until_raise, Owner,
+    data_of, earlier, keep_conversation, mode_of, open_raise, perm_base, raise, rows, until_mode,
+    until_raise, Owner,
 };
 use serde_json::json;
 use std::sync::atomic::Ordering;

@@ -56,7 +56,7 @@ pub const SIGNED: [&str; 5] = [
     crate::seat_tick::OP_RESUME,
     crate::drive_switch::OP,
     crate::talk_limit::OP,
-    crate::perm_raise::OP,
+    crate::perm_raise_do::OP,
 ];
 
 /// The group of an operation, or why it is not batched (`signed_alone` / `not_batchable`).

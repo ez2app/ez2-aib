@@ -1637,7 +1637,7 @@ fn a_seats_mode_is_changed_only_by_the_permission_switch() {
         ],
         "reason: a_mode_is_changed_and_nobody_looks"
     );
-    // who calls it, anywhere in the workspace: the two permission files only (tests' own
+    // who calls it, anywhere in the workspace: the three permission files only (tests' own
     // sources left out; afb95 r41 M2: one more caller in any crate is red)
     let needle = [".set", "_mode("].concat();
     let root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
@@ -1666,6 +1666,7 @@ fn a_seats_mode_is_changed_only_by_the_permission_switch() {
         callers,
         vec![
             "aibd/src/perm_apply.rs".to_owned(),
+            "aibd/src/perm_raise_do.rs".to_owned(),
             "aibd/src/perm_switch.rs".to_owned()
         ],
         "reason: a_mode_is_changed_and_nobody_looks"

@@ -193,7 +193,7 @@ pub const ACTIONS: [(&str, &str); 76] = [
         "對開著的席套用權限模板(多開項目)",
     ),
     (crate::perm_switch::OP, "調高一席的權限(重開後生效)"),
-    (crate::perm_raise::OP, "暫時提高一席的權限"),
+    (crate::perm_raise_do::OP, "暫時提高一席的權限"),
     (crate::brain_lib::OP_SET, "換第二大腦庫"),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
     // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
@@ -1144,7 +1144,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::perm_apply::OP_APPLY, Idle::Checked),
     // unchanged is answered before the ask (perm_switch::act)
     (crate::perm_switch::OP, Idle::Checked),
-    (crate::perm_raise::OP, Idle::Checked),
+    (crate::perm_raise_do::OP, Idle::Checked),
     // the same library again, or no row to clear: the status before any ask
     (crate::brain_lib::OP_SET, Idle::Checked),
     (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
@@ -1306,7 +1306,7 @@ pub const WIRED: &[&str] = &[
     crate::perm_apply::OP_APPLY,
     // r41 perm.switch: a seat's switches raised (a higher mode or an item turned on)
     crate::perm_switch::OP,
-    crate::perm_raise::OP, // seat.perm_raise (DESIGN-perm-four-18992-1219-r4), counted
+    crate::perm_raise_do::OP, // seat.perm_raise (DESIGN-perm-four-18992-1219-r4), counted
     // r41 #13 aib-brain-lib: the second-brain library set, made or back to the default
     crate::brain_lib::OP_SET,
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short

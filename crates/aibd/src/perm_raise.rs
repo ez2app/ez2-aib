@@ -13,8 +13,6 @@
 
 use crate::perm_tpl::{gives_now, Items};
 
-/// The fingerprint operation; alone in its window ([`crate::owner_batch::SIGNED`]).
-pub const OP: &str = "seat.perm_raise";
 /// The event of every step (never the seat's own reason).
 pub const EVENT: &str = "seat.perm.raise";
 /// How long after the press a raise may still take effect.

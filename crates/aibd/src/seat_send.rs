@@ -1768,11 +1768,11 @@ async fn voice_send(
     let waits =
         !matches!(voice, Voice::Next | Voice::Perm) && crate::perm_raise_do::holds(to).is_some();
     let written = tokio::task::spawn_blocking(move || {
-        let w = if waits {
-            Err(crate::sessions::InputError::Held)
-        } else {
-            sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k))
-        };
+        if waits {
+            crate::dev_flow_council::written(&k, false);
+            return Err(crate::sessions::InputError::Held);
+        }
+        let w = sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));
         crate::dev_flow_council::written(&k, w.as_ref().is_ok_and(|w| !w.late));
         w
     })

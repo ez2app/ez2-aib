@@ -20,6 +20,10 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+/// The owner's operation: this seat, from this to that, for this long; alone in its
+/// window ([`crate::owner_batch::SIGNED`]).
+pub const OP: &str = "seat.perm_raise";
+
 /// Who writes a seat's permission back.
 const BY: &str = "aibd:perm_raise";
 
@@ -139,11 +143,11 @@ pub fn ask_of(
         "seat": seat, "provider": provider, "persona": persona,
         "from": from.base, "from_items": from.items.json(),
         "to": to.base, "to_items": to.items.json(),
-        "target": target, "why_sha256": why_sha, "hold": hold, "at": at, "latest": latest,
+        "target": target, "why_sha256": why_sha, "for": hold, "at": at, "latest": latest,
     });
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
-        operation: rules::OP,
+        operation: OP,
         resource: words.to_owned(),
         params: serde_json::to_vec(&params).unwrap_or_default(),
         by,
