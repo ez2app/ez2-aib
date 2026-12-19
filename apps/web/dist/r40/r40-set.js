@@ -165,7 +165,7 @@
   function tlHtml() {
     if (!has(TL_ST)) return '';
     const d = TL.d, msg = msgHtml(TL.msg);
-    if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${TL.bad && !TL.off && has(TL_SET) ? `<div class="seg"><button type="button" class="s" data-r40tlset="standard"${TL.busy ? ' disabled' : ''}>${esc(TLW.back)}</button></div>` : ''}${msg}`);
+    if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${TL.bad && !TL.off && has(TL_SET) ? `<div class="seg"><button type="button" class="s" data-r40tlset="standard"${TL.busy || (window.r40talk && window.r40talk.asking()) ? ' disabled' : ''}>${esc(TLW.back)}</button></div>` : ''}${msg}`);
     const R = window.r40talk, hold = !!(R && R.held()), un = d.level === 'unlimited';
     const can = has(TL_SET) && !TL.busy && !(R && R.asking()); // 正在等本人確認:其他檔也先停,免得後到的蓋掉
     const now = un ? TLW.isUn.replace('{x}', R ? R.when(d.until) : '') : d.level === 'off' ? TLW.isOff : (d.level === 'wide' ? TLW.isWide : TLW.isStd).replace('{n}', String(d.n));

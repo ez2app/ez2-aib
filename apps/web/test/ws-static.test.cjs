@@ -20238,6 +20238,11 @@ lateChecks.push((async () => {
     // 開頁那次沒讀到,再延長時斷線:讀到舊的一樣不算開好(afb95 P1 r2 L1)
     { const old = UN({ until: SEC() + 3600 }); let first = true; const c2 = mk({ now: () => { if (first) { first = false; return { err: 503, why: 'x' }; } return old; }, srv: (n) => (n === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : null) }); c2.go(); await c2.wait(); c2.bx.r40talk.open(); await c2.wait(40);
       ok(c2.sets().length === 2 && c2.bx.r40talk.held() && c2.bx.r40talk.note().text.startsWith('目前還沒有延長。'), 'reason: r47_tl_extend_unread ' + c2.bx.r40talk.note().text); }
+    // aibd 說成了、到期時刻卻比這張單簽的早 ⇒ 不當開好,去重讀(aeb5c P1 r2 L1)
+    { const old = UN({ until: SEC() + 3600 }), c3 = mk({ now: () => old, srv: (n) => (n === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : [200, old]) }); c3.go(); await c3.wait(); c3.bx.r40talk.open(); await c3.wait(40);
+      ok(c3.sets().length === 2 && c3.bx.r40talk.held() && !c3.bx.r40talk.note().text.includes('開好了'), 'reason: r47_tl_ok_but_old ' + c3.bx.r40talk.note().text); }
+    // 標記重畫完頂列重量一次;沒有變就不量(aeb5c P1 r2 L1)
+    { let m2 = STD(); const c4 = mk({ now: () => m2 }); let fits = 0; c4.bx.topFit = () => { fits++; }; c4.go(); await c4.wait(); const f0 = fits; m2 = UN(); c4.msg({ r40tl: 1 }); await c4.wait(); const f1 = fits; c4.msg({ r40tl: 1 }); await c4.wait(); ok(f1 === f0 + 1 && fits === f1, 'reason: r47_tl_refit_on_change ' + [f0, f1, fits]); }
     // 最後一次也讀不到 ⇒ 說不確定,不說沒有開成(L1);讀取一直不回 ⇒ 10 秒當讀不到,鈕還得回來(L3)
     const o1 = await lostRun(); o1.st.cur = { err: 503, why: 'x' }; o1.late[0].f(); await o1.wait(); const oa = o1.bx.r40talk.note().text, o2 = await lostRun(); o2.st.cur = new Promise(() => {}); o2.late[0].f(); await o2.wait(); const ob = o2.bx.r40talk.held(), t10 = o2.late.find((v) => v.ms === 10000); if (t10) t10.f(); await o2.wait();
     ok(oa === '讀不到 AIB,不確定有沒有開成。', 'reason: r47_tl_last_read_fails ' + oa); ok(ob && !o2.bx.r40talk.held() && o2.bx.r40talk.note().text === oa, 'reason: r47_tl_read_hangs ' + ob + !!t10);

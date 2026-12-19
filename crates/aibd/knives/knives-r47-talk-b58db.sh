@@ -106,6 +106,11 @@ k r40/r40-set.js 'if (window.r40talk && window.r40talk.asking()) return;' ''
 k r40/r40-raise.js "if (c === 'talk_limit_closed_not_kept') drop();" ''
 # TL48 不知道這張單簽到幾點(r47_tl_extend_lost)
 k r40/r40-owner.js 'more.kept = kept;' 'more.kept = null;'
+# TL49 aibd 說成了就信,不看到期時刻(r47_tl_ok_but_old)
+k r40/r40-raise.js ' || r.until < want()) throw' ') throw'
+# TL50 標記重畫完不重量(r47_tl_refit_on_change)
+k r40/r40-raise.js "n.__h = h;
+      if (typeof topFit === 'function') topFit();" 'n.__h = h;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-talk-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-talk-b58db: 全咬"
