@@ -823,41 +823,59 @@
   }
   async function oldRelay() {
     const M = {}; let r = null;
-    try { r = await evFirst('account.relay'); } catch (e) { r = null; }
+    try { r = await evFirst('account.relay', true); } catch (e) { r = null; }
     for (const e of (r && r.events) || []) { const p = e && e.payload; if (e.type === 'account.relay' && p && p.session_id) M[p.session_id] = String(p.to_label || '').slice(0, 40) || '另一個帳號'; }
     return M;
   }
-  async function oldMore(seatId) {
+  // auto = 進席自動補帶(oldAuto):上一段要是換版停的、或這一段是換帳號開的才讀;清空過、人停過重開的留鈕給人按。每往前一段都重看一次
+  // 讀不到(清單 / 內容;SEG_WAIT 沒回也算)⇒ P.err,鈕留著讓人再按,不自己重試;真的沒有更早的才 done
+  async function oldMore(seatId, auto) {
     if (!segOn()) return 0;
     const se = lastSession(seatId), cur = se ? String(se.id || se.session_id || '') : ''; if (!cur) return 0;
-    let P = S.outOld[seatId]; if (!P || P.cur !== cur) P = S.outOld[seatId] = { cur, list: [], ss: null, relay: null, done: false, busy: false };
+    let P = S.outOld[seatId]; if (!P || P.cur !== cur) P = S.outOld[seatId] = { cur, list: [], ss: null, relay: null, done: false, busy: false, err: false };
     if (P.busy) return 0;
     P.busy = true;
     try {
       const g0 = P.list[0];
       if (g0 && g0.o.more && g0.o.prev != null) { // 最早接上的那一段還有更早的行
-        const r = await get(segBase(g0.sid) + '?before=' + g0.o.prev + '&limit=' + SEG_N + outMb());
+        const r = await segGet(segBase(g0.sid) + '?before=' + g0.o.prev + '&limit=' + SEG_N + outMb());
         const [L] = segRun(r.output), old = segUp(L, null, g0.o.prev);
-        g0.o.items.unshift(...old); const pv = segNum(r.prev); if (pv != null && old.length) g0.o.prev = pv; g0.o.more = r.more_before === true && old.length > 0;
+        P.err = false; g0.o.items.unshift(...old); const pv = segNum(r.prev); if (pv != null && old.length) g0.o.prev = pv; g0.o.more = r.more_before === true && old.length > 0;
         return old.length;
       }
       if (P.done) return 0;
       if (!P.ss) {
-        const r = await get('/api/v1/seats/' + encodeURIComponent(seatId) + '/sessions');
-        P.ss = (Array.isArray(r && r.sessions) ? r.sessions : []).filter((x) => x && (x.id || x.session_id)).sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
-        P.relay = await oldRelay();
+        const r = await segGet('/api/v1/seats/' + encodeURIComponent(seatId) + '/sessions'), relay = await oldRelay();
+        P.relay = relay; P.ss = (Array.isArray(r && r.sessions) ? r.sessions : []).filter((x) => x && (x.id || x.session_id)).sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
       }
       const ids = P.ss.map((x) => String(x.id || x.session_id)), i0 = ids.indexOf(cur), at = (i0 < 0 ? 0 : i0 + 1) + P.list.length;
       const want = P.ss[at], newer = at > 0 ? P.ss[at - 1] : se;
       if (!want) { P.done = true; return 0; }
+      if (auto && !OLD_SWAP.includes(want.ended_by) && !P.relay[newer.id || newer.session_id]) return 0;
       const wid = String(want.id || want.session_id);
-      const r = await get(segBase(wid) + '?limit=' + SEG_N + outMb());
+      const r = await segGet(segBase(wid) + '?limit=' + SEG_N + outMb());
       const [L] = segRun(r.output);
       P.list.unshift({ sid: wid, at: String((newer && newer.started_at) || want.ended_at || ''), sep: oldSep(want, newer, P.relay), o: { seg: true, items: L, prev: segNum(r.prev), more: r.more_before === true } });
-      if (at + 1 >= P.ss.length) P.done = true;
+      P.err = false; if (at + 1 >= P.ss.length) P.done = true;
       return L.length || 1;
-    } catch (e) { P.done = true; return 0; } finally { P.busy = false; }
+    } catch (e) { P.err = true; return 0; } finally { P.busy = false; }
   }
+  // 進席補帶:segLoad 只在「第一次讀那一席時人正好在那一席」才帶上一段;共同對話先讀過的席,換版後點進去是空的(b58db WALK-swapview 40/40 席)
+  //   這一段已經有紀錄就不做(不會帶兩次);帶回來的一列都看不到(中間沒講過話)就再往前,最多讀 OLD_AUTO 次
+  const OLD_AUTO = 3;
+  async function oldAuto(seatId) {
+    const id = () => { const x = lastSession(seatId); return x ? String(x.id || x.session_id || '') : ''; }, cur = id(), P0 = S.outOld[seatId];
+    if (!segOn() || !cur || !S.out[cur] || !S.out[cur].seg || (P0 && P0.cur === cur)) return 0;
+    let n = 0;
+    for (let i = 0; i < OLD_AUTO; i++) {
+      const k = await oldMore(seatId, true), P = S.outOld[seatId], g = P && P.list[0]; n += k;
+      if (!k || id() !== cur || !g || outItemsOf(seatId, g.o, g.sid).length) break;
+    }
+    if (S.mode === seatId) renderSoft();
+    return n;
+  }
+  // 一列都沒有時要不要畫「讀上一段對話」:清單讀到了(知道有沒有更早的)或讀失敗才畫;還在第一次讀就先不畫,新席不會閃一下
+  const oldShow = (seatId) => { const P = S.outOld[seatId], se = lastSession(seatId); return !!(P && se && P.cur === String(se.id || se.session_id || '') && (P.ss || P.err) && oldCan(seatId)); };
   // 還有沒有更早的可以接(上一段還沒讀、或接上的那段還有更早的行)
   const oldCan = (seatId) => { if (!segOn()) return false; const P = S.outOld[seatId], se = lastSession(seatId), cur = se ? String(se.id || se.session_id || '') : ''; if (!P || P.cur !== cur) return !!cur; return !!((P.list[0] && P.list[0].o.more) || !P.done); };
   // 段列表:cut / changed 要說;磁碟快滿(paused)要警告。讀不到(舊 aibd、權限)就不說
@@ -5086,7 +5104,7 @@
   // 18992 R1(capabilities.reads):events_types ⇒ 只讀要的那幾種;events_tail ⇒ 開頁一個請求拿那幾種的最後幾筆 + next_cursor(= 最新),不用二分法找尾巴、不往回讀 1,500 筆
   const evCap = (k) => { const c = S.version && S.version.capabilities; return !!(c && Array.isArray(c.reads) && c.reads.includes(k)); };
   async function evAfter(c, n, types) { return get('/api/v1/events?cursor=' + c + '&limit=' + n + (types && evCap('events_types') ? '&types=' + types : '')); }
-  async function evFirst(types) { return evCap('events_tail') && evCap('events_types') ? get('/api/v1/events?tail=1&limit=500&types=' + types) : null; }
+  async function evFirst(types, lim) { return evCap('events_tail') && evCap('events_types') ? (lim ? segGet : get)('/api/v1/events?tail=1&limit=500&types=' + types) : null; }
   const EVR_T = 'seat.rejoin_failed';
   async function evTail() {
     let lo = 0, step = 1024;
@@ -7227,7 +7245,7 @@
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span>${mswBtn(s)}<small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${nv}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${mswRow(s)}${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
-      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : '<div class="empty">這一席還沒有輸出</div>'}</div>
+      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}${judgeRowFor(s)}<div class="tl" id="tl">${rows.length || oldShow(s.seat_id) ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : ''}${rows.length ? '' : '<div class="empty">這一席還沒有輸出</div>'}</div>
       ${seatAnew(s)}<div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}
       ${slPopHtml()}${chatSavedHtml()}${cinbCtx(s)}${needsHtml()}${cmdFromHtml()}${chatTools(true)}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="只對 ${esc(phWho(s))} 說…${sendHint('送出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="seat" ${S.sending || carryLock(s) ? 'disabled' : ''}>送出</button>${enter2Box()}</span></div>${carryNote(s)}
       ${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -17996,7 +18014,7 @@
       if (S.boot) render();
       if (S.slotsDone && !S.aslots) await loadRejoin();
       loadWorktree();
-      if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') await loadOut(S.mode);
+      if (S.mode === 'node') await loadNode(); else if (S.mode !== 'shared' && S.mode !== 'cat') { await loadOut(S.mode); oldAuto(S.mode).catch(() => {}); }
       if (S.mode === 'shared' || S.mode === 'cat' || force || Date.now() - last > 6000) { await loadThreads(); last = Date.now(); }
       if (S.mode === 'shared' || S.mode === 'node') await loadWorkOut();
       await markRead();

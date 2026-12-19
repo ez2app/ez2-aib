@@ -54,7 +54,7 @@ k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "wi
 # CK22 連點兩下不開數據與設定(r40_avatar_double_click)
 k r40/chat-room40.js "if(tap.t&&tap.id===id){clearTimeout(tap.t);tap={};parent.postMessage" "if(false){clearTimeout(tap.t);tap={};parent.postMessage"
 # CK23 aibd 有 events_tail 也照舊二分法找尾巴(perf_events_tail_not_used;18992 R1)
-k ws.js "return evCap('events_tail') && evCap('events_types') ? get(" "return false ? get("
+k ws.js "return evCap('events_tail') && evCap('events_types') ? (lim ? segGet : get)(" "return false ? (lim ? segGet : get)("
 # CK24 工作樹那圈的種類清單漏一種(perf_worktree_types_cover_loop)
 k ws.js "'account.relay_forced', 'seat.merge_unsafe', 'account.relay_countdown'," "'account.relay_forced', 'account.relay_countdown',"
 # CK25 開會卡每次讀串都打一次 councils(r40_meeting_read_every_time)

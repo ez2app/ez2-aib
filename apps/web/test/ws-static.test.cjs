@@ -19084,6 +19084,61 @@ lateChecks.push((async () => {
   // 共同對話那列:收合時只剩一行、仍能點進去(data-room)
   ok(shj.includes('${window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?`<div class="r40slim"><button class="wr air shr') && shj.includes('data-r40shfold aria-expanded="true" title="收合共同對話">▾</button></div>`}') && (shj.match(/data-room="" title="大家一起的對話"/g) || []).length === 2, 'reason: r44_leftcol_shared_hooked');
 })());
+// 換版後點進先讀過的席,上一段自己出來(b58db 12-19 r46 A;DESIGN-r46-oldsess-enter;審 afb95 L1–L3、aeb5c M1 L1 L2)
+lateChecks.push((async () => {
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
+  const a0 = W.indexOf('  S.outOld = S.outOld || {};'), a1 = W.indexOf('  // 段列表:cut / changed 要說');
+  // chain = 新到舊 [id, ended_by, 有沒有看得見的列, 還有更早的行]
+  const mk = (chain, o = {}) => {
+    const reqs = [], S = { mode: 'seat_x', out: { [chain[0][0]]: { seg: true, items: [] } } }, st = { fail: o.fail || null, soft: 0, chain, lim: [] };
+    const SS = () => st.chain.map(([id, by], i) => ({ id, seat_id: 'seat_x', ended_by: by, started_at: '2026-12-19T0' + (9 - i) + ':00:00Z' }));
+    const segGet = async (u) => {
+      reqs.push(u); if (st.fail && u.includes(st.fail)) throw new Error('timeout');
+      if (u.endsWith('/seats/seat_x/sessions')) return { sessions: SS() };
+      const m = /sessions\/(\w+)\/output\?(limit|before)=/.exec(u), c = m && st.chain.find((x) => x[0] === m[1]); if (!c) throw new Error('unexpected ' + u);
+      return { output: [{ n: m[2] === 'before' ? 1 : 9, vis: c[2] }], prev: 9, more_before: !!c[3] };
+    };
+    const get = async (u) => { throw new Error('no time limit: ' + u); }; // 沒有時限的讀法一律不准用
+    const f = new Function('S', 'get', 'segOn', 'lastSession', 'segBase', 'segRun', 'segUp', 'segNum', 'outMb', 'evFirst', 'SEG_N', 'segGet', 'outItemsOf', 'renderSoft', W.slice(a0, a1) + '\nreturn { oldMore, oldAuto, oldCan, oldShow };');
+    const X = f(S, get, () => !o.old, () => SS()[0], (id) => '/api/v1/sessions/' + id + '/output', (L) => [L || [], true], (L) => L, (v) => (Number.isInteger(v) ? v : null), () => '',
+      async (t, lim) => { st.lim.push(lim); return { events: (o.relay || []).map((id) => ({ type: 'account.relay', payload: { session_id: id, to_label: 'B' } })) }; }, 500, segGet, (id, g) => g.items.filter((x) => x.vis), () => { st.soft++; });
+    return { X, S, st, reqs, outs: () => reqs.filter((u) => u.includes('/output?')).length, sids: () => ((S.outOld.seat_x || {}).list || []).map((g) => g.sid).join() };
+  };
+  const go = async (chain, o) => { const a = mk(chain, o); a.n = await a.X.oldAuto('seat_x'); return a; };
+  const a = await go([['n', null, 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]); const r1 = a.reqs.length; for (let i = 0; i < 3; i++) await a.X.oldAuto('seat_x');
+  ok(a.sids() === 'p' && a.n > 0 && a.st.soft === 1, 'reason: r46_oldenter_brings ' + a.sids());
+  ok(a.reqs.length === r1 && a.sids() === 'p', 'reason: r46_oldenter_once ' + JSON.stringify(a.reqs));
+  const b = mk([['n', null, 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]); const p1 = b.X.oldMore('seat_x'); await b.X.oldAuto('seat_x'); await p1; await b.X.oldAuto('seat_x'); // 開頁那條路先跑、還在讀
+  ok(b.sids() === 'p' && b.outs() === 1, 'reason: r46_oldenter_once_both_ways ' + b.sids());
+  const c = await go([['n', null, 0], ['p', 'api', 1]]); const c0 = [c.outs(), c.X.oldShow('seat_x')]; await c.X.oldMore('seat_x');
+  ok(JSON.stringify(c0) === '[0,true]' && c.sids() === 'p', 'reason: r46_oldenter_cleared_waits ' + JSON.stringify([c0, c.sids()]));
+  const d = await go([['n', null, 0], ['p', 'api', 1]], { relay: ['n'] }), d2 = await go([['n', null, 0], ['p', 'api', 1]], { relay: ['p'] }); // 事件記的是換過去之後那一段
+  ok(d.sids() === 'p' && d2.sids() === '', 'reason: r46_oldenter_relay_side ' + JSON.stringify([d.sids(), d2.sids()]));
+  const e = await go([['n', null, 0], ['e', 'shutdown', 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]);
+  ok(e.sids() === 'p,e', 'reason: r46_oldenter_skips_empty ' + e.sids());
+  const g = await go([['n', null, 0], ['e', 'shutdown', 0], ['p', 'api', 1]]); // 換版 ← 空的 ← 清空 ← 舊的:停在空的
+  ok(g.sids() === 'e' && g.X.oldShow('seat_x') === true, 'reason: r46_oldenter_stops_at_clear ' + g.sids());
+  const h = await go([['n', null, 0], ['e1', 'shutdown', 0], ['e2', 'shutdown', 0], ['e3', 'shutdown', 0], ['e4', 'shutdown', 0], ['p', 'shutdown', 1]]), h2 = await go([['n', null, 0], ['e1', 'shutdown', 0, 1], ['p', 'shutdown', 1]]);
+  ok(h.sids() === 'e3,e2,e1' && h.outs() === 3 && h2.outs() === 3, 'reason: r46_oldenter_three_reads ' + JSON.stringify([h.sids(), h.outs(), h2.outs()]));
+  const i = mk([['n', null, 0]]), ip = i.X.oldAuto('seat_x'), i0 = i.X.oldShow('seat_x'); await ip;
+  ok(i0 === false, 'reason: r46_oldenter_no_flash');
+  ok(i.X.oldShow('seat_x') === false && !i.X.oldCan('seat_x') && i.outs() === 0, 'reason: r46_oldenter_new_seat');
+  // 讀不到:清單、上一段內容、已接上一段之後的更早一段 ⇒ 鈕都在、不自己重試、按了真的會讀
+  const F = [];
+  for (const w of ['/seats/seat_x/sessions', '/sessions/p/output']) { const x = await go([['n', null, 0], ['p', 'shutdown', 1]], { fail: w }); const k = x.reqs.length; await x.X.oldAuto('seat_x'); const kept = x.X.oldShow('seat_x') && x.reqs.length === k; x.st.fail = null; await x.X.oldMore('seat_x'); F.push([kept, x.sids()]); }
+  ok(F[0][0] === true && F[0][1] === 'p', 'reason: r46_oldenter_list_fail_keeps_button ' + JSON.stringify(F));
+  ok(F[1][0] === true && F[1][1] === 'p', 'reason: r46_oldenter_body_fail_keeps_button ' + JSON.stringify(F));
+  const j = await go([['n', null, 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]); j.st.fail = '/sessions/q/'; await j.X.oldMore('seat_x'); const j0 = j.X.oldCan('seat_x'); j.st.fail = null; await j.X.oldMore('seat_x');
+  ok(j0 === true && j.sids() === 'q,p' && !j.X.oldCan('seat_x'), 'reason: r46_oldenter_later_fail_keeps_button ' + JSON.stringify([j0, j.sids()]));
+  ok(a.st.lim.length === 1 && a.st.lim[0] === true && W.includes("(lim ? segGet : get)('/api/v1/events?tail=1&limit=500&types=' + types)"), 'reason: r46_oldenter_relay_time_limit ' + JSON.stringify(a.st.lim));
+  const l = await go([['n', null, 0], ['p', 'shutdown', 1]]); l.st.chain = [['m', null, 0], ['n', 'shutdown', 1], ['p', 'shutdown', 1]]; l.S.out.m = { seg: true, items: [] }; await l.X.oldAuto('seat_x');
+  ok(l.S.outOld.seat_x.cur === 'm' && l.sids() === 'n', 'reason: r46_oldenter_next_session ' + l.sids());
+  const z = await go([['n', null, 0], ['p', 'shutdown', 1]], { old: true }), z2 = mk([['n', null, 0], ['p', 'shutdown', 1]]); z2.S.out = {}; await z2.X.oldAuto('seat_x');
+  ok(z.reqs.length === 0 && z2.reqs.length === 0 && !z.X.oldShow('seat_x'), 'reason: r46_oldenter_old_aibd');
+  // 接線:tick 讀完那一席就補帶;一列都沒有時鈕走 tlCap(tlMore 要有 S.tlWin[key] 才動),下面照寫還沒有輸出
+  ok(W.includes('{ await loadOut(S.mode); oldAuto(S.mode).catch(() => {}); }'), 'reason: r46_oldenter_wired');
+  ok(W.includes("${rows.length || oldShow(s.seat_id) ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : ''}${rows.length ? '' : '<div class=\"empty\">這一席還沒有輸出</div>'}</div>"), 'reason: r46_oldenter_button_without_rows');
+})());
 // 對話框接上一段 session(b58db 12-17 r44,9ad07 急件 Andy「對話記錄全部消失」):換版 / 換帳號開了新的一段，上一段接在前面畫 + 分隔線
 lateChecks.push((async () => {
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
@@ -19092,9 +19147,9 @@ lateChecks.push((async () => {
     const reqs = [], S = { mode: 'seat_x' };
     const SS = [{ id: 's3', seat_id: 'seat_x', started_at: '2026-12-17T11:24:00Z', ended_by: null }, { id: 's1', seat_id: 'seat_x', started_at: '2026-12-17T01:00:00Z', ended_at: '2026-12-17T03:09:00Z', ended_by: 'api' }, { id: 's2', seat_id: 'seat_x', started_at: '2026-12-17T03:09:05Z', ended_at: '2026-12-17T11:23:50Z', ended_by: 'shutdown' }];
     const get = async (u) => { reqs.push(u); if (u.endsWith('/seats/seat_x/sessions')) return { sessions: SS }; const m = /sessions\/(s\d)\/output\?limit=500$/.exec(u); if (m) return { output: [{ n: 1, type: 'session.output', payload: { line: m[1] } }, { n: 2, type: 'session.output', payload: { line: m[1] + 'b' } }], prev: 1, more_before: false }; throw new Error('unexpected ' + u); };
-    const f = new Function('S', 'get', 'segOn', 'lastSession', 'segBase', 'segRun', 'segUp', 'segNum', 'outMb', 'evFirst', 'SEG_N', W.slice(a0, a1) + '\nreturn { oldMore, oldSep, oldCan, hmOf };');
+    const f = new Function('S', 'get', 'segOn', 'lastSession', 'segBase', 'segRun', 'segUp', 'segNum', 'outMb', 'evFirst', 'SEG_N', 'segGet', W.slice(a0, a1) + '\nreturn { oldMore, oldSep, oldCan, hmOf };');
     const segRun = (L) => [L || [], true], segNum = (v) => (Number.isInteger(v) ? v : null);
-    const X = f(S, get, () => on, () => SS[0], (id) => '/api/v1/sessions/' + id + '/output', segRun, (L) => L, segNum, () => '', async () => ({ events: relayEv || [] }), 500);
+    const X = f(S, get, () => on, () => SS[0], (id) => '/api/v1/sessions/' + id + '/output', segRun, (L) => L, segNum, () => '', async () => ({ events: relayEv || [] }), 500, get);
     return { X, S, reqs };
   };
   const relay = [{ type: 'account.relay', payload: { session_id: 's2', to_label: 'Ez2APP' } }];
