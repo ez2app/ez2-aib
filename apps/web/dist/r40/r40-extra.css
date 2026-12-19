@@ -473,16 +473,19 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
 /* r47 AI 互傳「全不設限」(r40-raise.js;b58db 12-19):AIB 標誌右邊的標記 + 提醒卡。.hl 是標誌和標記的那一格 */
-.hl{display:flex;align-items:center;gap:20px;min-width:0;justify-self:start}.hl>.brandt.brandt{flex:none;width:max-content}
-.tlk{display:flex;align-items:center;gap:10px;min-width:0;height:34px;box-sizing:border-box;padding:0 5px 0 14px;border:1px solid var(--gold);border-radius:17px;background:var(--panel);font-size:13px;white-space:nowrap}
+.hl{display:flex;align-items:center;gap:20px;justify-self:start}.hl>.brandt.brandt{flex:none;width:max-content}
+.tlk{display:flex;flex:none;align-items:center;gap:10px;height:34px;box-sizing:border-box;padding:0 5px 0 14px;border:1px solid var(--gold);border-radius:17px;background:var(--panel);font-size:13px;white-space:nowrap}
 .tlk[hidden]{display:none}
-.tlk b{color:var(--gold-tx);font-weight:700}.tlk i{font-style:normal}.tlk small{color:var(--dim);font-size:13px}
+.tlk b{color:var(--gold);font-weight:700}:root[data-theme=light] .tlk b{color:var(--gold-tx)}.tlk i{font-style:normal}.tlk small{color:var(--dim);font-size:13px}
 .tlk button{height:24px;padding:0 12px;border:0;border-radius:12px;background:var(--gold);color:var(--gold-ink);font-size:13px;font-weight:700;cursor:pointer}.tlk button:disabled{opacity:.6;cursor:default}
 .tlk button:focus-visible,#tlkb button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .tlk .tlkn{display:none}
-@media(max-width:1320px){.tlk small{display:none}}
-@media(max-width:1100px){.tlk i{display:none}.hl{gap:14px}}
-@media(max-width:640px){.tlk{padding:0;border:0;background:none}.tlk b,.tlk .tlkb{display:none}.tlk .tlkn{display:block;height:30px;border-radius:15px}}
+/* 放不下一級一級退(shell topFit 量了才退,不看視窗寬:語言、分頁數差很多):1 不寫開多久 → 2 不寫「AI 互傳:」→(收外掛分頁)→ 3 收成一顆 → 4 掛到頂列下面,「回到標準」永遠按得到 */
+.tlk[data-s] small,.tlk[data-s="2"] i,.tlk[data-s="3"] i,.tlk[data-s="4"] i{display:none}
+.tlk[data-s="3"]{padding:0;border:0;background:none}.tlk[data-s="3"] b,.tlk[data-s="3"] .tlkb{display:none}.tlk[data-s="3"] .tlkn{display:block;height:30px;border-radius:15px}
+.tlk[data-s="4"]{position:absolute;top:calc(100% + 8px);left:20px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.hl:has(.tlk:not([hidden]):not([data-s="4"]))~.hr{white-space:nowrap}
+@media(max-width:640px){.tlk{padding:0;border:0;background:none}.tlk small,.tlk b,.tlk .tlkb{display:none}.tlk .tlkn{display:block;height:30px;border-radius:15px}.hl:has(.tlk:not([hidden])){gap:12px}.hl:has(.tlk:not([hidden]))~.hr .dev{display:none}}
 #tlkb{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#tlkb>*{pointer-events:auto}
 #tlkb[hidden]{display:none}
 .hltc.tlkc{border-color:var(--gold)}.hltp.tlkp{border-color:var(--gold)}

@@ -340,6 +340,10 @@ js = once(js, "改設定都<b>不用再按指紋</b>。</p>", "改設定都<b>�
 js = once(js, "align-self:center\">已解鎖,不用再按指紋</span>", "align-self:center\">${L.some(a=>a.seat==='new'?S.mode==='dgrs':(a.s||[]).some(x=>x.id===a.seat&&x.mode==='dgrs'&&!x.on))?'完全權限的每一位都要按一次指紋':'已解鎖,不用再按指紋'}</span>", 'S63');
 // S64 r47(b58db 12-19,DESIGN-r47-talk-perm-page r3 一之 2):AIB 標誌右邊留一個位子給「AI 互傳:全不設限」的標記(內容由 r40-raise.js 給;沒開著是空的)
 js = once(js, "<header class=\"head\">${brandt()}<div class=\"tabs\"", "<header class=\"head\"><div class=\"hl\">${brandt()}${window.r40talk?r40talk.mark():''}</div><div class=\"tabs\"", 'S64');
+// S65、S66 r47(aeb5c REVIEW-r47-talk-page-P1 M1):標記疊到分頁下面。標誌包進 .hl 後 topFit 找不到它;有標記就量標記的右緣,標記先退兩級 → 收外掛分頁 → 再退兩級(r40-raise.js fit)
+js = once(js, "br=H?.querySelector(':scope>.brandt'),hr=H?.querySelector('.hr');", "mk=H?.querySelector('#r40tlk:not([hidden])'),bq=()=>mk&&mk.dataset.s!=='4'?mk:H?.querySelector('.brandt'),hr=H?.querySelector('.hr'),TF=k=>{if(mk)window.r40talk?.fit(mk,k)},wide=innerWidth>640;", 'S65');
+js = once(js, "const over=()=>{const r=R.getBoundingClientRect();return !!(br&&r.left<br.getBoundingClientRect().right+12||hr&&r.right>hr.getBoundingClientRect().left-12)};if(!over())return;", "const over=()=>{const r=R.getBoundingClientRect(),br=bq();return !!(br&&r.left<br.getBoundingClientRect().right+12||hr&&r.right>hr.getBoundingClientRect().left-12||mk&&hr&&hr.getBoundingClientRect().right>H.getBoundingClientRect().right)};TF(0);for(let k=1;mk&&wide&&k<3&&over();k++)TF(k);if(!over())return;", 'S66');
+js = once(js, "M.textContent='⋯ '+hid.length}\n if(!hid.length){M.hidden=true;return}", "M.textContent='⋯ '+hid.length}\n if(!hid.length)M.hidden=true;for(let k=3;mk&&wide&&k<5&&over();k++)TF(k);\n if(!hid.length)return;", 'S67');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

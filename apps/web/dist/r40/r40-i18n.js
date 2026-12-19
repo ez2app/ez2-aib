@@ -677,6 +677,7 @@
     '帳號換好了，但這一席還沒重新開': ['Account switched, but this seat has not restarted yet', 'アカウントは切り替わりましたが、この席はまだ再起動していません', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다'],
     // AI 互傳「全不設限」(r40-raise.js、r40-set.js;b58db 12-19 r47)
     '全不設限': ['No limits', '制限なし', '제한 없음'],
+    'AI 互傳改成「全不設限」': ['Set AI messages to “No limits”', 'AI 同士の送信を「制限なし」にする', 'AI 간 메시지를 “제한 없음”으로 바꾸기'],
     'AI 互傳:': ['AI messages:', 'AI 同士の送信:', 'AI 간 메시지:'],
     'AI 互傳': ['AI messages', 'AI 同士の送信', 'AI 간 메시지'],
     '回到標準': ['Back to standard', '標準に戻す', '표준으로'],

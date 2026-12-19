@@ -54,6 +54,7 @@
   let raw = null, L = [], gotCards = false, busy = false, note = null, hold = null, reading = null, again = false, box = null, peek = false, stale = 0;
   const st = { busy: '', say: {}, at: 0, see: {}, held: false }, folded = new Set(), gone = new Set(); // 收起、收掉都照卡號:字和數字變了不換號,下一次再發生才是新號
   const tell = (m) => { note = m; if (m && !document.getElementById('r40tl') && typeof notify === 'function') notify('AI 互傳', m.text, 'r40talk', !!m.bad); setRepaint(); }; // eslint-disable-line no-undef
+  const word = (t) => (window.r40i18n && window.r40i18n.t ? window.r40i18n.t(t) : t); // 確認窗不會自動換語言,要自己換
   const setRepaint = () => { if (window.r40set && window.r40set.repaint) window.r40set.repaint(); };
   function mark() {
     const now = Date.now();
@@ -63,8 +64,20 @@
   }
   function draw() {
     const m = document.getElementById('r40tlk'), h = mark(), head = document.querySelector('.head .hl');
-    if (m) { if (m.outerHTML !== h) m.outerHTML = h; } else if (head) head.insertAdjacentHTML('beforeend', h);
+    if (m ? m.__h !== h : head) { // 有變才重畫;重畫完頂列要重新量一次放不放得下
+      if (m) m.outerHTML = h; else head.insertAdjacentHTML('beforeend', h);
+      const n = document.getElementById('r40tlk'); if (n) n.__h = h;
+      if (typeof topFit === 'function') topFit(); // eslint-disable-line no-undef
+    }
     drawCards();
+  }
+  // 頂列標記退到第幾級(0 整條 … 4 掛到頂列下面),shell 的 topFit 叫。字是後來才換語言的 ⇒ 標記和分頁的寬度變了就再量一次
+  let wo = null, seen = null;
+  function fit(el, k) {
+    if (k) el.dataset.s = String(k); else delete el.dataset.s;
+    if (k || seen === el || typeof ResizeObserver !== 'function') return;
+    seen = el; if (wo) wo.disconnect(); wo = new ResizeObserver(() => { if (typeof topFit === 'function') topFit(); }); // eslint-disable-line no-undef
+    wo.observe(el); const t = document.querySelector('.head .tabs'); if (t) wo.observe(t);
   }
   function got(r) { raw = r && typeof r === 'object' ? r : null; if (hold && isOn(raw, Date.now()) && raw.until > hold.was) settled(); draw(); }
   // 讀一次最多等 10 秒,不回的當讀不到(afb95 P1 L3:不然鈕一直鎖著)
@@ -100,8 +113,8 @@
     const was = isOn(raw, Date.now()) ? raw.until : 0;
     busy = true; note = null; draw(); setRepaint();
     try {
-      const r = await window.r40owner.act(SET, { level: 'unlimited' }, 'AI 互傳開全不設限', { echo: ['at', 'until'] });
-      if (!isOn(r, Date.now())) throw Object.assign(new Error('odd'), { ticketed: true }); // 說成了、內容卻不是:當不確定,重讀
+      const r = await window.r40owner.act(SET, { level: 'unlimited' }, word('AI 互傳改成「全不設限」'), { echo: ['at', 'until'] });
+      if (!isOn(r, Date.now()) || r.until <= was) throw Object.assign(new Error('odd'), { ticketed: true }); // 說成了、內容卻不是:當不確定,重讀
       got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell(opened());
     } catch (e) {
       if (lost(e)) await wait(e.until, was);
@@ -174,7 +187,7 @@
     if (Array.isArray(e.data.r40talk)) take(e.data.r40talk);
     if (e.data.r40tl === 1) load();
   });
-  window.r40talk = { mark, got, load, open, std, when, held: () => !!hold || busy, note: () => note, take, drop,
+  window.r40talk = { mark, got, load, open, std, when, fit, asking: () => busy, held: () => !!hold || busy, note: () => note, take, drop,
     init(o) {
       A.act = o.act; A.ver = o.ver; load();
       if (has(SET)) Promise.resolve(o.get('/api/v1/slots')).then((r) => { if (!gotCards) take(r && r.slots); }, () => {}); // 對話框可能比這支先讀完:自己讀第一次

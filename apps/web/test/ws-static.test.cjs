@@ -14171,6 +14171,17 @@ lateChecks.push((async () => {
   const b = { u: 'p2', h: [], s: [], pj: '' }; if (rec) rec(b, 'fffff', { mode: 'safe' }, () => 'x');
   ok(rec && b.h.length === 0 && b.s.length === 0, 'reason: r42_pj_record_only_with_project');
 }
+// 這一塊要在 r40_regen_equals_dist 前面:刀改 shell.js 時先紅在行為,不是先紅在「產生檔不一樣」
+{ const R = (f) => fs.readFileSync(path.join(__dirname, '../dist/' + f), 'utf8'), rsrc = R('r40/r40-raise.js');
+  // 頂列放不下(aeb5c P1 M1):真的 topFit + 真的 fit,寬度代回;先退兩級 → 收外掛分頁 → 一顆 → 掛到下面;沒有標記照舊量標誌
+  { const SH = R('r40/shell.js'), i = SH.indexOf('function topFit(){'), src = SH.slice(i, SH.indexOf('let TPM=null', i)), WM = [300, 220, 160, 90];
+    const go = (room, plg, on, vw) => { const box = (l, r) => ({ getBoundingClientRect: () => ({ left: l, right: r }) }), tab = () => ({ hidden: false, dataset: { tab: 'x' }, getAttribute: () => 'false' }), B = Array.from({ length: plg }, tab), M = { hidden: true, dataset: {}, setAttribute() {}, getAttribute: () => '' };
+      const mk = on ? { dataset: {}, getBoundingClientRect: () => ({ right: 100 + WM[+(mk.dataset.s || 0)] }) } : null, T = { querySelectorAll: () => B, querySelector: () => M, getBoundingClientRect: () => ({ left: room + 60 * B.filter((b) => b.hidden).length, right: 900 }) };
+      const H = { querySelector: (q) => (q.startsWith('#r40tlk') ? mk : q === '.brandt' ? box(0, 80) : q === '.hr' ? box(950, 1000) : null), getBoundingClientRect: () => ({ right: 1000 }) }, b = { $: (q) => (q === '.head' ? H : T), TBI: {}, innerWidth: vw || 1200, window: { r40talk: { fit: (el, k) => { if (k) el.dataset.s = String(k); else delete el.dataset.s; } } } };
+      vm.createContext(b); vm.runInContext(src + ';topFit()', b); return (on ? mk.dataset.s || '0' : '-') + '/' + B.filter((x) => x.hidden).length + '/' + (M.hidden ? 0 : 1); };
+    const g = [go(420, 1, 1), go(340, 1, 1), go(280, 1, 1), go(230, 1, 1), go(210, 0, 1), go(150, 0, 1), go(100, 0, 1, 390), go(100, 1, 0), go(60, 1, 0)].join(); ok(g === '0/0/0,1/0/0,2/0/0,2/1/1,3/0/0,4/0/0,0/0/0,-/0/0,-/1/1', 'reason: r47_tl_top_fit ' + g);
+    ok(/\.tlk\[data-s="4"\]\{position:absolute;top:calc\(100% \+ 8px\)/.test(R('r40/r40-extra.css')) && !/\.hl\{[^}]*min-width:0/.test(R('r40/r40-extra.css')) && rsrc.includes("wo.observe(el);") && rsrc.includes('if (m ? m.__h !== h : head) {'), 'reason: r47_tl_top_fit_wired'); }
+}
 // r40 外框(39ac5 12-15,DESIGN-r40b-port r0;r40-split.mjs 從 r40b 拆出來):CSP 下要能跑、假資料拿乾淨、「還沒接上」只登記在一張表
 {
   const D40 = path.join(__dirname, '../dist/r40'), r = (f) => fs.readFileSync(path.join(D40, f), 'utf8');
@@ -20233,6 +20244,9 @@ lateChecks.push((async () => {
     // 等待中按了「回到標準」⇒ 之後不再跳「沒有開成」(N1);頂列和設定頁兩邊都是
     const v = []; for (const how of ['bar', 'set']) { let nn = 0; const c1 = mk({ now: () => STD({ level: 'wide', seat_per_hour: 240 }), srv: (n, q1) => (q1.level === 'standard' ? [200, STD()] : ++nn === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : null) }); c1.go(); await c1.wait(); await c1.T.tlLoad(); await c1.T.tlSet('unlimited'); await c1.wait(); const h0 = c1.bx.r40talk.held(); if (how === 'bar') await c1.press('std'); else await c1.T.tlSet('standard'); await c1.wait(); v.push(h0 && !c1.bx.r40talk.held() && !c1.late.length); }
     ok(v.join() === 'true,true', 'reason: r47_tl_std_ends_wait ' + v);
+    // 等本人確認時其他檔也停(aeb5c P1 L3);確認窗的標題照語言
+    { let go = null; const p1 = mk({ now: () => STD(), srv: () => new Promise((z1) => { go = () => z1([403, { reason: 'x' }]); }) }); p1.go(); await p1.wait(); await p1.T.tlLoad(); p1.T.tlSet('unlimited'); await p1.wait(); const ph = p1.T.tlHtml(); p1.T.tlSet('wide'); await p1.wait(); const pn = p1.sets().length; go(); await p1.wait();
+      ok(pn === 1 && (ph.match(/ disabled/g) || []).length === 4 && !p1.bx.r40talk.asking() && rsrc.includes("word('AI 互傳改成「全不設限」')"), 'reason: r47_tl_asking_locks ' + pn); }
     // 明確說不行的不當斷線:寫原因、不等
     const f = mk({ now: () => STD(), srv: (n) => (n === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : [500, { reason: 'talk_limit_store' }]) }); f.go(); await f.wait(); await f.T.tlLoad(); await f.T.tlSet('unlimited'); await f.wait();
     ok(f.T.tlHtml().includes('AIB 存不進去,沒有開。') && !f.late.length && RA.lost({ ticketed: true }) && RA.lost({ ticketed: true, status: 500, code: 'internal' }) && RA.lost({ ticketed: true, status: 502, code: 'HTTP 502' }) && !RA.lost({ ticketed: true, status: 400, code: 'talk_limit_period' }) && !RA.lost({ status: 0 }), 'reason: r47_tl_said_no ' + f.T.tlHtml());
@@ -20270,13 +20284,13 @@ lateChecks.push((async () => {
   { const y = W.indexOf("  if (R40_FRAME && typeof window !== 'undefined' && typeof window.addEventListener"), z = W.indexOf('  function setMode(m)', y), out = []; let on = null; const par = {}, b = { R40_FRAME: true, parent: par, location: { origin: 'o' }, seatById: (i) => i === 's1', openSeat: (i) => out.push('seat ' + i), openAt: (i) => out.push('th ' + i), say: () => out.push('say') }; b.window = { addEventListener: (t, f) => { on = f; } };
     vm.createContext(b); vm.runInContext(W.slice(y, z), b); for (const [src, g] of [[par, { seat: 's1' }], [{}, { seat: 's1' }], [par, { thread: 't9' }], [par, { seat: 'no' }]]) on({ origin: 'o', source: src, data: { r40see: g } });
     ok(out.join() === 'seat s1,th t9,say' && W.includes("if (R40_FRAME && blk.includes('\"talk.limit.set\"')) { try { parent.postMessage({ r40tl: 1 }") && W.includes("if (R40_FRAME && PUSH.up) { try { parent.postMessage({ r40tl: 1 }"), 'reason: r47_tl_frame_wired ' + out.join()); }
-  // 窄的畫面:< 1100 還有「回到標準」;< 640 收成一顆,點了到設定
-  { const C = R('r40/r40-extra.css'), at = (w) => (C.match(new RegExp('@media\\(max-width:' + w + 'px\\)\\{([^\\n]*tlk[^\\n]*)\\}')) || [])[1] || ''; ok(at(1100) && !at(1320).includes('tlkb') && !at(1100).includes('tlkb') && /\.tlk b,\.tlk \.tlkb\{display:none\}/.test(at(640)) && /\.tlk \.tlkn\{display:block/.test(at(640)), 'reason: r47_tl_mark_narrow ' + at(1100)); }
+  // 窄的畫面:< 640 收成一顆,點了到設定
+  { const C = R('r40/r40-extra.css'), at = (w) => (C.match(new RegExp('@media\\(max-width:' + w + 'px\\)\\{([^\\n]*tlk[^\\n]*)\\}')) || [])[1] || ''; ok(/\.tlk small,\.tlk b,\.tlk \.tlkb\{display:none\}/.test(at(640)) && /\.tlk \.tlkn\{display:block/.test(at(640)), 'reason: r47_tl_mark_narrow ' + at(640)); }
   // 四種語言:頁面自己的字都有(直接掃兩支的字)
   { const isrc = R('r40/r40-i18n.js'), tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
     const nc = rsrc.replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, ''), one = (nc.match(/'[^'\n]*[\u4e00-\u9fff][^'\n]*'/g) || []).map((x) => x.slice(1, -1)).filter((x) => /[。?]$/.test(x) || ['AI 互傳', '再開 7 天', '回到標準', '讓它繼續', '看這兩席', '再看另一席', '看這個對話', '晚點再說'].includes(x)).filter((x) => x !== '。');
     const tw = ssrc.slice(ssrc.indexOf("    unlimited: '全不設限'"), ssrc.indexOf('  const tlN = ')), two = (tw.match(/'[^'\n]*[\u4e00-\u9fff][^'\n]*'/g) || []).map((x) => x.slice(1, -1).replace('{n}', '12').replace('{x}', '12 月 26 日 09:05'));
-    const more = ['AI 互傳:', '全不設限', '已開 5 分鐘', '已開 3 小時', '已開 4 天', '還有 2 件', 'AI 互傳有 3 件要看', '全不設限開好了,到 12 月 26 日 09:05。', '沒有延長,還是到 12 月 26 日 09:05。', '沒有開:x_y', '沒改成:x_y', '沒做成,再按一次(x_y)'], w = [...new Set([...one, ...two, ...more])];
+    const more = ['AI 互傳:', 'AI 互傳改成「全不設限」', '全不設限', '已開 5 分鐘', '已開 3 小時', '已開 4 天', '還有 2 件', 'AI 互傳有 3 件要看', '全不設限開好了,到 12 月 26 日 09:05。', '沒有延長,還是到 12 月 26 日 09:05。', '沒有開:x_y', '沒改成:x_y', '沒做成,再按一次(x_y)'], w = [...new Set([...one, ...two, ...more])];
     const bad = []; for (const l of ['en', 'ja', 'ko']) for (const x of w) { const t = tr(l, x); if (t === x || (l !== 'ja' && /[\u4e00-\u9fff]/.test(t)) || /全不設限|夥伴|回到標準/.test(t)) bad.push(l + ':' + x + '→' + t); }
     ok(one.length >= 18 && two.length >= 11 && !bad.length, 'reason: r47_tl_lang ' + one.length + ' ' + two.length + ' ' + bad.join(' | ')); }
   // 舊頁(ws.js)同一套:四格 null 才算、讀不到仍能回標準、第二次帶 at / until、少一個不問人、不確定不寫失敗

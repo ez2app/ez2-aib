@@ -167,7 +167,7 @@
     const d = TL.d, msg = msgHtml(TL.msg);
     if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${TL.bad && !TL.off && has(TL_SET) ? `<div class="seg"><button type="button" class="s" data-r40tlset="standard"${TL.busy ? ' disabled' : ''}>${esc(TLW.back)}</button></div>` : ''}${msg}`);
     const R = window.r40talk, hold = !!(R && R.held()), un = d.level === 'unlimited';
-    const can = has(TL_SET) && !TL.busy;
+    const can = has(TL_SET) && !TL.busy && !(R && R.asking()); // 正在等本人確認:其他檔也先停,免得後到的蓋掉
     const now = un ? TLW.isUn.replace('{x}', R ? R.when(d.until) : '') : d.level === 'off' ? TLW.isOff : (d.level === 'wide' ? TLW.isWide : TLW.isStd).replace('{n}', String(d.n));
     const p = (L) => L.filter(Boolean).map((t) => `<p class="dim">${esc(t)}</p>`).join(''), pm = d.pm && TLW.perMin.replace('{n}', String(d.pm)), plain = (t) => t.replace(/[^\w .:-]/g, '').slice(0, 60);
     const btn = (lv) => `<button type="button" class="s${d.level === lv ? ' on' : ''}" data-r40tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv && !(hold && lv === 'unlimited') ? '' : ' disabled'}>${esc(TLW[lv])}</button>`;
@@ -175,6 +175,7 @@
   }
   async function tlSet(level) {
     if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;
+    if (window.r40talk && window.r40talk.asking()) return;
     if (level === 'unlimited') { TL.msg = null; if (TL.d && TL.d.offered && window.r40talk) await window.r40talk.open(); return; } // 要本人確認、可能斷線後重讀:頂列、卡片、這裡共用同一條
     TL.busy = true; TL.msg = null; repaint();
     try { const r = await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」'); if (!tlTake(r)) throw Object.assign(new Error('odd'), { code: '回答不對' }); if (window.r40talk) window.r40talk.drop(); tlGot(r, true); TL.msg = { bad: false, text: TLW.done }; }

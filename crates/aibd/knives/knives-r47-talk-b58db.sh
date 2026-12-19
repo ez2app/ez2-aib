@@ -94,6 +94,14 @@ k r40/r40-raise.js 'if (reading) { again = true; return reading; }' 'if (reading
 k r40/r40-raise.js 'drop(); got(r);' 'got(r);'
 # TL42 設定頁回到標準後還在等(r47_tl_std_ends_wait)
 k r40/r40-set.js 'if (window.r40talk) window.r40talk.drop();' ''
+# TL43 標誌包進一層後量不到,分頁不收(r47_tl_top_fit)
+k r40/shell.js "mk&&mk.dataset.s!=='4'?mk:H?.querySelector('.brandt')" 'null'
+# TL44 標記放不下也不退(r47_tl_top_fit)
+k r40/shell.js 'for(let k=1;mk&&wide&&k<3&&over();k++)TF(k);' ''
+# TL45 收完分頁還放不下就疊著(r47_tl_top_fit)
+k r40/shell.js 'for(let k=3;mk&&wide&&k<5&&over();k++)TF(k);' ''
+# TL46 等本人確認時還能按別檔(r47_tl_asking_locks)
+k r40/r40-set.js 'if (window.r40talk && window.r40talk.asking()) return;' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-talk-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-talk-b58db: 全咬"
