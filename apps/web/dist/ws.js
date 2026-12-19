@@ -7100,13 +7100,19 @@
     const m = /^[\s(\uFF08]*(第\s*\d{1,3}(?!\d)\s*[步個項點種題條]?|\d{1,3}(?!\d))(\uFE0F?\u20E3|\s*[.\uFF0E\u3001,\uFF0C)\uFF09:\uFF1A\u00B7|](?!\d)|\s+[-\u2013\u2014]\s)?\s*(.*)$/.exec(l); if (!m) return {};
     const n = Number(/\d+/.exec(m[1])[0]); return { n, sep: m[2] ? n : 0, rest: m[3] };
   }
+  // 同上,再認前面有字的(方案 1:、方案一:、Option 1);lab = 那個字就是「方案」這類。清單:有分隔、是標題、或 lab 就算,都不是的要連著兩條
+  function numHead(l) {
+    const m = numLead(l); if (m.n) return m;
+    const w = /^([^\s\d|:\uFF1A,\uFF0C\u3002]{1,8}?)\s*([\d一二三四五六七八九].*)$/.exec(numHalf(l)); if (!w) return m;
+    const lab = NUM_LAB.test(w[1]), x = numLead(lab ? w[2].replace(/^[一二三四五六七八九]/, (c) => NUM_ZH.indexOf(c) + 1 + ' ') : w[2]);
+    return x.n ? Object.assign(x, { lab }) : m;
+  }
   // 一段話裡每一個從 1 開始的清單。寧可多認(aeb5c M1):標題 ## 1.、表格 | 1 |、①、1 ·、方案 1:、第 1 步、一、、全形、粗體都算;只有空格的(1 甲)要有兩條以上才算
   function numLists(tx) {
     const L = []; let cur = null;
-    for (const l0 of numHalf(tx).split('\n')) {
+    for (const l0 of String(tx || '').split('\n')) {
       const l = l0.replace(/\*\*|\u2B50|`|\\(?=[.)])/g, '').replace(/^\s*(?:>\s*)*(?:#{1,6}\s+)?(?:[-*+\u2022]\s+)?(?:\|\s*)?(?:\[[ xX]\]\s+)?/, '').trim(), hd = /^\s*(?:>\s*)*#{1,6}\s/.test(l0);
-      // 前面有字的(方案 1:、方案一:、Option 1);有分隔、是標題、或那個字就是「方案」這類就算;都不是的要連著兩條
-      let m = numLead(l), lab = false; if (!m.n) { const w = /^([^\s\d|:\uFF1A,\uFF0C\u3002]{1,8}?)\s*([\d一二三四五六七八九].*)$/.exec(l); if (w) { lab = NUM_LAB.test(w[1]); const x = numLead(lab ? w[2].replace(/^[一二三四五六七八九]/, (c) => NUM_ZH.indexOf(c) + 1 + ' ') : w[2]); if (x.n) m = x; } }
+      const m = numHead(l), lab = m.lab;
       const sure = !!(m.sep || lab || hd); if (!m.n || (!m.rest && !sure)) continue; // 標題、方案一 自己一行,後面沒字也算
       if (m.n === 1) L.push(cur = Object.assign([], { weak: !sure })); else if (!cur || m.n !== cur.length + 1) { cur = null; continue; }
       cur.push((m.rest || l).replace(/\s*\|\s*$/, '').trim());
@@ -7130,7 +7136,7 @@
       const T = S.wait[seatId] ? null : askTurn(seatId, Date.parse(card.slice(card.indexOf(':', 4) + 1))); if (!T) return null;
       const o = q.own[d - 1], say = o && optSay(o, d - 1), odd = numLists(T.join('\n')).some((L) => L.join('\n') !== q.own.map(numBare).join('\n'));
       // 選項自己就是數字(2 位、3 位、4 位):打 3 可能是第 3 顆,也可能是「3 位」⇒ 兩顆都給,不猜
-      const own = q.own.map((x, i) => [numLead(x).n, optSay(x, i), i]), amb = own.some(([n, , i]) => n && n !== i + 1);
+      const own = q.own.map((x, i) => { const h = numLead(x).n ? numLead(x) : numHead(x); return [h.lab !== false || h.sep ? h.n : 0, optSay(x, i), i]; }), amb = own.some(([n, , i]) => n && n !== i + 1);
       const picks = amb ? own.filter(([n, , i]) => i === d - 1 || n === Number(d)).map((x) => x[1]) : say ? [say] : [];
       return odd || (amb && picks.length) ? { key: 'list|' + card + '|' + picks.join('|'), msg: odd ? 'numlist' : 'numamb', say: '', picks, card } : say ? { key: 'say|' + card + '|' + say, say, card } : { key: 'none|' + card, msg: 'numnone' };
     }

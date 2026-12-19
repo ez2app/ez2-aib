@@ -26,7 +26,7 @@ k ws.js 'return odd || (amb && picks.length) ? {' 'return amb && picks.length ? 
 # NM8 清單跟選項一樣也停下來(r47_num_same_list_ok)
 k ws.js $'L.join(\'\\n\') !== q.own.map(numBare).join(\'\\n\')' 'true'
 # NM9 全形的清單沒認到(r47_num_list_shapes)
-k ws.js $'for (const l0 of numHalf(tx).split(\'\\n\'))' $'for (const l0 of String(tx || \'\').split(\'\\n\'))'
+k ws.js '.exec(numHalf(l)); if (!w) return m;' '.exec(l); if (!w) return m;'
 # NM10 沒有的號碼不說(r47_num_none)
 k ws.js $'{ key: \'none|\' + card, msg: \'numnone\' }' 'null'
 # NM11 題目換了還照舊那句送(r47_num_redraw_not_sent)
@@ -52,7 +52,7 @@ k ws.js '(?:\|\s*)?(?:\[[ xX]\]' '(?:\[[ xX]\]'
 # NM21 圈號沒認到(r47_num_list_shapes)
 k ws.js '.replace(/[\u2460-\u2468]/, (c) => c.charCodeAt(0) - 0x245F + ' '.replace(/[\u2469]/, (c) => c.charCodeAt(0) - 0x245F + '
 # NM22 方案 1: 沒認到(r47_num_list_shapes)
-k ws.js 'if (x.n) m = x; } }' '} }'
+k ws.js 'return x.n ? Object.assign(x, { lab }) : m;' 'return m;'
 # NM23 「1 個檔改了」也當清單(r47_num_not_a_list)
 k ws.js 'return L.filter((c) => !c.weak || c.length > 1);' 'return L;'
 # NM24 選項自己是數字，照樣猜(r47_num_number_options)
@@ -69,6 +69,8 @@ k ws.js $'&& (nowOf(s.seat_id) || {}).state !== \'decide\') {' ') {'
 k ws.js $'(c) => NUM_ZH.indexOf(c) + 1 + \' \')' '(c) => c)'
 # NM30 標題只有號碼、後面沒字就不算(r47_num_list_shapes)
 k ws.js 'if (!m.n || (!m.rest && !sure)) continue;' 'if (!m.n || !m.rest) continue;'
+# NM31 選項叫「方案二、方案三」照樣猜(r47_num_label_options)
+k ws.js 'numLead(x).n ? numLead(x) : numHead(x);' 'numLead(x);'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-num-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-num-b58db: 全咬"

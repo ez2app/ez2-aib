@@ -17322,6 +17322,8 @@ lateChecks.push((async () => {
     // 選項自己就是數字:打 3 ⇒ 第 3 顆和「3 位」都給,不猜;號碼剛好對得上(1 位、2 位)或差得遠、打的也沒撞到別顆 ⇒ 見下
     c = mn(null, { options: ['2 位', '3 位', '4 位'] }); h = c.type('3'); ok((await c.enter()) === true && !c.L.acts.length && h.includes('選項裡本來就有數字') && h.includes('data-numpick="3 · 4 位"') && h.includes('data-numpick="2 · 3 位"'), 'reason: r47_num_number_options ' + h);
     c = mn(null, { options: ['兩位都要', '\uFF11位', '第一位'] }); h = c.type('1'); ok((await c.enter()) === true && !c.L.acts.length && (h.match(/data-numpick/g) || []).length === 3, 'reason: r47_num_number_options full ' + h);
+    for (const O2 of [['方案二', '方案三'], ['選項 2', '選項 3'], ['Option 2', 'Option 3']]) { c = mn(null, { options: O2 }); h = c.type('2'); ok((await c.enter()) === true && !c.L.acts.length && h.includes('data-numpick="2 · ' + O2[1] + '"') && h.includes('data-numpick="1 · ' + O2[0] + '"'), 'reason: r47_num_label_options ' + h); }
+    c = mn(null, { options: ['放 2 張', '放 3 張'] }); c.type('1'); await c.enter(); ok(c.L.acts.length === 1, 'reason: r47_num_label_options plain');
     c = mn(null, { options: ['1 位', '2 位', '3 位'] }); c.type('2'); await c.enter(); ok(c.L.acts.length === 1 && c.L.acts[0][1].answer === '2 · 2 位', 'reason: r47_num_number_options_match ' + JSON.stringify(c.L.acts));
     // 選項自己寫了號碼:不再加一次(鈕上、送出同一句)
     c = mn(null, { options: ['1. 甲', '2、乙'] }); h = c.draw(); ok(h.includes('data-pick="1. 甲"') && h.includes('data-pick="2、乙"') && !h.includes('1 · 1'), 'reason: r47_num_no_double ' + h); c.rows[2].rawTx = '1. 甲\n2. 乙'; c.type('1'); await c.enter(); ok(c.L.acts.length === 1 && c.L.acts[0][1].answer === '1. 甲', 'reason: r47_num_no_double send ' + JSON.stringify(c.L.acts));
