@@ -574,15 +574,13 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     assert_eq!(r.code, 202, "{}", r.body);
     let t = r.json["ticket"].as_str().unwrap().to_owned();
     answered(&n, asked + 1).await;
-    // the folder is there, so nothing is refused before the restart, but no program starts in it
-    // (one that is gone is refused before: 409 `work_cwd_gone`)
-    let may = |bits: u32| {
-        let m = std::os::unix::fs::PermissionsExt::from_mode(bits);
-        std::fs::set_permissions(&wa, m).unwrap();
-    };
-    may(0o000);
+    // settings of a project came into its folder: the restart refuses it before anything is
+    // started (a folder that is gone is refused before the owner is asked: `work_cwd_gone`)
+    let settings = wa.join(".claude");
+    std::fs::create_dir(&settings).unwrap();
+    std::fs::write(settings.join("settings.json"), "{}").unwrap();
     let r = post(body(Some(&t))).await;
-    may(0o700);
+    std::fs::remove_dir_all(&settings).unwrap();
     assert_eq!(r.code, 200, "{}", r.body);
     assert_eq!(r.json["restart_failed"], true, "{}", r.body);
     assert_eq!(

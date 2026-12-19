@@ -30,7 +30,8 @@ async fn again(d: &Daemon, page: &str, seat: &str, key: &str) {
     let mut said = String::new();
     for _ in 0..100 {
         let r = act(d, page, b.clone()).await;
-        if r.code == 200 {
+        // or aibd's own start at the lower one took, once its folder was usable again
+        if r.code == 200 || r.json["code"] == "seat_running" {
             return;
         }
         said = r.body;
@@ -54,11 +55,16 @@ async fn say(d: &Daemon, page: &str, seat: &str, cwd: &Path, words: &str) {
     panic!("reason: seat_takes_no_words {words}");
 }
 
-/// `cwd` is there (one that is gone is refused before the owner is asked: `work_cwd_gone`) and no
-/// program starts in it, or it is as before.
+/// No seat starts in `cwd` (settings of a project came into it; a folder that is gone is refused
+/// before the owner is asked: `work_cwd_gone`), or it is as before.
 fn shut_folder(cwd: &Path, shut: bool) {
-    let m = std::os::unix::fs::PermissionsExt::from_mode(if shut { 0o000 } else { 0o700 });
-    std::fs::set_permissions(cwd, m).unwrap();
+    let settings = cwd.join(".claude");
+    if shut {
+        std::fs::create_dir(&settings).unwrap();
+        std::fs::write(settings.join("settings.json"), "{}").unwrap();
+    } else {
+        std::fs::remove_dir_all(&settings).unwrap();
+    }
 }
 
 /// The row says `on` before the raise's own start has let the seat go: wait for that.
