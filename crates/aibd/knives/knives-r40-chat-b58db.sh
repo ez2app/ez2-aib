@@ -828,7 +828,7 @@ k ws.js "if (huo.length >= 2 && huo.length <= 4) {" "if (false) {"
 # CK410 拆不出選項的決定卡沒有 好 / 不要(need_decide_card_no_buttons)
 k ws.js "const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);" "const opts = (c && c.rec ? ['照建議'] : []).concat(got);"
 # CK411 狀態列給的選項沒排第一(need_decide_now_options_first)
-k ws.js "const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;" "const got = optionsOf(q, c && c.options), def = !got.length;"
+k ws.js "const got0 = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options);" "const got0 = optionsOf(q, c && c.options);"
 # CK412 預設那一列沒有「晚點再說」(need_decide_card_no_buttons)
 k ws.js $'${def ? later : \'\'}</div>' '</div>'
 # CK413 沒卡槽的「晚點再說」按了沒收起來(need_dlater_unhooked)
