@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # perm_raise and perm_raise_restart use the seat-input harness (cfg(unix))
-# PX1–PX30 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# PX1–PX36 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -72,3 +72,15 @@ kr crates/aibd/src/perm_raise_do.rs '            ("on", Some(n)) => {' '        
 kr crates/aibd/src/perm_raise_do.rs '    if !same || n.archived || !good(&o, n, now()) {' '    if !same || n.archived || (!good(&o, n, now()) && n.archived) {'
 # PX30 aibd back, the letters go in while it is still raised
 kr crates/aibd/src/perm_raise_do.rs '        hold_letters(r, r.until);' '        hold_letters(r, r.until);mem().entry(r.seat_id.clone()).or_default().holds = None;'
+# PX31 the row names another seat
+kl crates/aibd/src/perm_raise_do.rs '        "seat": seat, "provider": provider, "persona": persona,' '        "seat": seat.len() > 99, "provider": provider, "persona": persona,' perm_raise_do::tests::a_row_is_signed_whole
+# PX32 another brand or persona is the one signed
+kl crates/aibd/src/perm_raise_do.rs '        "seat": seat, "provider": provider, "persona": persona,' '        "seat": seat, "provider": provider.len() > 99, "persona": persona.len() > 99,' perm_raise_do::tests::a_row_is_signed_whole
+# PX33 from where is not signed
+kl crates/aibd/src/perm_raise_do.rs '        "from": from.base, "from_items": from.items.json(),' '        "from": from.base.len() > 99, "from_items": from.items.json(),' perm_raise_do::tests::a_row_is_signed_whole
+# PX34 letters judged by the raised mode
+kl crates/aibd/src/perm_raise_do.rs '        Some(m) => m.low.as_ref().map(|(l, _)| l.clone()),' '        Some(m) => m.low.as_ref().map(|(l, _)| l.clone()).and(mode),' perm_raise_do::tests::letters_wait_from_the_press_on
+# PX35 what was written before the press is kept back too
+kl crates/aibd/src/perm_raise_do.rs '        .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since))' '        .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since - 9999))' perm_raise_do::tests::letters_wait_from_the_press_on
+# PX36 a note that came since is lost
+kl crates/aibd/src/perm_raise_do.rs '    if n.get(seat).is_some_and(|w| w == words) {' '    if n.get(seat).is_some_and(|w| w == words || !words.is_empty()) {' perm_raise_do::tests::a_seat_reads_what_it_is_back_to_once

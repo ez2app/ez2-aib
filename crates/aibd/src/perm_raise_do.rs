@@ -1020,3 +1020,149 @@ pub fn view(r: &PermRaise, page: bool) -> Value {
     }
     v
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // test code: a panic is the failure report
+mod tests {
+    use super::*;
+
+    fn row(seat: &str) -> PermRaise {
+        let work = Held::new("work", crate::perm_apply::mode_items("work"));
+        let full = Held::new("dgrs", crate::perm_apply::mode_items("dgrs"));
+        let mut r = crate::perm_raise_act::row(seat, &work, &full, "要看外面").unwrap();
+        r.state = "waiting".into();
+        r.words = Some("讓 18992 從開發提高到全開".into());
+        r.hold = Some("30m".into());
+        r.at = Some(1_000);
+        r.latest = Some(1_000 + 1800 + rules::WAIT_SECS);
+        r.ticket = Some("t-1".into());
+        r.by = Some("page:00".into());
+        let ask = ask_of(
+            seat,
+            "claude",
+            "p1",
+            &work,
+            &full,
+            None,
+            &r.why_sha,
+            "30m",
+            1_000,
+            r.latest,
+            r.words.as_deref().unwrap(),
+            "page:00".into(),
+        );
+        let sig = crate::owner_ok::binding("t-1", &ask);
+        r.sig = Some(sig.iter().map(|b| format!("{b:02x}")).collect());
+        r
+    }
+
+    /// PR2, PR12: the signature is of the row as it is and of the seat as it is; each changed
+    /// alone is another ask.
+    #[test]
+    fn a_row_is_signed_whole() {
+        let ok = |r: &PermRaise, b: &str, p: &str| signed(r, b, p, |m, s| m == s);
+        let r = row("seat_signed");
+        assert!(ok(&r, "claude", "p1"), "reason: own_row_not_signed");
+        assert!(!ok(&r, "codex", "p1"), "reason: other_brand");
+        assert!(!ok(&r, "claude", "p2"), "reason: other_persona");
+        let with = |f: fn(&mut PermRaise)| {
+            let mut x = r.clone();
+            f(&mut x);
+            ok(&x, "claude", "p1")
+        };
+        assert!(
+            !with(|x| x.seat_id = "seat_other".into()),
+            "reason: other_seat"
+        );
+        assert!(!with(|x| x.from_base = "safe".into()), "reason: other_from");
+        assert!(!with(|x| x.to_base = "work".into()), "reason: other_to");
+        assert!(
+            !with(|x| x.hold = Some("always".into())),
+            "reason: other_hold"
+        );
+        assert!(!with(|x| x.at = Some(1_001)), "reason: other_press");
+        assert!(!with(|x| x.latest = Some(999_999)), "reason: other_latest");
+        assert!(
+            !with(|x| x.target_json = Some("{}".into())),
+            "reason: other_target"
+        );
+        assert!(!with(|x| x.why_sha = "00".into()), "reason: other_reason");
+        assert!(
+            !with(|x| x.words = Some("讓 18992 重開".into())),
+            "reason: other_words"
+        );
+        assert!(!with(|x| x.sig = None), "reason: unsigned");
+    }
+
+    /// PR15: letters wait from the press on, judged by the mode before it; what was written
+    /// before the press is not kept back.
+    #[test]
+    fn letters_wait_from_the_press_on() {
+        let s = "seat_letters_wait";
+        let dgrs = Some("dgrs".to_owned());
+        assert_eq!(letters_mode(s, dgrs.clone()), dgrs);
+        assert!(!keeps_from(s, 5_000), "reason: kept_with_no_raise");
+        hold_letters(&row(s), Some(9_000));
+        assert_eq!(holds(s), Some(Some(9_000)));
+        assert_eq!(
+            letters_mode(s, dgrs).as_deref(),
+            Some("work"),
+            "reason: judged_as_raised"
+        );
+        assert!(keeps_from(s, 1_000), "reason: written_since_shown");
+        assert!(!keeps_from(s, 999), "reason: written_before_kept");
+        mem().remove(s);
+    }
+
+    /// A row that does not read is the lowest, and coming back never goes up.
+    #[test]
+    fn back_is_the_lower_and_an_unread_row_the_lowest() {
+        let full = Held::new("dgrs", crate::perm_apply::mode_items("dgrs"));
+        let safe = Held::new("safe", crate::perm_apply::mode_items("safe"));
+        let mut r = row("seat_back");
+        assert_eq!(back_of(&r, &full).base, "work");
+        assert_eq!(back_of(&r, &safe).base, "safe", "reason: put_up_by_the_end");
+        r.from_items = "not json".into();
+        assert_eq!(
+            back_of(&r, &full).base,
+            "safe",
+            "reason: unread_row_kept_high"
+        );
+    }
+
+    /// The seat is told once, at its next turn, and only what is true then.
+    #[test]
+    fn a_seat_reads_what_it_is_back_to_once() {
+        let s = "seat_note_once";
+        assert_eq!(note_for(s), None);
+        say_low(s, &Held::new("work", crate::perm_apply::mode_items("work")));
+        let first = note_for(s).unwrap();
+        assert!(first.contains("開發"), "{first}");
+        say_low(s, &Held::new("safe", crate::perm_apply::mode_items("safe")));
+        noted(s, &first);
+        let now = note_for(s).unwrap();
+        assert!(now.contains("討論"), "reason: newer_note_lost {now}");
+        noted(s, &now);
+        assert_eq!(note_for(s), None, "reason: told_twice");
+    }
+
+    /// PR36, PR37: each way a yes comes to nothing is said; a no is said by the press itself.
+    #[test]
+    fn a_seat_is_told_when_its_ask_came_to_nothing() {
+        for (state, why) in [
+            ("asked", "not_answered"),
+            ("waiting", "perm_changed"),
+            ("waiting", "seat_changed"),
+            ("waiting", "waited_too_long"),
+            ("waiting", "aibd_stopped"),
+            ("waiting", "stop_unconfirmed"),
+            ("on", "start_failed"),
+            ("on", "not_written"),
+        ] {
+            assert!(told_when(state, why).is_some(), "reason: not_told {why}");
+        }
+        for (state, why) in [("asked", "refused"), ("on", "time_over"), ("on", "kept")] {
+            assert_eq!(told_when(state, why), None, "reason: told_twice {why}");
+        }
+    }
+}
