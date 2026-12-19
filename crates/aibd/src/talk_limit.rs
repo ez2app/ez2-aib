@@ -224,9 +224,23 @@ pub fn read_open(
     Ok(Some(o))
 }
 
+/// One move of the level at a time: the level read, the file written and the level in memory
+/// changed belong together. Two at once could leave the file at 「全不設限」 and the memory at
+/// another, and the next start would open it again (afb95 REVIEW-talk-open-code L1).
+static MOVES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The turn to move the level; what moves it takes it by reference, so it is held throughout.
+pub struct Turn(#[allow(dead_code)] tokio::sync::MutexGuard<'static, ()>);
+
+/// Wait for the moves before this one. Never held while the owner's window is open: a press on
+/// a lower level must not wait for it.
+pub async fn turn() -> Turn {
+    Turn(MOVES.lock().await)
+}
+
 /// Take the `unlimited` the data folder keeps, once the owner check is settled for this start
-/// (the server, after it: before, its signature could not be checked). Blocking.
-pub fn open_at_start() {
+/// (the server, after it: before, its signature could not be checked). Blocking, in its turn.
+pub fn open_at_start(_turn: &Turn) {
     let Some(data) = crate::bridge_cfg::dir() else {
         return;
     };
@@ -463,6 +477,19 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
             Err(r) => return *r,
         }
     }
+    let turn = turn().await;
+    move_to(&st, &turn, &data, level, open, by).await
+}
+
+/// The move itself, in its turn: read the level, write the file, change the memory, journal it.
+async fn move_to(
+    st: &AppState,
+    _turn: &Turn,
+    data: &Path,
+    level: Level,
+    open: Option<Open>,
+    by: String,
+) -> Response {
     let now = crate::pair_carry::now_unix();
     let at = open.as_ref().map_or(now, |o| o.at);
     let was = crate::seat_send::level();
@@ -479,7 +506,7 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
     if closes {
         crate::seat_send::set_level(level, quiet);
     }
-    let (b2, o2) = (by.clone(), open.clone());
+    let (data, b2, o2) = (data.to_owned(), by.clone(), open.clone());
     let wrote = tokio::task::spawn_blocking(move || {
         write_as(&data, level, &b2, at, quiet, o2.as_ref())?;
         Ok::<_, &'static str>(o2.map(|o| crate::touch::hour_of(o.until).1))
@@ -491,7 +518,7 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
         }
         let event = json!({"from": was.word(), "to": level.word(), "by": by, "at": now,
             "kept": false});
-        crate::seats::side_event(&st, SET, "talk.limit.set", event).await;
+        crate::seats::side_event(st, SET, "talk.limit.set", event).await;
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             CLOSED_NOT_KEPT,
@@ -508,7 +535,7 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
         event["until"] = json!(o.until);
         event["ticket"] = json!(o.ticket);
     }
-    crate::seats::side_event(&st, SET, "talk.limit.set", event).await;
+    crate::seats::side_event(st, SET, "talk.limit.set", event).await;
     let mut out = status_now();
     out["done"] = json!(true);
     out["from"] = json!(from.word());

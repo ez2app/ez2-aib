@@ -414,6 +414,25 @@ async fn the_owner_opens_it_and_only_the_same_words_or_a_full_account_stop() {
     );
     std::fs::remove_file(&kept).unwrap();
 
+    // TO50: a move waits for the one before it, from the level it reads to the file (afb95 L1)
+    act(&d, &page, set("off")).await;
+    let before = aibd::talk_limit::turn().await;
+    {
+        let press = act(&d, &page, set("wide"));
+        tokio::pin!(press);
+        let early = tokio::time::timeout(Duration::from_millis(700), &mut press).await;
+        assert!(early.is_err(), "reason: moved_out_of_turn");
+        assert_eq!(
+            aibd::seat_send::level(),
+            aibd::talk_limit::Level::Off,
+            "reason: memory_moved_out_of_turn"
+        );
+        drop(before);
+        let r = press.await;
+        assert_eq!(r.code, 200, "reason: never_its_turn {}", r.body);
+        assert_eq!(r.json["from"], "off", "{}", r.body);
+    }
+
     // TO2: a no leaves it as it was (last: a no cools the next window)
     act(&d, &page, set("wide")).await;
     yes.store(false, Ordering::SeqCst);

@@ -399,7 +399,8 @@ pub async fn run(
     }
     // 「全不設限」 the owner signed, once the owner check above is settled whichever way it went
     // (DESIGN-talk-open-18992-1219-r2 §一 4); the three other levels are read on first use
-    let _ = tokio::task::spawn_blocking(crate::talk_limit::open_at_start).await;
+    let turn = crate::talk_limit::turn().await;
+    let _ = tokio::task::spawn_blocking(move || crate::talk_limit::open_at_start(&turn)).await;
     // SPEC §19d: each pairing step's outcome in the event journal (the tab may close); the
     // owner check's answers and the acts done with its tickets too (3e53b
     // READ-spinit-owner-audit-3e53b-1126: who approved what, when, what Windows answered)
