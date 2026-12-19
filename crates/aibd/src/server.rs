@@ -95,6 +95,17 @@ pub struct Started {
     pub run_info_path: PathBuf,
 }
 
+/// A seat's turn is over (or it was started): what waited for that, in this order.
+async fn turn_end(st: AppState, seat: String) {
+    // 暫時提權: a raise that waits for this turn's end comes before what waits for it
+    crate::perm_raise_do::turn_over(&st, &seat).await;
+    crate::seat_send::redeliver(st.clone(), seat.clone()).await;
+    // N-webonly-c32: then its open messages that are due are named once more
+    crate::mail_nudge::nudge(st, seat.clone()).await;
+    // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
+    crate::dev_flow_notes::turn_over(seat).await;
+}
+
 pub async fn run(
     cfg: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
@@ -653,13 +664,12 @@ pub async fn run(
     let redeliver_state = state.clone();
     tokio::spawn(async move {
         while let Some(seat) = started_rx.recv().await {
-            // 暫時提權: a raise that waits for this turn's end comes before what waits for it
-            crate::perm_raise_do::turn_over(&redeliver_state, &seat).await;
-            crate::seat_send::redeliver(redeliver_state.clone(), seat.clone()).await;
-            // N-webonly-c32: then its open messages that are due are named once more
-            crate::mail_nudge::nudge(redeliver_state.clone(), seat.clone()).await;
-            // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
-            crate::dev_flow_notes::turn_over(seat).await;
+            // a raise of this seat may stop and start it here: no other seat waits for that
+            if crate::perm_raise_do::waits_for_turn(&seat) {
+                tokio::spawn(turn_end(redeliver_state.clone(), seat));
+            } else {
+                turn_end(redeliver_state.clone(), seat).await;
+            }
         }
     });
     // 5d33a REVIEW-d3wake L1: every seat looked at once, a look-again lost with the stop

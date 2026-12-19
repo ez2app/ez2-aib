@@ -82,6 +82,10 @@ fn no(code: &'static str) -> Response {
             "this machine has not turned dgrs seats on for the page (AIBD_SEAT_INPUT_DGRS=1)",
         ),
         "today_too_late" => (StatusCode::CONFLICT, "less than ten minutes of today are left"),
+        "today_unknown" => (
+            StatusCode::CONFLICT,
+            "this computer does not say when its day ends; choose another time",
+        ),
         "period_bad" => (
             StatusCode::BAD_REQUEST,
             "at is the one the first answer gave, and it is not an hour old",
@@ -92,6 +96,15 @@ fn no(code: &'static str) -> Response {
         _ => (StatusCode::INTERNAL_SERVER_ERROR, "not read or not written"),
     };
     crate::perm_apply::refuse(status, code, words)
+}
+
+/// When 「今天」 ends for a raise pressed at `at`; 0, read by nobody, for another time.
+fn today(hold: Hold, at: i64, day_end: Option<i64>) -> Result<i64, &'static str> {
+    match (hold, day_end) {
+        (Hold::Today, None) => Err("today_unknown"),
+        (Hold::Today, Some(end)) if !rules::today_offered(at, end) => Err("today_too_late"),
+        (_, end) => Ok(end.unwrap_or(0)),
+    }
 }
 
 fn now() -> i64 {
@@ -413,7 +426,7 @@ async fn signed_row(
     }
     let told = doing::off(move || {
         let u = u64::try_from(at).unwrap_or(0);
-        let end = i64::try_from(crate::touch::day_end_of(u)).unwrap_or(i64::MAX);
+        let end = crate::touch::day_end_of(u).and_then(|t| i64::try_from(t).ok());
         let begin = u64::try_from(at + rules::WAIT_SECS).unwrap_or(0);
         (end, crate::touch::minute_of(begin))
     })
@@ -421,9 +434,10 @@ async fn signed_row(
     let Some((day_end, begin)) = told else {
         return Err(Box::new(no("internal")));
     };
-    if hold == Hold::Today && !rules::today_offered(at, day_end) {
-        return Err(Box::new(no("today_too_late")));
-    }
+    let latest = match today(hold, at, day_end) {
+        Ok(end) => hold.latest(at, end),
+        Err(code) => return Err(Box::new(no(code))),
+    };
     let (Some(from), Some(to)) = (
         Held::read(&r.from_base, &r.from_items),
         Held::read(&r.to_base, &r.to_items),
@@ -432,7 +446,6 @@ async fn signed_row(
     };
     let code = crate::perm_switch::seat_code(&r.seat_id);
     let words = rules::window_line(&code, &from.base, &to.base, hold, at, |_| begin.clone());
-    let latest = hold.latest(at, day_end);
     let ask = doing::ask_of(
         &r.seat_id,
         &n.provider,
@@ -567,6 +580,17 @@ mod tests {
             let b = json!({"type": t});
             assert!(is_page_act(&b) && !is_seat_act(&b), "reason: {t}");
         }
+    }
+
+    #[test]
+    fn today_is_given_only_where_its_end_is_known_and_not_near() {
+        assert_eq!(today(Hold::Today, 1_000, None), Err("today_unknown"));
+        assert_eq!(
+            today(Hold::Today, 1_000, Some(1_500)),
+            Err("today_too_late")
+        );
+        assert_eq!(today(Hold::Today, 1_000, Some(9_000)), Ok(9_000));
+        assert!(today(Hold::Always, 1_000, None).is_ok(), "reason: no_other");
     }
 
     #[test]

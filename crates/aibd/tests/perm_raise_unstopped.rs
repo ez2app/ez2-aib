@@ -102,6 +102,15 @@ async fn a_program_not_seen_to_stop_keeps_the_seat_shut() {
     assert_ne!(r.code, 200, "reason: typed_into_it {}", r.body);
     assert!(r.body.contains("seat_shut"), "reason: not_said {}", r.body);
 
+    // another model is not said to it live either (PR38)
+    let model = json!({"type": "seat_model_set", "seat_id": a, "model": "opus", "idem_key": "m-1"});
+    act(&d, &page, model).await;
+    assert!(
+        !texts(&wa).iter().any(|t| t.contains("set_model")),
+        "reason: model_said_to_it"
+    );
+    assert_eq!(starts(&wa).len(), n, "reason: model_started_it");
+
     // the row is in a file its program can write: what aibd itself knows still holds
     set_state(&data, &a, "unstopped", "over");
     let r = typed("改了那一列之後打的字").await;

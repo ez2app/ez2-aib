@@ -16,6 +16,8 @@ pub struct Owner {
     pub said: Arc<Mutex<Vec<String>>>,
     /// Any signature is right: a test that sets a row back in time cannot sign it again.
     pub any: Arc<AtomicBool>,
+    /// This computer has no window that signs.
+    pub unsigned: Arc<AtomicBool>,
 }
 
 impl Owner {
@@ -60,7 +62,7 @@ impl aibd::touch::Presence for Owner {
         !sig.is_empty() && (sig == msg || self.any.load(Ordering::SeqCst))
     }
     fn signs(&self) -> bool {
-        true
+        !self.unsigned.load(Ordering::SeqCst)
     }
 }
 
@@ -204,6 +206,13 @@ pub fn earlier(data: &Path, seat: &str, secs: i64) {
         )
         .unwrap();
     assert_eq!(n, 1, "reason: no_open_row");
+}
+
+/// `words` written into aibd's file `file`.
+pub fn sql(data: &Path, file: &str, words: &str) {
+    let c = rusqlite::Connection::open(data.join(file)).unwrap();
+    c.busy_timeout(Duration::from_secs(10)).unwrap();
+    c.execute_batch(words).unwrap();
 }
 
 /// `(state, over_why)` of the seat's rows, oldest first.

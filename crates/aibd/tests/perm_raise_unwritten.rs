@@ -15,19 +15,13 @@ mod harness;
 mod owner;
 use harness::{seat_dir, Daemon};
 use owner::{
-    act, data_of, earlier, keep_conversation, mode_of, raise, rows, starts, until, until_mode,
+    act, data_of, earlier, keep_conversation, mode_of, raise, rows, sql, starts, until, until_mode,
     until_raise, Owner,
 };
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-
-fn sql(data: &Path, file: &str, words: &str) {
-    let c = rusqlite::Connection::open(data.join(file)).unwrap();
-    c.busy_timeout(Duration::from_secs(10)).unwrap();
-    c.execute_batch(words).unwrap();
-}
 
 /// From now on no seat's mode can be written lower.
 fn break_it(data: &Path) {

@@ -224,8 +224,10 @@ impl MessageDb {
     pub fn raise_replace(&self, was: &str, end: &PermRaise, put: &PermRaise) -> Result<bool> {
         checked(end)?;
         checked(put)?;
-        if end.state != "over" || put.state != "over" {
-            return Err(StoreError::Invalid("both rows are over"));
+        if end.state != "over" || !matches!(put.state.as_str(), "over" | "unstopped") {
+            return Err(StoreError::Invalid(
+                "the first ends; the second is over or unstopped",
+            ));
         }
         let (was, e, p) = (was.to_owned(), end.clone(), put.clone());
         self.write(move |c| {
@@ -394,6 +396,23 @@ mod tests {
             .map(|r| r.raise_id)
             .collect();
         assert_eq!(ids, ["pr_4"], "reason: older_ones_counted");
+        // one row takes another's place in one write: shut all the while
+        let ask = db.raise_open("s1").unwrap().unwrap();
+        let (mut end, mut shut) = (ask.clone(), row("pr_6", "s1", 61));
+        end.state = "over".into();
+        shut.state = "unstopped".into();
+        assert!(
+            !db.raise_replace("on", &end, &shut).unwrap(),
+            "reason: replaced_from_another_state"
+        );
+        assert_eq!(db.raise_open("s1").unwrap(), Some(ask));
+        assert!(db.raise_replace("asked", &end, &shut).unwrap());
+        assert_eq!(db.raise_open("s1").unwrap(), Some(shut.clone()));
+        shut.state = "asked".into();
+        assert!(
+            db.raise_replace("unstopped", &end, &shut).is_err(),
+            "reason: an_ask_took_its_place"
+        );
         let mut odd = row("pr_5", "s3", 1);
         odd.state = "high".into();
         assert!(db.raise_put(&odd).is_err(), "reason: odd_state_taken");

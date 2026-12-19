@@ -40,6 +40,8 @@ struct Mem {
     over_since: Option<i64>,
     /// What the seat lowers itself to, or the person takes it back to, when its turn ends.
     wants: Option<Held>,
+    /// When its time is over by this computer's own running clock, which nobody sets.
+    ends: Option<std::time::Instant>,
 }
 
 static MEM: Mutex<BTreeMap<String, Mem>> = Mutex::new(BTreeMap::new());
@@ -51,6 +53,11 @@ fn mem() -> MutexGuard<'static, BTreeMap<String, Mem>> {
 /// Whether `seat` is shut: its higher program was not seen to stop.
 pub fn shut(seat: &str) -> bool {
     mem().get(seat).is_some_and(|m| m.shut)
+}
+
+#[cfg(test)]
+pub(crate) fn shut_for_test(seat: &str, shut: bool) {
+    mem().entry(seat.to_owned()).or_default().shut = shut;
 }
 
 /// Whether letters to `seat` wait, and until when at the latest.
@@ -72,6 +79,21 @@ pub fn keeps_from(seat: &str, created: i64) -> bool {
         .get(seat)
         .filter(|m| m.holds.is_some())
         .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since))
+}
+
+/// From `at` on the raise runs to its `until` by the running clock too: the wall clock put back
+/// does not lengthen it. That one may stand still while the computer sleeps; the wall clock does
+/// not, and the first of the two ends it.
+fn runs_out(r: &PermRaise, at: i64) {
+    let left = r.until.and_then(|u| u64::try_from(u - at).ok());
+    let ends =
+        left.and_then(|s| std::time::Instant::now().checked_add(std::time::Duration::from_secs(s)));
+    mem().entry(r.seat_id.clone()).or_default().ends = ends;
+}
+
+fn ran_out(seat: &str) -> bool {
+    let ends = mem().get(seat).and_then(|m| m.ends);
+    ends.is_some_and(|e| std::time::Instant::now() >= e)
 }
 
 fn hold_letters(r: &PermRaise, until: Option<i64>) {
@@ -335,7 +357,7 @@ pub(crate) fn told_when(state: &str, why: &str) -> Option<&'static str> {
             Some("同意的提高權限還沒換上 AIB 就關了,已作廢。要的話再提一次。")
         }
         ("waiting", "stop_unconfirmed") | ("on", "not_written" | "start_failed") => {
-            Some("提高權限沒有換成,權限維持原本的。照現在能做的繼續。")
+            Some("提高權限沒有換成,現在的權限是原本的,或比原本低。照現在能做的繼續。")
         }
         _ => None,
     }
@@ -353,6 +375,50 @@ async fn unstopped(st: &AppState, r: &PermRaise) {
     }
 }
 
+/// A row of its own that keeps `seat` shut: it holds `held` still and goes back to `low`. An open
+/// row it takes the place of (`ended`, with why) ends in the same write, so the seat is shut all
+/// the while.
+async fn shut_as_own(
+    st: &AppState,
+    seat: &str,
+    ended: Option<(&PermRaise, &str)>,
+    low: &Held,
+    held: &Held,
+) {
+    *mem().entry(seat.to_owned()).or_default() = Mem {
+        shut: true,
+        ..Mem::default()
+    };
+    let Some(mut r) = crate::perm_raise_act::row(seat, low, held, "") else {
+        return;
+    };
+    r.state = "unstopped".into();
+    let (db, r2) = (st.messages.clone(), r.clone());
+    let over = ended.map(|(e, why)| {
+        let mut o = e.clone();
+        o.state = "over".into();
+        o.over_why = Some(why.to_owned());
+        o.over_at = Some(now());
+        (e.state.clone(), o)
+    });
+    let over2 = over.clone();
+    let wrote = off(move || {
+        over2.is_some_and(|(was, o)| db.raise_replace(&was, &o, &r2).unwrap_or(false))
+            || db.raise_put(&r2).unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false);
+    if !wrote {
+        tracing::error!(seat, "a shut seat has no row: shut until aibd ends");
+    }
+    if let Some((_, o)) = over {
+        said(st, &o, "over", o.over_why.as_deref()).await;
+    }
+    unstopped(st, &r).await;
+    said(st, &r, "unstopped", None).await;
+    watch(st);
+}
+
 fn runs(st: &AppState, seat: &str) -> bool {
     st.sessions
         .list()
@@ -364,6 +430,13 @@ fn runs(st: &AppState, seat: &str) -> bool {
 /// though its end was never said.
 fn mid_turn(st: &AppState, seat: &str) -> bool {
     st.sessions.in_turn(seat) && runs(st, seat)
+}
+
+/// Whether a raise of `seat` may take effect or end at its turn's end: that stops and starts it.
+pub fn waits_for_turn(seat: &str) -> bool {
+    mem()
+        .get(seat)
+        .is_some_and(|m| m.holds.is_some() || m.wants.is_some())
 }
 
 /// The seat's turn is over (or it is not in one): a raise that waits for it takes effect now.
@@ -438,6 +511,7 @@ async fn take(st: &AppState, r: PermRaise) {
     o.took_at = Some(took);
     o.until = hold.until(took, o.latest);
     o.seen_at = Some(took);
+    runs_out(&o, took);
     let holds_now = times(&o).is_some_and(|t| rules::stands(hold.word(), &t, took));
     if !holds_now || !moved(st, "waiting", &o).await {
         end(st, &r, "waited_too_long").await;
@@ -452,6 +526,17 @@ async fn take(st: &AppState, r: PermRaise) {
         }
         end(st, &o, "not_written").await;
         started_low(st, &r).await;
+        return;
+    }
+    // ended between its row and its writing (a look, aibd closing): nothing would end it later
+    let stands = |x: &PermRaise| x.raise_id == o.raise_id && x.state == "on";
+    if !matches!(open_row(st, &r.seat_id).await, Ok(Some(x)) if stands(&x)) {
+        let down = put_low(st, &r.seat_id, &from).await;
+        if down {
+            started_low(st, &r).await;
+        } else {
+            shut_as_own(st, &r.seat_id, None, &from, &to).await;
+        }
         return;
     }
     let by = json!({"page": "built_in", "perm_raise": r.to_base});
@@ -508,6 +593,9 @@ pub(crate) fn want_lower(st: &AppState, seat: &str, to: Held) {
 /// nothing of it is left ([`rules::change_ends`]).
 async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
     let (Ok(open), Some(n)) = (open_row(st, seat).await, seat_now(st, seat).await) else {
+        // not read: what the person or the seat wants is kept for the next look
+        mem().entry(seat.to_owned()).or_default().wants = Some(to.clone());
+        watch(st);
         return;
     };
     let to = rules::lower_of(&n.held, to);
@@ -524,17 +612,7 @@ async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
     if !stopped && open.as_ref().is_none_or(|r| r.state != "on") {
         // no raise is on (one kept for good, or the seat lowering itself): a row of its own
         // keeps it shut, over an aibd restart too
-        if let Some(r) = &open {
-            end(st, r, why).await;
-        }
-        if let Some(mut r) = crate::perm_raise_act::row(seat, &to, &n.held, "") {
-            r.state = "unstopped".into();
-            let (db, r2) = (st.messages.clone(), r.clone());
-            off(move || db.raise_put(&r2)).await;
-            unstopped(st, &r).await;
-            said(st, &r, "unstopped", None).await;
-            watch(st);
-        }
+        shut_as_own(st, seat, open.as_ref().map(|r| (r, why)), &to, &n.held).await;
         return;
     }
     let on = open.filter(|r| r.state == "on");
@@ -694,7 +772,13 @@ fn back_of(r: &PermRaise, held: &Held) -> Held {
 fn good(r: &PermRaise, n: &Now, at: i64) -> bool {
     let hold = r.hold.as_deref().unwrap_or("");
     times(r).is_some_and(|t| rules::stands(hold, &t, at))
+        && !ran_out(&r.seat_id)
         && signed(r, &n.provider, &n.persona, crate::owner_ok::verify)
+}
+
+/// The seat holds what it held before the raise in `r`, or less.
+fn nothing_left(r: &PermRaise, n: &Now) -> bool {
+    Held::read(&r.from_base, &r.from_items).is_some_and(|f| rules::change_ends(&f, &n.held))
 }
 
 /// One look at a raise that is on: over ⇒ back down, at once or at its turn's end (ten minutes
@@ -710,10 +794,20 @@ async fn look(st: &AppState, r: PermRaise) {
         s.seen_at = Some(at.max(r.seen_at.unwrap_or(at)));
         moved(st, "on", &s).await;
         // changed on the page to what it held before, or less: nothing of the raise is left
-        if Held::read(&r.from_base, &r.from_items)
-            .is_some_and(|from| rules::change_ends(&from, &n.held))
-        {
-            end(st, &s, "lowered").await;
+        if nothing_left(&r, &n) {
+            // … or a start writes it right now: looked at again with no start under way
+            let Some(_held) = crate::revive::hold(&r.seat_id) else {
+                return;
+            };
+            let (Ok(Some(r)), Some(n)) = (
+                open_row(st, &r.seat_id).await,
+                seat_now(st, &r.seat_id).await,
+            ) else {
+                return;
+            };
+            if r.state == "on" && nothing_left(&r, &n) {
+                end(st, &r, "lowered").await;
+            }
         }
         return;
     }
@@ -761,6 +855,13 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
 /// Every start of a seat's program asks this first ([`crate::revive`]): `Err` = it does not
 /// start. `Ok(true)`: the seat's permission was written down, read it again.
 pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
+    // aibd could not read the raises as it started: that is done before any seat starts
+    if BOOT_OWED.load(std::sync::atomic::Ordering::SeqCst) {
+        boot(st).await;
+        if BOOT_OWED.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("raise_unread");
+        }
+    }
     let row = match open_row(st, seat).await {
         Ok(r) => r,
         Err(()) => return Err("raise_unread"),
@@ -889,6 +990,9 @@ pub fn watch(st: &AppState) {
     }
 }
 
+/// The raises could not be read as aibd started ([`boot`]); asked again by [`at_start`].
+static BOOT_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// aibd starts: before any seat does. A raise aibd closed itself goes on when all of it still
 /// holds; one a crash left on is written down; one that waited is over.
 pub async fn boot(st: &AppState) {
@@ -896,8 +1000,10 @@ pub async fn boot(st: &AppState) {
     let db = st.messages.clone();
     let Some(Ok(rows)) = off(move || db.raises_open()).await else {
         tracing::warn!("the raises could not be read: no seat starts until they can");
+        BOOT_OWED.store(true, std::sync::atomic::Ordering::SeqCst);
         return;
     };
+    BOOT_OWED.store(false, std::sync::atomic::Ordering::SeqCst);
     let any = !rows.is_empty();
     for r in rows {
         let n = seat_now(st, &r.seat_id).await;
@@ -926,6 +1032,17 @@ pub async fn boot(st: &AppState) {
     }
 }
 
+/// A raise that does not go on: the seat holds what it held before it, or less, before its row
+/// ends, whoever wrote it meanwhile.
+async fn end_low(st: &AppState, r: &PermRaise, n: &Now, why: &str) {
+    let back = back_of(r, &n.held);
+    if n.held.within(&back) || put_low(st, &r.seat_id, &back).await {
+        end(st, r, why).await;
+    } else {
+        unstopped(st, r).await;
+    }
+}
+
 /// A raise aibd closed cleanly: on again at the lower of what was signed and what the seat
 /// really held then, when nothing changed since.
 async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
@@ -936,7 +1053,7 @@ async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
         .and_then(|(b, i)| Held::read(b, i));
     let to = Held::read(&r.to_base, &r.to_items);
     let (Some(held), Some(to)) = (held, to) else {
-        end(st, r, "row_bad").await;
+        end_low(st, r, n, "row_bad").await;
         return;
     };
     let mut o = r.clone();
@@ -944,7 +1061,7 @@ async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
     // what was written back as aibd closed is what the seat holds: nobody changed it since
     let same = back_of(r, &held) == n.held;
     if !same || n.archived || !good(&o, n, now()) {
-        end(st, r, if same { "time_over" } else { "perm_changed" }).await;
+        end_low(st, r, n, if same { "time_over" } else { "perm_changed" }).await;
         return;
     }
     if !moved(st, "parked", &o).await {
@@ -952,6 +1069,7 @@ async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
     }
     if put_both(st, &r.seat_id, &rules::lower_of(&held, &to), "raise_timed").await {
         hold_letters(r, r.until);
+        runs_out(&o, now());
         said(st, &o, "on", Some("aibd_back")).await;
     } else if put_low(st, &r.seat_id, &back_of(r, &held)).await {
         end(st, &o, "not_written").await;
@@ -1126,6 +1244,36 @@ mod tests {
         let sig = crate::owner_ok::binding("t-1", &ask);
         r.sig = Some(sig.iter().map(|b| format!("{b:02x}")).collect());
         r
+    }
+
+    /// PR29: over by the running clock, though the wall clock was put back.
+    #[test]
+    fn a_raise_runs_out_by_the_running_clock_too() {
+        let mut r = row("seat_clock");
+        assert!(!ran_out("seat_clock"), "reason: out_before_it_is_on");
+        r.until = Some(5_000);
+        runs_out(&r, 3_200);
+        assert!(!ran_out("seat_clock"), "reason: out_at_once");
+        runs_out(&r, 5_000);
+        assert!(ran_out("seat_clock"), "reason: goes_on_past_its_time");
+        r.until = None;
+        runs_out(&r, 5_000);
+        assert!(!ran_out("seat_clock"), "reason: for_good_runs_out");
+        mem().remove("seat_clock");
+    }
+
+    /// Only a seat whose raise may move at its turn's end is taken out of the one loop.
+    #[test]
+    fn only_a_raised_seat_has_its_turns_end_apart() {
+        assert!(!waits_for_turn("seat_apart"));
+        hold_letters(&row("seat_apart"), Some(9_000));
+        assert!(waits_for_turn("seat_apart"), "reason: others_wait_for_it");
+        *mem().get_mut("seat_apart").unwrap() = Mem {
+            wants: Some(Held::new("safe", crate::perm_apply::mode_items("safe"))),
+            ..Mem::default()
+        };
+        assert!(waits_for_turn("seat_apart"), "reason: a_lowering_not_seen");
+        mem().remove("seat_apart");
     }
 
     /// PR2, PR12: the signature is of the row as it is and of the seat as it is; each changed

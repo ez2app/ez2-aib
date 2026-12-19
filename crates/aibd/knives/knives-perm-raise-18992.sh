@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails, perm_raise_change and perm_raise_unwritten use the seat-input harness (cfg(unix))
-# PX1–PX49 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails, perm_raise_change, perm_raise_unwritten and perm_raise_gap use the seat-input harness (cfg(unix))
+# PX1–PX71 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -134,3 +134,35 @@ kb crates/aibd/src/perm_raise_do.rs '    if !put_low(st, &r.seat_id, &back).awai
 kb crates/aibd/src/perm_raise_do.rs '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await {' '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await || !n.held.base.is_empty() {'
 # PX56 aibd starts on one that was not written low and cannot write it either: let go
 kb crates/aibd/src/perm_raise_do.rs '                if put_low(st, &r.seat_id, &back).await {' '                if put_low(st, &r.seat_id, &back).await || !back.base.is_empty() {'
+kp() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_never_outlives_its_row \
+  -- cargo test -p aibd --locked --test perm_raise_gap a_raise_never_outlives_its_row; }
+# PX57 its row ended between the row and the writing: it stays high, and nothing ends it (aeb5c M1 b)
+kp crates/aibd/src/perm_raise_do.rs '    let stands = |x: &PermRaise| x.raise_id == o.raise_id && x.state == "on";' '    let stands = |x: &PermRaise| x.raise_id == o.raise_id && x.state == "on" || !o.raise_id.is_empty();'
+# PX58 the same, the row not found counted as still there
+kp crates/aibd/src/perm_raise_do.rs '    if !matches!(open_row(st, &r.seat_id).await, Ok(Some(x)) if stands(&x)) {' '    if matches!(open_row(st, &r.seat_id).await, Ok(Some(x)) if !stands(&x)) {'
+# PX59 a look while a start has the seat ends its row (aeb5c M1 a)
+kp crates/aibd/src/perm_raise_do.rs '            let Some(_held) = crate::revive::hold(&r.seat_id) else {' '            let Some(_held) = crate::revive::hold(&format!("{}-knife", r.seat_id)) else {'
+# PX60 a row with no signature goes on
+kp crates/aibd/src/perm_raise_do.rs '        && signed(r, &n.provider, &n.persona, crate::owner_ok::verify)' '        && (signed(r, &n.provider, &n.persona, crate::owner_ok::verify) || r.sig.is_none())'
+# PX61 the seat's permission changed while it waited: raised all the same (PR5)
+kp crates/aibd/src/perm_raise_do.rs '    } else if from.as_ref() != Some(&n.held) {' '    } else if from.as_ref() != Some(&n.held) && n.held.base.is_empty() {'
+# PX62 the seat's persona changed while it waited: raised all the same (PR5)
+kp crates/aibd/src/perm_raise_do.rs '    } else if !signed(&r, &n.provider, &n.persona, crate::owner_ok::verify) {' '    } else if !signed(&r, &n.provider, &n.persona, crate::owner_ok::verify) && r.sig.is_none() {'
+# PX63 given with no window that signs (PR20)
+kp crates/aibd/src/perm_raise_act.rs '        return Err(Box::new(no("owner_window_none")));' '        tracing::warn!("knife");'
+# PX64 a raise that does not go on leaves the seat as another aibd left it
+kp crates/aibd/src/perm_raise_do.rs '    if n.held.within(&back) || put_low(st, &r.seat_id, &back).await {' '    if n.held.within(&back) || !why.is_empty() || put_low(st, &r.seat_id, &back).await {'
+# PX65 the raises not read as aibd started: a seat starts at what a crash left (PR31)
+kp crates/aibd/src/perm_raise_do.rs '        BOOT_OWED.store(true, std::sync::atomic::Ordering::SeqCst);' '        BOOT_OWED.store(false, std::sync::atomic::Ordering::SeqCst);'
+# PX66 the wall clock put back lengthens it (PR29)
+kl crates/aibd/src/perm_raise_do.rs '    ends.is_some_and(|e| std::time::Instant::now() >= e)' '    ends.is_some_and(|e| std::time::Instant::now() >= e && seat.is_empty())' perm_raise_do::tests::a_raise_runs_out_by_the_running_clock_too
+# PX67 a raised seat's stop and start keep every other seat waiting
+kl crates/aibd/src/perm_raise_do.rs '        .is_some_and(|m| m.holds.is_some() || m.wants.is_some())' '        .is_some_and(|m| m.holds.is_some() && m.wants.is_some())' perm_raise_do::tests::only_a_raised_seat_has_its_turns_end_apart
+# PX68 no local clock: another place's day is signed as today (aeb5c M2)
+kl crates/aibd/src/perm_raise_act.rs '        (Hold::Today, None) => Err("today_unknown"),' '        (Hold::Today, None) => Ok(at - at % 86_400 + 86_340),' perm_raise_act::tests::today_is_given_only_where_its_end_is_known_and_not_near
+# PX69 a day an hour longer ends an hour early
+kl crates/aibd/src/touch.rs '        s if s >= 12 * 3600 => first + (LAST_MINUTE - s),' '        s if s >= 12 * 3600 => first + (LAST_MINUTE - s) / 9999,' touch::tests::a_day_ends_at_its_own_last_minute
+# PX70 a day an hour shorter ends in the next one
+kl crates/aibd/src/touch.rs '        s => first.saturating_sub(s + 60),' '        s => first.saturating_sub(s / 9999),' touch::tests::a_day_ends_at_its_own_last_minute
+# PX71 a seat whose higher program may still run has its work given to another (PR38)
+kl crates/aibd/src/dev_flow_queue.rs '    if crate::perm_raise_do::shut(seat) {' '    if crate::perm_raise_do::shut(seat) && task.is_empty() {' dev_flow_queue::tests::a_shut_seat_keeps_its_work

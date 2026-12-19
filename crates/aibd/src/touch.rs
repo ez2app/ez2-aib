@@ -190,10 +190,10 @@ pub fn hour_of(at: u64) -> (u64, String) {
         .unwrap_or_else(|| utc_hour(at))
 }
 
-/// 23:59 of the local day `at` is in (unix seconds), and whether `at` is before it. The day's
-/// own clock is asked again at what was counted, so a day an hour longer or shorter still ends
-/// at its 23:59. UTC's day where `date` cannot say.
-pub fn day_end_of(at: u64) -> u64 {
+/// 23:59 of the local day `at` is in (unix seconds). The day's own clock is asked again at what
+/// was counted, so a day an hour longer or shorter still ends at its 23:59. None where `date`
+/// cannot say (Windows): another place's day is not signed as this one's.
+pub fn day_end_of(at: u64) -> Option<u64> {
     let secs = |t: u64| {
         let s = date_says(t, "+%H %M %S")?;
         let n: Vec<u64> = s
@@ -208,18 +208,14 @@ pub fn day_end_of(at: u64) -> u64 {
 
 const LAST_MINUTE: u64 = 23 * 3600 + 59 * 60;
 
-fn day_end_with(at: u64, secs: impl Fn(u64) -> Option<u64>) -> u64 {
-    let counted = |t: u64| secs(t).map(|s| (t + LAST_MINUTE).saturating_sub(s));
-    let Some(first) = counted(at) else {
-        return (at - at % 86_400) + LAST_MINUTE;
-    };
+fn day_end_with(at: u64, secs: impl Fn(u64) -> Option<u64>) -> Option<u64> {
+    let first = (at + LAST_MINUTE).saturating_sub(secs(at)?);
     // the clock moved in between: what it says there, put right once
-    match secs(first) {
-        Some(s) if s >= LAST_MINUTE => first - (s - LAST_MINUTE),
-        Some(s) if s >= 12 * 3600 => first + (LAST_MINUTE - s),
-        Some(s) => first.saturating_sub(s + 60),
-        None => first,
-    }
+    Some(match secs(first)? {
+        s if s >= LAST_MINUTE => first - (s - LAST_MINUTE),
+        s if s >= 12 * 3600 => first + (LAST_MINUTE - s),
+        s => first.saturating_sub(s + 60),
+    })
 }
 
 /// The local minute of the unix second `at` as a window says it (「15 點 5 分」).
@@ -1164,6 +1160,39 @@ pub mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
     use std::sync::Mutex;
+
+    /// A day that ends at its own 23:59 whether it has 24, 25 or 23 hours; no local clock, no day.
+    #[test]
+    fn a_day_ends_at_its_own_last_minute() {
+        const D: u64 = 1_000_000;
+        // the day begins at D; `moved` at 02:00 by its own clock
+        let day = |moved: i64| {
+            move |t: u64| {
+                let on = i64::try_from(t - D).unwrap();
+                let s = if on >= 7200 { on + moved } else { on };
+                u64::try_from(s.rem_euclid(86_400)).ok()
+            }
+        };
+        let last = D + 23 * 3600 + 59 * 60;
+        for at in [D, D + 3600, D + 8 * 3600, last, last + 59] {
+            assert_eq!(day_end_with(at, day(0)), Some(last), "reason: plain_day");
+        }
+        for at in [D + 3600, D + 8 * 3600] {
+            assert_eq!(
+                day_end_with(at, day(-3600)),
+                Some(last + 3600),
+                "reason: long_day"
+            );
+            assert_eq!(
+                day_end_with(at, day(3600)),
+                Some(last - 3600),
+                "reason: short_day"
+            );
+        }
+        assert_eq!(day_end_with(D, |_| None), None, "reason: another_days_end");
+        let once = |t: u64| (t == D).then_some(0);
+        assert_eq!(day_end_with(D, once), None, "reason: not_asked_again");
+    }
 
     /// A device whose answers the test sets.
     pub struct FakeDev {
