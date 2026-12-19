@@ -85,7 +85,7 @@
     const act = async (type, body) => {
       if (dead) throw Object.assign(new Error('unmounted'), { code: 'unmounted' });
       const o = owner(); if (!o) throw Object.assign(new Error('not_wired'), { code: 'not_wired' });
-      return o.act(type, body || {}, (plug.title || plug.id) + ':' + type);
+      return o.act(type, body || {}, '', [['外掛', plug.title || plug.id]]);
     };
     const ctx = {
       key: extra && extra.key, slot: extra && extra.slot,

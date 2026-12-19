@@ -169,7 +169,7 @@
     return {
       get lang() { return document.documentElement.lang || 'zh-TW'; },
       get visible() { return !dead && !document.hidden; },
-      act(type, body) { if (dead) return no('unmounted'); if (!perm.includes(type)) return no('not_permitted'); if (!window.r40owner) return no('not_wired'); return window.r40owner.act(type, body || {}, (d.title || d.id) + ':' + type); },
+      act(type, body) { if (dead) return no('unmounted'); if (!perm.includes(type)) return no('not_permitted'); if (!window.r40owner) return no('not_wired'); return window.r40owner.act(type, body || {}, '', [['外掛', d.title || d.id]]); },
       said(e) { return (window.r40owner && window.r40owner.said(e)) || ''; },
       _kill() { dead = true; },
     };

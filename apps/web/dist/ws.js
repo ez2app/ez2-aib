@@ -11471,6 +11471,37 @@
     clean_apply: (b) => { const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []), O = typeof S !== 'undefined' && S.opt && S.opt.kind === 'clean' ? S.opt : null, sel = O ? (O.items || []).filter((it) => ids.has(String(it.id))) : [], tot = sel.reduce((a, it) => a + (Number(it.bytes) || 0), 0), paths = sel.slice(0, 3).map((it) => String(it.path || '')).join('、') + (sel.length > 3 ? '…(共 ' + sel.length + ' 條)' : ''); return ['搬移清理項目進垃圾桶', [['條數與大小', String(ids.size) + ' 條 · ' + (!sel.length ? '大小未知(這頁沒有掃描清單)' : typeof optSize === 'function' ? optSize(tot) : tot + ' B'), true], ['前幾條路徑', paths || '(依掃描項目編號)', true], ['注意', '7 天後才空出、可救回', true]]]; },
     clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
+  // r47a(aeb5c 走查 12-19:暫時提權的卡印出 perm_raise_answer;9ad07:同類一次查完):aibd 的 202 沒帶字的動作,標題與每列四語,順序中、英、日、韓
+  // 讀不到是哪一位、改成什麼、多久 ⇒ 寫讀不到,不猜
+  const FP_T = {
+    head: ['等你驗證:', 'Waiting for you to confirm: ', '本人確認待ち:', '본인 확인을 기다리는 중: '], headOk: ['✓ 已驗證:', '✓ Confirmed: ', '✓ 確認済み:', '✓ 확인됨: '],
+    none: ['做一件要你本人確認的事', 'something that needs you to confirm it is you', '本人確認が必要な操作', '본인 확인이 필요한 작업'], kWhat: ['是什麼', 'What it is', '内容', '내용'], noneV: ['這一頁讀不到,以系統視窗為準', 'This page cannot read it; go by the system window', 'このページでは読み取れません。システムの画面に従ってください', '이 페이지에서는 읽을 수 없습니다. 시스템 창을 따르세요'],
+    kWho: ['夥伴', 'AI', 'AI', 'AI'], noWho: ['(讀不到是哪一位)', '(cannot read which AI)', '(どの AI か読み取れません)', '(어느 AI인지 읽을 수 없음)'], kTo: ['變成', 'Changes to', '変更後', '바뀐 뒤'], noTo: ['(讀不到改成什麼權限)', '(cannot read which access)', '(どの権限か読み取れません)', '(어떤 권한인지 읽을 수 없음)'], kLong: ['多久', 'How long', '期間', '기간'], noLong: ['(讀不到多久)', '(cannot read how long)', '(期間を読み取れません)', '(기간을 읽을 수 없음)'],
+    raise: ['讓 {w} 暫時變成「{b}」:{t}', 'let {w} have “{b}” for a while: {t}', '{w} を一時的に「{b}」にする:{t}', '{w}을(를) 잠시 “{b}”(으)로: {t}'], raiseKeep: ['讓 {w} 永久變成「{b}」', 'let {w} have “{b}” permanently', '{w} をずっと「{b}」にする', '{w}을(를) 영구히 “{b}”(으)로'],
+    safe: ['討論研究', 'Discuss', '相談', '상의'], work: ['沙盒開發', 'Develop (sandbox)', '開発(サンドボックス)', '개발(샌드박스)'], dgrs: ['完全權限', 'Full access', 'すべて許可', '전체 허용'],
+    h30: ['30 分鐘', '30 minutes', '30 分', '30분'], h1: ['1 小時', '1 hour', '1 時間', '1시간'], hToday: ['到今天結束', 'until the end of today', '今日の終わりまで', '오늘이 끝날 때까지'], hKeep: ['永久,不會自動降回', 'permanent; it does not go back by itself', 'ずっと。自動では戻りません', '영구, 저절로 돌아가지 않음'],
+    talk: ['AI 互傳改成「全不設限」', 'set messages between AIs to “No limits at all”', 'AI 同士のやり取りを「すべて無制限」にする', 'AI 사이 메시지를 “모두 제한 없음”으로'], till: ['到 {t}', 'until {t}', '{t} まで', '{t}까지'],
+    dg: ['打開「完全權限」開關', 'turn on the “Full access” switch', '「すべて許可」のスイッチをオンにする', '“전체 허용” 스위치 켜기'], kAfter: ['之後', 'After that', 'その後', '그 뒤'], dgA: ['可以開完全權限的 AI:在這台電腦執行指令、改檔案、連你的主機', 'full-access AIs can be opened: they run commands, change files and connect to your hosts on this computer', '「すべて許可」の AI を開けます。このパソコンでコマンドの実行、ファイルの変更、ホストへの接続ができます', '전체 허용 AI를 열 수 있습니다. 이 컴퓨터에서 명령 실행, 파일 변경, 호스트 연결을 합니다'],
+    inst: ['安裝 {w}', 'install {w}', '{w} をインストールする', '{w} 설치'], upd: ['更新 {w}', 'update {w}', '{w} を更新する', '{w} 업데이트'],
+    key: ['建一把給客戶「{w}」的 Ez2 主機鑰匙', 'make an Ez2 host key for customer “{w}”', '顧客「{w}」用の Ez2 ホストの鍵を作る', '고객 “{w}”용 Ez2 호스트 키 만들기'], live: ['讓網站 {w} 正式上線', 'put the site {w} live', 'サイト {w} を公開する', '사이트 {w} 정식 공개'],
+    red: ['把勾選的 {w} 項個人資料搬進垃圾桶', 'move the {w} chosen personal items to the trash', '選んだ個人データ {w} 件をゴミ箱に移す', '고른 개인 데이터 {w}개를 휴지통으로 옮기기'],
+  };
+  const fpT = (k, v) => { const i = ['zh-TW', 'en', 'ja', 'ko'].indexOf(typeof askLang === 'function' ? askLang() : 'zh-TW'), s = FP_T[k][i < 0 ? 0 : i]; return v ? s.replace(/\{(\w)\}/g, (m, x) => (Object.prototype.hasOwnProperty.call(v, x) ? String(v[x]) : m)) : s; };
+  Object.assign(FP_WHAT, {
+    // 卡上的「同意」只帶 raise_id(改成什麼在那張卡上);「改成永久」帶 to
+    perm_raise_answer: (b) => {
+      const D = (typeof S !== 'undefined' && S.lift && typeof S.lift._D === 'function' && S.lift._D()) || {}, r = b.raise_id ? (Array.isArray(D.raises) ? D.raises : []).find((x) => x && x.raise_id === b.raise_id) : null, to = b.to || (r && r.to), sid = b.seat_id || (r && r.seat_id);
+      const w = (sid ? fpAt(sid) : '') + (sid && seatById(sid) ? '' : fpT('noWho')), to1 = ['safe', 'work', 'dgrs'].includes(to) ? fpT(to) : fpT('noTo'), H = { '30m': 'h30', '1h': 'h1', today: 'hToday', always: 'hKeep' }, t = Object.prototype.hasOwnProperty.call(H, b.hold) ? fpT(H[b.hold]) : fpT('noLong');
+      return [b.hold === 'always' ? fpT('raiseKeep', { w, b: to1 }) : fpT('raise', { w, b: to1, t }), [[fpT('kWho'), w, true], [fpT('kTo'), to1, true], [fpT('kLong'), t, true]]];
+    },
+    talk_limit_set: (b, first) => [fpT('talk'), [[fpT('kLong'), Number(first && first.until) > 0 ? fpT('till', { t: fpWhen(Number(first.until)) }) : fpT('noLong'), true]]],
+    dgrs_switch_set: () => [fpT('dg'), [[fpT('kAfter'), fpT('dgA'), true]]],
+    provider_install: (b) => [fpT('inst', { w: typeof lcName === 'function' ? lcName(b.provider) : b.provider }), []],
+    provider_update: (b) => [fpT('upd', { w: typeof lcName === 'function' ? lcName(b.provider) : b.provider }), []],
+    ez2_host_key: (b) => [fpT('key', { w: b.customer }), []],
+    ez2_site_golive: (b) => [fpT('live', { w: b.domain }), []],
+    clean_apply_red: (b) => [fpT('red', { w: Array.isArray(b.ids) ? b.ids.length : '?' }), []],
+  });
   { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); r[1].push(['', '說明(description)所有席每次對話開頭都會讀到']); return r; }; } // 3e53b r2 // Andy 11-28 08:4x 最多 10 版
   // 技能開了誰讀得到(確認窗、編輯窗、r40 SKILL 面板同一句;r40-skill.js 有同一份):
   //   aibd 說 capabilities.seat_plugins(18992 6b18f27661,外掛線上)= AIB 開的 AI 下次開或重開時也照做,名字是 aib-user:<名>;沒有 = 照實說還讀不到(6f5dc590a)
@@ -11497,6 +11528,7 @@
     const skX = /^skill_/.test(type) && !/^skill_git_/.test(type) && FP_WHAT[type] && first && Array.isArray(first.shown) ? first.shown.filter((x) => x && !x.k && /會刪掉|會停用/.test(String(x.v || ''))).map((x) => ['', String(x.v)]) : [];
     if (/^skill_/.test(type) && !/^skill_git_/.test(type) && FP_WHAT[type] && first && first.shown) first = Object.assign({}, first, { shown: undefined });
     let W = Array.isArray(first && first.shown) ? [String(first.words || (FP_WHAT[type] ? FP_WHAT[type](body || {}, first)[0] : type)), first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || ''), !!(x && x.up)])] : (FP_WHAT[type] ? FP_WHAT[type](body || {}, first) : [type, []]);
+    if (W[0] === type) W = [fpT('none'), [[fpT('kWhat'), fpT('noneV'), true]].concat(W[1])]; // 沒有標題的動作:照實說讀不到,不印內部代碼
     if (skX.length) { const dropIn = skX.some((x) => /會刪掉/.test(x[1])), offIn = skX.some((x) => /會停用/.test(x[1])); W = [W[0], W[1].filter((r) => !(r[0] === '' && ((dropIn && /會刪掉/.test(r[1])) || (offIn && /會停用/.test(r[1]))))).concat(skX)]; }
     // 審查席 11-29 14:40(08de5 轉):開管主機席那一關要講明之後的指令不逐條問;頁面自己的表或 aibd 給的 shown 都補這一句
     // aibd 的那一句(指紋窗上的,08de5 owner_ok.rs)卡上若已經照印,就不再補一列
@@ -11524,7 +11556,7 @@
   }
   function fpcHtml(o) {
     const left = Math.max(0, Math.ceil((o.until - Date.now()) / 1000));
-    const head = o.st === 'ok' ? (o.would ? '🧪 試跑:' : '✓ 已驗證:') : o.st === 'no' ? o.head || '沒有執行:' : '等你驗證:';
+    const head = o.st === 'ok' ? (o.would ? '🧪 試跑:' : fpT('headOk')) : o.st === 'no' ? o.head || '沒有執行:' : fpT('head');
     const icon = o.st === 'ok' ? (o.would ? '🧪' : '✓') : o.st === 'no' ? '✕' : '👆';
     const off = o.st ? 0 : FP_C * (1 - left / o.total);
     const rows = o.lines.filter((x) => x[1]).map(([k, v, up]) => `<span class="k">${esc(k)}</span><span${up ? ' class="up"' : ''}>${esc(v)}</span>`).join('');

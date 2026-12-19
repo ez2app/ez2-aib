@@ -38,7 +38,7 @@ const ok = (c, m) => { assert.ok(c, m); n++; Atomics.store(passed, 0, n); };
 // 失敗就寫完再結束:console.error 後接 process.exit,在管線上超過約 80 KB 的錯誤字會被截掉(3e53b L2)
 const die = (e) => { const b = Buffer.from(require('util').inspect(e) + '\n'); for (let at = 0; at < b.length;) { try { at += fs.writeSync(2, b, at); } catch (w) { if (w.code !== 'EAGAIN') break; } } process.exit(1); };
 // 要本人指紋的 act(= 確認卡有字的那張表)頁面一律走 fingerAct:用 act() 會把 202 當沒做完(11-29 收回主機就是這樣壞的)。
-// 唯一例外:seat_tick_pause 的「開啟暫停」那半不用指紋(收緊),恢復那半走 fingerAct。收回主機另外點名(卡字漏掉時這條也看得到)。
+// 例外兩個:seat_tick_pause 的「開啟暫停」那半不用指紋(收緊),恢復那半走 fingerAct;ez2_host_key 不帶客戶 = 只讀這台現有的鑰匙,要建新的 aibd 回 ez2_key_need_own、不跳窗。收回主機另外點名(卡字漏掉時這條也看得到)。
 { const w = read('apps/web/dist/ws.js'), blk = w.slice(w.indexOf('const FP_WHAT = {'), w.indexOf('  function fpClip'));
   const cards = new Set((blk.match(/^    [a-z_0-9]+(?=: \()/gm) || []).map((x) => x.trim()));
   // 3e53b L1:名單的另一頭取 aibd —— 模組說明裡 body 帶 "ticket"? 的 act(說明沒寫全,所以跟卡字表取聯集;下一版換成 aibd 產生的清單檔)
@@ -47,7 +47,7 @@ const die = (e) => { const b = Buffer.from(require('util').inspect(e) + '\n'); f
   const ticketed = new Set([...cards, ...doc]);
   const tables = {}; for (const m of w.matchAll(/const ([A-Z_]+ACTS?[A-Z_]*) = \{([^}]*)\}/g)) tables[m[1]] = Object.fromEntries([...m[2].matchAll(/(\w+): ['"](\w+)['"]/g)].map((x) => [x[1], x[2]]));
   const calls = (fn) => [...w.matchAll(new RegExp('(?<![A-Za-z_])' + fn + "\\(\\s*(?:['\"](\\w+)['\"]|([A-Z_]+)\\.(\\w+))", 'g'))].map((m) => ({ type: m[1] || (tables[m[2]] || {})[m[3]] || '', at: m.index }));
-  const bad = calls('act').filter((c) => ticketed.has(c.type) && !(c.type === 'seat_tick_pause' && w.slice(c.at - 11, c.at) === 'on ? await ')).map((c) => c.type + '@' + w.slice(0, c.at).split('\n').length);
+  const bad = calls('act').filter((c) => ticketed.has(c.type) && !(c.type === 'seat_tick_pause' && w.slice(c.at - 11, c.at) === 'on ? await ') && !(c.type === 'ez2_host_key' && w.slice(c.at, c.at + 23) === "act('ez2_host_key', {})")).map((c) => c.type + '@' + w.slice(0, c.at).split('\n').length);
   ok(!bad.length, 'reason: ticketed_act_without_fingerAct ' + bad.join(' '));
   // 另一個方向:aibd 說要票、頁面有叫的 act,一定要有確認卡的字(不然卡上只剩 act 名)
   const noCard = [...doc].filter((a) => !cards.has(a) && [...calls('act'), ...calls('fingerAct')].some((c) => c.type === a));
@@ -15474,7 +15474,7 @@ lateChecks.push((async () => {
   const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => '外掛', querySelector: () => panel.pb } : q === '[data-r40cardslot]' ? slots[0] || null : null),
     querySelectorAll: (q) => (q === '[data-r40cardslot]' ? slots.splice(0) : []), createElement: mkEl, head: { append() {} }, documentElement: { lang: 'zh-TW' } };
   const px = { document: doc, setInterval: () => 0, MutationObserver: class { observe() {} }, r40data: { todo: () => '' }, PLG: [], draw() {} };
-  px.window = px; px.r40owner = { act: async (t, b, w) => { acts.push(t + ' ' + w); return { ok: 1 }; }, said: () => '' };
+  px.window = px; px.r40owner = { act: async (t, b, w, m) => { acts.push(t + ' ' + w + JSON.stringify(m || '')); return { ok: 1 }; }, said: () => '' };
   vm.createContext(px); vm.runInContext(src, px);
   let on = true, mounts = 0, offs = 0, cx = null;
   px.window.r40plug.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', switches_readable: true, plugins: [{ name: 'aib-brain-lib', on, runs: 'builtin', builtin: true }] } : {}) });
@@ -15487,7 +15487,7 @@ lateChecks.push((async () => {
   on = false; await px.window.r40plug._st.loading; px.window.r40plug._st.loading = false; await (async () => { const L = px.window.r40plug; L._st.d.plugins[0].on = false; L._cardFix(); })();
   try { await cx.act('brain_lib_status', {}); } catch (x) { e2 = x.code; }
   ok(h1.includes('<div data-r40cardslot="aib-brain-lib"></div>') && el1 && el1.className === 'pcard' && el1.dataset.r40card === 'aib-brain-lib' && ph2.replaced === el1 && mounts === 1
-    && e1 === 'not_permitted' && JSON.stringify(acts) === '["brain_lib_status 第二大腦庫:brain_lib_status"]' && offs === 1 && el1.removed === 1 && e2 === 'unmounted'
+    && e1 === 'not_permitted' && JSON.stringify(acts) === JSON.stringify(['brain_lib_status [["外掛","第二大腦庫"]]']) && offs === 1 && el1.removed === 1 && e2 === 'unmounted'
     && !px.window.r40plug.body().includes('data-r40cardslot'), 'reason: r41_card_slot ' + JSON.stringify({ mounts, offs, e1, e2, acts }));
 })().catch((e) => ok(false, 'reason: r41_brainlib ' + e.message)));
 // r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
@@ -20814,6 +20814,41 @@ lateChecks.push((async () => {
   const wait = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 1)); }, R = { raise_id: 'r1', seat_id: 's1', state: 'on', from: 'work', to: 'dgrs', until: Math.floor(Date.now() / 1000) + 1800 };
   const o = { list: { raises: [R], lately: [], kept: [], offered: true } }, l = mkL(o); await wait(); l.press('back', 'r1', 's1'); await wait(); const t0 = l.top('s1'); o.list = { raises: [Object.assign({}, R, { back_by: R.until })], lately: [], kept: [], offered: true }; await l.load();
   ok(t0.includes('沒有成') && !l._st.act['b:s1'] && l.top('s1').includes('做完這步就收回') && !l.top('s1').includes('沒有成'), 'reason: r47_lf_500_then_done ' + t0 + JSON.stringify(Object.keys(l._st.act)));
+})());
+// r47a 本人確認卡的標題(aeb5c 走查 12-19:暫時提權的卡印出 perm_raise_answer;9ad07「同類一次查完」):頁面送得出去、會跳驗證窗的每一個動作,卡上都有白話標題
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist'), ws = fs.readFileSync(path.join(D, 'ws.js'), 'utf8'), J = JSON.stringify, LN = ['zh-TW', 'en', 'ja', 'ko'], han = /[\u4e00-\u9fff]/, code = /[a-z]+_[a-z]/;
+  // 清單照真的程式碼抽:每一處 fingerAct( 的第一格。寫死的字、三選一、X_ACTS.y 的表、常數;是參數的就回頭找誰叫那一支、第幾格傳了什麼;抽不出來 ⇒ 紅
+  const args = (at) => { const out = []; let d = 0, q = '', s = at; for (let i = at; i < ws.length; i++) { const c = ws[i]; if (q) { if (c === '\\') i++; else if (c === q) q = ''; continue; } if ('\'"`'.includes(c)) q = c; else if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) { if (!d) { out.push(ws.slice(s, i).trim()); break; } d--; } else if (c === ',' && !d) { out.push(ws.slice(s, i).trim()); s = i + 1; } } return out; };
+  const calls = (fn) => [...ws.matchAll(new RegExp('(?<![\\w.]|function )' + fn + '\\(', 'g'))].filter((m) => !/^\s*\/\//.test(ws.slice(ws.lastIndexOf('\n', m.index) + 1, m.index + 1)) && !/\/\/[^'\n]*$/.test(ws.slice(ws.lastIndexOf('\n', m.index) + 1, m.index))).map((m) => ({ at: m.index, a: args(m.index + m[0].length) }));
+  const table = (n, k) => { const m = ws.match(new RegExp('const ' + n + ' = \\{([\\s\\S]*?)\\n?\\s*\\};')); return m ? [...m[1].matchAll(new RegExp('\\b' + k + ': [\'"](\\w+)[\'"]', 'g'))].map((x) => x[1]) : []; };
+  const types = new Set(), lost = [];
+  const take = (x, at, deep) => {
+    const lit = [...x.matchAll(/['"]([a-z_0-9]+)['"]/g)].map((m) => m[1]).filter((v) => code.test(v)), tb = x.match(/^([A-Z_]+)(?:\[[^\]]+\])?\.(\w+)$/); let got = lit;
+    if (!lit.length && tb) got = table(tb[1], tb[2]); else if (!lit.length && /^[A-Z_]+$/.test(x)) got = [(ws.match(new RegExp('\\b' + x + " = '(\\w+)'")) || [])[1]].filter(Boolean);
+    else if (!lit.length && /^\w+$/.test(x) && deep < 3) {
+      const head = ws.slice(0, at), f = [...head.matchAll(/\n  (?:async )?function (\w+)\(([^)]*)\)/g)].pop(), i = f ? f[2].split(',').map((p) => p.trim().split(' ')[0]).indexOf(x) : -1, own = f && ws.slice(f.index, at).match(new RegExp('const ' + x + ' = ([^;]+);'));
+      if (own) return take(own[1], at, deep + 1);
+      if (i >= 0) { const cs = calls(f[1]).filter((c) => c.a[i]); if (cs.length) { for (const c of cs) take(c.a[i], c.at, deep + 1); return; } }
+      if (x === 't' && /finger: \(t, b, extra\) => $/.test(head.slice(-60))) got = [(fs.readFileSync(path.join(D, 'r40/r40-lift.js'), 'utf8').match(/ANSWER = '(\w+)'/) || [])[1]].filter(Boolean);
+    }
+    if (!got.length) lost.push(x + '@' + ws.slice(0, at).split('\n').length); for (const g of got) types.add(g);
+  };
+  for (const c of calls('fingerAct')) if (!/async function $/.test(ws.slice(0, c.at))) take(c.a[0], c.at, 0);
+  ok(!lost.length && types.size >= 60 && ['perm_raise_answer', 'web_apply', 'perf_apply', 'acct_remove', 'test_host_remove', 'role_archive', 'provider_install', 'talk_limit_set'].every((t) => types.has(t)), 'reason: r47_fp_types_read ' + J([lost, types.size]));
+  const a0 = ws.indexOf('  const FP_MODE = {'), a1 = ws.indexOf('  function fpcDone('), mk = (lang, S) => { const sb = { S: S || {}, askLang: () => lang, seatById: (id) => (id === 'seat_abcde' ? { seat_id: id } : null), seatShort: () => '後端席', personas: () => [], ptOf: () => null, ptItems: () => ({}), ptWords: () => '', REPO_WHY: {}, netCard: () => null, ppCard: () => null, RG_CARD: [], clearTimeout() {}, crypto: undefined, TextEncoder, fpcPaint() {} }; vm.createContext(sb); vm.runInContext(ws.slice(a0, a1) + '\nthis.W = FP_WHAT; this.open = fpcOpen;', sb); return sb; };
+  const Z = mk('zh-TW'); ok([...types].every((t) => typeof Z.W[t] === 'function'), 'reason: r47_fp_every_act_has_a_title ' + [...types].filter((t) => typeof Z.W[t] !== 'function'));
+  // 暫時提權:哪一位、改成什麼、多久;四語;讀不到寫讀不到;永久另一句
+  const lift = { lift: { _D: () => ({ raises: [{ raise_id: 'r1', seat_id: 'seat_abcde', to: 'dgrs' }] }) } }, B = { seat_id: 'seat_abcde', raise_id: 'r1', hold: '30m' }, T = LN.map((l) => mk(l, lift).open('perm_raise_answer', B, { ticket: '' }, Date.now() + 1000));
+  ok(T[0].what === '讓 @後端席 暫時變成「完全權限」:30 分鐘' && J(T[0].lines) === J([['夥伴', '@後端席', true], ['變成', '完全權限', true], ['多久', '30 分鐘', true]]) && T[1].what === 'let @後端席 have “Full access” for a while: 30 minutes' && new Set(T.map((o) => o.what)).size === 4 && T.every((o) => !code.test(o.what + J(o.lines))) && ![1, 3].some((i) => han.test((T[i].what + J(T[i].lines)).replace(/後端席/g, ''))), 'reason: r47_fp_raise_title ' + J(T.map((o) => o.what)));
+  const one = (b, S) => mk('zh-TW', S).open('perm_raise_answer', b, {}, Date.now() + 1000).what;
+  ok(one({ seat_id: 'seat_abcde', to: 'work', hold: 'always' }) === '讓 @後端席 永久變成「沙盒開發」' && one({ seat_id: 'seat_abcde', raise_id: 'r9', hold: '1h' }, lift) === '讓 @後端席 暫時變成「(讀不到改成什麼權限)」:1 小時' && one({ seat_id: 'seat_zzzzz', raise_id: 'r1', hold: 'today' }, lift) === '讓 @zzzzz(讀不到是哪一位) 暫時變成「完全權限」:到今天結束' && one({ seat_id: 'seat_abcde', to: 'dgrs' }) === '讓 @後端席 暫時變成「完全權限」:(讀不到多久)', 'reason: r47_fp_raise_unread_said');
+  // 其他補上的、和連表裡都沒有的:四語都有,不印內部代碼
+  const more = { talk_limit_set: { level: 'unlimited' }, dgrs_switch_set: { on: true }, provider_install: { provider: 'Codex' }, provider_update: { provider: 'Codex' }, ez2_host_key: { customer: 'abc' }, ez2_site_golive: { domain: 'a.example' }, clean_apply_red: { ids: ['1', '2'] }, brand_new_act: {} };
+  for (const [t, b] of Object.entries(more)) { const w = LN.map((l) => mk(l).open(t, b, {}, Date.now() + 1000)); ok(new Set(w.map((o) => o.what)).size === 4 && w.every((o) => !code.test(o.what + J(o.lines))) && ![1, 3].some((i) => han.test(w[i].what + J(w[i].lines))), 'reason: r47_fp_titles_four_languages ' + t + J(w.map((o) => o.what))); }
+  // 對話頁和外框用的另一張驗證窗:沒給標題 ⇒ 一句白話,不印內部代碼;外掛寫的是外掛的名字
+  const R = fs.readFileSync(path.join(D, 'r40/r40-owner.js'), 'utf8'), P = ['r40/r40-plug.js', 'r40/widgets/r40-slots.js'].map((f) => fs.readFileSync(path.join(D, f), 'utf8'));
+  ok(!/what \|\| type/.test(R) && (R.match(/what \|\| tr\('做一件要你本人確認的事'\)/g) || []).length === 2 && (R.match(/'做一件要你本人確認的事':/g) || []).length === 3 && P.every((x) => !/\+ ':' \+ type/.test(x) && /\[\['外掛', (?:d|plug)\.title \|\| (?:d|plug)\.id\]\]\)/.test(x)), 'reason: r47_fp_owner_window_no_code');
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
