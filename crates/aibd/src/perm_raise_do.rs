@@ -530,6 +530,9 @@ async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
         let by = json!({"aibd": "perm_raise"});
         if let Err(e) = crate::revive::restart_held(st, seat, by).await {
             tracing::warn!(seat, why = ?e, "a lowered seat stays stopped");
+            if let (Some(r), true) = (&on, ends) {
+                stays_stopped(st, r).await;
+            }
         }
     }
 }
@@ -632,12 +635,24 @@ async fn gone(st: &AppState, seat: &str) -> bool {
 }
 
 /// Start the seat again at what it holds now (a raise that did not take effect had stopped it).
-async fn started_low(st: &AppState, r: &PermRaise) {
+async fn started_low(st: &AppState, r: &PermRaise) -> bool {
     let by = json!({"aibd": "perm_raise"});
     if let Err(e) = crate::revive::restart_held(st, &r.seat_id, by).await {
         tracing::warn!(seat = r.seat_id, why = ?e, "the seat stays stopped");
         said(st, r, "not_started", Some("start_failed")).await;
+        return false;
     }
+    true
+}
+
+/// The raise ended as it should and its seat did not start again: its row says so, for the
+/// page's list ([`page_list`]'s `lately`).
+async fn stays_stopped(st: &AppState, r: &PermRaise) {
+    let mut o = r.clone();
+    o.state = "over".into();
+    o.over_why = Some("not_started".into());
+    o.over_at = Some(now());
+    moved(st, "over", &o).await;
 }
 
 /// What a raised seat goes back to: the lower of what it holds now and what it held before. A
@@ -686,7 +701,7 @@ async fn look(st: &AppState, r: PermRaise) {
             .over_since
             .get_or_insert(at)
     };
-    if st.sessions.in_turn(&r.seat_id) && at - since < rules::OVER_TURN_SECS {
+    if rules::turn_may_finish(st.sessions.in_turn(&r.seat_id), since, at) {
         return;
     }
     lower(st, &r, "time_over").await;
@@ -715,8 +730,8 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
     }
     say_low(&r.seat_id, &back);
     end(st, r, why).await;
-    if ran && !n.archived {
-        started_low(st, r).await;
+    if ran && !n.archived && !started_low(st, r).await {
+        stays_stopped(st, r).await;
     }
     true
 }

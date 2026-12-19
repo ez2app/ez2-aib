@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped and perm_raise_waits use the seat-input harness (cfg(unix))
-# PX1–PX43 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits and perm_raise_fails use the seat-input harness (cfg(unix))
+# PX1–PX49 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -16,6 +16,8 @@ ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_program_not_se
   -- cargo test -p aibd --locked --test perm_raise_unstopped a_program_not_seen_to_stop_keeps_the_seat_shut; }
 kv() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_that_does_not_come_about_is_never_taken_later \
   -- cargo test -p aibd --locked --test perm_raise_waits a_raise_that_does_not_come_about_is_never_taken_later; }
+kf() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_that_goes_wrong_leaves_the_seat_low \
+  -- cargo test -p aibd --locked --test perm_raise_fails a_raise_that_goes_wrong_leaves_the_seat_low; }
 # PX1 a raise goes on at the second it ends (red on past_its_time)
 kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    Some(until) == hold.until(took, t.latest) && until <= latest && now <= until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
 # PX2 the row says when it ends
@@ -102,3 +104,15 @@ ku crates/aibd/src/perm_raise_do.rs '            if r.state == "unstopped" {' ' 
 kv crates/aibd/src/perm_raise_do.rs 'rules::lower_of(&held, &to), "raise_timed")' 'rules::lower_of(&to, &to), "raise_timed")'
 # PX43 a seat the person stopped is started by its raise's end
 kv crates/aibd/src/perm_raise_do.rs '    let ran = runs(st, &r.seat_id);' '    let ran = runs(st, &r.seat_id) || !n.archived;'
+# PX44 a turn goes on for good past its time
+kl crates/aibd/src/perm_raise.rs '    in_turn && now - since < OVER_TURN_SECS' '    in_turn && now - since < OVER_TURN_SECS * 99' perm_raise::tests::a_turn_may_finish_for_ten_minutes
+# PX45 its time over, it is cut off in its turn
+kf crates/aibd/src/perm_raise.rs '    in_turn && now - since < OVER_TURN_SECS' '    in_turn && now - since < OVER_TURN_SECS && now == 0'
+# PX46 its start failed, the higher one stays written
+kf crates/aibd/src/perm_raise_do.rs '        put_both(st, &r.seat_id, &from, "raise_back").await;' '        let _ = &from;'
+# PX47 a seat that did not start again is not said
+kf crates/aibd/src/perm_raise_do.rs '    moved(st, "over", &o).await;' '    moved(st, "waiting", &o).await;'
+# PX48 over while another start has it, it is not shut
+kf crates/aibd/src/perm_raise_do.rs '        // another start has it: shut until that start comes through at_start at the lower one' '        if n.archived || !n.archived { return true; }'
+# PX49 read while raised: the conversation is told at its next turn
+kf crates/aibd/src/sessions.rs '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())' '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none_or(|_| true))'

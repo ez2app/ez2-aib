@@ -38,6 +38,19 @@ async fn in_a_turn(d: &Daemon, page: &str, seat: &str, cwd: &Path) {
     panic!("reason: seat_takes_no_words");
 }
 
+/// Typed by the person; a letter let go at the same moment may be going in first.
+async fn typed(d: &Daemon, page: &str, seat: &str, words: &str) {
+    for _ in 0..100 {
+        let r = d.act(Some(page), seat, words).await;
+        if r.code == 200 {
+            return;
+        }
+        assert!(r.body.contains("seat_input_busy"), "{}", r.body);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("reason: seat_stays_busy");
+}
+
 async fn letter(d: &Daemon, from: &str, to: &str, text: &str) {
     let t = aibd::seat_token::tokens().issue(from).unwrap();
     let r = act(d, &t, json!({"type": "seat_send", "to": to, "text": text})).await;
@@ -83,8 +96,7 @@ async fn a_raise_that_does_not_come_about_is_never_taken_later() {
     )
     .await;
     assert_eq!(r.code, 200, "reason: not_taken_back {}", r.body);
-    let r = d.act(Some(&page), &a, "好了一").await;
-    assert_eq!(r.code, 200, "{}", r.body);
+    typed(&d, &page, &a, "好了一").await;
     until("letter_lost_one", || {
         texts(&wa).iter().any(|t| t.contains("等著的第一封"))
     })
@@ -103,8 +115,7 @@ async fn a_raise_that_does_not_come_about_is_never_taken_later() {
     let mut d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;
     in_a_turn(&d, &page, &a, &wa).await;
-    let r = d.act(Some(&page), &a, "好了二").await;
-    assert_eq!(r.code, 200, "{}", r.body);
+    typed(&d, &page, &a, "好了二").await;
     until("letter_lost_two", || {
         texts(&wa).iter().any(|t| t.contains("等著的第二封"))
     })

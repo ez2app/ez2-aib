@@ -19,6 +19,11 @@ pub const EVENT: &str = "seat.perm.raise";
 pub const WAIT_SECS: i64 = 3600;
 /// How long a seat's turn may go on once its time is over.
 pub const OVER_TURN_SECS: i64 = 600;
+/// Whether a seat whose raise is over since `since` may still finish the turn it is in.
+pub fn turn_may_finish(in_turn: bool, since: i64, now: i64) -> bool {
+    in_turn && now - since < OVER_TURN_SECS
+}
+
 /// The clock put back by more than this: the raise is over.
 pub const CLOCK_BACK_SECS: i64 = 120;
 /// 「今天」 is not offered with less than this left.
@@ -359,6 +364,24 @@ mod tests {
         assert!(
             !stands("30m", &late, AT + WAIT_SECS + 2),
             "reason: took_too_late"
+        );
+    }
+
+    /// PR7: over in the middle of a turn, the turn may end, for ten minutes and no more.
+    #[test]
+    fn a_turn_may_finish_for_ten_minutes() {
+        assert!(
+            turn_may_finish(true, 1_000, 1_000),
+            "reason: cut_off_at_once"
+        );
+        assert!(turn_may_finish(true, 1_000, 1_599));
+        assert!(
+            !turn_may_finish(true, 1_000, 1_600),
+            "reason: goes_on_for_good"
+        );
+        assert!(
+            !turn_may_finish(false, 1_000, 1_000),
+            "reason: waits_in_no_turn"
         );
     }
 
