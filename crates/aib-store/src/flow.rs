@@ -18700,6 +18700,63 @@ mod tests {
         ));
     }
 
+    // DCN-S4 a council row is written once, and two things say so each on its own: the trigger
+    // of its table (append_only) and the table's UNIQUE. With both there the trigger answers
+    // first, so the UNIQUE is asked with the trigger taken away.
+    #[test]
+    fn a_council_row_is_kept_once_by_its_trigger_and_by_its_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        drop(open_at(&p));
+        let c = raw(&p);
+        // table, columns, what names the row, the rest of it
+        let rows = [
+            (
+                "council_members",
+                "council, member, id, kind, brand, at",
+                "'c1', 'seat_a'",
+                "'seat', 'claude', 't'",
+            ),
+            (
+                "council_answers",
+                "council, member, id, text, words, at_ms, at",
+                "'c1', 'seat_a'",
+                "'x', 1, 1, 't'",
+            ),
+            (
+                "council_marks",
+                "council, member, kind, id, by, at_ms, at",
+                "'c1', '', 'summarizer_called'",
+                "'aibd', 1, 't'",
+            ),
+            (
+                "council_conclusions",
+                "council, id, verdict, body_json, by, at",
+                "'c1'",
+                "'go', '{}', 'seat_a', 't'",
+            ),
+        ];
+        for (t, cols, named, rest) in rows {
+            let add = |named: &str, id: &str| {
+                let sql = format!("INSERT INTO {t} ({cols}) VALUES ({named}, '{id}', {rest})");
+                c.execute(&sql, [])
+            };
+            assert_eq!(add(named, "r1").expect("first"), 1, "{t}");
+            assert!(refused(add(named, "r2")), "reason: trigger_lets_two {t}");
+            c.execute_batch(&format!("DROP TRIGGER {t}_no_reuse;"))
+                .expect("trigger away");
+            let said = match add(named, "r2") {
+                Ok(_) => panic!("reason: table_lets_two {t}"),
+                Err(e) => e.to_string(),
+            };
+            let unique = format!("UNIQUE constraint failed: {t}.council");
+            assert!(said.contains(&unique), "reason: not_by_unique {t}: {said}");
+            // the same words with another council go in: it was the row's name that was refused
+            let other = named.replace("'c1'", "'c2'");
+            assert_eq!(add(&other, "r3").expect("another council"), 1, "{t}");
+        }
+    }
+
     // DDY-2b (18992 2.6 r1 L1, aeb5c 2.6 L3) the tables the version steps write version 1 from
     // never change: a file made today starts as one made before. A change is a new constant.
     #[test]
