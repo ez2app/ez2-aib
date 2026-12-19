@@ -71,6 +71,10 @@ k ws.js $'(c) => NUM_ZH.indexOf(c) + 1 + \' \')' '(c) => c)'
 k ws.js 'if (!m.n || (!m.rest && !sure)) continue;' 'if (!m.n || !m.rest) continue;'
 # NM31 選項叫「方案二、方案三」照樣猜(r47_num_label_options)
 k ws.js 'numLead(x).n ? numLead(x) : numHead(x);' 'numLead(x);'
+# NM32 金底鈕滑鼠移上去字變淡、看不清(r47_gold_button_hover_readable)
+k ws.css '.k.g:hover{color:var(--gold-ink)}' ''
+# NM33 深色畫面的捲軸是白的(r47_scrollbar_not_white)
+k ws.css ':root{scrollbar-color:var(--dim) transparent}' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-num-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-num-b58db: 全咬"

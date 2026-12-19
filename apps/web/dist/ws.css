@@ -100,6 +100,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .slot .ac{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .k{border:2px solid #000;border-radius:7px;padding:2px 10px;font-size:12px;background:var(--panel2);box-shadow:0 0 0 1px var(--line2);white-space:nowrap}
 .k.y{background:#1f4a33;color:#bff0d3}.k.n{background:#4a2221;color:#ffd0cc}.k.g{background:var(--gold);color:var(--gold-ink);font-weight:700}
+/* r47(b58db 12-19 走查):r40/chat.css 的 .g:hover 把金底鈕的字變淡黃,看不清 ⇒ 金底鈕移上去字不變;對話框沒指定捲軸顏色,用滑鼠的 Mac / Windows 深色畫面會是一條白的 */
+.k.g:hover{color:var(--gold-ink)}
+:root{scrollbar-color:var(--dim) transparent}
 .l1{border-color:var(--gold);background:#3a300f}.l1 .hd b{color:var(--gold2)}
 .l2{border-left-color:var(--red)}.l2 .hd b{color:var(--red)}
 .l3{border-left-color:var(--orange)}.l3 .hd b{color:var(--orange)}
