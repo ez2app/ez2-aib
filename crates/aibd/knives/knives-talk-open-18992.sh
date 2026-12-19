@@ -67,7 +67,7 @@ kt crates/aibd/src/talk_limit.rs '        if !crate::owner_ok::can_sign() {' '  
 # TU25 it moves without an approved ticket
 ku crates/aibd/src/talk_limit.rs '    let Some(sig) = crate::owner_ok::approved_signed_for(&ticket, &ask) else {' '    let Some(sig) = crate::owner_ok::approved_signed_for(&ticket, &ask).or(Some(vec![1])) else {'
 # TU26 a start does not take the signed one
-ku crates/aibd/src/server.rs '    let _ = tokio::task::spawn_blocking(crate::talk_limit::open_at_start).await;' '    let _ = crate::talk_limit::open_at_start as fn();'
+ku crates/aibd/src/server.rs '    let _ = tokio::task::spawn_blocking(move || crate::talk_limit::open_at_start(&turn)).await;' '    let _ = (crate::talk_limit::open_at_start as fn(&crate::talk_limit::Turn), turn);'
 # TU27 the cabin's hour still stops
 kl crates/aibd/src/seat_send.rs '        if !open && cabin_hour >= CABIN_PER_HOUR {' '        if cabin_hour >= CABIN_PER_HOUR {' unlimited_lifts_the_three_stops_and_keeps_the_minute
 # TU28 a pair's rounds still stop
@@ -132,3 +132,5 @@ ku crates/aibd/src/slots.rs '            crate::seat_send::brims_again(&st2.stor
 ku crates/aibd/src/talk_limit.rs '    if closes {' '    if closes && false {'
 # TU58 not kept, and not said
 ku crates/aibd/src/talk_limit.rs '        if !closes {' '        if !closes || true {'
+# TU59 a move does not wait for the one before it (afb95 L1)
+ku crates/aibd/src/talk_limit.rs '    Turn(MOVES.lock().await)' '    let _ = &MOVES; Turn(Box::leak(Box::new(tokio::sync::Mutex::new(()))).lock().await)'
