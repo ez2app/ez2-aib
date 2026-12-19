@@ -761,6 +761,21 @@ async fn rejoin_with(
         }
         Err(why) => return Err(Skip::Refused(why)),
     };
+    // 暫時提權: a raise that is over is written down before the mode is read; a seat whose
+    // higher program may still run is not started
+    let meta = match crate::perm_raise_do::at_start(st, &seat.seat_id).await {
+        Ok(false) => meta,
+        Ok(true) => {
+            let (store, id) = (st.store.clone(), seat.seat_id.clone());
+            tokio::task::spawn_blocking(move || store.seat_meta(&id))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .ok_or(Skip::Refused("raise_unread"))?
+        }
+        Err(why) => return Err(Skip::Refused(why)),
+    };
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived
@@ -795,6 +810,11 @@ async fn rejoin_with(
     if !folder_ok {
         return Err(Skip::Folder);
     }
+    // 重開時補核工作資料夾 (afb95 12-19): a work seat is started in a folder aibd made only,
+    // whatever mode it was opened in
+    crate::work_folder::of_seat(st, &seat.seat_id, &mode, None)
+        .await
+        .map_err(Skip::Refused)?;
     let (kept, cwd) = (meta.resume_id.clone(), meta.cwd.clone());
     let own = crate::seats::seat_home(st.sessions.private_dir(), &seat.seat_id);
     let picked = if let Some(id) = fresh.clone() {

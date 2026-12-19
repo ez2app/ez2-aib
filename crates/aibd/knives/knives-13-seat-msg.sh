@@ -35,8 +35,8 @@ me '    let me = format!("seat:{seat_id}");' \
    '    let me = format!("seat:{seat_id}").replace("seat:", "seat:x"); // knife' \
    a_seat_reads_and_closes_what_another_seat_sent_it
 # RQ1 a message to a seat waiting for a slot is refused instead of kept queued
-se '        "seat_not_running" | "seat_queued" | "seat_in_turn" | "seat_input_busy"' \
-   '        "seat_not_running" | "seat_in_turn" | "seat_input_busy" // knife' \
+se '            | "seat_queued"' \
+   '            | "seat_queued_knife"' \
    a_message_to_a_waiting_seat_arrives_when_it_starts
 ss2() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test seat_send "$3"; }

@@ -712,6 +712,38 @@ mod tests {
         );
     }
 
+    /// TO30, TO33, TO35, TO36 in a conversation: the same words are counted over every seat's
+    /// posts within the hour, after the person's last one; a post without the mark (a turn's
+    /// answer aibd brought back) is not.
+    #[test]
+    fn the_same_words_are_counted_since_the_person_spoke() {
+        let db = crate::messages::scratch_db();
+        let put = |kind: &str, words: Option<&str>, at: i64, key: &str| {
+            let from = if kind == "human" {
+                "human:0123456789abcdef"
+            } else {
+                "seat:seat_a"
+            };
+            let mut p = post_row(T, from, kind, "好", &[], None, key).unwrap();
+            p.created_unix = at;
+            if let Some(w) = words {
+                p.item.insert("words_sha".into(), json!(w));
+            }
+            db.post_insert(p, Vec::new()).unwrap();
+        };
+        let n = |since: i64| db.same_words_posts(T, "w1", since).unwrap();
+        put("seat", Some("w1"), 100, "a");
+        put("human", None, 110, "b");
+        assert_eq!(n(0), 0, "reason: person_did_not_start_it_again");
+        put("seat", Some("w1"), 120, "c");
+        put("seat", Some("w2"), 130, "d");
+        put("seat", None, 140, "e");
+        put("seat", Some("w1"), 150, "f");
+        assert_eq!(n(0), 2, "reason: other_words_counted");
+        assert_eq!(n(120), 1, "reason: never_forgotten");
+        assert_eq!(db.same_words_posts("t_other", "w1", 0).unwrap(), 0);
+    }
+
     /// afb95 §7-6: the posts a council puts back are not in the thread's pace; a seat's own are.
     #[test]
     fn a_councils_posts_are_not_in_the_pace() {

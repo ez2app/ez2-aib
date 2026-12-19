@@ -196,6 +196,9 @@ pub mod passphrase;
 pub mod passphrase_keep;
 pub mod perf_page;
 pub mod perm_apply;
+pub mod perm_raise;
+pub mod perm_raise_act;
+pub mod perm_raise_do;
 pub mod perm_switch;
 pub mod perm_tpl;
 pub mod person;
@@ -323,7 +326,9 @@ pub mod starter_rule;
 pub mod static_files;
 // ai_slots icons: the SVG cleaner (DESIGN-r40-ai-slots §9, 9ad07 12-16)
 pub mod svg_clean;
+pub mod talk_brim;
 pub mod talk_limit;
+pub mod talk_same;
 // 附件一次幾個 (DESIGN-attach8-drafts-18992): the page's number, 8 by default, 1 to 12
 pub mod attach_limit;
 pub mod term_close;
@@ -356,4 +361,5 @@ pub mod web_preview;
 pub mod winsetup;
 pub mod winstart;
 pub mod work_audit;
+pub mod work_folder;
 pub mod workspace;

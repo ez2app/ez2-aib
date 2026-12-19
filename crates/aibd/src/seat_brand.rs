@@ -401,6 +401,12 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
     ) {
         return Err((s, c, format!("nothing changed: {c}")));
     }
+    // 重開時補核工作資料夾: said before anyone is asked, as the start would refuse it
+    let there = crate::work_folder::before_window(st, &a.seat_id, &mode, Some(&a.brand)).await;
+    if let Err(c) = there {
+        let w = crate::work_folder::words(c).unwrap_or_default();
+        return Err((StatusCode::CONFLICT, c, w.to_owned()));
+    }
     let (db, id) = (st.messages.clone(), a.seat_id.clone());
     let perm = tokio::task::spawn_blocking(move || db.seat_perm(&id)).await;
     let perm = match perm {
@@ -524,7 +530,7 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
 
 /// Stop every running session of the seat; `true` only when each stop is confirmed and none of
 /// the seat's sessions still holds its slot (a stop aibd could not look at).
-async fn stop_all(st: &AppState, seat_id: &str) -> bool {
+pub(crate) async fn stop_all(st: &AppState, seat_id: &str) -> bool {
     let mine: Vec<_> = st
         .sessions
         .list()

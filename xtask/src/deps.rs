@@ -105,6 +105,9 @@ pub const SYS_OWN_DEPS: &[OwnDep] = &[
             // sysdir: GetSystemDirectoryW for aibd host_ssh (3e53b DEEP2 T1, DESIGN-hostmode §3-4)
             "Win32_System_SystemInformation",
             "Win32_System_Threading",
+            // localclock: SystemTimeToTzSpecificLocalTimeEx, the local time an owner's window says
+            // (afb95 REVIEW-perm-raise-code M2)
+            "Win32_System_Time",
             // bootclock: QueryInterruptTime, milliseconds since boot with sleep counted, for
             // AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3)
             "Win32_System_WindowsProgramming",

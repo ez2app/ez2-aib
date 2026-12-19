@@ -412,6 +412,7 @@ pub const RECONFIRM_ACTS: &[(&str, &str)] = &[
     ("assign", "改指派"),
     ("slot_answer", "回答事件卡"),
     ("node_write", "改進度樹"),
+    ("perm_raise", "同意或收回提高的權限"),
 ];
 /// 5d33a CHECK-pair-touchid §6-2: per carried pairing, at most this many windows in
 /// [`RECONFIRM_SHORT`] and [`RECONFIRM_LONG_MAX`] in an hour.

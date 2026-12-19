@@ -106,6 +106,15 @@ impl Items {
             .collect()
     }
 
+    /// The items on in both.
+    pub fn both(&self, other: &Items) -> Items {
+        let mut out = *self;
+        for (a, b) in out.0.iter_mut().zip(other.0) {
+            *a = *a && b;
+        }
+        out
+    }
+
     /// The normal form kept and hashed: every item in [`ITEMS`] order.
     pub fn json(&self) -> String {
         let mut m = String::from("{");

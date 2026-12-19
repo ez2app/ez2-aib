@@ -16,7 +16,7 @@ dm() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 dm crates/aib-store/src/seat_meta.rs \
    '                "UPDATE seat_meta SET model = ?2, model_pinned = 1, updated_at = ?3 WHERE seat_id = ?1",' \
    '                "UPDATE seat_meta SET model = ?2, model_pinned = 1, updated_at = ?3 WHERE seat_id = ?1 AND mode = mode",'
-# DM2 a caller outside the two permission files (red on a_mode_is_changed_and_nobody_looks)
+# DM2 a caller outside the three permission files (red on a_mode_is_changed_and_nobody_looks)
 dm crates/aibd/src/dev_flow_steps.rs \
    '        let mode = self.st.store.seat_meta(seat).ok()?.and_then(|m| m.mode);' \
    '        let mode = self.st.store.seat_meta(seat).ok()?.and_then(|m| m.mode); // store.set_mode(seat)'

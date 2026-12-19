@@ -12,7 +12,7 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -121,7 +121,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-    let wa = seat_dir(dir.path(), "a");
+    let wa = work_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;
     let (seat, _sid) = d.open("safe", &wa).await;
@@ -574,10 +574,13 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     assert_eq!(r.code, 202, "{}", r.body);
     let t = r.json["ticket"].as_str().unwrap().to_owned();
     answered(&n, asked + 1).await;
-    let gone = dir.path().join("a-gone");
-    std::fs::rename(&wa, &gone).unwrap();
+    // settings of a project came into its folder: the restart refuses it before anything is
+    // started (a folder that is gone is refused before the owner is asked: `work_cwd_gone`)
+    let settings = wa.join(".claude");
+    std::fs::create_dir(&settings).unwrap();
+    std::fs::write(settings.join("settings.json"), "{}").unwrap();
     let r = post(body(Some(&t))).await;
-    std::fs::rename(&gone, &wa).unwrap();
+    std::fs::remove_dir_all(&settings).unwrap();
     assert_eq!(r.code, 200, "{}", r.body);
     assert_eq!(r.json["restart_failed"], true, "{}", r.body);
     assert_eq!(

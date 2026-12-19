@@ -26,8 +26,8 @@ ss '        if q.len() >= PER_MINUTE {' \
    '        if q.len() >= PER_MINUTE * 100 { // knife' \
    a_seat_sends_another_at_most_six_a_minute
 # SS4 two seats talk forever (7ebca 11-20: the count is per pair, 5d33a ANSWER-webseat-roundlimit)
-ss '        if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {' \
-   '        if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT * 100 { // knife' \
+ss '        if !open && self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {' \
+   '        if !open && self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT * 100 { // knife' \
    two_seats_stop_after_twenty_rounds_until_a_person_types
 # SS5 a person typing does not start the pair again
 ss '        self.rounds.retain(|(a, b), _| a != seat && b != seat);' \
