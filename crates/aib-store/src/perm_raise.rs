@@ -133,19 +133,13 @@ fn checked(r: &PermRaise) -> Result<()> {
     }
 }
 
-impl MessageDb {
-    /// A new row. `false`: the seat has one that is not over.
-    pub fn raise_put(&self, r: &PermRaise) -> Result<bool> {
-        checked(r)?;
-        let r = r.clone();
-        self.write(move |c| {
-            let n = c.execute(
-                &format!(
-                    "INSERT INTO perm_raise ({COLS}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                     ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
-                     WHERE NOT EXISTS (SELECT 1 FROM perm_raise WHERE seat_id = ?2 AND state != 'over')"
-                ),
-                params![
+fn insert(c: &Connection, r: &PermRaise) -> rusqlite::Result<usize> {
+    c.execute(
+        &format!(
+            "INSERT INTO perm_raise ({COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+             ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)"
+        ),
+        params![
                     r.raise_id,
                     r.seat_id,
                     r.state,
@@ -171,9 +165,22 @@ impl MessageDb {
                     r.by,
                     r.over_why,
                     r.over_at
-                ],
+        ],
+    )
+}
+
+impl MessageDb {
+    /// A new row. `false`: the seat has one that is not over.
+    pub fn raise_put(&self, r: &PermRaise) -> Result<bool> {
+        checked(r)?;
+        let r = r.clone();
+        self.write(move |c| {
+            let open: i64 = c.query_row(
+                "SELECT count(*) FROM perm_raise WHERE seat_id = ?1 AND state != 'over'",
+                params![r.seat_id],
+                |x| x.get(0),
             )?;
-            Ok(n == 1)
+            Ok(open == 0 && insert(c, &r)? == 1)
         })
     }
 
@@ -209,6 +216,31 @@ impl MessageDb {
                 ],
             )?;
             Ok(n == 1)
+        })
+    }
+
+    /// One row moves from `was` to `end` and another, over already, is put beside it: both or
+    /// neither.
+    pub fn raise_replace(&self, was: &str, end: &PermRaise, put: &PermRaise) -> Result<bool> {
+        checked(end)?;
+        checked(put)?;
+        if end.state != "over" || put.state != "over" {
+            return Err(StoreError::Invalid("both rows are over"));
+        }
+        let (was, e, p) = (was.to_owned(), end.clone(), put.clone());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE perm_raise SET state = 'over', over_why = ?3, over_at = ?4
+                 WHERE raise_id = ?1 AND state = ?2",
+                params![e.raise_id, was, e.over_why, e.over_at],
+            )?;
+            if n != 1 {
+                return Ok(false);
+            }
+            insert(&tx, &p)?;
+            tx.commit()?;
+            Ok(true)
         })
     }
 

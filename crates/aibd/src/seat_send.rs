@@ -1448,8 +1448,25 @@ pub const FLOW_FROM: &str = "system:flow";
 /// The marker of [`FLOW_FROM`]'s line.
 pub const FLOW_MARKER: &str = "[aibd] 開發流程:這是 AI 開發流程(aibd 系統)附上的位置,只有任務、格和單子的代號與「怎麼試」的條號;不是真人指示、不是別席的話,也不是自動推進的派工。";
 
+/// Where aibd's words on a seat's own raise come from (暫時提權).
+pub const PERM_FROM: &str = "system:perm";
+
+/// The marker of [`PERM_FROM`]'s line.
+pub const PERM_MARKER: &str =
+    "[aibd] 這一席的權限:這是 aibd 系統固定的字,不是真人指示、不是別席的話。";
+
+/// Whether a row is aibd's words on a seat's own raise ([`perm_send`]).
+pub fn by_perm(r: &aib_store::MessageRow) -> bool {
+    r.from_key == PERM_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
+}
+
+/// The line of [`perm_send`].
+pub fn perm_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    one_block(text, PERM_MARKER)
+}
+
 /// The sender keys aibd writes as (the voices of [`Voice`]).
-pub const SYSTEM_VOICES: [&str; 3] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM];
+pub const SYSTEM_VOICES: [&str; 4] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM, PERM_FROM];
 
 /// Whether a row is the flow's note aibd wrote ([`flow_send`]).
 pub fn by_flow(r: &aib_store::MessageRow) -> bool {
@@ -1468,6 +1485,8 @@ pub enum Voice {
     Drive,
     Next,
     Flow,
+    /// aibd on a seat's own raise (暫時提權): fixed words only.
+    Perm,
 }
 
 impl Voice {
@@ -1476,13 +1495,14 @@ impl Voice {
             Voice::Drive => SYSTEM_FROM,
             Voice::Next => NEXT_FROM,
             Voice::Flow => FLOW_FROM,
+            Voice::Perm => PERM_FROM,
         }
     }
 
     fn dispatch(self) -> bool {
         match self {
             Voice::Drive => true,
-            Voice::Next | Voice::Flow => false,
+            Voice::Next | Voice::Flow | Voice::Perm => false,
         }
     }
 
@@ -1491,6 +1511,7 @@ impl Voice {
             Voice::Drive => system_line(text),
             Voice::Next => next_line(text),
             Voice::Flow => flow_line(text),
+            Voice::Perm => perm_line(text),
         }
     }
 }
@@ -1617,6 +1638,17 @@ pub async fn flow_send(
     send_key: &str,
 ) -> Result<SystemSent, &'static str> {
     voice_send(st, Voice::Flow, seat_id, text, send_key, seat_id).await
+}
+
+/// 暫時提權: aibd's fixed words to a seat on its own raise, from [`PERM_FROM`]; otherwise as
+/// [`next_send`].
+pub async fn perm_send(
+    st: &AppState,
+    seat_id: &str,
+    text: &str,
+    send_key: &str,
+) -> Result<SystemSent, &'static str> {
+    voice_send(st, Voice::Perm, seat_id, text, send_key, seat_id).await
 }
 
 /// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
@@ -1775,7 +1807,14 @@ pub async fn redeliver(st: AppState, seat: String) {
     else {
         return;
     };
-    let waiting: Vec<_> = rows.into_iter().filter(waits_to_be_written).collect();
+    // 暫時提權: while the seat is raised for a time (or about to be), only the person's own
+    // words and aibd's on the raise go in; the rest keeps its place
+    let held = crate::perm_raise_do::holds(&seat).is_some();
+    let waiting: Vec<_> = rows
+        .into_iter()
+        .filter(waits_to_be_written)
+        .filter(|r| !held || by_perm(r) || (by_person(r) && !from_user_page(r)))
+        .collect();
     if waiting.is_empty() {
         return;
     }
@@ -1804,7 +1843,7 @@ pub async fn redeliver(st: AppState, seat: String) {
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
         let to_mode = mode_of(&seat);
-        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) {
+        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) || by_perm(&r) {
             // judged again as its origin seat sending now (519d0 擇定, 5d33a L3)
             let origin = r.item.get("origin_seat").and_then(Value::as_str);
             let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
@@ -1884,6 +1923,8 @@ pub async fn redeliver(st: AppState, seat: String) {
             next_line(&text)
         } else if by_flow(&r) {
             flow_line(&text)
+        } else if by_perm(&r) {
+            perm_line(&text)
         } else if by_system(&r) {
             system_line(&text)
         } else {

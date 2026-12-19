@@ -24,7 +24,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const BY: &str = "aibd:perm_raise";
 
 /// What aibd keeps of a seat's raise besides the row.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Mem {
     /// Letters wait, until then at the latest (`None` inside: no time).
     holds: Option<Option<i64>>,
@@ -32,6 +32,8 @@ struct Mem {
     shut: bool,
     /// Since when its turn goes on past the raise's time.
     over_since: Option<i64>,
+    /// What the seat lowers itself to, or the person takes it back to, when its turn ends.
+    wants: Option<Held>,
 }
 
 static MEM: Mutex<BTreeMap<String, Mem>> = Mutex::new(BTreeMap::new());
@@ -54,11 +56,11 @@ fn now() -> i64 {
     i64::try_from(crate::pair_carry::now_unix()).unwrap_or(i64::MAX)
 }
 
-async fn off<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn off<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     tokio::task::spawn_blocking(f).await.ok()
 }
 
-async fn said(st: &AppState, r: &PermRaise, state: &str, why: Option<&str>) {
+pub(crate) async fn said(st: &AppState, r: &PermRaise, state: &str, why: Option<&str>) {
     let p = json!({"seat_id": r.seat_id, "raise_id": r.raise_id, "state": state, "why": why,
         "from": r.from_base, "to": r.to_base, "hold": r.hold, "until": r.until, "by": r.by});
     crate::seats::side_event(st, "seat_perm", rules::EVENT, p).await;
@@ -157,14 +159,14 @@ pub fn times(r: &PermRaise) -> Option<Times> {
 }
 
 /// What a seat is now: its brand and persona, and what it holds.
-struct Now {
-    provider: String,
-    persona: String,
-    held: Held,
-    archived: bool,
+pub(crate) struct Now {
+    pub provider: String,
+    pub persona: String,
+    pub held: Held,
+    pub archived: bool,
 }
 
-async fn seat_now(st: &AppState, seat: &str) -> Option<Now> {
+pub(crate) async fn seat_now(st: &AppState, seat: &str) -> Option<Now> {
     let (store, id) = (st.store.clone(), seat.to_owned());
     let (s, m) = off(move || {
         Some((
@@ -228,7 +230,7 @@ async fn put_both(st: &AppState, seat: &str, to: &Held, action: &'static str) ->
     .unwrap_or(false)
 }
 
-async fn open_row(st: &AppState, seat: &str) -> Result<Option<PermRaise>, ()> {
+pub(crate) async fn open_row(st: &AppState, seat: &str) -> Result<Option<PermRaise>, ()> {
     let (db, id) = (st.messages.clone(), seat.to_owned());
     off(move || db.raise_open(&id).map_err(|_| ()))
         .await
@@ -243,7 +245,7 @@ async fn moved(st: &AppState, was: &str, r: &PermRaise) -> bool {
 }
 
 /// The row is over, for `why`: letters go, and the event says so.
-async fn end(st: &AppState, r: &PermRaise, why: &str) -> bool {
+pub(crate) async fn end(st: &AppState, r: &PermRaise, why: &str) -> bool {
     let mut o = r.clone();
     o.state = "over".into();
     o.over_why = Some(why.into());
@@ -279,6 +281,11 @@ fn runs(st: &AppState, seat: &str) -> bool {
 /// The seat's turn is over (or it is not in one): a raise that waits for it takes effect now.
 /// Called before anything that waits for the seat is written ([`crate::server`]).
 pub async fn turn_over(st: &AppState, seat: &str) {
+    let wants = mem().get_mut(seat).and_then(|m| m.wants.take());
+    if let Some(to) = wants {
+        go_down(st, seat, &to, "lowered").await;
+        return;
+    }
     if holds(seat).is_none() {
         return;
     }
@@ -363,9 +370,151 @@ async fn take(st: &AppState, r: PermRaise) {
         return;
     }
     said(st, &o, "on", None).await;
+    let words = match o.until.and_then(|t| u64::try_from(t).ok()) {
+        Some(t) => {
+            let t = off(move || crate::touch::minute_of(t)).await;
+            format!(
+                "已提高到{},到 {},請接著做。",
+                rules::mode_word(&r.to_base),
+                t.unwrap_or_default()
+            )
+        }
+        None => format!("已提高到{},請接著做。", rules::mode_word(&r.to_base)),
+    };
+    tell(st, &r.seat_id, &format!("{}-on", r.raise_id), &words).await;
     if hold == Hold::Always {
         // for good: nothing to come back by itself; the row keeps the way back
         end(st, &o, "kept").await;
+    }
+}
+
+/// Letters wait from the owner's press on; it takes effect at once when the seat is in no turn.
+pub(crate) async fn wait(st: &AppState, r: &PermRaise) {
+    mem().entry(r.seat_id.clone()).or_default().holds = Some(r.latest);
+    said(st, r, "waiting", None).await;
+    watch(st);
+    let (st, r) = (st.clone(), r.clone());
+    // boxed: a start can come back here (revive → at_start)
+    tokio::spawn(async move { Box::pin(take(&st, r)).await });
+}
+
+/// The seat goes down to `to` when its turn ends (now, when it is in none).
+pub(crate) fn want_lower(st: &AppState, seat: &str, to: Held) {
+    mem().entry(seat.to_owned()).or_default().wants = Some(to);
+    if !st.sessions.in_turn(seat) {
+        let (st, seat) = (st.clone(), seat.to_owned());
+        tokio::spawn(async move { Box::pin(turn_over(&st, &seat)).await });
+    }
+}
+
+/// Lower the seat to `to`, never up: stopped, written, started again. A raise goes on unless
+/// nothing of it is left ([`rules::change_ends`]).
+async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
+    let (Ok(open), Some(n)) = (open_row(st, seat).await, seat_now(st, seat).await) else {
+        return;
+    };
+    let to = rules::lower_of(&n.held, to);
+    let Some(_held) = crate::revive::hold(seat) else {
+        // another start has it: again at the next look
+        mem().entry(seat.to_owned()).or_default().wants = Some(to);
+        return;
+    };
+    let ran = runs(st, seat);
+    let stopped = crate::seat_brand::stop_all(st, seat).await;
+    put_both(st, seat, &to, "raise_back").await;
+    let on = open.filter(|r| r.state == "on");
+    if !stopped {
+        match &on {
+            Some(r) => unstopped(st, r).await,
+            None => {
+                mem().entry(seat.to_owned()).or_default().shut = true;
+                crate::seat_token::tokens().revoke(seat);
+            }
+        }
+        return;
+    }
+    let ends = on.as_ref().is_some_and(|r| {
+        Held::read(&r.from_base, &r.from_items).is_none_or(|b| rules::change_ends(&b, &to))
+    });
+    if let (Some(r), true) = (&on, ends) {
+        end(st, r, why).await;
+    }
+    if ran && !n.archived {
+        let by = json!({"aibd": "perm_raise"});
+        if let Err(e) = crate::revive::restart_held(st, seat, by).await {
+            tracing::warn!(seat, why = ?e, "a lowered seat stays stopped");
+        }
+    }
+}
+
+/// 「現在收回」: a raise that is on, or one kept for good; at the turn's end, or `at_once`.
+pub(crate) async fn take_back(
+    st: &AppState,
+    seat: &str,
+    at_once: bool,
+    by: &str,
+) -> Result<&'static str, &'static str> {
+    let open = open_row(st, seat).await.map_err(|()| "internal")?;
+    let (db, id) = (st.messages.clone(), seat.to_owned());
+    let r = match open.filter(|r| r.state == "on") {
+        Some(r) => r,
+        None => off(move || db.raise_kept(&id))
+            .await
+            .and_then(Result::ok)
+            .flatten()
+            .ok_or("raise_gone")?,
+    };
+    let back = Held::read(&r.from_base, &r.from_items).ok_or("internal")?;
+    let n = seat_now(st, seat).await.ok_or("seat_not_found")?;
+    if rules::lower_of(&n.held, &back) == n.held {
+        return Err("raise_gone");
+    }
+    said(st, &r, "taken_back", Some(by)).await;
+    if at_once || !st.sessions.in_turn(seat) {
+        Box::pin(go_down(st, seat, &back, "taken_back")).await;
+        Ok("lowered")
+    } else {
+        mem().entry(seat.to_owned()).or_default().wants = Some(back);
+        Ok("at_turn_end")
+    }
+}
+
+/// What the raise `r` put there when it took effect is what the seat holds now.
+pub(crate) fn holds_as_put(r: &PermRaise, held: &Held) -> bool {
+    Held::read(&r.to_base, &r.to_items).as_ref() == Some(held)
+}
+
+/// `on` ends and `kept`, signed for good, takes its place: the seat runs at it already, so
+/// nothing restarts.
+pub(crate) async fn kept(st: &AppState, on: &PermRaise, kept: PermRaise) -> bool {
+    let at = now();
+    let mut k = kept;
+    k.state = "over".into();
+    k.took_at = Some(at);
+    k.over_why = Some("kept".into());
+    k.over_at = Some(at);
+    let (db, k2, was) = (st.messages.clone(), k.clone(), on.clone());
+    let wrote = off(move || {
+        let mut o = was;
+        o.state = "over".into();
+        o.over_why = Some("kept_after".into());
+        o.over_at = Some(at);
+        db.raise_replace("on", &o, &k2).unwrap_or(false)
+    })
+    .await
+    .unwrap_or(false);
+    if wrote {
+        mem().remove(&k.seat_id);
+        said(st, &k, "over", Some("kept")).await;
+        tokio::spawn(crate::seat_send::redeliver(st.clone(), k.seat_id.clone()));
+    }
+    wrote
+}
+
+/// aibd's own fixed words to a seat, once for `key`.
+pub(crate) async fn tell(st: &AppState, seat: &str, key: &str, words: &str) {
+    if let Err(why) = crate::seat_send::perm_send(st, seat, words, key).await {
+        tracing::info!(seat, why, "a seat was not told of its raise");
     }
 }
 
@@ -498,6 +647,18 @@ async fn round(st: &AppState) -> bool {
     let Some(Ok(rows)) = off(move || db.raises_open()).await else {
         return true;
     };
+    let wants: Vec<String> = {
+        let m = mem();
+        m.iter()
+            .filter(|(_, m)| m.wants.is_some())
+            .map(|(s, _)| s.clone())
+            .collect()
+    };
+    for s in wants {
+        if !st.sessions.in_turn(&s) {
+            turn_over(st, &s).await;
+        }
+    }
     for r in rows {
         match r.state.as_str() {
             "asked" if now() - r.asked_at >= rules::ASKED_SECS => {

@@ -190,6 +190,48 @@ pub fn hour_of(at: u64) -> (u64, String) {
         .unwrap_or_else(|| utc_hour(at))
 }
 
+/// 23:59 of the local day `at` is in (unix seconds), and whether `at` is before it. The day's
+/// own clock is asked again at what was counted, so a day an hour longer or shorter still ends
+/// at its 23:59. UTC's day where `date` cannot say.
+pub fn day_end_of(at: u64) -> u64 {
+    let secs = |t: u64| {
+        let s = date_says(t, "+%H %M %S")?;
+        let n: Vec<u64> = s.split(' ').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let [h, m, s] = n[..] else { return None };
+        (h < 24 && m < 60 && s < 61).then_some(h * 3600 + m * 60 + s)
+    };
+    day_end_with(at, secs)
+}
+
+const LAST_MINUTE: u64 = 23 * 3600 + 59 * 60;
+
+fn day_end_with(at: u64, secs: impl Fn(u64) -> Option<u64>) -> u64 {
+    let counted = |t: u64| secs(t).map(|s| (t + LAST_MINUTE).saturating_sub(s));
+    let Some(first) = counted(at) else {
+        return (at - at % 86_400) + LAST_MINUTE;
+    };
+    // the clock moved in between: what it says there, put right once
+    match secs(first) {
+        Some(s) if s >= LAST_MINUTE => first - (s - LAST_MINUTE),
+        Some(s) if s >= 12 * 3600 => first + (LAST_MINUTE - s),
+        Some(s) => first.saturating_sub(s + 60),
+        None => first,
+    }
+}
+
+/// The local minute of the unix second `at` as a window says it (「15 點 5 分」).
+pub fn minute_of(at: u64) -> String {
+    let local = date_says(at, "+%H %M").and_then(|t| {
+        let (h, m) = t.split_once(' ')?;
+        let (h, m) = (h.parse::<u64>().ok()?, m.parse::<u64>().ok()?);
+        (h < 24 && m < 60).then(|| format!("{h} 點 {m} 分"))
+    });
+    local.unwrap_or_else(|| {
+        let s = at % 86_400;
+        format!("{} 點 {} 分(UTC)", s / 3600, s % 3600 / 60)
+    })
+}
+
 /// The local date and minute of the unix second `at` (「12/26 18:05」), for a card's words; UTC's,
 /// and saying so, where `date` cannot say.
 pub fn moment_of(at: u64) -> String {

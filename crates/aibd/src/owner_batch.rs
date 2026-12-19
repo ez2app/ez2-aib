@@ -51,11 +51,12 @@ impl Group {
 }
 
 /// The operations whose approval is kept as the key's signature of their own ticket.
-pub const SIGNED: [&str; 4] = [
+pub const SIGNED: [&str; 5] = [
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
     crate::drive_switch::OP,
     crate::talk_limit::OP,
+    crate::perm_raise::OP,
 ];
 
 /// The group of an operation, or why it is not batched (`signed_alone` / `not_batchable`).
