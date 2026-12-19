@@ -3856,7 +3856,7 @@ fn work_names(work: &[String]) -> Vec<String> {
 }
 
 /// [`procs_read`]'s rows alone.
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 fn procs_now() -> Option<Vec<ProcRow>> {
     procs_read().map(|(rows, _)| rows)
 }
