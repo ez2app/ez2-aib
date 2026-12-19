@@ -52,6 +52,9 @@
     e_today_too_late: ['今天剩不到 10 分鐘,請選別的時間。', 'Less than 10 minutes of today are left; choose another length.', '今日は残り 10 分もありません。ほかの時間を選んでください。', '오늘이 10분도 남지 않았습니다. 다른 시간을 고르세요.'], e_today_unknown: ['這台讀不到本地時間,不知道今天幾點結束,請選別的時間。', 'This computer’s local time can’t be read, so when today ends is not known; choose another length.', 'このパソコンの現地時刻を読めず、今日の終わりが分かりません。ほかの時間を選んでください。', '이 컴퓨터의 현지 시각을 읽지 못해 오늘이 언제 끝나는지 모릅니다. 다른 시간을 고르세요.'],
     e_pair_touch_cooling: ['剛才按了不同意,等半分鐘再按。', 'It was just declined; wait half a minute and press again.', 'さきほど拒否されました。30 秒ほど待ってから押してください。', '방금 거절했습니다. 30초쯤 뒤에 다시 누르세요.'], e_pair_touch_busy: ['已經有一個確認視窗開著,先回那一個。', 'A confirmation window is already open; answer that one first.', '確認ウィンドウがすでに開いています。先にそちらに答えてください。', '확인 창이 이미 열려 있습니다. 먼저 그 창에 답하세요.'],
     e_pair_touch_limited: ['剛才確認太多次,晚點再按。', 'Too many confirmations just now; try again later.', '確認が多すぎます。しばらくしてから押してください。', '방금 확인이 너무 많았습니다. 나중에 다시 누르세요.'],
+    e_work_cwd_outside_root: ['它的工作資料夾不是 AIB 建的,開發的席不能用;要開發請另開一席。', 'Its work folder was not made by AIB, so a development AI can’t use it; open another one for development.', '作業フォルダが AIB の作ったものではないため、開発の席では使えません。開発するには別の席を開いてください。', '작업 폴더를 AIB가 만든 것이 아니어서 개발 자리에서는 쓸 수 없습니다. 개발하려면 다른 자리를 여세요.'],
+    e_codex_work_own_folder: ['它不在自己的資料夾,Codex 的開發席只能用自己的資料夾;要開發請另開一席。', 'It is not in its own folder, and a Codex development AI can only use its own; open another one for development.', '自分専用のフォルダにいません。Codex の開発の席は専用フォルダしか使えません。開発するには別の席を開いてください。', '자기 폴더에 있지 않습니다. Codex 개발 자리는 자기 폴더만 쓸 수 있습니다. 개발하려면 다른 자리를 여세요.'],
+    e_work_cwd_unread: ['這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次。', 'Its work folder could not be read this time, so it is not known whether it can be used for development; try again in a moment.', '今回は作業フォルダの場所を読めず、開発に使えるか分かりません。少し待ってからもう一度試してください。', '이번에는 작업 폴더가 어디인지 읽지 못해 개발에 쓸 수 있는지 알 수 없습니다. 잠시 뒤 다시 시도하세요.'],
     e_period_bad: ['確認太久了,請再選一次。', 'The confirmation took too long; choose again.', '確認に時間がかかりすぎました。もう一度選んでください。', '확인이 너무 오래 걸렸습니다. 다시 골라 주세요.'], e_seat_not_found: ['找不到這一位。', 'This one can’t be found.', 'この相手が見つかりません。', '이 자리를 찾을 수 없습니다.'],
     l_not_answered: ['12 小時沒有人回', 'nobody answered for 12 hours', '12 時間返事がありませんでした', '12시간 동안 답이 없었습니다'], l_waited_too_long: ['等太久,沒有換成', 'waited too long; not changed', '待ち時間が長すぎ、切り替わりませんでした', '너무 오래 기다려 바뀌지 않았습니다'], l_perm_changed: ['它的權限中間改過,沒有換成', 'its access changed in between; not changed', '途中で権限が変わり、切り替わりませんでした', '중간에 권한이 바뀌어 적용되지 않았습니다'],
     l_seat_changed: ['這一位中間換過,沒有換成', 'this one changed in between; not changed', '途中でこの席が変わり、切り替わりませんでした', '중간에 이 자리가 바뀌어 적용되지 않았습니다'], l_seat_archived: ['這一位已經封存', 'this one was archived', 'この席は保管されました', '이 자리는 보관되었습니다'], l_stop_unconfirmed: ['沒有確認舊的停掉,沒有換成', 'the old one was not confirmed stopped; not changed', '前の停止を確認できず、切り替わりませんでした', '이전 것이 멈췄는지 확인되지 않아 바뀌지 않았습니다'],
@@ -148,7 +151,8 @@
   const lost = (e) => !e || !e.status || (e.status >= 500 && /^(|internal|offline|HTTP 5.*|http_5.*)$/i.test(codeOf(e)));
   const carriedBy = (e) => !!(e && e.status === 403 && e.body && e.body.reconfirm_act === 'perm_raise');
   // 三份有一份不是清單 ⇒ 當讀不到,不當成「一筆都沒有」(kept 是後來才加的:整個沒有這一格才算空的)
-  const take = (r) => (r && typeof r === 'object' && Array.isArray(r.raises) && Array.isArray(r.lately) && (r.kept === undefined || Array.isArray(r.kept)) ? { raises: arr(r.raises), lately: arr(r.lately), kept: arr(r.kept), offered: r.offered === true, carried: false } : null);
+  const whole = (x) => arr(x).length === (x || []).length; // 開著或在等的那幾列少一列都算讀不到:不能讓人以為沒有席開著
+  const take = (r) => (r && typeof r === 'object' && Array.isArray(r.raises) && Array.isArray(r.lately) && (r.kept === undefined || Array.isArray(r.kept)) && whole(r.raises) && whole(r.kept) ? { raises: arr(r.raises), lately: arr(r.lately), kept: arr(r.kept), offered: r.offered === true, carried: false } : null);
 
   /** ws.js 給:act、finger(type, body, extra)、confirm(body)、paint、lang、name、code、busy、run、has、since(在跑的那一段幾點開始,毫秒) */
   function make(X) {
@@ -196,7 +200,7 @@
       catch (e) {
         const c = codeOf(e), end = until();
         if (notYou(c)) set(id, 'notYou', { bad: true });
-        else if (!end && e.status === 500 && c === 'internal') set(id, 'notDone', { bad: true }); // 不用確認單的兩個動作:aibd 說寫不進去 = 等於沒按
+        else if (!end && e.status === 500 && c === 'internal') set(id, 'notDone', { bad: true, done }); // 不用確認單的兩個動作:aibd 說寫不進去 = 等於沒按
         else if (lost(e)) return settle('unsure', true, (end > Date.now() ? Math.min(end - Date.now(), 900000) : 15000) + 1000); // 單子到期前 aibd 可能還在做
         else if (c === 'today_too_late' || c === 'today_unknown') { st.day[id] = 'e_' + c; set(id, '', {}); }
         else if (c === 'seat_not_found') set(id, 'e_seat_not_found', { bad: true });

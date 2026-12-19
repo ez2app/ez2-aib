@@ -666,6 +666,10 @@
     '這一席還有信在排': ['this seat still has messages queued', 'この席にはまだ順番待ちのメッセージがあります', '이 자리에 아직 대기 중인 메시지가 있습니다'],
     '沒確認這一席停好了': ['couldn’t confirm this seat stopped', 'この席が止まったことを確認できませんでした', '이 자리가 멈춘 것을 확인하지 못했습니다'],
     '重開這一席被擋下': ['restarting this seat was refused', 'この席の再起動が拒否されました', '이 자리의 재시작이 거부되었습니다'],
+    // 再啟動被擋:工作資料夾不合(r40-stop.js REFUSED,b58db 12-19 r47)
+    '開不起來:它的工作資料夾不是 AIB 建的,開發的席不能用;要開發請另開一席': ['Could not start: Its work folder was not made by AIB, so a development AI can’t use it; open another one for development', '起動できません:作業フォルダが AIB の作ったものではないため、開発の席では使えません。開発するには別の席を開いてください', '열 수 없습니다: 작업 폴더를 AIB가 만든 것이 아니어서 개발 자리에서는 쓸 수 없습니다. 개발하려면 다른 자리를 여세요'],
+    '開不起來:它不在自己的資料夾,Codex 的開發席只能用自己的資料夾;要開發請另開一席': ['Could not start: It is not in its own folder, and a Codex development AI can only use its own; open another one for development', '起動できません:自分専用のフォルダにいません。Codex の開発の席は専用フォルダしか使えません。開発するには別の席を開いてください', '열 수 없습니다: 자기 폴더에 있지 않습니다. Codex 개발 자리는 자기 폴더만 쓸 수 있습니다. 개발하려면 다른 자리를 여세요'],
+    '開不起來:這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次': ['Could not start: Its work folder could not be read this time, so it is not known whether it can be used for development; try again in a moment', '起動できません:今回は作業フォルダの場所を読めず、開発に使えるか分かりません。少し待ってからもう一度試してください', '열 수 없습니다: 이번에는 작업 폴더가 어디인지 읽지 못해 개발에 쓸 수 있는지 알 수 없습니다. 잠시 뒤 다시 시도하세요'],
     // 帳號換好了、這一席還沒重新開(r40-relay.js account.relay_not_started,b58db 12-19 r46;18992 084bb5d2d1)
     '這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」': ['You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', 'この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요'],
     'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」': ['The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', 'AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', 'AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요'],

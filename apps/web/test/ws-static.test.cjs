@@ -20705,6 +20705,44 @@ lateChecks.push((async () => {
     ok(r.every((x) => x.keep === false && x.calm === true && x.t && !/undefined/.test(x.t)) && new Set(r.map((x) => x.t)).size === 4 && r[0].t === '這次沒換:你後來又選了別的模型,照後來那次換'
       && said.length === 2 && said[0][1] === undefined && said[0][0].includes('這次沒換') && said[1][1] === 'err', 'reason: r45_model_superseded_ws ' + JSON.stringify([r, said]));
   })()); }
+// r47 換到開發而工作資料夾不合(aeb5c 12-19 M、L;18992 work_folder.rs):aibd 再降到討論研究並回 lowered_further ⇒ 照回答的模式寫、說為什麼;三個新原因四語都有
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), pm = fs.readFileSync(path.join(D, 'r40-perm.js'), 'utf8'), ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ic = fs.readFileSync(path.join(D, 'r40-i18n.js'), 'utf8');
+  const CODES = ['work_cwd_outside_root', 'codex_work_own_folder', 'work_cwd_unread'], LN = ['zh-TW', 'en', 'ja', 'ko'], PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
+  const on = (...k) => Object.fromEntries(k.map((x) => [x, true])), FULL = on('chat', 'code', 'own', 'cmd', 'brain', 'any', 'anycmd', 'net', 'push'), WORK = on('chat', 'code', 'own', 'cmd', 'brain');
+  const mk = async (res, lang) => {
+    const box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: PI, __r40RISK: [] }, Promise, Object, document: { documentElement: { lang: lang || 'zh-TW' }, getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null } };
+    vm.createContext(box); vm.runInContext(pm, box); const P = box.window.r40perm;
+    box.window.r40owner = { act: async () => { if (res instanceof Error) throw res; return res; }, said: () => '' };
+    P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'perm_template_list', 'perm_template_apply', 'seat_perm_set'] } }), get: async () => ({ seats: [] }), act: async (b) => (b.type === 'seat_perm_log' ? { now: { base: 'dgrs', items: FULL } } : { templates: [{ tpl_uid: 't1', name: '開發組', base: 'work', items: WORK, rev: 1 }] }) });
+    box.S = { open: [{ code: 'ab12c', n: '甲' }], sp: 'ab12c' }; P.open(); await new Promise((r) => setTimeout(r, 5)); return P;
+  };
+  const low = (c) => ({ restarting: true, mode: 'safe', items: on('chat'), lowered_further: c });
+  let P = await mk(low(CODES[0])); await P._toggle('net'); const m0 = P._st.msg;
+  ok(m0.startsWith('已關掉「自己上網」,降到討論研究,一起關掉:寫程式、讀寫自己的資料夾、跑常用指令、更新第二大腦、讀寫其他資料夾、跑任何指令、推送到 GitHub。') && !m0.includes('降到沙盒開發'), 'reason: r47_perm_says_what_aibd_did ' + m0);
+  ok(m0.includes('沒有停在沙盒開發:它的工作資料夾不是 AIB 建的,') && m0.endsWith('正在重新啟動這一位,對話會接回來'), 'reason: r47_perm_says_why_lower ' + m0);
+  P = await mk(low(CODES[2])); await P._apply('t1'); ok(P._st.msg.startsWith('已套用「開發組」:沒有停在沙盒開發:這次讀不到它的工作資料夾在哪裡'), 'reason: r47_perm_apply_says_why_lower ' + P._st.msg);
+  P = await mk(low('brand_new')); await P._toggle('net'); ok(P._st.msg.includes('沒有停在沙盒開發:brand_new。'), 'reason: r47_perm_unknown_why ' + P._st.msg);
+  P = await mk({ restarting: true, mode: 'work', items: WORK }); await P._toggle('net'); ok(/降到沙盒開發,一起關掉:讀寫其他資料夾、跑任何指令、推送到 GitHub。正在/.test(P._st.msg), 'reason: r47_perm_plain_lower_same ' + P._st.msg);
+  for (const c of CODES) { const seen = []; for (const l of LN) { const a = await mk(low(c), l); await a._toggle('net'); const b = await mk(Object.assign(new Error(c), { code: c, status: 409 }), l); await b._toggle('net'); seen.push(a._st.msg, b._st.msg); if (a._st.msg.includes(c) || b._st.msg.includes(c) || (/en|ko/.test(l) && /[\u4e00-\u9fff]/.test((a._st.msg + b._st.msg).replace(/甲/g, '')))) seen.push('bad'); } ok(new Set(seen).size === 8, 'reason: r47_perm_folder_four_languages ' + c + JSON.stringify(seen)); }
+  // 停著的窗:中文在 REFUSED,其他三種是 r40-i18n 的整句(前面帶「開不起來:」)
+  const ST = require(path.join(D, 'r40-stop.js')), tr = (lang, x) => { const b = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; b.window = b; vm.createContext(b); vm.runInContext(ic, b); return b.r40i18n.t(x); };
+  for (const c of CODES) { const z = ST.refusedWhy(c), T = ['en', 'ja', 'ko'].map((l) => tr(l, '開不起來:' + z)); ok(!z.includes(c) && T.every((x) => x !== '開不起來:' + z) && !/[\u4e00-\u9fff]/.test(T[0] + T[2]), 'reason: r47_stop_folder_four_languages ' + c + JSON.stringify([z, T])); }
+  // 經典版:再啟動被擋的原因與本人確認卡同一張表;「讀不到」再按一次可能會成,其他兩個不會
+  { const a = ws.indexOf('  const FP_REF = {'), b = ws.indexOf('\n  }\n', ws.indexOf('  function fpRefused(e) {', a)) + 4, r0 = ws.indexOf('  const RESTART_WHY = {'), r1 = ws.indexOf('\n', ws.indexOf('  function restartWhyOf(e) {')) + 1;
+    const X = (l) => { const sb = { askLang: () => l, openWhy: (w) => '開不起來(' + w + ')' }; vm.createContext(sb); vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(r0, r1) + '\nthis.X = { fpRefused, restartWhyOf };', sb); return sb.X; };
+    for (const c of CODES) { const w = LN.map((l) => X(l).restartWhyOf({ body: { message: c } })); ok(new Set(w).size === 4 && !w.some((x) => x.includes(c)) && !/[\u4e00-\u9fff]/.test(w[1] + w[3]), 'reason: r47_ws_folder_four_languages ' + c + JSON.stringify(w)); }
+    ok(CODES.map((c) => X('zh-TW').fpRefused({ status: 409, code: c }).again).join() === 'false,false,true', 'reason: r47_ws_folder_again'); }
+  // 暫時提權:aibd 在問人之前就擋下,卡上說得出原因
+  const L = require(path.join(D, 'r40-lift.js')); ok(CODES.every((c) => L.W['e_' + c] && L.W['e_' + c].length === 4), 'reason: r47_lf_folder_words');
+  const row = { raise_id: 'r1', seat_id: 's1', state: 'on' }, full = { raises: [row], lately: [], kept: [row] };
+  ok(L.take(full) && L.take(Object.assign({}, full, { kept: undefined })) && L.take(Object.assign({}, full, { lately: [{}] })) && !L.take(Object.assign({}, full, { raises: [row, { raise_id: 'r2' }] })) && !L.take(Object.assign({}, full, { kept: [{ seat_id: 's2' }] })), 'reason: r47_lf_missing_row_is_unread');
+  // 收回回了 500 internal,後來在別的畫面收成了 ⇒ 那句「沒有成」收掉
+  const mkL = (o) => L.make({ has: () => true, lang: () => 'zh-TW', paint() {}, name: () => 'PM', code: (c) => c, busy: () => false, run: () => true, since: () => 0, act: async (t) => { if (t === 'perm_raise_list') return o.list; throw Object.assign(new Error('internal'), { status: 500, code: 'internal', body: {} }); }, finger: async () => ({}), confirm: async () => {} });
+  const wait = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 1)); }, R = { raise_id: 'r1', seat_id: 's1', state: 'on', from: 'work', to: 'dgrs', until: Math.floor(Date.now() / 1000) + 1800 };
+  const o = { list: { raises: [R], lately: [], kept: [], offered: true } }, l = mkL(o); await wait(); l.press('back', 'r1', 's1'); await wait(); const t0 = l.top('s1'); o.list = { raises: [Object.assign({}, R, { back_by: R.until })], lately: [], kept: [], offered: true }; await l.load();
+  ok(t0.includes('沒有成') && !l._st.act['b:s1'] && l.top('s1').includes('做完這步就收回') && !l.top('s1').includes('沒有成'), 'reason: r47_lf_500_then_done ' + t0 + JSON.stringify(Object.keys(l._st.act)));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
   let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }

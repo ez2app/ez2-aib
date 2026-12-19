@@ -53,6 +53,10 @@
     persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號',
     provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', stop_unconfirmed: '上一段還沒確認停乾淨',
     dgrs_input_off: '這台還沒開「能改程式」的開關', host_seat_waits_for_owner: '這一席要在主機那邊再啟動', seat_mode_unknown_waits: '讀不到這一席的模式',
+    // 工作資料夾不合(18992 work_folder.rs);英日韓在 r40-i18n.js「開不起來:…」整句
+    work_cwd_outside_root: '它的工作資料夾不是 AIB 建的,開發的席不能用;要開發請另開一席',
+    codex_work_own_folder: '它不在自己的資料夾,Codex 的開發席只能用自己的資料夾;要開發請另開一席',
+    work_cwd_unread: '這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次',
   };
   function refusedWhy(m) { const r = String(m || '').trim(); return Object.prototype.hasOwnProperty.call(REFUSED, r) ? REFUSED[r] : r ? 'AIB 擋下了(' + r + ')' : 'AIB 擋下了,沒說原因'; }
   // 那一段自己寫的第一行錯誤(stderr;例「Session ID … is already in use」):照原文、一行、最多 200 字
