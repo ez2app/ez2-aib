@@ -221,16 +221,34 @@ fn db(data: &Path) -> rusqlite::Connection {
 }
 
 /// The seat's raise that is not over, set `secs` earlier (its signature no longer fits:
-/// [`Owner::any`]).
+/// [`Owner::any`]). aibd may have read the row just before and write it back whole just after:
+/// the times are looked at for a second and set again when that took them.
 pub fn earlier(data: &Path, seat: &str, secs: i64) {
-    let n = db(data)
-        .execute(
+    let c = db(data);
+    let (id, at): (String, i64) = c
+        .query_row(
+            "SELECT raise_id, at FROM perm_raise WHERE seat_id = ?1 AND state != 'over'",
+            [seat],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("reason: no_open_row");
+    for _ in 0..10 {
+        c.execute(
             "UPDATE perm_raise SET at = at - ?2, latest = latest - ?2, took_at = took_at - ?2,
-             until = until - ?2, seen_at = seen_at - ?2 WHERE seat_id = ?1 AND state != 'over'",
-            rusqlite::params![seat, secs],
+             until = until - ?2, seen_at = seen_at - ?2 WHERE raise_id = ?1 AND at = ?3",
+            rusqlite::params![id, secs, at],
         )
         .unwrap();
-    assert_eq!(n, 1, "reason: no_open_row");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let now: i64 = c
+        .query_row(
+            "SELECT at FROM perm_raise WHERE raise_id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(now, at - secs, "reason: not_set_earlier");
 }
 
 /// `words` written into aibd's file `file`.
