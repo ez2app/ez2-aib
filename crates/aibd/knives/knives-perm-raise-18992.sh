@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart and perm_raise_unstopped use the seat-input harness (cfg(unix))
-# PX1–PX41 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped and perm_raise_waits use the seat-input harness (cfg(unix))
+# PX1–PX43 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -14,6 +14,8 @@ kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_is_low_o
   -- cargo test -p aibd --locked --test perm_raise_restart a_raise_is_low_on_the_disk_and_goes_on_only_when_all_of_it_holds; }
 ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_program_not_seen_to_stop_keeps_the_seat_shut \
   -- cargo test -p aibd --locked --test perm_raise_unstopped a_program_not_seen_to_stop_keeps_the_seat_shut; }
+kv() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_that_does_not_come_about_is_never_taken_later \
+  -- cargo test -p aibd --locked --test perm_raise_waits a_raise_that_does_not_come_about_is_never_taken_later; }
 # PX1 a raise goes on at the second it ends (red on past_its_time)
 kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    Some(until) == hold.until(took, t.latest) && until <= latest && now <= until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
 # PX2 the row says when it ends
@@ -96,3 +98,7 @@ ku crates/aibd/src/perm_raise_do.rs '            ("unstopped", _) => {' '       
 ku crates/aibd/src/perm_raise_do.rs '            .any(|l| l.seat_id == seat)' '            .any(|l| l.seat_id == seat && l.pid == 0)'
 # PX41 the card does not say which program is left
 ku crates/aibd/src/perm_raise_do.rs '            if r.state == "unstopped" {' '            if r.state == "unstopped" && r.why.len() > 9999 {'
+# PX42 aibd back, it is where it was signed and not where it was lowered to
+kv crates/aibd/src/perm_raise_do.rs 'rules::lower_of(&held, &to), "raise_timed")' 'rules::lower_of(&to, &to), "raise_timed")'
+# PX43 a seat the person stopped is started by its raise's end
+kv crates/aibd/src/perm_raise_do.rs '    let ran = runs(st, &r.seat_id);' '    let ran = runs(st, &r.seat_id) || !n.archived;'
