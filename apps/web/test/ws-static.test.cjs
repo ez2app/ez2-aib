@@ -14182,6 +14182,70 @@ lateChecks.push((async () => {
     const g = [go(420, 1, 1), go(340, 1, 1), go(280, 1, 1), go(230, 1, 1), go(210, 0, 1), go(150, 0, 1), go(100, 0, 1, 390), go(100, 1, 0), go(60, 1, 0)].join(); ok(g === '0/0/0,1/0/0,2/0/0,2/1/1,3/0/0,4/0/0,0/0/0,-/0/0,-/1/1', 'reason: r47_tl_top_fit ' + g);
     ok(/\.tlk\[data-s="4"\]\{position:absolute;top:calc\(100% \+ 8px\)/.test(R('r40/r40-extra.css')) && !/\.hl\{[^}]*min-width:0/.test(R('r40/r40-extra.css')) && rsrc.includes("wo.observe(el);") && rsrc.includes('if (m ? m.__h !== h : head) {'), 'reason: r47_tl_top_fit_wired'); }
 }
+// r47 睡醒的鎖(39ac5 12-19,DESIGN-page-timers r2 第 7 節 13;aeb5c、afb95 的 L):時鐘一次跳過去、先來滑鼠後來計時器 ⇒ 要鎖,而且那一下不會按到後面的鈕;還沒到期 ⇒ 不鎖、重新算
+{ const rd = (f) => fs.readFileSync(path.join(__dirname, '../dist/' + f), 'utf8'), sh = rd('r40/shell.js'), il = rd('r40/r40-idle.js'), ws = rd('ws.js');
+  const bus = () => { const L = []; return { L, add: (k, f, o) => L.push({ k, f, cap: o === true || !!(o && o.capture), passive: !!(o && o.passive) }),
+    // 一下動作:照登記的先後叫;有人 stopImmediatePropagation 就停。回 {到了後面沒, 擋掉預設沒}
+    fire: (type, o) => { let cut = false, dead = false; for (const x of L.filter((y) => y.k === type && y.cap)) { x.f({ type, ...o, cancelable: !x.passive, preventDefault: () => { if (x.passive) throw new Error('passive'); dead = true; }, stopImmediatePropagation: () => { cut = true; } }); if (cut) break; } return { through: !cut, dead }; } }; };
+  // 外框
+  const a = sh.indexOf('let idEat=0;'), b = sh.indexOf('\n', sh.indexOf("document.addEventListener('visibilitychange',()=>{if(!document.hidden", a));
+  ok(a > 0 && b > a && sh.indexOf('addEventListener(') === sh.indexOf("addEventListener(k,idHit", a) && !sh.includes("if(!S.locked)last=Date.now()"), 'reason: r47_idle_first_in_line'); // 排在外框第一個,才擋得住別的監聽
+  const shell = (idle) => { const w = bus(), d = bus(), box = { GRACE: 3000, now: 1e6, locks: 0, document: { hidden: false, addEventListener: d.add }, addEventListener: w.add, window: {} };
+    box.Date = { now: () => box.now }; const c = vm.createContext(box);
+    vm.runInContext('var S={v:"main",locked:false,idle:' + idle + '},last=Date.now();const lock=()=>{if(S.locked||S.v!=="main")return;S.locked=true;locks++};' + sh.slice(a, b) + ';this.St=S;this.lastOf=()=>last;this.hit=idHit;', c); return { c, w, d }; };
+  { const bad = [];
+    for (const k of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchmove']) {
+      const x = shell(60); x.c.now += 3600e3; const r = x.w.fire(k);
+      if (!x.c.St.locked || r.through || x.c.locks !== 1) bad.push([k, 'late', x.c.St.locked, r]);
+      if ((k === 'pointerdown' || k === 'keydown') && !r.dead) bad.push([k, 'default']);
+      const y = shell(60); y.c.now += 62e3; const q = y.w.fire(k); // 到期 = 60 秒 + 3 秒;還差 1 秒
+      if (y.c.St.locked || !q.through || q.dead || y.c.lastOf() !== y.c.now) bad.push([k, 'early', y.c.St.locked, q]);
+    }
+    const e = shell(60); e.c.now += 63e3; e.w.fire('pointermove'); if (!e.c.St.locked) bad.push('at_the_second');
+    ok(bad.length === 0, 'reason: r47_idle_wake_locks ' + JSON.stringify(bad)); }
+  { // 過期後第一下點在「送出」上:按下去鎖,跟著來的 click 也吃掉;過一會兒點「解鎖」要有用
+    const x = shell(60); x.c.now += 3600e3; x.w.fire('pointerdown'); x.c.now += 90; const c1 = x.w.fire('click'); x.c.now += 900; const c2 = x.w.fire('click');
+    ok(!c1.through && c1.dead && c2.through, 'reason: r47_idle_wake_click_eaten ' + JSON.stringify([c1, c2]));
+    // 按住很久才放(對話框那一框,外框的 inert 擋不到已經按住的滑鼠;12-19 真瀏覽器走出來的):放開後那一下也吃;放開事件沒來(拖到視窗外)⇒ 重新按下去就正常,「解鎖」不會卡住
+    const h = shell(60); h.c.now += 3600e3; h.w.fire('pointerdown'); h.c.now += 5000; h.w.fire('pointerup'); h.c.now += 5; const h1 = h.w.fire('click'); h.w.fire('pointerdown'); h.w.fire('pointerup'); const h2 = h.w.fire('click');
+    const z = shell(60); z.c.now += 3600e3; z.w.fire('pointerdown'); z.c.now += 2000; const z0 = z.w.fire('pointerdown'); z.w.fire('pointerup'); const z1 = z.w.fire('click');
+    ok(!h1.through && h2.through && z0.through && z1.through, 'reason: r47_idle_held_press_eaten ' + JSON.stringify([h1, h2, z0, z1]));
+    // 滑鼠移動那一下就鎖的,接著點「解鎖」不吃
+    const m = shell(60); m.c.now += 3600e3; m.w.fire('pointermove'); m.c.now += 50; ok(m.w.fire('click').through, 'reason: r47_idle_unlock_click_eaten'); }
+  { // 輔助工具可能只來 click ⇒ 一樣先算;程式自己叫的不算有人在用;按住 Enter 不放 ⇒ 不會接著按到「解鎖」,放開再按才算
+    const x = shell(60); x.c.now += 3600e3; const r = x.w.fire('click'); ok(x.c.St.locked && !r.through && r.dead, 'reason: r47_idle_click_only_locks ' + JSON.stringify(r));
+    const s = shell(60), at = s.c.lastOf(); s.c.now += 30e3; const s1 = s.w.fire('click', { isTrusted: false }).through && s.c.lastOf() === at; s.c.now += 3600e3; const s2 = s.w.fire('click', { isTrusted: false });
+    ok(s1 && s2.through && !s.c.St.locked && s.c.lastOf() === at, 'reason: r47_idle_page_click_not_person');
+    const h = shell(60); h.c.now += 3600e3; h.w.fire('keydown'); h.c.now += 500; const h1 = h.w.fire('keydown', { repeat: true }), h2 = h.w.fire('keydown', { repeat: false });
+    const n = shell(60).w.fire('keydown', { repeat: true }); ok(h.c.St.locked && !h1.through && h1.dead && h2.through && n.through, 'reason: r47_idle_held_key_keeps_lock ' + JSON.stringify([h1, h2, n])); }
+  { // 回到這一頁就算一次;登入畫面不鎖;對話框送來的「還在用」到期前不鎖、到期後鎖
+    const x = shell(60); x.c.now += 3600e3; x.d.L.forEach((l) => l.f()); ok(x.c.St.locked, 'reason: r47_idle_back_locks');
+    const l = shell(60); l.c.St.v = 'login'; l.c.now += 3600e3; ok(l.w.fire('keydown').through && !l.c.St.locked, 'reason: r47_idle_login_locked');
+    const p = shell(60); p.c.now += 30e3; p.c.hit(); const p1 = p.c.St.locked, at = p.c.lastOf() === p.c.now; p.c.now += 3600e3; p.c.hit();
+    ok(!p1 && at && p.c.St.locked && sh.includes("if(e.data==='aib-busy')idHit();"), 'reason: r47_idle_chat_busy'); }
+  // 三個框都最先載 r40-idle.js:動作先問外框(隔幾層都問得到);外框說了算。找不到外框 ⇒ 照舊
+  { const run = (deep, f) => { const w = bus(), asked = [], top = f ? { r40idle: (e) => { asked.push(e.type); return f(e); } } : {}; top.parent = top; let p = top; for (let i = 1; i < deep; i++) p = { parent: p };
+      const win = { addEventListener: w.add, parent: p }; vm.runInContext(il, vm.createContext({ window: win })); return { w, asked }; };
+    const eat = (e) => { e.stopImmediatePropagation(); }, K = ['pointermove', 'wheel', 'touchmove', 'pointerdown', 'pointerup', 'pointercancel', 'keydown', 'click'], bad = [];
+    for (const d of [1, 2]) { const y = run(d, eat); for (const k of K) if (y.w.fire(k).through) bad.push([d, k]); if (y.asked.join() !== K.join()) bad.push([d, y.asked]); }
+    const o = run(2, null); for (const k of K) if (!o.w.fire(k).through) bad.push(['alone', k]);
+    ok(bad.length === 0, 'reason: r47_idle_frames_ask_shell ' + JSON.stringify(bad));
+    // 排第二:第一支一定是 aib-page.js(perf_aib_page_loaded_first),它不掛全頁的監聽;其他程式都在後面
+    for (const h of ['chat.html', 'ez2.html', 'flow.html']) ok([...rd('r40/' + h).matchAll(/<script[^>]*src="([^"]+)"([^>]*)>/g)].slice(0, 2).map((m) => m[1] + m[2]).join() === '../aib-page.js,r40-idle.js' && !/(window|document)\.addEventListener/.test(rd('aib-page.js')), 'reason: r47_idle_frame_loads_first ' + h); }
+  // 舊頁的閒置遮住
+  { const blk = ws.slice(ws.indexOf('  const NP_TAB_KEY'), ws.indexOf('  function npSelSet(')), mk = () => { const box = { S: {}, now: 1e6, renders: 0, store: {}, document: { activeElement: null, body: {}, hidden: false }, setTimeout: () => 1, clearTimeout: () => {}, Math, Number, String, console };
+      box.Date = { now: () => box.now }; box.localStorage = { getItem: (k) => (k in box.store ? box.store[k] : null), setItem: (k, v) => { box.store[k] = String(v); } }; box.render = () => { box.renders++; };
+      vm.runInContext(blk + 'this.X = { npIdleSet, npIdleTouch, npIdleFirst };', vm.createContext(box)); box.X.npIdleSet(60); box.renders = 0; return box; };
+    const ev = (type) => { const e = { type, cut: 0, preventDefault: () => { e.cut++; }, stopImmediatePropagation: () => { e.cut++; } }; return e; };
+    const x = mk(); x.now += 3600e3; const e1 = ev('pointerdown'); x.X.npIdleFirst(e1); x.now += 90; const e2 = ev('click'); x.X.npIdleFirst(e2); x.now += 900; const e3 = ev('click'); x.X.npIdleFirst(e3);
+    const m = mk(); m.now += 3600e3; const mt = m.X.npIdleTouch();
+    const y = mk(); y.now += 59e3; const e4 = ev('keydown'); y.X.npIdleFirst(e4); const at = y.S.npIdleAt === y.now; y.now += 59e3; y.X.npIdleFirst(ev('keydown'));
+    const g = mk(); g.now += 3600e3; g.X.npIdleFirst(ev('keydown')); const g1 = Object.assign(ev('keydown'), { repeat: true }), g2 = ev('keydown'), u = mk(), ua = u.S.npIdleAt; g.X.npIdleFirst(g1); g.X.npIdleFirst(g2); u.now += 30e3; for (const q of ['npIdleFirst', 'npIdleTouch']) u.X[q](Object.assign(ev('click'), { isTrusted: false }));
+    ok(x.S.npLocked && x.renders === 1 && e1.cut === 2 && e2.cut === 2 && e3.cut === 0 && m.S.npLocked && mt === true && !y.S.npLocked && e4.cut === 0 && at
+      && ws.includes("for (const ev of ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'click']) window.addEventListener(ev, npIdleFirst, true);"), 'reason: r47_np_idle_wake_covers ' + JSON.stringify([x.S.npLocked, x.renders, e1.cut, e2.cut, e3.cut, m.S.npLocked, y.S.npLocked, e4.cut, at]));
+    const b = mk(); b.now += 3600e3; b.X.npIdleFirst(ev('pointerdown')); b.now += 5000; b.X.npIdleFirst(ev('pointerup')); const b1 = ev('click'), b2 = ev('click'); b.X.npIdleFirst(b1); b.X.npIdleFirst(ev('pointerdown')); b.X.npIdleFirst(ev('pointerup')); b.X.npIdleFirst(b2); ok(b1.cut === 2 && b2.cut === 0, 'reason: r47_np_idle_held_press');
+    ok(g.S.npLocked && g1.cut === 2 && g2.cut === 0, 'reason: r47_np_idle_held_key'); ok(u.S.npIdleAt === ua, 'reason: r47_np_idle_page_click'); }
+}
 // r40 外框(39ac5 12-15,DESIGN-r40b-port r0;r40-split.mjs 從 r40b 拆出來):CSP 下要能跑、假資料拿乾淨、「還沒接上」只登記在一張表
 {
   const D40 = path.join(__dirname, '../dist/r40'), r = (f) => fs.readFileSync(path.join(D40, f), 'utf8');

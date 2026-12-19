@@ -1295,6 +1295,42 @@ k r40-look.js 'if (P.nx) h.dataset.nx = P.nx.kind; else delete h.dataset.nx;' 'i
 k widgets/r40-widgets.css ':root[data-nx] .nixie .nt .ghost{color:var(--nx-ghost)' '.nixie .nt .ghost{color:var(--nx-ghost)'
 # RS689 深色底換重點色,時鐘的光還是琥珀色(r46_nixie_dark_follows_accent)
 k r40-look.js "lit: mix(acc, '#ffffff', 0.38), glow: acc," "lit: mix(acc, '#ffffff', 0.38), glow: '#ff8a1e',"
+# RS701 睡醒後第一下又被當成「有人在用」(r47_idle_wake_locks)
+k shell.js 'if(!idOver()){last=Date.now();return}lock();' 'last=Date.now();return;lock();'
+# RS702 蓋住了,那一下還是傳給底下的鈕(r47_idle_wake_locks)
+k shell.js 'idEat=Infinity;idStop(e)}};' 'idEat=Infinity}};'
+# RS703 睡醒第一下按下去的點擊沒吃掉(r47_idle_wake_click_eaten)
+k shell.js $'if(k===\'pointerdown\')idEat=Infinity;' ''
+# RS704 滑鼠移動蓋住後,打開畫面的那一下點擊也被吃掉(r47_idle_unlock_click_eaten)
+k shell.js $'if(k===\'pointerdown\')idEat=Infinity;' 'idEat=Infinity;'
+# RS705 回到頁面時到期了沒先蓋住(r47_idle_back_locks)
+k shell.js 'if(!document.hidden&&idOver())lock()' 'if(!document.hidden&&0)lock()'
+# RS706 不看設定的分鐘數,幾秒就蓋(r47_idle_wake_locks)
+k shell.js $'!!S&&S.v===\'main\'&&!S.locked&&Date.now()-last>=S.idle*1000+GRACE' $'!!S&&S.v===\'main\'&&!S.locked&&Date.now()-last>=GRACE'
+# RS707 對話框說「在忙」時,到期了還照樣重算(r47_idle_chat_busy)
+k shell.js $'if(e.data===\'aib-busy\')idHit();' $'if(e.data===\'aib-busy\')last=Date.now();'
+# RS708 外框沒有先收點擊(r47_idle_wake_click_eaten)
+k shell.js $'\'pointercancel\',\'keydown\',\'click\'])addEventListener(k,idHit,true);' $'\'pointercancel\',\'keydown\'])addEventListener(k,idHit,true);'
+# RS709 程式自己叫的點擊也當成有人在用(r47_idle_page_click_not_person)
+k shell.js 'if(!S||e&&e.isTrusted===false)return;' 'if(!S)return;'
+# RS710 按住 Enter 不放會接著按到「解鎖」(r47_idle_held_key_keeps_lock)
+k shell.js $'S.locked&&k===\'keydown\'&&e.repeat' 'false'
+# RS711 專案流程隔兩層就問不到外框(r47_idle_frames_ask_shell)
+k r40-idle.js 'i < 4 && w.parent' 'i < 1 && w.parent'
+# RS712 框裡的點擊沒先問(r47_idle_frames_ask_shell)
+k r40-idle.js $'\'pointercancel\', \'keydown\', \'click\']' $'\'pointercancel\', \'keydown\']'
+# RS713 對話框沒載那一支(r47_idle_frame_loads_first)
+k chat.html '<script src="r40-idle.js"></script>' ''
+# RS714 Ez2 主機那一框沒載那一支(r47_idle_frame_loads_first)
+k ez2.html '<script src="r40-idle.js"></script>' ''
+# RS715 專案流程那一框沒載那一支(r47_idle_frame_loads_first)
+k flow.html '<script src="r40-idle.js"></script>' ''
+# RS716 按住再放,跟著來的點擊沒吃掉(r47_idle_held_press_eaten)
+k shell.js 'if(idEat===Infinity)idEat=Date.now()+700;return' 'idEat=0;return'
+# RS717 放開沒收到,之後點「解鎖」一直被吃掉(r47_idle_held_press_eaten)
+k shell.js $'if(k===\'pointerdown\')idEat=0;' ''
+# RS718 框裡放開滑鼠沒告訴外框(r47_idle_frames_ask_shell)
+k r40-idle.js $'\'pointerup\', \'pointercancel\', ' ''
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
