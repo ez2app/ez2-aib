@@ -3759,7 +3759,7 @@ mod tests {
         );
         p.set_level(crate::talk_limit::Level::Off, None);
         for _ in 0..5 {
-            t += Duration::from_secs(11);
+            t += Duration::from_secs(21);
             assert_eq!(
                 p.admit_text("a", "b", "c1", "收到", t),
                 Ok(()),

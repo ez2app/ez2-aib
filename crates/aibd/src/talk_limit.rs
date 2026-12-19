@@ -399,22 +399,22 @@ async fn ask_open(by: String) -> Response {
 }
 
 /// The approval the page brings back, as the file keeps it.
-async fn approved(at: u64, until: u64, ticket: String, by: String) -> Result<Open, Response> {
+async fn approved(at: u64, until: u64, ticket: String, by: String) -> Result<Open, Box<Response>> {
     let hour = tokio::task::spawn_blocking(move || crate::touch::hour_of(until)).await;
     let Ok((start, said)) = hour else {
-        return Err(not_written());
+        return Err(Box::new(not_written()));
     };
     if !may_open(at, until, crate::pair_carry::now_unix(), start) {
-        return Err(refuse(
+        return Err(Box::new(refuse(
             StatusCode::BAD_REQUEST,
             "talk_limit_period",
             "at and until are the ones the first answer gave, and not over yet",
-        ));
+        )));
     }
     let words = words(&said);
     let ask = ask_of(at, until, &words, by.clone());
     let Some(sig) = crate::owner_ok::approved_signed_for(&ticket, &ask) else {
-        return Err(crate::repos::not_approved());
+        return Err(Box::new(crate::repos::not_approved()));
     };
     Ok(Open {
         at,
@@ -457,7 +457,7 @@ pub async fn set(st: AppState, body: Value, by: String) -> Response {
         };
         match approved(at, until, ticket, by.clone()).await {
             Ok(o) => open = Some(o),
-            Err(r) => return r,
+            Err(r) => return *r,
         }
     }
     let now = crate::pair_carry::now_unix();

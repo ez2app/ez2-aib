@@ -494,7 +494,7 @@ mod tests {
         let h = held(&b, &ids, ONE, &r, NOW).expect("reason: never_held");
         assert_eq!(h.until, Some(NOW + 300), "reason: not_the_soonest");
         assert!(h.can_go_on);
-        r.remove(&TWO.to_owned());
+        r.remove(TWO);
         assert_eq!(
             held(&b, &ids, ONE, &r, NOW),
             None,
