@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits and perm_raise_fails use the seat-input harness (cfg(unix))
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails and perm_raise_change use the seat-input harness (cfg(unix))
 # PX1–PX49 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
@@ -118,3 +118,9 @@ kf crates/aibd/src/perm_raise_do.rs '        // another start has it: shut until
 kf crates/aibd/src/sessions.rs '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())' '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none_or(|_| true))'
 # PX50 stopped in the middle of a turn, it still counts as in it
 kv crates/aibd/src/perm_raise_do.rs '    st.sessions.in_turn(seat) && runs(st, seat)' '    st.sessions.in_turn(seat) && (runs(st, seat) || !seat.is_empty())'
+kg() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_changed_while_it_is_on_ends_as_the_person_left_it \
+  -- cargo test -p aibd --locked --test perm_raise_change a_raise_changed_while_it_is_on_ends_as_the_person_left_it; }
+# PX51 one item switched off ends the raise: the rest of it stays for good
+kg crates/aibd/src/perm_raise.rs '    new.within(before)' '    new.within(before) || before.within(new)'
+# PX52 signed for good while it is on, its row does not say so: no way back
+kg crates/aibd/src/perm_raise_do.rs '    k.over_why = Some("kept".into());' '    k.over_why = Some("kept_after".into());'
