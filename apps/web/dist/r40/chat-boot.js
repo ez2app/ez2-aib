@@ -5,6 +5,17 @@
   'use strict';
   let b = {};
   try { b = JSON.parse(sessionStorage.getItem('aib.r40.chat') || '{}') || {}; } catch (e) { b = {}; }
+  // 閒置鎖定(39ac5 r47 E 顆):這一框的動作也先問外框有沒有過期。過了 ⇒ 外框鎖、這一下吃掉(不會先送出去才鎖)。排在這一框別的監聽前面
+  let idEat = 0;
+  const idHit = (e) => {
+    let f = null; try { f = window.parent !== window ? window.parent.r40idle : null; } catch (x) { f = null; }
+    if (typeof f === 'function' && f(e) && e.type === 'pointerdown') idEat = Date.now() + 700;
+  };
+  if (typeof window.addEventListener === 'function') {
+    for (const k of ['pointermove', 'wheel', 'touchmove']) window.addEventListener(k, idHit, { passive: true, capture: true });
+    for (const k of ['pointerdown', 'keydown']) window.addEventListener(k, idHit, true);
+    window.addEventListener('click', (e) => { if (Date.now() < idEat) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
   window.__TITLE = '共同對話';
   window.__OS = b.os === 'win' ? 'win' : 'mac';
   window.__RESMODE = 'real';

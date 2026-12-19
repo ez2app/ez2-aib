@@ -1295,6 +1295,24 @@ k r40-look.js 'if (P.nx) h.dataset.nx = P.nx.kind; else delete h.dataset.nx;' 'i
 k widgets/r40-widgets.css ':root[data-nx] .nixie .nt .ghost{color:var(--nx-ghost)' '.nixie .nt .ghost{color:var(--nx-ghost)'
 # RS689 深色底換重點色,時鐘的光還是琥珀色(r46_nixie_dark_follows_accent)
 k r40-look.js "lit: mix(acc, '#ffffff', 0.38), glow: acc," "lit: mix(acc, '#ffffff', 0.38), glow: '#ff8a1e',"
+# RS701 睡醒後第一下又被當成「有人在用」(r47_idle_wake_locks)
+k shell.js 'if(!idOver()){last=Date.now();return false}lock();' 'last=Date.now();return false;lock();'
+# RS702 蓋住了,那一下還是傳給底下的鈕(r47_idle_wake_locks)
+k shell.js 'e.stopImmediatePropagation()}return true};window.r40idle' '}return true};window.r40idle'
+# RS703 睡醒第一下按下去的點擊沒吃掉(r47_idle_wake_click_eaten)
+k shell.js $'if(e.type===\'pointerdown\')idEat=Date.now()+700;' ''
+# RS704 按鍵蓋住後,打開畫面的那一下點擊也被吃掉(r47_idle_unlock_click_eaten)
+k shell.js $'if(e.type===\'pointerdown\')idEat=Date.now()+700;' 'idEat=Date.now()+700;'
+# RS705 回到頁面時到期了沒先蓋住(r47_idle_back_locks)
+k shell.js 'if(!document.hidden&&idOver())lock()' 'if(!document.hidden&&0)lock()'
+# RS706 不看設定的分鐘數,一分鐘就蓋(r47_idle_wake_locks)
+k shell.js $'!!S&&S.v===\'main\'&&!S.locked&&Date.now()-last>=S.idle*1000+GRACE' $'!!S&&S.v===\'main\'&&!S.locked&&Date.now()-last>=GRACE'
+# RS707 對話框說「在忙」時,到期了還照樣重算(r47_idle_chat_busy)
+k shell.js $'if(e.data===\'aib-busy\')idHit();' $'if(e.data===\'aib-busy\')last=Date.now();'
+# RS708 對話框裡的動作沒先問外框(r47_idle_chat_frame_first)
+k chat-boot.js $'if (typeof f === \'function\' && f(e) && e.type === \'pointerdown\')' $'if (typeof f === \'function\' && e.type === \'pointerdown\' && f(e))'
+# RS709 對話框裡那一下的點擊沒吃掉(r47_idle_chat_frame_first)
+k chat-boot.js 'idEat = Date.now() + 700;' 'idEat = 0;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

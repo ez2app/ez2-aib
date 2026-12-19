@@ -79,6 +79,12 @@ k 'SR.seq++; S.sr = null; npSqBack(); render(); return; }' 'SR.seq++; S.sr = nul
 k '  function npSqBack() { if (S.npSqFrom) { npTabSet(S.npSqFrom); S.npSqFrom = '\'''\''; } }' '  function npSqBack() { }'
 # NM35 回原分頁後沒清 npSqFrom,之後在共同對話清空又被彈回(np_search_no_way_back;18992 N6)
 k '{ npTabSet(S.npSqFrom); S.npSqFrom = '\'''\''; } }' '{ npTabSet(S.npSqFrom); } }'
+# NM36 舊版面:到期後第一下沒蓋住(r47_np_idle_wake_covers)
+k 'if (!S.npLocked && npIdleGet() && npIdleLeft() === 0) { render(); return true; }' ''
+# NM37 舊版面:那一下的點擊沒吃掉(r47_np_idle_wake_covers)
+k $'if (e.type === \'pointerdown\') npEat = Date.now() + 700;' ''
+# NM38 舊版面:到期後那一下沒先攔(r47_np_idle_wake_covers)
+k $'  for (const ev of [\'pointerdown\', \'keydown\', \'click\']) window.addEventListener(ev, npIdleFirst, true);\n' ''
 # NM0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name NM0 \
   --mark apps/web/dist/ws.js '// 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)' \

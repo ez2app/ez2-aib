@@ -16290,11 +16290,22 @@
     npIdleArm();
   }
   // 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)
+  //   39ac5 r47 E 顆:先算有沒有過期(電腦睡醒時動作比計時器先到);過了就遮住,不把時刻改成現在。回 true = 這一下剛好遮住
   function npIdleTouch() {
+    if (!S.npLocked && npIdleGet() && npIdleLeft() === 0) { render(); return true; }
     S.npIdleAt = Date.now();
     if (S.npLocked || !npIdleGet()) return;
     npIdleArm(); // 到期時間往後 ⇒ 重掛
     if (S.npLkNear) { S.npLkNear = false; render(); }
+  }
+  // 按下去 / 按鍵最先到這裡:剛好遮住的那一下吃掉,不會先按到後面的送出
+  let npEat = 0;
+  function npIdleFirst(e) {
+    const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (e.type === 'click' && Date.now() < npEat) return stop();
+    if (!npIdleTouch()) return;
+    if (e.type === 'pointerdown') npEat = Date.now() + 700;
+    stop();
   }
   function npIdleVis() {
     if (typeof document !== 'undefined' && document.hidden) { if (npIdleT) { clearTimeout(npIdleT); npIdleT = 0; } return; }
@@ -18471,6 +18482,7 @@
   npIdleArm(); // 開頁時就照存著的設定掛計時器(預設不遮 ⇒ 不掛)
   document.addEventListener('visibilitychange', npIdleVis);
   for (const ev of ['pointermove', 'wheel', 'touchstart', 'scroll']) window.addEventListener(ev, npIdleTouch, { passive: true, capture: true });
+  for (const ev of ['pointerdown', 'keydown', 'click']) window.addEventListener(ev, npIdleFirst, true);
   document.addEventListener('keydown', (e) => {
     npIdleTouch();
     if (e.key === 'Escape') {
