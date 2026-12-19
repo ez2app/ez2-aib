@@ -93,8 +93,8 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
         "reason: not_said {}",
         r.body
     );
-    let raise = json!({"type": "perm_raise_answer", "seat_id": a, "to": "work", "hold": "1h"});
-    let r = act(&d, &page, raise).await;
+    let up = json!({"type": "perm_raise_answer", "seat_id": a, "to": "work", "hold": "1h"});
+    let r = act(&d, &page, up).await;
     assert_eq!(r.code, 409, "reason: raised_outside {}", r.body);
     assert!(r.body.contains(OUTSIDE), "{}", r.body);
     let ta = aibd::seat_token::tokens().issue(&a).unwrap();
