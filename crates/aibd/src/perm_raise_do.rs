@@ -957,7 +957,8 @@ const LETTERS_SECS: i64 = 7 * 24 * 3600;
 const LATELY_SECS: i64 = 12 * 3600;
 
 /// The page's list: every raise not over, and those that came to nothing lately with why. A
-/// card that asks says how many letters other seats sent that seat, and which seats.
+/// card that asks says how many letters other seats sent that seat, and which seats. `kept`: one
+/// kept for good, as long as the seat holds more than before it ([`take_back`] takes it).
 pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
     let (db, at) = (st.messages.clone(), now());
     let (open, over, facts) = off(move || {
@@ -1006,7 +1007,20 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
             v
         })
         .collect();
-    Some(json!({"raises": rows, "lately": lately}))
+    let db = st.messages.clone();
+    let mut kept = Vec::new();
+    for r in off(move || db.raises_kept().ok()).await?? {
+        let (Some(from), Some(n)) = (
+            Held::read(&r.from_base, &r.from_items),
+            seat_now(st, &r.seat_id).await,
+        ) else {
+            continue;
+        };
+        if !n.archived && rules::lower_of(&n.held, &from) != n.held {
+            kept.push(view(&r, true));
+        }
+    }
+    Some(json!({"raises": rows, "lately": lately, "kept": kept}))
 }
 
 /// What a page and the seat itself read of a seat's raise; the reason only for the page.

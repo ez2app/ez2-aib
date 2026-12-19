@@ -288,6 +288,25 @@ impl MessageDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// [`Self::raise_kept`] of every seat, newest first: what the page offers 「現在收回」 for.
+    pub fn raises_kept(&self) -> Result<Vec<PermRaise>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM perm_raise WHERE over_why = 'kept'
+             ORDER BY over_at DESC, rowid DESC"
+        ))?;
+        let rows = st.query_map([], from_row)?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut last = Vec::new();
+        for r in rows {
+            let r = r?;
+            if seen.insert(r.seat_id.clone()) {
+                last.push(r);
+            }
+        }
+        Ok(last)
+    }
+
     /// The seat's last 「一直開著」 that took effect: what 「現在收回」 goes back by.
     pub fn raise_kept(&self, seat: &str) -> Result<Option<PermRaise>> {
         let c = self.read()?;

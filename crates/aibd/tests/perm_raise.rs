@@ -177,6 +177,16 @@ async fn a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself() {
         None,
         "reason: held_for_good"
     );
+    let list = act(&d, &page, json!({"type": "perm_raise_list"})).await;
+    assert_eq!(
+        (
+            &list.json["kept"][0]["seat_id"],
+            &list.json["kept"][0]["from"]
+        ),
+        (&json!(a), &json!("safe")),
+        "reason: kept_not_listed {}",
+        list.body
+    );
     let r = act(
         &d,
         &page,
@@ -185,6 +195,12 @@ async fn a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself() {
     .await;
     assert_eq!(r.code, 200, "reason: not_taken_back {}", r.body);
     until_mode(&d, &a, "safe", "still_raised").await;
+    let list = act(&d, &page, json!({"type": "perm_raise_list"})).await;
+    assert_eq!(
+        list.json["kept"],
+        json!([]),
+        "reason: kept_after_it_was_taken_back"
+    );
 
     // a brand that begins a new conversation, and what is not above it
     let r = act(
