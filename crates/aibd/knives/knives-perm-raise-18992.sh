@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise and perm_raise_restart use the seat-input harness (cfg(unix))
-# PX1–PX36 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# aib-knives: os=unix   # perm_raise, perm_raise_restart and perm_raise_unstopped use the seat-input harness (cfg(unix))
+# PX1–PX41 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -12,6 +12,8 @@ kw() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_is_the_o
   -- cargo test -p aibd --locked --test perm_raise a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself; }
 kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_is_low_on_the_disk_and_goes_on_only_when_all_of_it_holds \
   -- cargo test -p aibd --locked --test perm_raise_restart a_raise_is_low_on_the_disk_and_goes_on_only_when_all_of_it_holds; }
+ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_program_not_seen_to_stop_keeps_the_seat_shut \
+  -- cargo test -p aibd --locked --test perm_raise_unstopped a_program_not_seen_to_stop_keeps_the_seat_shut; }
 # PX1 a raise goes on at the second it ends (red on past_its_time)
 kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    Some(until) == hold.until(took, t.latest) && until <= latest && now <= until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
 # PX2 the row says when it ends
@@ -84,3 +86,13 @@ kl crates/aibd/src/perm_raise_do.rs '        Some(m) => m.low.as_ref().map(|(l, 
 kl crates/aibd/src/perm_raise_do.rs '        .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since))' '        .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since - 9999))' perm_raise_do::tests::letters_wait_from_the_press_on
 # PX36 a note that came since is lost
 kl crates/aibd/src/perm_raise_do.rs '    if n.get(seat).is_some_and(|w| w == words) {' '    if n.get(seat).is_some_and(|w| w == words || !words.is_empty()) {' perm_raise_do::tests::a_seat_reads_what_it_is_back_to_once
+# PX37 a person's words go into the higher program not seen to stop
+ku crates/aibd/src/sessions.rs '            return Err(InputError::Shut);' '            tracing::warn!(why = InputError::Shut.code(), "knife");'
+# PX38 aibd keeps it only in the row
+ku crates/aibd/src/perm_raise_do.rs '    mem().get(seat).is_some_and(|m| m.shut)' '    mem().get(seat).is_some_and(|m| m.shut && m.holds.is_none())'
+# PX39 aibd back, a seat left unstopped is open
+ku crates/aibd/src/perm_raise_do.rs '            ("unstopped", _) => {' '            ("unstopped", None) => {'
+# PX40 a program left in its folder is not looked for
+ku crates/aibd/src/perm_raise_do.rs '            .any(|l| l.seat_id == seat)' '            .any(|l| l.seat_id == seat && l.pid == 0)'
+# PX41 the card does not say which program is left
+ku crates/aibd/src/perm_raise_do.rs '            if r.state == "unstopped" {' '            if r.state == "unstopped" && r.why.len() > 9999 {'

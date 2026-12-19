@@ -1320,6 +1320,27 @@ impl Drop for DequeueGuard<'_> {
     }
 }
 
+static LEAVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test hook: while set, a stop asked for ends nothing and answers that the program still runs
+/// (aibd's own shutdown still stops it).
+#[doc(hidden)]
+pub fn stops_leave_it_running_for_test(on: bool) {
+    LEAVES.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What a stop that did not end the program `pid` answers.
+fn left_running(pid: u32) -> Stop {
+    Stop {
+        status: crate::platform::session::StopStatus::TreeNotClean,
+        survivors: vec![pid],
+        tree_size: 1,
+        signals: Vec::new(),
+        blind_spots: Vec::new(),
+        candidates: Default::default(),
+    }
+}
+
 impl Sessions {
     /// `default_cwd` (`<data dir>/sessions`) must exist.
     /// aibd's private sessions folder (also the default cwd): where a seat's checked persona
@@ -3334,7 +3355,14 @@ impl Sessions {
                     .ok_or_else(not_found);
             }
         };
-        let stop = run.lock().unwrap_or_else(|e| e.into_inner()).stop(grace);
+        let stop = {
+            let mut r = run.lock().unwrap_or_else(|e| e.into_inner());
+            if LEAVES.load(std::sync::atomic::Ordering::SeqCst) {
+                left_running(r.pid())
+            } else {
+                r.stop(grace)
+            }
+        };
         self.finish(id, stop, "api").ok_or_else(not_found)
     }
 
