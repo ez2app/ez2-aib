@@ -13,7 +13,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, keep_conversation, mode_of, perm_base, raise, rows, settled, starts, until,
     until_mode, until_raise, Owner,
@@ -49,7 +49,7 @@ async fn what_a_raised_seat_left_in_its_folder_is_not_started_at_its_old_level()
         ("b", "dgrs", ".claude/settings.local.json", ".claude"),
         ("c", "dgrs", "CLAUDE.md", "CLAUDE.md"),
     ] {
-        let cwd = seat_dir(dir.path(), n);
+        let cwd = work_dir(dir.path(), n);
         let (seat, _) = d.open("safe", &cwd).await;
         keep_conversation(&claude, &cwd).await;
         let body = json!({"type": "perm_raise_answer", "seat_id": seat, "to": to, "hold": "1h"});

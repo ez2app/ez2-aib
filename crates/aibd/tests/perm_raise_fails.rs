@@ -14,7 +14,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, earlier, keep_conversation, mode_of, perm_base, raise, rows, starts, texts,
     until, until_mode, until_raise, Owner,
@@ -80,7 +80,7 @@ async fn a_raise_that_goes_wrong_leaves_the_seat_low() {
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
     std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
-    let (wa, wb) = (seat_dir(dir.path(), "a"), seat_dir(dir.path(), "b"));
+    let (wa, wb) = (work_dir(dir.path(), "a"), work_dir(dir.path(), "b"));
     let away = dir.path().join("a-away");
     let mut d = Daemon::start(dir.path()).await;
     let data = data_of(dir.path());

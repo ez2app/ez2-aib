@@ -12,7 +12,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, earlier, keep_conversation, mode_of, open_raise, raise, rows, starts, until,
     until_mode, until_raise, Owner,
@@ -26,7 +26,7 @@ async fn a_raise_changed_while_it_is_on_ends_as_the_person_left_it() {
     let dir = tempfile::tempdir().unwrap();
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-    let wa = seat_dir(dir.path(), "a");
+    let wa = work_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
     let data = data_of(dir.path());
     aibd::seat_input::set_dgrs_input(true);

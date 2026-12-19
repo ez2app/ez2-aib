@@ -810,6 +810,11 @@ async fn rejoin_with(
     if !folder_ok {
         return Err(Skip::Folder);
     }
+    // 重開時補核工作資料夾 (afb95 12-19): a work seat is started in a folder aibd made only,
+    // whatever mode it was opened in
+    crate::work_folder::of_seat(st, &seat.seat_id, &mode, None)
+        .await
+        .map_err(Skip::Refused)?;
     let (kept, cwd) = (meta.resume_id.clone(), meta.cwd.clone());
     let own = crate::seats::seat_home(st.sessions.private_dir(), &seat.seat_id);
     let picked = if let Some(id) = fresh.clone() {

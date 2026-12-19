@@ -14,7 +14,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, earlier, keep_conversation, mode_of, open_raise, raise, resumed, rows, starts,
     texts, until, until_mode, until_raise, Owner,
@@ -28,7 +28,7 @@ async fn a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself() {
     let dir = tempfile::tempdir().unwrap();
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-    let (wa, wb) = (seat_dir(dir.path(), "a"), seat_dir(dir.path(), "b"));
+    let (wa, wb) = (work_dir(dir.path(), "a"), work_dir(dir.path(), "b"));
     let mut d = Daemon::start(dir.path()).await;
     let data = data_of(dir.path());
     aibd::seat_input::set_dgrs_input(true);

@@ -13,7 +13,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, earlier, keep_conversation, mode_of, raise, rows, sql, starts, until, until_mode,
     until_raise, Owner,
@@ -67,7 +67,7 @@ async fn a_seat_that_cannot_be_written_low_stays_shut_and_counted() {
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
     std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
-    let wa = seat_dir(dir.path(), "a");
+    let wa = work_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
     let data = data_of(dir.path());
     let page = d.page(true).await;

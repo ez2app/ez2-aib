@@ -613,8 +613,9 @@ fn run_turn(
         return Err(format!("{} turn not started: {why}", brand.name()));
     }
     if let Some(ref w) = work {
-        let user_home =
-            crate::workspace::seat_login_home().unwrap_or_else(|| PathBuf::from("/tmp"));
+        // what the sandbox closes is in the home: not known, no turn
+        let user_home = crate::workspace::seat_login_home()
+            .ok_or_else(|| format!("{} turn not started: no home folder", brand.name()))?;
         match w {
             TurnWork::Grok {
                 state_dir,

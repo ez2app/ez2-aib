@@ -12,7 +12,7 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -121,7 +121,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-    let wa = seat_dir(dir.path(), "a");
+    let wa = work_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;
     let (seat, _sid) = d.open("safe", &wa).await;

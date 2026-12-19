@@ -13,7 +13,7 @@
 mod harness;
 #[path = "support/perm_raise_owner.rs"]
 mod owner;
-use harness::{seat_dir, Daemon};
+use harness::{work_dir, Daemon};
 use owner::{
     act, data_of, in_a_turn, keep_conversation, mode_of, perm_base, raise, rows, say, settled, sql,
     starts, until_mode, until_raise, Owner,
@@ -50,7 +50,7 @@ async fn taken_back_in_a_turn_is_taken_back_though_aibd_ends_first() {
     let claude = dir.path().join("claude-config");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
     std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
-    let wa = seat_dir(dir.path(), "a");
+    let wa = work_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
     let data = data_of(dir.path());
     let mut page = d.page(true).await;

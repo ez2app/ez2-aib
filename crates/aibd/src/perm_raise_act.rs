@@ -93,7 +93,10 @@ fn no(code: &'static str) -> Response {
         "raise_gone" => (StatusCode::NOT_FOUND, "no such raise now"),
         "seat_not_found" => (StatusCode::NOT_FOUND, "no such seat"),
         "mode_unknown" => (StatusCode::CONFLICT, "this seat's mode is not one a raise knows"),
-        _ => (StatusCode::INTERNAL_SERVER_ERROR, "not read or not written"),
+        c => match crate::work_folder::words(c) {
+            Some(w) => (StatusCode::CONFLICT, w),
+            None => (StatusCode::INTERNAL_SERVER_ERROR, "not read or not written"),
+        },
     };
     crate::perm_apply::refuse(status, code, words)
 }
@@ -182,6 +185,9 @@ async fn ask(st: &AppState, seat: &str, body: &Value) -> Response {
         return no("seat_not_found");
     };
     if let Err(code) = rules::may_raise(&n.provider, &n.held.base, to) {
+        return no(code);
+    }
+    if let Err(code) = crate::work_folder::of_seat(st, seat, to, None).await {
         return no(code);
     }
     if !opens(to) {
@@ -280,12 +286,19 @@ async fn lower(st: &AppState, seat: &str, body: &Value) -> Response {
     if to == n.held {
         return Json(json!({"unchanged": true, "mode": n.held.base})).into_response();
     }
+    let asked = to.base.clone();
+    let to = crate::work_folder::fit(st, seat, &to).await;
+    let note = if to.base == asked {
+        "you are restarted at it when this turn ends, ten minutes from now at the latest"
+    } else {
+        "you work in a folder the person named, where no such seat runs: you go down to this one instead, at the end of this turn, ten minutes from now at the latest"
+    };
     if !doing::want_lower(st, seat, &to).await {
         return no("internal");
     }
     (
         StatusCode::ACCEPTED,
-        Json(json!({"to": to.base, "note": "you are restarted at it when this turn ends, ten minutes from now at the latest"})),
+        Json(json!({"to": to.base, "note": note})),
     )
         .into_response()
 }
@@ -368,6 +381,10 @@ async fn answer(st: &AppState, body: &Value, by: String) -> Response {
         .or_else(|| body["to"].as_str().map(str::to_owned))
         .unwrap_or_default();
     if let Err(code) = rules::may_raise(&n.provider, &n.held.base, &to) {
+        return no(code);
+    }
+    // before the window: nobody signs for a seat that would not start
+    if let Err(code) = crate::work_folder::of_seat(st, seat, &to, None).await {
         return no(code);
     }
     if !opens(&to) {

@@ -279,7 +279,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             "body must be {type, seat_id, items (all eleven, each true or false), idem_key, ticket?}",
         );
     };
-    let Some(to) = base_for(&asked) else {
+    let Some(mut to) = base_for(&asked) else {
         return (
             StatusCode::CONFLICT,
             Json(json!({"error": {"code": "item_not_enforceable",
@@ -308,12 +308,13 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
     // what the seat runs with now, judged against the lowest of its mode, what waits and its
     // row (afb95 M1): a seat put below its row is raised only with the owner
-    let new = effective(to, &asked);
+    let mut new = effective(to, &asked);
     let waits = pending_state
         .as_ref()
         .map(|p| p.base.as_str())
         .zip(pending.as_ref());
-    let (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);
+    let (mut ch, mut from, mut from_items) =
+        change_over(&mode, &now_state.base, &now, waits, to, &new);
     if ch == Change::Same && pending_state.is_none() && from == mode {
         return Json(json!({"seat_id": seat_id, "unchanged": true, "mode": to,
             "items": serde_json::from_str::<Value>(&new.json()).ok()}))
@@ -350,6 +351,19 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             "dgrs_needs_switch",
             "this machine has not turned dgrs seats on for the page (AIBD_SEAT_INPUT_DGRS=1)",
         );
+    }
+    // 重開時補核工作資料夾 (afb95 12-19): the seat would not start in this mode in its folder.
+    // Up: refused before the owner is asked. Down: to the lowest, and said
+    let mut folder_why = None;
+    if let Err(code) = crate::work_folder::of_seat(&st, &seat_id, to, None).await {
+        if ch == Change::Raise {
+            let w = crate::work_folder::words(code).unwrap_or_default();
+            return refuse(StatusCode::CONFLICT, code, w);
+        }
+        folder_why = Some(code);
+        to = crate::perm_apply::LOWEST;
+        new = effective(to, &asked);
+        (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);
     }
     if ch == Change::Raise {
         let raised = turned_on(&from_items, &new);
@@ -526,9 +540,12 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     match crate::revive::restart_held(&st, &seat_id, by_json).await {
         Ok(session_id) => {
             said(&st, &seat_id, "done", json!({"session_id": session_id})).await;
-            Json(json!({"seat_id": seat_id, "mode": to, "items": items_out,
-                "restarting": true, "session_id": session_id}))
-            .into_response()
+            let mut b = json!({"seat_id": seat_id, "mode": to, "items": items_out,
+                "restarting": true, "session_id": session_id});
+            if let Some(c) = folder_why {
+                b["lowered_further"] = json!(c);
+            }
+            Json(b).into_response()
         }
         Err(e) => {
             let why = match e {

@@ -401,6 +401,12 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
     ) {
         return Err((s, c, format!("nothing changed: {c}")));
     }
+    // 重開時補核工作資料夾: said before anyone is asked, as the start would refuse it
+    if let Err(c) = crate::work_folder::of_seat(st, &a.seat_id, &mode, Some(a.brand.as_str())).await
+    {
+        let w = crate::work_folder::words(c).unwrap_or_default();
+        return Err((StatusCode::CONFLICT, c, w.to_owned()));
+    }
     let (db, id) = (st.messages.clone(), a.seat_id.clone());
     let perm = tokio::task::spawn_blocking(move || db.seat_perm(&id)).await;
     let perm = match perm {

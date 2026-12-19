@@ -365,6 +365,8 @@ async fn put_both(st: &AppState, seat: &str, to: &Held, action: &'static str) ->
 /// The seat holds `to` or less now, written. `false`: what it held while raised may still be
 /// there, so its row does not end and the seat does not start ([`unstopped`]).
 async fn put_low(st: &AppState, seat: &str, to: &Held) -> bool {
+    // a folder aibd did not make takes it lower still
+    let to = &crate::work_folder::fit(st, seat, to).await;
     put_both(st, seat, to, "raise_back").await
         || seat_now(st, seat).await.is_some_and(|n| n.held.within(to))
 }
@@ -701,7 +703,7 @@ async fn go_down(st: &AppState, seat: &str, w: &Want) {
         return;
     }
     paid(st, seat).await;
-    say_low(seat, &to);
+    say_low(st, seat, &to).await;
     let ends = on.as_ref().is_some_and(|r| {
         Held::read(&r.from_base, &r.from_items).is_none_or(|b| rules::change_ends(&b, &to))
     });
@@ -796,7 +798,11 @@ pub(crate) async fn tell(st: &AppState, seat: &str, key: &str, words: &str) {
 }
 
 /// The seat reads at its next turn that it is at `to` now.
-fn say_low(seat: &str, to: &Held) {
+async fn say_low(st: &AppState, seat: &str, to: &Held) {
+    note_low(seat, &crate::work_folder::fit(st, seat, to).await);
+}
+
+fn note_low(seat: &str, to: &Held) {
     note(
         seat,
         format!("[aibd] 你現在的權限是{}。", rules::mode_word(&to.base)),
@@ -928,7 +934,7 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
         unstopped(st, r).await;
         return false;
     }
-    say_low(&r.seat_id, &back);
+    say_low(st, &r.seat_id, &back).await;
     end(st, r, why).await;
     if ran && !n.archived && !started_low(st, r).await {
         stays_stopped(st, r).await;
@@ -971,7 +977,7 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
             return Err("raise_unstopped");
         }
         paid(st, seat).await;
-        say_low(seat, &back);
+        say_low(st, seat, &back).await;
         end(st, &r, "stopped_later").await;
         return Ok(true);
     }
@@ -989,7 +995,7 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
         unstopped(st, &r).await;
         return Err("raise_unstopped");
     }
-    say_low(seat, &back);
+    say_low(st, seat, &back).await;
     end(st, &r, "time_over").await;
     Ok(true)
 }
@@ -1021,7 +1027,7 @@ async fn down_at_start(
         return Err("raise_unstopped");
     }
     paid(st, seat).await;
-    say_low(seat, &to);
+    say_low(st, seat, &to).await;
     if let Some(r) = row {
         end(st, &r, &w.why).await;
     }
@@ -1155,7 +1161,7 @@ pub async fn boot(st: &AppState) {
             ("on", Some(n)) => {
                 let back = back_of(&r, &n.held);
                 if put_low(st, &r.seat_id, &back).await {
-                    say_low(&r.seat_id, &back);
+                    say_low(st, &r.seat_id, &back).await;
                     end(st, &r, "interrupted").await;
                 } else {
                     unstopped(st, &r).await;
@@ -1602,10 +1608,10 @@ mod tests {
     fn a_seat_reads_what_it_is_back_to_once() {
         let s = "seat_note_once";
         assert_eq!(note_for(s), None);
-        say_low(s, &Held::new("work", crate::perm_apply::mode_items("work")));
+        note_low(s, &Held::new("work", crate::perm_apply::mode_items("work")));
         let first = note_for(s).unwrap();
         assert!(first.contains("開發"), "{first}");
-        say_low(s, &Held::new("safe", crate::perm_apply::mode_items("safe")));
+        note_low(s, &Held::new("safe", crate::perm_apply::mode_items("safe")));
         noted(s, &first);
         let now = note_for(s).unwrap();
         assert!(now.contains("討論"), "reason: newer_note_lost {now}");
