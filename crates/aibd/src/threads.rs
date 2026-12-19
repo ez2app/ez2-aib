@@ -198,6 +198,8 @@ pub const WITHHELD_SAFE: &str =
     "這則是安全席寫的,這一席讀不到本文 / written by a safe seat; this seat cannot read its text";
 /// The post does not say its sender was not safe, so it counts as safe (afb95, verbatim).
 pub const WITHHELD_UNSAID: &str = "這則沒有標明寄件的席,當成安全席;這一席讀不到本文 / the post does not say its sender, so it counts as a safe seat's; this seat cannot read its text";
+/// The seat reading is raised for a time (DESIGN-perm-four-18992-1219-r4 §一 10).
+pub const WITHHELD_RAISED: &str = "這一席暫時提高權限中,別席這段時間寫的先扣住,降回後讀得到 / this seat is raised for a time; what other seats write now is readable once it is back";
 /// The sender was not safe, but this machine's dgrs switch is off (afb95, verbatim).
 pub const WITHHELD_SWITCH_OFF: &str = "這台的完全權限讀取開關是關的;這一席讀不到這則本文 / this machine's dgrs read switch is off; this seat cannot read this post's text";
 
@@ -211,6 +213,17 @@ pub fn withheld_why(p: &MessageRow) -> &'static str {
         None => WITHHELD_UNSAID,
         Some(false) => WITHHELD_SWITCH_OFF,
     }
+}
+
+/// Whether `p`'s text is kept from the seat `s` reading it: raised for a time, and another seat
+/// (or a user folder page) wrote it since.
+fn kept_from_raised(s: &Sender, p: &MessageRow) -> bool {
+    let person = p.from_key.starts_with("human:")
+        && p.item.get("user_page").and_then(Value::as_bool) != Some(true);
+    !s.is_person()
+        && p.from_key != s.key
+        && !person
+        && crate::perm_raise_do::keeps_from(s.key.trim_start_matches("seat:"), p.created_unix)
 }
 
 /// Whether a host seat may read this post's text: only the owner's, posted from this run's
@@ -1174,6 +1187,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             .iter()
             .find(|m| format!("seat:{}", m.seat_id) == *seat)
             .and_then(|m| m.mode.clone());
+        // 暫時提權: judged by what the seat was before its raise; it waits until it is back
+        let mode = if s.is_person() {
+            mode
+        } else {
+            crate::perm_raise_do::letters_mode(seat.trim_start_matches("seat:"), mode)
+        };
         let mut item = base(&id, "queued");
         item.insert("post_id".into(), json!(post_id));
         item.insert("mode".into(), json!(mode));
@@ -1471,6 +1490,14 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
             StatusCode::FORBIDDEN,
             "read_built_in_page_only",
             "the person marks a thread read on the built-in page",
+        );
+    }
+    // 暫時提權: its marks stay while it is raised, so it is told what it missed once it is back
+    if !s.is_person() && crate::perm_raise_do::holds(s.key.trim_start_matches("seat:")).is_some() {
+        return refuse(
+            StatusCode::CONFLICT,
+            "held_until_lowered",
+            "this seat is raised for a time; its read marks move once it is back",
         );
     }
     let (t, _) = match load(&st, &s, thread_id).await {
@@ -1834,7 +1861,12 @@ pub async fn view_as(
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
                     let held_from_dgrs = s.with_body && !body;
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
+                    let raised = body && kept_from_raised(&s, p);
+                    let body = body && !raised;
                     let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
+                    if let (true, Some(m)) = (raised, o.as_object_mut()) {
+                        m.insert(WITHHELD.into(), json!(WITHHELD_RAISED));
+                    }
                     if held_from_dgrs {
                         if let Some(m) = o.as_object_mut() {
                             m.insert(WITHHELD.into(), json!(withheld_why(p)));

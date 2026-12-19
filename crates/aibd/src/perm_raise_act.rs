@@ -115,7 +115,7 @@ fn full(mode: &str) -> Held {
     Held::new(mode, crate::perm_apply::mode_items(mode))
 }
 
-fn row(seat: &str, from: &Held, to: &Held, why: &str) -> Option<PermRaise> {
+pub(crate) fn row(seat: &str, from: &Held, to: &Held, why: &str) -> Option<PermRaise> {
     Some(PermRaise {
         raise_id: crate::sessions::new_id("pr_").ok()?,
         seat_id: seat.to_owned(),
@@ -299,15 +299,13 @@ pub async fn page_act(st: AppState, body: Value, by: String) -> Response {
 }
 
 async fn list(st: &AppState) -> Response {
-    let db = st.messages.clone();
-    let Some(Ok(rows)) = doing::off(move || db.raises_open()).await else {
+    let Some(mut out) = doing::page_list(st).await else {
         return no("internal");
     };
-    let rows: Vec<Value> = rows.iter().map(|r| doing::view(r, true)).collect();
     let can = crate::owner_ok::can_sign();
-    Json(json!({"raises": rows, "offered": can,
-        "not_offered_why": (!can).then_some("owner_window_none")}))
-    .into_response()
+    out["offered"] = json!(can);
+    out["not_offered_why"] = json!((!can).then_some("owner_window_none"));
+    Json(out).into_response()
 }
 
 /// `(at, ticket)` the page brings back, both or neither.
@@ -529,7 +527,13 @@ async fn refuse_act(st: &AppState, body: &Value, by: String) -> Response {
     if !doing::end(st, &r, "refused").await {
         return no("raise_gone");
     }
-    doing::tell(st, &r.seat_id, &r.raise_id, "這次沒有同意。照現在能做的繼續。").await;
+    doing::tell(
+        st,
+        &r.seat_id,
+        &r.raise_id,
+        "這次沒有同意。照現在能做的繼續。",
+    )
+    .await;
     Json(json!({"ok": true})).into_response()
 }
 
@@ -574,6 +578,9 @@ mod tests {
         );
         assert_eq!(brought(&json!({"at": 5})), None, "reason: time_alone");
         assert_eq!(brought(&json!({"ticket": "t"})), None);
-        assert!(!keys_in(&json!({"type": ASK, "to": "x", "seat_id": "y"}), &["to"]));
+        assert!(!keys_in(
+            &json!({"type": ASK, "to": "x", "seat_id": "y"}),
+            &["to"]
+        ));
     }
 }

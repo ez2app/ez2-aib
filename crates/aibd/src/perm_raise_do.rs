@@ -28,6 +28,8 @@ const BY: &str = "aibd:perm_raise";
 struct Mem {
     /// Letters wait, until then at the latest (`None` inside: no time).
     holds: Option<Option<i64>>,
+    /// The mode before the raise, which a letter is judged by; and since when letters wait.
+    low: Option<(String, i64)>,
     /// Its higher program may still run: nothing goes into it, nothing starts it.
     shut: bool,
     /// Since when its turn goes on past the raise's time.
@@ -50,6 +52,56 @@ pub fn shut(seat: &str) -> bool {
 /// Whether letters to `seat` wait, and until when at the latest.
 pub fn holds(seat: &str) -> Option<Option<i64>> {
     mem().get(seat).and_then(|m| m.holds)
+}
+
+/// The mode a letter to `seat` is judged by: the one before its raise, `mode` with none.
+pub fn letters_mode(seat: &str, mode: Option<String>) -> Option<String> {
+    match mem().get(seat).filter(|m| m.holds.is_some()) {
+        Some(m) => m.low.as_ref().map(|(l, _)| l.clone()),
+        None => mode,
+    }
+}
+
+/// Whether what another seat wrote at `created` (unix seconds) is kept from `seat`.
+pub fn keeps_from(seat: &str, created: i64) -> bool {
+    mem()
+        .get(seat)
+        .filter(|m| m.holds.is_some())
+        .is_some_and(|m| m.low.as_ref().is_none_or(|(_, since)| created >= *since))
+}
+
+fn hold_letters(r: &PermRaise, until: Option<i64>) {
+    let mut m = mem();
+    let e = m.entry(r.seat_id.clone()).or_default();
+    e.holds = Some(until);
+    e.low = Some((r.from_base.clone(), r.at.unwrap_or(r.asked_at)));
+}
+
+/// What a seat is told at the start of its next turn, waking nobody: what it holds now.
+static NOTES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+fn note(seat: &str, words: String) {
+    NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(seat.to_owned(), words);
+}
+
+/// The note for `seat`, left in its place ([`noted`] takes it once it is written).
+pub fn note_for(seat: &str) -> Option<String> {
+    NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(seat)
+        .cloned()
+}
+
+/// `words` were written into the seat's turn: not said again.
+pub fn noted(seat: &str, words: &str) {
+    let mut n = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
+    if n.get(seat).is_some_and(|w| w == words) {
+        n.remove(seat);
+    }
 }
 
 fn now() -> i64 {
@@ -168,13 +220,7 @@ pub(crate) struct Now {
 
 pub(crate) async fn seat_now(st: &AppState, seat: &str) -> Option<Now> {
     let (store, id) = (st.store.clone(), seat.to_owned());
-    let (s, m) = off(move || {
-        Some((
-            store.seat(&id).ok()??,
-            store.seat_meta(&id).ok()??,
-        ))
-    })
-    .await??;
+    let (s, m) = off(move || Some((store.seat(&id).ok()??, store.seat_meta(&id).ok()??))).await??;
     let mode = m.mode.clone()?;
     let (_, items, ..) = crate::perm_apply::now_of(st, seat).await.ok()?;
     // what it can do is its mode's, less what its row has off
@@ -255,9 +301,33 @@ pub(crate) async fn end(st: &AppState, r: &PermRaise, why: &str) -> bool {
     }
     mem().remove(&r.seat_id);
     said(st, &o, "over", Some(why)).await;
+    if let Some(words) = told_when(&r.state, why) {
+        Box::pin(tell(st, &r.seat_id, &format!("{}-over", r.raise_id), words)).await;
+    }
     // what waited goes now, in order and at its own pace
     tokio::spawn(crate::seat_send::redeliver(st.clone(), r.seat_id.clone()));
     true
+}
+
+/// aibd's words to a seat whose ask came to nothing, by the state it ended from and why; none
+/// for one that was on (it reads [`note_for`]) or that the person said no to (told there).
+pub(crate) fn told_when(state: &str, why: &str) -> Option<&'static str> {
+    match (state, why) {
+        ("asked", "not_answered") => Some("你提的提高權限沒有人回應,已收掉。照現在能做的繼續。"),
+        ("asked" | "waiting", "perm_changed" | "seat_changed") => {
+            Some("你提的提高權限作廢了:這一席的設定在那之後改過。照現在能做的繼續。")
+        }
+        ("waiting", "waited_too_long") => {
+            Some("同意的提高權限等太久沒有換上,已作廢。照現在能做的繼續。")
+        }
+        ("waiting", "aibd_stopped") => {
+            Some("同意的提高權限還沒換上 AIB 就關了,已作廢。要的話再提一次。")
+        }
+        ("waiting", "stop_unconfirmed") | ("on", "not_written" | "start_failed") => {
+            Some("提高權限沒有換成,權限維持原本的。照現在能做的繼續。")
+        }
+        _ => None,
+    }
 }
 
 /// Its higher program was not seen to stop: shut, until it is.
@@ -390,7 +460,7 @@ async fn take(st: &AppState, r: PermRaise) {
 
 /// Letters wait from the owner's press on; it takes effect at once when the seat is in no turn.
 pub(crate) async fn wait(st: &AppState, r: &PermRaise) {
-    mem().entry(r.seat_id.clone()).or_default().holds = Some(r.latest);
+    hold_letters(r, r.latest);
     said(st, r, "waiting", None).await;
     watch(st);
     let (st, r) = (st.clone(), r.clone());
@@ -401,6 +471,7 @@ pub(crate) async fn wait(st: &AppState, r: &PermRaise) {
 /// The seat goes down to `to` when its turn ends (now, when it is in none).
 pub(crate) fn want_lower(st: &AppState, seat: &str, to: Held) {
     mem().entry(seat.to_owned()).or_default().wants = Some(to);
+    watch(st);
     if !st.sessions.in_turn(seat) {
         let (st, seat) = (st.clone(), seat.to_owned());
         tokio::spawn(async move { Box::pin(turn_over(&st, &seat)).await });
@@ -417,22 +488,34 @@ async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
     let Some(_held) = crate::revive::hold(seat) else {
         // another start has it: again at the next look
         mem().entry(seat.to_owned()).or_default().wants = Some(to);
+        watch(st);
         return;
     };
     let ran = runs(st, seat);
     let stopped = crate::seat_brand::stop_all(st, seat).await;
     put_both(st, seat, &to, "raise_back").await;
-    let on = open.filter(|r| r.state == "on");
-    if !stopped {
-        match &on {
-            Some(r) => unstopped(st, r).await,
-            None => {
-                mem().entry(seat.to_owned()).or_default().shut = true;
-                crate::seat_token::tokens().revoke(seat);
-            }
+    if !stopped && open.as_ref().is_none_or(|r| r.state != "on") {
+        // no raise is on (one kept for good, or the seat lowering itself): a row of its own
+        // keeps it shut, over an aibd restart too
+        if let Some(r) = &open {
+            end(st, r, why).await;
+        }
+        if let Some(mut r) = crate::perm_raise_act::row(seat, &to, &n.held, "") {
+            r.state = "unstopped".into();
+            let (db, r2) = (st.messages.clone(), r.clone());
+            off(move || db.raise_put(&r2)).await;
+            unstopped(st, &r).await;
+            said(st, &r, "unstopped", None).await;
+            watch(st);
         }
         return;
     }
+    let on = open.filter(|r| r.state == "on");
+    if let (false, Some(r)) = (stopped, &on) {
+        unstopped(st, r).await;
+        return;
+    }
+    say_low(seat, &to);
     let ends = on.as_ref().is_some_and(|r| {
         Held::read(&r.from_base, &r.from_items).is_none_or(|b| rules::change_ends(&b, &to))
     });
@@ -475,6 +558,7 @@ pub(crate) async fn take_back(
         Ok("lowered")
     } else {
         mem().entry(seat.to_owned()).or_default().wants = Some(back);
+        watch(st);
         Ok("at_turn_end")
     }
 }
@@ -518,6 +602,31 @@ pub(crate) async fn tell(st: &AppState, seat: &str, key: &str, words: &str) {
     }
 }
 
+/// The seat reads at its next turn that it is at `to` now.
+fn say_low(seat: &str, to: &Held) {
+    note(
+        seat,
+        format!("[aibd] 你現在的權限是{}。", rules::mode_word(&to.base)),
+    );
+}
+
+/// Whether no program of the seat is left: every session of it stopped, and, for one an
+/// earlier aibd started (no session of it is listed here), none left behind in its folder.
+async fn gone(st: &AppState, seat: &str) -> bool {
+    // one whose stop was not confirmed is stopped again (stop_all only looks at such a one)
+    for x in st.sessions.list() {
+        if x.seat_id.as_deref() == Some(seat) && x.holds_slot {
+            let (s, id) = (st.sessions.clone(), x.id.clone());
+            let _ = off(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
+        }
+    }
+    crate::seat_brand::stop_all(st, seat).await
+        && !crate::ghost_left::left_now(st)
+            .await
+            .iter()
+            .any(|l| l.seat_id == seat)
+}
+
 /// Start the seat again at what it holds now (a raise that did not take effect had stopped it).
 async fn started_low(st: &AppState, r: &PermRaise) {
     let by = json!({"aibd": "perm_raise"});
@@ -558,6 +667,12 @@ async fn look(st: &AppState, r: PermRaise) {
         let mut s = r.clone();
         s.seen_at = Some(at.max(r.seen_at.unwrap_or(at)));
         moved(st, "on", &s).await;
+        // changed on the page to what it held before, or less: nothing of the raise is left
+        if Held::read(&r.from_base, &r.from_items)
+            .is_some_and(|from| rules::change_ends(&from, &n.held))
+        {
+            end(st, &s, "lowered").await;
+        }
         return;
     }
     let since = {
@@ -594,6 +709,7 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
         unstopped(st, r).await;
         return false;
     }
+    say_low(&r.seat_id, &back);
     end(st, r, why).await;
     if ran && !n.archived {
         started_low(st, r).await;
@@ -616,14 +732,16 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
         };
     };
     if r.state == "unstopped" || shut(seat) {
-        // started only once no session of it holds its place: the higher program is gone
-        if !crate::seat_brand::stop_all(st, seat).await {
+        // started only once the higher program is seen to be gone
+        if !gone(st, seat).await {
             return Err("raise_unstopped");
         }
         let Some(n) = seat_now(st, seat).await else {
             return Err("raise_unread");
         };
-        put_both(st, seat, &back_of(&r, &n.held), "raise_back").await;
+        let back = back_of(&r, &n.held);
+        put_both(st, seat, &back, "raise_back").await;
+        say_low(seat, &back);
         end(st, &r, "stopped_later").await;
         return Ok(true);
     }
@@ -636,7 +754,9 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
     if good(&r, &n, now()) {
         return Ok(false);
     }
-    put_both(st, seat, &back_of(&r, &n.held), "raise_back").await;
+    let back = back_of(&r, &n.held);
+    put_both(st, seat, &back, "raise_back").await;
+    say_low(seat, &back);
     end(st, &r, "time_over").await;
     Ok(true)
 }
@@ -670,8 +790,9 @@ async fn round(st: &AppState) -> bool {
             _ => {}
         }
     }
+    let wanted = mem().values().any(|m| m.wants.is_some());
     let db = st.messages.clone();
-    !matches!(off(move || db.raises_open()).await, Some(Ok(v)) if v.is_empty())
+    wanted || !matches!(off(move || db.raises_open()).await, Some(Ok(v)) if v.is_empty())
 }
 
 /// Stop it once more; seen to be gone, the seat is let go at what it held before.
@@ -680,7 +801,7 @@ async fn again(st: &AppState, r: &PermRaise) {
     let Some(_held) = crate::revive::hold(&r.seat_id) else {
         return;
     };
-    if crate::seat_brand::stop_all(st, &r.seat_id).await {
+    if gone(st, &r.seat_id).await {
         end(st, r, "stopped_later").await;
     }
 }
@@ -701,8 +822,12 @@ pub fn watch(st: &AppState) {
                 std::time::Instant::now() + std::time::Duration::from_secs(12 * 3600),
             ));
             while op.tick() {
-                if !rt.block_on(round(&st)) {
-                    LOOKS.store(false, SeqCst);
+                if rt.block_on(round(&st)) {
+                    continue;
+                }
+                // one that came between the look and this is looked for once more
+                LOOKS.store(false, SeqCst);
+                if !rt.block_on(round(&st)) || LOOKS.swap(true, SeqCst) {
                     return;
                 }
             }
@@ -728,7 +853,9 @@ pub async fn boot(st: &AppState) {
                 end(st, &r, "aibd_stopped").await;
             }
             ("on", Some(n)) => {
-                put_both(st, &r.seat_id, &back_of(&r, &n.held), "raise_back").await;
+                let back = back_of(&r, &n.held);
+                put_both(st, &r.seat_id, &back, "raise_back").await;
+                say_low(&r.seat_id, &back);
                 end(st, &r, "interrupted").await;
             }
             ("parked", Some(n)) => unpark(st, &r, &n).await,
@@ -768,7 +895,7 @@ async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
         return;
     }
     if put_both(st, &r.seat_id, &rules::lower_of(&held, &to), "raise_timed").await {
-        mem().entry(r.seat_id.clone()).or_default().holds = Some(r.until);
+        hold_letters(r, r.until);
         said(st, &o, "on", Some("aibd_back")).await;
     } else {
         end(st, &o, "not_written").await;
@@ -808,6 +935,77 @@ pub async fn close(st: &AppState) {
             _ => {}
         }
     }
+}
+
+/// The programs of `seat` whose stop was not confirmed, by number, for the page's card.
+fn left_of(st: &AppState, seat: &str) -> Vec<u32> {
+    st.sessions
+        .list()
+        .into_iter()
+        .filter(|x| x.seat_id.as_deref() == Some(seat) && x.holds_slot)
+        .flat_map(|x| match x.stop {
+            Some(s) if !s.survivors.is_empty() => s.survivors,
+            _ => vec![x.pid],
+        })
+        .collect()
+}
+
+/// How far back a card tells of other seats' letters to the one that asks.
+const LETTERS_SECS: i64 = 7 * 24 * 3600;
+/// How long a raise that came to nothing stays in the page's list.
+const LATELY_SECS: i64 = 12 * 3600;
+
+/// The page's list: every raise not over, and those that came to nothing lately with why. A
+/// card that asks says how many letters other seats sent that seat, and which seats.
+pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
+    let (db, at) = (st.messages.clone(), now());
+    let (open, over, facts) = off(move || {
+        let open = db.raises_open().ok()?;
+        let asks = open.iter().any(|r| r.state == "asked");
+        let facts = if asks {
+            db.facts(Some(at - LETTERS_SECS)).ok()?
+        } else {
+            Vec::new()
+        };
+        Some((open, db.raises_over_since(at - LATELY_SECS).ok()?, facts))
+    })
+    .await??;
+    let rows: Vec<Value> = open
+        .iter()
+        .map(|r| {
+            let mut v = view(r, true);
+            if r.state == "asked" {
+                let me = format!("seat:{}", r.seat_id);
+                let from: Vec<&str> = facts
+                    .iter()
+                    .filter(|f| f.to_key == me)
+                    .filter_map(|f| f.from_key.strip_prefix("seat:"))
+                    .collect();
+                let who: std::collections::BTreeSet<&str> =
+                    from.iter().map(|s| crate::seats::seat_code(s)).collect();
+                v["letters"] = json!({"n": from.len(), "from": who, "since": at - LETTERS_SECS});
+            }
+            if r.state == "unstopped" {
+                v["left"] = json!(left_of(st, &r.seat_id));
+            }
+            v
+        })
+        .collect();
+    let lately: Vec<Value> = over
+        .iter()
+        .filter(|r| {
+            !matches!(
+                r.over_why.as_deref(),
+                Some("kept" | "kept_after" | "refused" | "time_over" | "taken_back" | "lowered")
+            )
+        })
+        .map(|r| {
+            let mut v = view(r, true);
+            v["over_at"] = json!(r.over_at);
+            v
+        })
+        .collect();
+    Some(json!({"raises": rows, "lately": lately}))
 }
 
 /// What a page and the seat itself read of a seat's raise; the reason only for the page.

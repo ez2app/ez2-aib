@@ -196,7 +196,10 @@ pub fn hour_of(at: u64) -> (u64, String) {
 pub fn day_end_of(at: u64) -> u64 {
     let secs = |t: u64| {
         let s = date_says(t, "+%H %M %S")?;
-        let n: Vec<u64> = s.split(' ').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+        let n: Vec<u64> = s
+            .split(' ')
+            .map(|x| x.parse().ok())
+            .collect::<Option<_>>()?;
         let [h, m, s] = n[..] else { return None };
         (h < 24 && m < 60 && s < 61).then_some(h * 3600 + m * 60 + s)
     };

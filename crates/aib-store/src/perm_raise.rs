@@ -140,31 +140,31 @@ fn insert(c: &Connection, r: &PermRaise) -> rusqlite::Result<usize> {
              ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)"
         ),
         params![
-                    r.raise_id,
-                    r.seat_id,
-                    r.state,
-                    r.from_base,
-                    r.from_items,
-                    r.to_base,
-                    r.to_items,
-                    r.target_json,
-                    r.why,
-                    r.why_sha,
-                    r.words,
-                    r.hold,
-                    r.asked_at,
-                    r.at,
-                    r.latest,
-                    r.took_at,
-                    r.until,
-                    r.seen_at,
-                    r.now_base,
-                    r.now_items,
-                    r.ticket,
-                    r.sig,
-                    r.by,
-                    r.over_why,
-                    r.over_at
+            r.raise_id,
+            r.seat_id,
+            r.state,
+            r.from_base,
+            r.from_items,
+            r.to_base,
+            r.to_items,
+            r.target_json,
+            r.why,
+            r.why_sha,
+            r.words,
+            r.hold,
+            r.asked_at,
+            r.at,
+            r.latest,
+            r.took_at,
+            r.until,
+            r.seen_at,
+            r.now_base,
+            r.now_items,
+            r.ticket,
+            r.sig,
+            r.by,
+            r.over_why,
+            r.over_at
         ],
     )
 }
@@ -273,6 +273,18 @@ impl MessageDb {
              ORDER BY asked_at DESC, rowid DESC LIMIT 50"
         ))?;
         let rows = st.query_map(params![seat, since], from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The rows of every seat that were over at or after `since` (unix seconds), newest first; at
+    /// most 50: what the page says of a raise that came to nothing.
+    pub fn raises_over_since(&self, since: i64) -> Result<Vec<PermRaise>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM perm_raise WHERE state = 'over' AND over_at >= ?1
+             ORDER BY over_at DESC, rowid DESC LIMIT 50"
+        ))?;
+        let rows = st.query_map(params![since], from_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 

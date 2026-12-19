@@ -227,6 +227,10 @@ pub fn pass(st: &AppState, now: i64) -> bool {
         if !l.wake {
             continue;
         }
+        // 暫時提權: another seat's call waits until the seat is back; its own receipt does not
+        if a.kind == "called" && crate::perm_raise_do::holds(&a.owner_seat).is_some() {
+            continue;
+        }
         let Ok(line) = crate::seat_send::reminder_line(&wake_text(a, &lang)) else {
             continue;
         };

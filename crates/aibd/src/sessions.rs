@@ -1246,6 +1246,9 @@ pub enum InputError {
     /// 暫時提權: the program the seat had while its permission was raised was not seen to stop
     /// ([`crate::perm_raise_do::shut`]); nothing goes into it, a message waits until it is gone.
     Shut,
+    /// 暫時提權: the seat's permission is raised for a time ([`crate::perm_raise_do::holds`]): what
+    /// another seat or a schedule sends it waits until it is back.
+    Held,
 }
 
 impl InputError {
@@ -1260,6 +1263,7 @@ impl InputError {
             InputError::Starting => "seat_starting",
             InputError::Swapping => "seat_swapping",
             InputError::Shut => "seat_shut",
+            InputError::Held => "held_until_lowered",
         }
     }
 }
@@ -1599,6 +1603,15 @@ impl Sessions {
         self.write_input_alone(seat_id, line, &|| {})
     }
 
+    /// [`Sessions::write_input_between_turns`] for what another seat or a schedule sends: a seat
+    /// raised for a time takes none of it ([`InputError::Held`]), it waits until the seat is back.
+    pub fn write_letter(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
+        if crate::perm_raise_do::holds(seat_id).is_some() {
+            return Err(InputError::Held);
+        }
+        self.write_input_between_turns(seat_id, line)
+    }
+
     /// [`Sessions::write_input_between_turns`]; `begun` is called once its turn is begun and
     /// before it is written ([`crate::turns::Turns::begins`]).
     pub fn write_input_alone(
@@ -1779,7 +1792,9 @@ impl Sessions {
         }
         // N-workspace: a text that starts a turn carries what the seat has not seen of its
         // shared conversations (catch_up); its read marks move only once it is written
-        let caught = (!self.turns.in_turn(seat_id))
+        // (not while the seat is raised for a time: its marks stay, it is told once it is back)
+        let starts = !self.turns.in_turn(seat_id);
+        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())
             .then(|| self.catch_up.get())
             .flatten()
             .and_then(|c| c.unseen(seat_id).map(|u| (c.clone(), u)));
@@ -1787,6 +1802,14 @@ impl Sessions {
             .as_ref()
             .and_then(|(_, u)| crate::catch_up::prepend(line, &u.block))
             .unwrap_or_else(|| line.to_vec());
+        // 暫時提權: a seat that is back reads so at the start of its next turn
+        let note = starts
+            .then(|| crate::perm_raise_do::note_for(seat_id))
+            .flatten();
+        let line = note
+            .as_deref()
+            .and_then(|n| crate::catch_up::prepend(&line, n))
+            .unwrap_or(line);
         // S89-live-2: a codex seat takes the same line as its turn/start, once its thread is
         // there; before that nothing is written and the text waits (seat_starting)
         let line = match pipe.codex.as_ref() {
@@ -1838,6 +1861,9 @@ impl Sessions {
                 let carried_marks_moved = ok;
                 if let (true, Some((c, u))) = (carried_marks_moved, caught.as_ref()) {
                     c.seen(&seat, &u.marks);
+                }
+                if let (true, Some(n)) = (carried_marks_moved, &note) {
+                    crate::perm_raise_do::noted(&seat, n);
                 }
                 if !ok {
                     turns.ended(&seat);

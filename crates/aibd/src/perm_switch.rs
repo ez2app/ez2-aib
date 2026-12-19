@@ -354,7 +354,11 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     if ch == Change::Raise {
         let raised = turned_on(&from_items, &new);
         let who = seat_who(&st, &seat_id).await;
-        let a = ask(&seat_id, &who, &idem, &from, to, &new, &raised, by.clone());
+        let mut a = ask(&seat_id, &who, &idem, &from, to, &new, &raised, by.clone());
+        // 暫時提權 (r4 §一 7): turned on while the seat is raised for a time, it goes with the raise
+        if matches!(crate::perm_raise_do::holds(&seat_id), Some(Some(_))) {
+            a.resource.push_str(";到時間一起收回");
+        }
         if !fits(&a.resource) {
             return refuse(
                 StatusCode::CONFLICT,

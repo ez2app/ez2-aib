@@ -801,6 +801,12 @@ pub(crate) fn done_one_now(
     Ok(after)
 }
 
+/// 暫時提權: whether `r` is kept from the seat `me` (`seat:<id>`) while it is raised for a time.
+fn kept_from_seat(me: &str, r: &MessageRow) -> bool {
+    me.strip_prefix("seat:")
+        .is_some_and(|s| crate::seat_send::kept_from(s, r))
+}
+
 /// [`read`] for the receiver `me` (a page key or `seat:<seat id>`).
 pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> Response {
     let (Some(thread_id), Some(upto)) = (
@@ -834,11 +840,13 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             .get(&u)?
             .filter(|r| r.thread_id == t && (!shared || r.to_key == m))
             .filter(|r| !host || host_reads_row(r))
+            .filter(|r| !kept_from_seat(&m, r))
         else {
             return Ok(None);
         };
         let mut rows = db.to_reader_upto(&t, &m, &last)?;
         rows.retain(|r| !host || host_reads_row(r));
+        rows.retain(|r| !kept_from_seat(&m, r));
         Ok(Some((last, rows)))
     })
     .await;
@@ -1152,14 +1160,23 @@ pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
         });
     let (db, m) = (st.messages.clone(), me.clone());
     match tokio::task::spawn_blocking(move || db.open_to(&m, limit)).await {
-        Ok(Ok(rows)) => Json(json!({
-            "messages": rows
-                .iter()
-                .filter(|r| !host || host_inbox_shows(r))
-                .map(|r| object(r, &me, true))
-                .collect::<Vec<_>>(),
-        }))
-        .into_response(),
+        Ok(Ok(rows)) => {
+            // 暫時提權: how many wait until the seat is back, and never a word of them
+            let kept = |r: &MessageRow| kept_from_seat(&me, r);
+            let mut out = json!({
+                "messages": rows
+                    .iter()
+                    .filter(|r| !host || host_inbox_shows(r))
+                    .filter(|r| !kept(r))
+                    .map(|r| object(r, &me, true))
+                    .collect::<Vec<_>>(),
+            });
+            let n = rows.iter().filter(|r| kept(r)).count();
+            if n > 0 {
+                out["held"] = json!(n);
+            }
+            Json(out).into_response()
+        }
         _ => internal("messages not read"),
     }
 }

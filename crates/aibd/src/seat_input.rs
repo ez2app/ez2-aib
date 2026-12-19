@@ -232,6 +232,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::perm_apply::SEAT_LOG,
     crate::perm_apply::REVOKE,
     crate::perm_switch::KIND,
+    crate::perm_raise_act::ANSWER,
+    crate::perm_raise_act::REFUSE,
+    crate::perm_raise_act::BACK,
+    crate::perm_raise_act::LIST,
     crate::brain_lib::STATUS,
     crate::brain_lib::SCAN,
     crate::brain_lib::SCAN_STATE,
@@ -967,6 +971,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if crate::dev_flow_graph::is_graph_act(&body) {
                 return crate::dev_flow_four::page_only().into_response();
             }
+            // 暫時提權 (DESIGN-perm-four-18992-1219-r4): a seat asks for itself (the seat is the
+            // token's), lowers itself and reads its own; it answers no card, its own neither
+            if crate::perm_raise_act::is_page_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a raise is answered from the built-in page in this pairing only",
+                );
+            }
+            if crate::perm_raise_act::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::perm_raise_act::seat_act(st, &seat, body).await;
+            }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
                 body.get("type").and_then(Value::as_str),
@@ -1043,6 +1066,14 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                         "this seat has stopped",
                     );
                 };
+                // 暫時提權: another seat's 1.x letter is not read while this one is raised either
+                if crate::perm_raise_do::holds(&seat).is_some() {
+                    return refuse(
+                        StatusCode::CONFLICT,
+                        "held_until_lowered",
+                        "this seat is raised for a time; its letters are read once it is back",
+                    );
+                }
                 return crate::seat_dm::seat_act(st, &seat, body).await;
             }
             // aibd §3 brain_note (DESIGN-brainnote-08de5-1123): a work seat adds a note to the
@@ -1310,6 +1341,24 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::perm_switch::act(st, body, by).await;
+        }
+        // 暫時提權 (DESIGN-perm-four-18992-1219-r4 §一): the owner's answer to a seat's ask, or the
+        // owner raising a seat itself; the same page as perm.switch, and the fingerprint
+        Some(
+            crate::perm_raise_act::ANSWER
+            | crate::perm_raise_act::REFUSE
+            | crate::perm_raise_act::BACK
+            | crate::perm_raise_act::LIST,
+        ) => {
+            if !page.confirmed || page.preview || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's permissions are raised from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::perm_raise_act::page_act(st, body, by).await;
         }
         // r41 #13 aib-brain-lib (afb95 REVIEW-r41-13-brain-lib-plan): where the second-brain
         // library is, the owner's own page only (as perm.switch); the acts refuse a preview aibd

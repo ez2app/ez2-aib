@@ -953,8 +953,13 @@ fn resolve<'a>(
 pub fn waits_for_start(code: &str) -> bool {
     matches!(
         code,
-        "seat_not_running" | "seat_queued" | "seat_in_turn" | "seat_input_busy" | "seat_starting"
+        "seat_not_running"
+            | "seat_queued"
+            | "seat_in_turn"
+            | "seat_input_busy"
+            | "seat_starting"
             | "seat_shut"
+            | "held_until_lowered"
     )
 }
 
@@ -967,6 +972,20 @@ fn label_of(st: &AppState, meta: Option<&aib_store::SeatMeta>, from: &str) -> St
         .map(|c| c.name.clone())
         .unwrap_or_else(|| "席".to_owned());
     format!("{name}@{}", crate::seats::seat_code(from))
+}
+
+/// 暫時提權: whether `r`, waiting for `seat`, goes in while the seat is raised for a time: the
+/// person's own words, aibd's on the raise, and the seat's own next step.
+fn goes_to_a_raised_seat(r: &aib_store::MessageRow) -> bool {
+    by_perm(r) || by_next(r) || (by_person(r) && !from_user_page(r))
+}
+
+/// Whether `r` is kept from `seat` now: it waits, and the seat is raised for a time. The seat's
+/// own reads ([`crate::messages`]) show how many, never a word of one.
+pub fn kept_from(seat: &str, r: &aib_store::MessageRow) -> bool {
+    crate::perm_raise_do::holds(seat).is_some()
+        && waits_to_be_written(r)
+        && !goes_to_a_raised_seat(r)
 }
 
 /// Whether a row waits to be written to its seat: queued, from a seat (or a shared
@@ -1745,8 +1764,15 @@ async fn voice_send(
     let (sessions, t) = (st.sessions.clone(), to.to_owned());
     // FLOW 2.5: the turn a council's note begins is the answer
     let k = send_key.to_owned();
+    // 暫時提權: work aibd hands out waits until a raised seat is back
+    let waits =
+        !matches!(voice, Voice::Next | Voice::Perm) && crate::perm_raise_do::holds(to).is_some();
     let written = tokio::task::spawn_blocking(move || {
-        let w = sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));
+        let w = if waits {
+            Err(crate::sessions::InputError::Held)
+        } else {
+            sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k))
+        };
         crate::dev_flow_council::written(&k, w.as_ref().is_ok_and(|w| !w.late));
         w
     })
@@ -1807,13 +1833,12 @@ pub async fn redeliver(st: AppState, seat: String) {
     else {
         return;
     };
-    // 暫時提權: while the seat is raised for a time (or about to be), only the person's own
-    // words and aibd's on the raise go in; the rest keeps its place
+    // 暫時提權: while the seat is raised for a time (or about to be), the rest keeps its place
     let held = crate::perm_raise_do::holds(&seat).is_some();
     let waiting: Vec<_> = rows
         .into_iter()
         .filter(waits_to_be_written)
-        .filter(|r| !held || by_perm(r) || (by_person(r) && !from_user_page(r)))
+        .filter(|r| !held || goes_to_a_raised_seat(r))
         .collect();
     if waiting.is_empty() {
         return;
@@ -2456,6 +2481,10 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             )
         }
     };
+    // 暫時提權: a letter to a seat raised for a time is judged by what it was, and waits
+    let mut lowered = tm.clone();
+    lowered.mode = crate::perm_raise_do::letters_mode(&tm.seat_id, tm.mode.clone());
+    let tm = &lowered;
     let to = tm.seat_id.as_str();
     if to == from {
         return refuse(
@@ -2706,8 +2735,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     crate::msg_supersede::mark(&st, superseded, &message_id).await;
     let sessions = st.sessions.clone();
     let t = to.to_owned();
-    let written =
-        tokio::task::spawn_blocking(move || sessions.write_input_between_turns(&t, &line)).await;
+    let written = tokio::task::spawn_blocking(move || sessions.write_letter(&t, &line)).await;
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         Ok(Err(e)) if waits_for_start(e.code()) => {
@@ -2748,6 +2776,10 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             }
             let mut answer = json!({"message_id": message_id, "to": to, "state": "queued",
                 "waits_for": why, "position": position, "journaled": journaled});
+            // 暫時提權: until when at the latest (none: no time is set)
+            if let Some(Some(latest)) = crate::perm_raise_do::holds(to) {
+                answer["latest"] = json!(latest);
+            }
             merge(&mut answer, &level_answer);
             if let Some(k) = idem {
                 pace().remember(&from, k, &sha, answer.clone(), now);

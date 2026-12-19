@@ -716,6 +716,10 @@ fn stopped() -> MutexGuard<'static, HashSet<String>> {
 
 /// aibd's [`Gone`]: [`gone_by`] with this aibd's tokens and the sessions that ended in this run.
 fn seat_gone(store: &Store, db: &FlowDb, seat: &str, task: &str) -> bool {
+    // 暫時提權: its token is revoked, and its program may still work in the same folder
+    if crate::perm_raise_do::shut(seat) {
+        return false;
+    }
     let live = |s: &str| crate::seat_token::tokens().live(s);
     gone_by(store, db, &live, stopped().contains(seat), seat, task)
 }

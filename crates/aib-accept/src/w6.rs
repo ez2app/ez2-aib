@@ -44,7 +44,7 @@ pub const BUILTINS: &[&str] = &[
 /// aibd's `seats::TALK_TOOLS` (crates/aibd/src/seats.rs), the `--allowedTools` list aibd adds
 /// after `--mcp-config`. Copied: aib-accept does not depend on aibd. It only pre-approves aibd's
 /// own tools; it adds none, so a drift here changes no check.
-pub const TALK_TOOLS: [&str; 16] = [
+pub const TALK_TOOLS: [&str; 19] = [
     "mcp__aibd__seat_list",
     "mcp__aibd__seat_send",
     "mcp__aibd__seat_inbox",
@@ -60,6 +60,9 @@ pub const TALK_TOOLS: [&str; 16] = [
     "mcp__aibd__seat_now",
     "mcp__aibd__seat_tree",
     "mcp__aibd__seat_handoff",
+    "mcp__aibd__perm_raise_ask",
+    "mcp__aibd__perm_lower",
+    "mcp__aibd__seat_perm_status",
     "mcp__aibd__persona_propose",
 ];
 

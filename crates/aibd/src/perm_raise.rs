@@ -242,7 +242,16 @@ pub fn may_ask(before: &[Asked<'_>], to: &str, now: i64) -> Result<(), &'static 
 pub fn why_ok(s: &str) -> bool {
     let unseen = |c: char| {
         c.is_control()
-            || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}')
+            || matches!(
+                c,
+                '\u{00ad}'
+                    | '\u{061c}'
+                    | '\u{115f}'
+                    | '\u{1160}'
+                    | '\u{3164}'
+                    | '\u{feff}'
+                    | '\u{ffa0}'
+            )
             || ('\u{200b}'..='\u{200f}').contains(&c)
             || ('\u{2028}'..='\u{202e}').contains(&c)
             || ('\u{2060}'..='\u{206f}').contains(&c)
@@ -322,9 +331,15 @@ mod tests {
         assert!(!stands("today", &today, AT + 9000), "reason: past_the_day");
         let always = took(Hold::Always, AT + 60, 0);
         assert!(stands("always", &always, AT + 61));
-        assert!(!stands("forever", &always, AT + 61), "reason: odd_hold_held");
+        assert!(
+            !stands("forever", &always, AT + 61),
+            "reason: odd_hold_held"
+        );
         // signed for a time, said to be for good
-        assert!(!stands("always", &half, AT + 700), "reason: for_good_by_the_row");
+        assert!(
+            !stands("always", &half, AT + 700),
+            "reason: for_good_by_the_row"
+        );
         let moved = |f: fn(&mut Times)| {
             let mut t = half;
             f(&mut t);
@@ -333,7 +348,10 @@ mod tests {
         assert!(!moved(|t| t.until = Some(AT + 9000)), "reason: until_moved");
         assert!(!moved(|t| t.until = None), "reason: until_gone");
         assert!(!moved(|t| t.latest = None), "reason: latest_gone");
-        assert!(!moved(|t| t.latest = Some(AT + 2000)), "reason: past_latest");
+        assert!(
+            !moved(|t| t.latest = Some(AT + 2000)),
+            "reason: past_latest"
+        );
         assert!(!moved(|t| t.took_at = None), "reason: never_took");
         assert!(
             !moved(|t| t.took_at = Some(AT - 1)),
@@ -364,7 +382,10 @@ mod tests {
     #[test]
     fn what_waits_too_long_never_takes_effect() {
         assert!(may_take(AT, AT + WAIT_SECS));
-        assert!(!may_take(AT, AT + WAIT_SECS + 1), "reason: took_after_an_hour");
+        assert!(
+            !may_take(AT, AT + WAIT_SECS + 1),
+            "reason: took_after_an_hour"
+        );
         assert!(!may_take(AT, AT - CLOCK_BACK_SECS - 1));
         assert!(today_offered(AT, AT + 600));
         assert!(!today_offered(AT, AT + 540), "reason: nine_minutes_offered");
@@ -423,7 +444,11 @@ mod tests {
         let no = [ask(AT, Some("refused"))];
         assert_eq!(may_ask(&no, "dgrs", AT + 3609), Err("refused_lately"));
         assert_eq!(may_ask(&no, "dgrs", AT + 3610), Ok(()));
-        assert_eq!(may_ask(&no, "work", AT + 20), Ok(()), "reason: other_one_held");
+        assert_eq!(
+            may_ask(&no, "work", AT + 20),
+            Ok(()),
+            "reason: other_one_held"
+        );
         let three = [ask(AT, None), ask(AT + 1, None), ask(AT + 2, None)];
         assert_eq!(may_ask(&three, "work", AT + 599), Err("asked_too_often"));
         assert_eq!(may_ask(&three, "work", AT + 600), Ok(()));
@@ -437,7 +462,15 @@ mod tests {
         assert!(!why_ok("  "));
         assert!(why_ok(&"字".repeat(WHY_MAX)));
         assert!(!why_ok(&"字".repeat(WHY_MAX + 1)), "reason: long_why");
-        for c in ['\n', '\r', '\t', '\u{202e}', '\u{200b}', '\u{feff}', '\u{e0041}'] {
+        for c in [
+            '\n',
+            '\r',
+            '\t',
+            '\u{202e}',
+            '\u{200b}',
+            '\u{feff}',
+            '\u{e0041}',
+        ] {
             assert!(!why_ok(&format!("看{c}檔")), "reason: unseen_taken {c:?}");
         }
     }
@@ -446,7 +479,9 @@ mod tests {
     #[test]
     fn the_windows_line_is_shown_whole() {
         for h in [Hold::HalfHour, Hold::Hour, Hold::Today, Hold::Always] {
-            let w = window_line("18992", "safe", "dgrs", h, AT, |_| "23 點 59 分(UTC)".into());
+            let w = window_line("18992", "safe", "dgrs", h, AT, |_| {
+                "23 點 59 分(UTC)".into()
+            });
             assert!(
                 w.chars().count() <= crate::owner_ok::RESOURCE_MAX,
                 "reason: too_long {w}"

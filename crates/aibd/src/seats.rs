@@ -617,7 +617,7 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
 /// sets its own status line through aibd, as itself (both routes already took the seat token).
 /// seat_tree (0eed7 RETRACT-T4 M1, 11-20): the reviewer reads the author's tree through aibd's
 /// tree read (aibd lets only the reviewer on a shared node in).
-pub const TALK_TOOLS: [&str; 16] = [
+pub const TALK_TOOLS: [&str; 19] = [
     "mcp__aibd__seat_list",
     "mcp__aibd__seat_send",
     "mcp__aibd__seat_inbox",
@@ -636,6 +636,10 @@ pub const TALK_TOOLS: [&str; 16] = [
     "mcp__aibd__seat_tree",
     // 1a93b GAP §6: the seat says its handoff note is written (its own line only, like seat_now)
     "mcp__aibd__seat_handoff",
+    // 暫時提權 (DESIGN-perm-four-18992-1219-r4): a seat asks for itself, the person answers
+    "mcp__aibd__perm_raise_ask",
+    "mcp__aibd__perm_lower",
+    "mcp__aibd__seat_perm_status",
     // §7-2 寫回人格: every mode only proposes, for its own persona (persona_propose.rs)
     "mcp__aibd__persona_propose",
 ];
@@ -5783,6 +5787,7 @@ mod tests {
             "mcp__aibd__seat_list,mcp__aibd__seat_send,mcp__aibd__seat_inbox,mcp__aibd__seat_done,\
              mcp__aibd__seat_wait,mcp__aibd__thread_list,mcp__aibd__thread_view,mcp__aibd__thread_open,mcp__aibd__thread_send,\
              mcp__aibd__thread_react,mcp__aibd__ask_person,mcp__aibd__plan_note,mcp__aibd__seat_now,mcp__aibd__seat_tree,mcp__aibd__seat_handoff,\
+             mcp__aibd__perm_raise_ask,mcp__aibd__perm_lower,mcp__aibd__seat_perm_status,\
              mcp__aibd__persona_propose",
             "reason: extra_tool_allowed"
         );
