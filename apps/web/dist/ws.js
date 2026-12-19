@@ -7161,8 +7161,8 @@
     S.drafts[seat] = ''; dsSent(seat); const i = document.getElementById('inp'); if (i && S.mode === seat) i.value = ''; render();
   }
   // 送出前:true = 這裡處理掉了(送那一句,或停下來),false = 照一般的話送
-  function numGo(seat, typed) {
-    const raw = S.numRaw; S.numRaw = false; if (raw || !numD(typed)) return false;
+  function numGo(seat, typed, raw) {
+    if (raw || !numD(typed)) return false;
     const was = S.num && S.num.seat === seat ? S.num.key : '', N = numOf(seat, typed);
     if ((N ? N.key : '') !== was || (N && S.num.re)) { numPaint(typed); return true; } // 題目換了、或那一行還沒畫出來:先畫,讓人看了再按一次
     if (!N) return false;
@@ -16885,7 +16885,7 @@
     }
     const text = typed || (kind === 'seat' && (CT.att.length || CT.txt.length || CT.fil.length) ? (CT.fil.length || CT.txt.length ? '(附件)' : '(附圖)') : '');
     if (!text || S.sending) return;
-    if (kind === 'seat' && numGo(S.mode, typed)) return;
+    if (kind === 'seat' && numGo(S.mode, typed, code === 'raw')) return;
     if ((kind === 'shared' || kind === 'node') && typeof carryBlocked === 'function') { S.drafts[kind] = i ? i.value : ''; if (carryBlocked(kind).length) return render(); }
     { const why = attBlock(kind); if (why) { CT.note = why; return render(); } } // 圖:整封不送,字(輸入時已存進 S.drafts)和縮圖都留著
     { const why = fileBlock(kind); if (why) { CT.note = why; return render(); } } // 任何檔:還在傳、沒存進 AIB、不是單席 ⇒ 整封不送,字和檔都留著
@@ -17374,7 +17374,7 @@
     const aq = x.closest('[data-askq]'); if (aq) return askQuick(aq.dataset.acard, aq.dataset.askq);
     const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }
     { const b = x.closest('[data-numpick]'); if (b) return numSend(S.mode, b.dataset.numcard, b.dataset.numpick); }
-    if (x.closest('[data-numraw]')) { S.numRaw = true; return doSend('seat'); }
+    if (x.closest('[data-numraw]')) return doSend('seat', 'raw'); // 「照原字送出」跟著這一次的呼叫走,不存起來:先停下來也不會留到下一次(afb95 L1)
     { const rd = x.closest('[data-askredo]'); if (rd) { if (!S.sending && S.askRec) delete S.askRec[rd.dataset.askredo]; return render(); } }
     const pk = x.closest('[data-pick]');
     if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);

@@ -38,7 +38,7 @@ k ws.js 'return u ? {' 'return false ? {'
 # NM14 沒送成也清掉打的字(r47_num_refused_keeps_text)
 k ws.js 'if (!R || R.text !== say || !/^(done|late)$/.test(R.st)) return;' ''
 # NM15 送出前沒有經過數字那一關(r47_num_wired)
-k ws.js $'    if (kind === \'seat\' && numGo(S.mode, typed)) return;\n' ''
+k ws.js $'    if (kind === \'seat\' && numGo(S.mode, typed, code === \'raw\')) return;\n' ''
 # NM16 打字時那一行不更新(r47_num_wired)
 k ws.js $'if (document.getElementById(\'numh\')) numPaint(e.target.value);' ''
 # NM17 收起來的題無聲消失(r47_ask_shut_said)
@@ -75,6 +75,10 @@ k ws.js 'numLead(x).n ? numLead(x) : numHead(x);' 'numLead(x);'
 k ws.css '.k.g:hover{color:var(--gold-ink)}' ''
 # NM33 深色畫面的捲軸是白的(r47_scrollbar_not_white)
 k ws.css ':root{scrollbar-color:var(--dim) transparent}' ''
+# NM34 「照原字送出」先停下來後留到下一次(r47_num_raw_once)
+k ws.js '    CT.sentHist = null; // afb95 L1:快捷' $'    if (code === \'raw\') S.numRaw = true; if (S.numRaw) code = \'raw\'; CT.sentHist = null; // afb95 L1:快捷'
+# NM35 按了「照原字送出」還是走那一顆(r47_num_raw_once)
+k ws.js $'numGo(S.mode, typed, code === \'raw\')) return;' 'numGo(S.mode, typed)) return;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-num-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-num-b58db: 全咬"
