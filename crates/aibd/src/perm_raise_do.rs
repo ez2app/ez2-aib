@@ -280,6 +280,13 @@ async fn put_both(st: &AppState, seat: &str, to: &Held, action: &'static str) ->
     .unwrap_or(false)
 }
 
+/// The seat holds `to` or less now, written. `false`: what it held while raised may still be
+/// there, so its row does not end and the seat does not start ([`unstopped`]).
+async fn put_low(st: &AppState, seat: &str, to: &Held) -> bool {
+    put_both(st, seat, to, "raise_back").await
+        || seat_now(st, seat).await.is_some_and(|n| n.held.within(to))
+}
+
 pub(crate) async fn open_row(st: &AppState, seat: &str) -> Result<Option<PermRaise>, ()> {
     let (db, id) = (st.messages.clone(), seat.to_owned());
     off(move || db.raise_open(&id).map_err(|_| ()))
@@ -334,7 +341,8 @@ pub(crate) fn told_when(state: &str, why: &str) -> Option<&'static str> {
     }
 }
 
-/// Its higher program was not seen to stop: shut, until it is.
+/// Its higher program was not seen to stop, or the lower permission not written: shut, until
+/// it is.
 async fn unstopped(st: &AppState, r: &PermRaise) {
     mem().entry(r.seat_id.clone()).or_default().shut = true;
     crate::seat_token::tokens().revoke(&r.seat_id);
@@ -437,6 +445,11 @@ async fn take(st: &AppState, r: PermRaise) {
         return;
     }
     if !put_both(st, &r.seat_id, &to, "raise_timed").await {
+        let low = put_low(st, &r.seat_id, &from).await;
+        if !low {
+            unstopped(st, &o).await;
+            return;
+        }
         end(st, &o, "not_written").await;
         started_low(st, &r).await;
         return;
@@ -444,7 +457,10 @@ async fn take(st: &AppState, r: PermRaise) {
     let by = json!({"page": "built_in", "perm_raise": r.to_base});
     if let Err(e) = crate::revive::restart_held(st, &r.seat_id, by).await {
         tracing::warn!(seat = r.seat_id, why = ?e, "a raised seat did not start: put back");
-        put_both(st, &r.seat_id, &from, "raise_back").await;
+        if !put_low(st, &r.seat_id, &from).await {
+            unstopped(st, &o).await;
+            return;
+        }
         end(st, &o, "start_failed").await;
         started_low(st, &r).await;
         return;
@@ -503,7 +519,8 @@ async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
     };
     let ran = runs(st, seat);
     let stopped = crate::seat_brand::stop_all(st, seat).await;
-    put_both(st, seat, &to, "raise_back").await;
+    // not written low counts as not stopped
+    let stopped = put_low(st, seat, &to).await && stopped;
     if !stopped && open.as_ref().is_none_or(|r| r.state != "on") {
         // no raise is on (one kept for good, or the seat lowering itself): a row of its own
         // keeps it shut, over an aibd restart too
@@ -729,8 +746,7 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
         return true;
     };
     let stopped = crate::seat_brand::stop_all(st, &r.seat_id).await;
-    put_both(st, &r.seat_id, &back, "raise_back").await;
-    if !stopped {
+    if !put_low(st, &r.seat_id, &back).await || !stopped {
         unstopped(st, r).await;
         return false;
     }
@@ -765,7 +781,9 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
             return Err("raise_unread");
         };
         let back = back_of(&r, &n.held);
-        put_both(st, seat, &back, "raise_back").await;
+        if !put_low(st, seat, &back).await {
+            return Err("raise_unstopped");
+        }
         say_low(seat, &back);
         end(st, &r, "stopped_later").await;
         return Ok(true);
@@ -780,7 +798,10 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
         return Ok(false);
     }
     let back = back_of(&r, &n.held);
-    put_both(st, seat, &back, "raise_back").await;
+    if !put_low(st, seat, &back).await {
+        unstopped(st, &r).await;
+        return Err("raise_unstopped");
+    }
     say_low(seat, &back);
     end(st, &r, "time_over").await;
     Ok(true)
@@ -820,13 +841,19 @@ async fn round(st: &AppState) -> bool {
     wanted || !matches!(off(move || db.raises_open()).await, Some(Ok(v)) if v.is_empty())
 }
 
-/// Stop it once more; seen to be gone, the seat is let go at what it held before.
+/// Stop it once more; seen to be gone and written low, the seat is let go.
 async fn again(st: &AppState, r: &PermRaise) {
     mem().entry(r.seat_id.clone()).or_default().shut = true;
     let Some(_held) = crate::revive::hold(&r.seat_id) else {
         return;
     };
-    if gone(st, &r.seat_id).await {
+    if !gone(st, &r.seat_id).await {
+        return;
+    }
+    let Some(n) = seat_now(st, &r.seat_id).await else {
+        return;
+    };
+    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await {
         end(st, r, "stopped_later").await;
     }
 }
@@ -880,9 +907,12 @@ pub async fn boot(st: &AppState) {
             }
             ("on", Some(n)) => {
                 let back = back_of(&r, &n.held);
-                put_both(st, &r.seat_id, &back, "raise_back").await;
-                say_low(&r.seat_id, &back);
-                end(st, &r, "interrupted").await;
+                if put_low(st, &r.seat_id, &back).await {
+                    say_low(&r.seat_id, &back);
+                    end(st, &r, "interrupted").await;
+                } else {
+                    unstopped(st, &r).await;
+                }
             }
             ("parked", Some(n)) => unpark(st, &r, &n).await,
             ("unstopped", _) => {
@@ -923,8 +953,10 @@ async fn unpark(st: &AppState, r: &PermRaise, n: &Now) {
     if put_both(st, &r.seat_id, &rules::lower_of(&held, &to), "raise_timed").await {
         hold_letters(r, r.until);
         said(st, &o, "on", Some("aibd_back")).await;
-    } else {
+    } else if put_low(st, &r.seat_id, &back_of(r, &held)).await {
         end(st, &o, "not_written").await;
+    } else {
+        unstopped(st, &o).await;
     }
 }
 
@@ -946,16 +978,17 @@ pub async fn close(st: &AppState) {
                     continue;
                 };
                 let back = back_of(&r, &n.held);
-                let wrote = put_both(st, &r.seat_id, &back, "raise_back").await;
+                // not written low: the row stays `on`, so nothing takes the seat for one that is
+                // low (the next start writes it; an older aibd is not opened on it, 001c4)
+                if !put_low(st, &r.seat_id, &back).await {
+                    tracing::error!(seat = r.seat_id, "a raised seat could not be written low");
+                    continue;
+                }
                 let mut o = r.clone();
-                o.state = if wrote { "parked" } else { "over" }.into();
+                o.state = "parked".into();
                 o.now_base = Some(n.held.base.clone());
                 o.now_items = Some(n.held.items.json());
                 o.seen_at = Some(now());
-                if !wrote {
-                    o.over_why = Some("not_written".into());
-                    o.over_at = Some(now());
-                }
                 moved(st, "on", &o).await;
             }
             _ => {}

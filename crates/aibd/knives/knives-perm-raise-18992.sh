@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails and perm_raise_change use the seat-input harness (cfg(unix))
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails, perm_raise_change and perm_raise_unwritten use the seat-input harness (cfg(unix))
 # PX1–PX49 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
@@ -71,7 +71,7 @@ kw crates/aibd/src/perm_raise_do.rs '        |from| rules::lower_of(held, &from)
 # PX26 one kept for good holds letters for good
 kw crates/aibd/src/perm_raise_do.rs '        end(st, &o, "kept").await;' '        said(st, &o, "kept", None).await;'
 # PX27 closing leaves it high on the disk
-kr crates/aibd/src/perm_raise_do.rs '                let wrote = put_both(st, &r.seat_id, &back, "raise_back").await;' '                let wrote = back.base.len() < 99;'
+kr crates/aibd/src/perm_raise_do.rs '                if !put_low(st, &r.seat_id, &back).await {' '                if back.base.len() > 99 {'
 # PX28 one a crash left on goes on
 kr crates/aibd/src/perm_raise_do.rs '            ("on", Some(n)) => {' '            ("on", Some(n)) if n.archived => {'
 # PX29 over while aibd was closed, it goes on
@@ -109,7 +109,7 @@ kl crates/aibd/src/perm_raise.rs '    in_turn && now - since < OVER_TURN_SECS' '
 # PX45 its time over, it is cut off in its turn
 kf crates/aibd/src/perm_raise.rs '    in_turn && now - since < OVER_TURN_SECS' '    in_turn && now - since < OVER_TURN_SECS && now == 0'
 # PX46 its start failed, the higher one stays written
-kf crates/aibd/src/perm_raise_do.rs '        put_both(st, &r.seat_id, &from, "raise_back").await;' '        let _ = &from;'
+kf crates/aibd/src/perm_raise_do.rs '        if !put_low(st, &r.seat_id, &from).await {' '        if from.base.len() > 99 {'
 # PX47 a seat that did not start again is not said
 kf crates/aibd/src/perm_raise_do.rs '    moved(st, "over", &o).await;' '    moved(st, "waiting", &o).await;'
 # PX48 over while another start has it, it is not shut
@@ -124,3 +124,13 @@ kg() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_changed_
 kg crates/aibd/src/perm_raise.rs '    new.within(before)' '    new.within(before) || before.within(new)'
 # PX52 signed for good while it is on, its row does not say so: no way back
 kg crates/aibd/src/perm_raise_do.rs '    k.over_why = Some("kept".into());' '    k.over_why = Some("kept_after".into());'
+kb() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_seat_that_cannot_be_written_low_stays_shut_and_counted \
+  -- cargo test -p aibd --locked --test perm_raise_unwritten a_seat_that_cannot_be_written_low_stays_shut_and_counted; }
+# PX53 not written low as aibd closes, its row says it is low (001c4: an older aibd opens on it)
+kb crates/aibd/src/perm_raise_do.rs '                if !put_low(st, &r.seat_id, &back).await {' '                if !put_low(st, &r.seat_id, &back).await && back.base.is_empty() {'
+# PX54 its time over and not written low, it is let go and started again as it was
+kb crates/aibd/src/perm_raise_do.rs '    if !put_low(st, &r.seat_id, &back).await || !stopped {' '    if (!put_low(st, &r.seat_id, &back).await && back.base.is_empty()) || !stopped {'
+# PX55 its program gone, it is let go though not written low
+kb crates/aibd/src/perm_raise_do.rs '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await {' '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await || !n.held.base.is_empty() {'
+# PX56 aibd starts on one that was not written low and cannot write it either: let go
+kb crates/aibd/src/perm_raise_do.rs '                if put_low(st, &r.seat_id, &back).await {' '                if put_low(st, &r.seat_id, &back).await || !back.base.is_empty() {'
