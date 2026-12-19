@@ -177,7 +177,7 @@
     if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;
     if (level === 'unlimited') { TL.msg = null; if (TL.d && TL.d.offered && window.r40talk) await window.r40talk.open(); return; } // 要本人確認、可能斷線後重讀:頂列、卡片、這裡共用同一條
     TL.busy = true; TL.msg = null; repaint();
-    try { const r = await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」'); if (!tlTake(r)) throw Object.assign(new Error('odd'), { code: '回答不對' }); tlGot(r, true); TL.msg = { bad: false, text: TLW.done }; }
+    try { const r = await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」'); if (!tlTake(r)) throw Object.assign(new Error('odd'), { code: '回答不對' }); if (window.r40talk) window.r40talk.drop(); tlGot(r, true); TL.msg = { bad: false, text: TLW.done }; }
     catch (e) { const c = codeOf(e); TL.msg = c === 'talk_limit_closed_not_kept' ? { bad: false, text: TLW.notKept } : { bad: true, text: c === 'page_only' ? TLW.pageOnly : c === 'talk_limit_store' ? TLW.store : said(e) || TLW.fail + (c || '連不上') }; await tlLoad(); }
     TL.busy = false; repaint();
   }

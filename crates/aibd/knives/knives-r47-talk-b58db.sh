@@ -29,11 +29,11 @@ k r40/r40-owner.js 'if (first[k] == null) throw' 'if (false) throw'
 # TL9 帶單那一次斷線沒有記下來,當成沒開成(r47_tl_lost_then_on)
 k r40/r40-owner.js 'throw Object.assign(e, { ticketed: true, until });' 'throw e;'
 # TL10 斷線重讀是舊的就讓人再按(r47_tl_lost_then_on)
-k r40/r40-raise.js "st.held = true; tell({ bad: true, text: '不確定" "hold = null; tell({ bad: true, text: '不確定"
+k r40/r40-raise.js "st.held = true; tell({ bad: true, text: '不確定" "drop(); tell({ bad: true, text: '不確定"
 # TL11 事件來了還停在「目前還沒有開成」(r47_tl_lost_then_on)
-k r40/r40-raise.js 'if (hold && isOn(raw, Date.now())) settled();' ''
+k r40/r40-raise.js 'if (hold && isOn(raw, Date.now()) && raw.until > hold.was) settled();' ''
 # TL12 到期了鈕也不還原(r47_tl_lost_then_off)
-k r40/r40-raise.js "if (!hold) return; hold = null; st.held = false; tell({ bad: true, text: '沒有開成" "if (!hold) return; tell({ bad: true, text: '沒有開成"
+k r40/r40-raise.js 'const good = await load(); if (!hold) return; drop();' 'const good = await load(); if (!hold) return;'
 # TL13 aibd 明確說不行也當斷線(r47_tl_said_no)
 k r40/r40-raise.js "(!e.code || e.code === 'internal' || /^HTTP 5/.test(e.code))" 'true'
 # TL14 別的框說一聲也重讀(r47_tl_mark_follows)
@@ -82,6 +82,18 @@ k r40/r40-i18n.js "    '再看另一席': ['See the other one', 'もう一方を
 k r40/r40-extra.css '#r40set input[type=number]{background:var(--bg);color:var(--text);' '#r40set input[type=number]{'
 # TL36 外框捲軸是白的(r47_shell_scrollbar_not_white)
 k r40/r40-extra.css ':root{scrollbar-color:var(--dim) transparent}' ''
+# TL37 已經開著再延長、斷線讀到舊的就說開好了(r47_tl_extend_lost)
+k r40/r40-raise.js ' && raw.until > hold.was)' ')'
+# TL38 最後一次讀不到也說沒有開成(r47_tl_last_read_fails)
+k r40/r40-raise.js "!good ? '讀不到 AIB,不確定有沒有開成。' :" ''
+# TL39 讀取不回就一直等(r47_tl_read_hangs)
+k r40/r40-raise.js "const t = setTimeout(() => no(new Error('slow')), 10000);" 'const t = 0;'
+# TL40 讀到一半事件來了不補讀(r47_tl_read_again)
+k r40/r40-raise.js 'if (reading) { again = true; return reading; }' 'if (reading) return reading;'
+# TL41 頂列回到標準後還在等(r47_tl_std_ends_wait)
+k r40/r40-raise.js 'drop(); got(r);' 'got(r);'
+# TL42 設定頁回到標準後還在等(r47_tl_std_ends_wait)
+k r40/r40-set.js 'if (window.r40talk) window.r40talk.drop();' ''
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-talk-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-talk-b58db: 全咬"

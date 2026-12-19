@@ -51,7 +51,7 @@
 
   const A = { act: null, ver: null };
   const has = (t) => { const v = A.ver && A.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
-  let raw = null, L = [], gotCards = false, busy = false, note = null, hold = null, reading = null, box = null, peek = false, stale = 0;
+  let raw = null, L = [], gotCards = false, busy = false, note = null, hold = null, reading = null, again = false, box = null, peek = false, stale = 0;
   const st = { busy: '', say: {}, at: 0, see: {}, held: false }, folded = new Set(), gone = new Set(); // 收起、收掉都照卡號:字和數字變了不換號,下一次再發生才是新號
   const tell = (m) => { note = m; if (m && !document.getElementById('r40tl') && typeof notify === 'function') notify('AI 互傳', m.text, 'r40talk', !!m.bad); setRepaint(); }; // eslint-disable-line no-undef
   const setRepaint = () => { if (window.r40set && window.r40set.repaint) window.r40set.repaint(); };
@@ -66,30 +66,45 @@
     if (m) { if (m.outerHTML !== h) m.outerHTML = h; } else if (head) head.insertAdjacentHTML('beforeend', h);
     drawCards();
   }
-  function got(r) { raw = r && typeof r === 'object' ? r : null; if (hold && isOn(raw, Date.now())) settled(); draw(); }
+  function got(r) { raw = r && typeof r === 'object' ? r : null; if (hold && isOn(raw, Date.now()) && raw.until > hold.was) settled(); draw(); }
+  // 讀一次最多等 10 秒,不回的當讀不到(afb95 P1 L3:不然鈕一直鎖著)
+  const ask = () => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('slow')), 10000); A.act({ type: ST }).then(ok, no).finally(() => clearTimeout(t)); });
+  // 回有沒有讀到。正在讀的時候又有人要讀 ⇒ 那一次可能是換檔前讀的,讀完再讀一次(L2)
   function load() {
-    if (!A.act || !has(ST)) return Promise.resolve();
-    return reading || (reading = A.act({ type: ST }).then((r) => { got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); }, () => { /* 讀不到:標記照上一次的;設定頁自己會說 */ }).finally(() => { reading = null; }));
+    if (!A.act || !has(ST)) return Promise.resolve(false);
+    if (reading) { again = true; return reading; }
+    reading = (async () => {
+      let good;
+      do { again = false; try { const r = await ask(); got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); good = true; } catch (e) { good = false; /* 標記照上一次的;設定頁自己會說 */ } } while (again);
+      return good;
+    })().finally(() => { reading = null; });
+    return reading;
   }
   const opened = () => ({ bad: false, text: '全不設限開好了,到 ' + when(raw.until) + '。' });
-  function settled() { clearTimeout(hold.t); hold = null; st.held = false; tell(opened()); }
+  function drop() { if (!hold) return; clearTimeout(hold.t); hold = null; st.held = false; }
+  function settled() { drop(); tell(opened()); }
   // 斷線:aibd 可能還在做 ⇒ 讀到舊狀態只說「目前還沒有成」,鈕先不還原;等事件來(load → got)或這張確認單到期再讀一次,那時才算數(afb95 r3 L1)
-  async function wait(until) {
+  // was = 按之前開到幾點(沒開著是 0):已經開著再延長的,讀到的時刻要比它晚才算成功(afb95 P1 M1)
+  async function wait(until, was) {
     const end = Number.isFinite(until) && until > Date.now() ? Math.min(until, Date.now() + 900000) : Date.now() + 120000;
-    hold = { t: setTimeout(async () => { if (!hold) return; if (reading) await reading; await load(); if (!hold) return; hold = null; st.held = false; tell({ bad: true, text: '沒有開成。要的話再按一次。' }); draw(); }, end - Date.now() + 1000) };
+    hold = { was, t: setTimeout(async () => {
+      const good = await load(); if (!hold) return; drop();
+      tell({ bad: true, text: !good ? '讀不到 AIB,不確定有沒有開成。' : was && isOn(raw, Date.now()) ? '沒有延長,還是到 ' + when(raw.until) + '。' : '沒有開成。要的話再按一次。' }); draw();
+    }, end - Date.now() + 1000) };
     st.held = true; tell({ bad: true, text: '不確定有沒有開成,正在重讀…' });
-    await load();
-    if (hold) tell({ bad: true, text: '目前還沒有開成。先不要再按,等一下會再讀一次。' });
+    const good = await load();
+    if (hold) tell({ bad: true, text: !good ? '讀不到 AIB,還不確定有沒有開成。先不要再按,等一下會再讀一次。' : was ? '目前還沒有延長。先不要再按,等一下會再讀一次。' : '目前還沒有開成。先不要再按,等一下會再讀一次。' });
   }
   async function open() {
     if (busy || hold || !has(SET) || !window.r40owner) return;
+    const was = isOn(raw, Date.now()) ? raw.until : 0;
     busy = true; note = null; draw(); setRepaint();
     try {
       const r = await window.r40owner.act(SET, { level: 'unlimited' }, 'AI 互傳開全不設限', { echo: ['at', 'until'] });
       if (!isOn(r, Date.now())) throw Object.assign(new Error('odd'), { ticketed: true }); // 說成了、內容卻不是:當不確定,重讀
       got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell(opened());
     } catch (e) {
-      if (lost(e)) await wait(e.until);
+      if (lost(e)) await wait(e.until, was);
       else { tell({ bad: true, text: window.r40owner.said(e) || WHY[e && e.code] || '沒有開:' + (plain(e && e.code, 60) || '連不上') }); await load(); }
     }
     busy = false; draw(); setRepaint();
@@ -97,7 +112,7 @@
   async function std() {
     if (busy || !has(SET)) return;
     busy = true; note = null; draw();
-    try { const r = await A.act({ type: SET, level: 'standard' }); got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell({ bad: false, text: '已回到標準。' }); }
+    try { const r = await A.act({ type: SET, level: 'standard' }); drop(); got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell({ bad: false, text: '已回到標準。' }); }
     catch (e) {
       const c = e && e.code;
       tell(c === 'talk_limit_closed_not_kept' ? { bad: false, text: '這次關了,但存不進去,重開 AIB 可能又會打開。' } : { bad: true, text: c === 'talk_limit_store' ? 'AIB 存不進去,沒有改。' : WHY[c] || '沒改成:' + (plain(c, 60) || '連不上') });
@@ -159,7 +174,7 @@
     if (Array.isArray(e.data.r40talk)) take(e.data.r40talk);
     if (e.data.r40tl === 1) load();
   });
-  window.r40talk = { mark, got, load, open, std, when, held: () => !!hold || busy, note: () => note, take,
+  window.r40talk = { mark, got, load, open, std, when, held: () => !!hold || busy, note: () => note, take, drop,
     init(o) {
       A.act = o.act; A.ver = o.ver; load();
       if (has(SET)) Promise.resolve(o.get('/api/v1/slots')).then((r) => { if (!gotCards) take(r && r.slots); }, () => {}); // 對話框可能比這支先讀完:自己讀第一次
