@@ -15,8 +15,8 @@ mod harness;
 mod owner;
 use harness::{seat_dir, Daemon};
 use owner::{
-    act, data_of, keep_conversation, mode_of, perm_base, raise, rows, sql, starts, texts, until,
-    until_mode, until_raise, Owner,
+    act, data_of, in_a_turn, keep_conversation, mode_of, perm_base, raise, rows, say, settled, sql,
+    starts, until, until_mode, until_raise, Owner,
 };
 use serde_json::json;
 use std::path::Path;
@@ -38,31 +38,6 @@ async fn until_last(data: &Path, seat: &str, why: &str) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("reason: not_over_for_{why} {:?}", last(data, seat));
-}
-
-/// No start of the seat is under way.
-async fn settled(seat: &str) {
-    until("seat_still_held", || aibd::revive::hold(seat).is_some()).await;
-}
-
-/// Typed by the person once the seat takes words.
-async fn say(d: &Daemon, page: &str, seat: &str, cwd: &Path, words: &str) {
-    for _ in 0..200 {
-        let n = texts(cwd).len();
-        if d.act(Some(page), seat, words).await.code == 200 {
-            until("words_lost", || texts(cwd).len() > n).await;
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("reason: seat_takes_no_words {words}");
-}
-
-/// In a turn that does not end by itself (said twice: the end of the one before may come late).
-async fn in_a_turn(d: &Daemon, page: &str, seat: &str, cwd: &Path) {
-    say(d, page, seat, cwd, "hold").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    say(d, page, seat, cwd, "hold").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

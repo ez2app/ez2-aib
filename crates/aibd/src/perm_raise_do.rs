@@ -38,10 +38,20 @@ struct Mem {
     shut: bool,
     /// Since when its turn goes on past the raise's time.
     over_since: Option<i64>,
-    /// What the seat lowers itself to, or the person takes it back to, when its turn ends.
-    wants: Option<Held>,
+    /// What the seat lowers itself to, or the person takes it back to, when its turn ends; on the
+    /// disk too from the press on ([`owe`]).
+    wants: Option<Want>,
     /// When its time is over by this computer's own running clock, which nobody sets.
     ends: Option<std::time::Instant>,
+}
+
+/// A seat goes down to `to` when its turn ends, and [`rules::OVER_TURN_SECS`] after `at` at the
+/// latest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Want {
+    to: Held,
+    why: String,
+    at: i64,
 }
 
 static MEM: Mutex<BTreeMap<String, Mem>> = Mutex::new(BTreeMap::new());
@@ -128,6 +138,56 @@ pub fn noted(seat: &str, words: &str) {
     if n.get(seat).is_some_and(|w| w == words) {
         n.remove(seat);
     }
+}
+
+/// The seat is to go down to `to`, or to what it was to go down to already when that is lower:
+/// written first, so an aibd that ends before the turn does it at its next start. `false`: not
+/// written, so nothing was promised.
+async fn owe(st: &AppState, seat: &str, to: &Held, why: &str) -> bool {
+    let had = mem().get(seat).and_then(|m| m.wants.clone());
+    let want = Want {
+        to: had
+            .as_ref()
+            .map_or_else(|| to.clone(), |h| rules::lower_of(&h.to, to)),
+        why: why.to_owned(),
+        at: had.map_or_else(now, |h| h.at),
+    };
+    let row = aib_store::PermLower {
+        seat_id: seat.to_owned(),
+        base: want.to.base.clone(),
+        items: want.to.items.json(),
+        why: want.why.clone(),
+        at: want.at,
+    };
+    let db = st.messages.clone();
+    if !matches!(off(move || db.lower_put(&row)).await, Some(Ok(()))) {
+        return false;
+    }
+    mem().entry(seat.to_owned()).or_default().wants = Some(want);
+    watch(st);
+    true
+}
+
+/// The seat went down, or the person chose otherwise since.
+async fn paid(st: &AppState, seat: &str) {
+    if let Some(m) = mem().get_mut(seat) {
+        m.wants = None;
+    }
+    let (db, id) = (st.messages.clone(), seat.to_owned());
+    if !matches!(off(move || db.lower_done(&id)).await, Some(Ok(()))) {
+        // its next start writes the seat down once more: never up
+        tracing::warn!(
+            seat,
+            "a seat that went down is still on the list of those to go down"
+        );
+    }
+}
+
+/// When the seat goes down at the latest, for one that is to.
+fn back_by(seat: &str) -> Option<i64> {
+    let m = mem();
+    let w = m.get(seat)?.wants.as_ref()?;
+    Some(w.at + rules::OVER_TURN_SECS)
 }
 
 fn now() -> i64 {
@@ -323,6 +383,14 @@ async fn moved(st: &AppState, was: &str, r: &PermRaise) -> bool {
         .unwrap_or(false)
 }
 
+/// Nothing is kept of the seat's raise but that it is to go down, when it is.
+fn over_in_memory(seat: &str) {
+    let mut m = mem();
+    if let Some(wants) = m.remove(seat).and_then(|x| x.wants) {
+        m.entry(seat.to_owned()).or_default().wants = Some(wants);
+    }
+}
+
 /// The row is over, for `why`: letters go, and the event says so.
 pub(crate) async fn end(st: &AppState, r: &PermRaise, why: &str) -> bool {
     let mut o = r.clone();
@@ -332,7 +400,7 @@ pub(crate) async fn end(st: &AppState, r: &PermRaise, why: &str) -> bool {
     if !moved(st, &r.state, &o).await {
         return false;
     }
-    mem().remove(&r.seat_id);
+    over_in_memory(&r.seat_id);
     said(st, &o, "over", Some(why)).await;
     if let Some(words) = told_when(&r.state, why) {
         Box::pin(tell(st, &r.seat_id, &format!("{}-over", r.raise_id), words)).await;
@@ -443,8 +511,8 @@ pub fn waits_for_turn(seat: &str) -> bool {
 /// Called before anything that waits for the seat is written ([`crate::server`]).
 pub async fn turn_over(st: &AppState, seat: &str) {
     let wants = mem().get_mut(seat).and_then(|m| m.wants.take());
-    if let Some(to) = wants {
-        go_down(st, seat, &to, "lowered").await;
+    if let Some(w) = wants {
+        go_down(st, seat, &w).await;
         return;
     }
     if holds(seat).is_none() {
@@ -579,29 +647,38 @@ pub(crate) async fn wait(st: &AppState, r: &PermRaise) {
     tokio::spawn(async move { Box::pin(take(&st, r)).await });
 }
 
-/// The seat goes down to `to` when its turn ends (now, when it is in none).
-pub(crate) fn want_lower(st: &AppState, seat: &str, to: Held) {
-    mem().entry(seat.to_owned()).or_default().wants = Some(to);
-    watch(st);
+/// The seat goes down to `to` when its turn ends (now, when it is in none). `false`: not written,
+/// so it does not.
+pub(crate) async fn want_lower(st: &AppState, seat: &str, to: &Held) -> bool {
+    if !owe(st, seat, to, "lowered").await {
+        return false;
+    }
     if !mid_turn(st, seat) {
         let (st, seat) = (st.clone(), seat.to_owned());
         tokio::spawn(async move { Box::pin(turn_over(&st, &seat)).await });
     }
+    true
 }
 
-/// Lower the seat to `to`, never up: stopped, written, started again. A raise goes on unless
-/// nothing of it is left ([`rules::change_ends`]).
-async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
+/// Lower the seat to what `w` says, never up: stopped, written, started again. A raise goes on
+/// unless nothing of it is left ([`rules::change_ends`]).
+async fn go_down(st: &AppState, seat: &str, w: &Want) {
+    let (to, why) = (&w.to, w.why.as_str());
     let (Ok(open), Some(n)) = (open_row(st, seat).await, seat_now(st, seat).await) else {
         // not read: what the person or the seat wants is kept for the next look
-        mem().entry(seat.to_owned()).or_default().wants = Some(to.clone());
+        mem().entry(seat.to_owned()).or_default().wants = Some(w.clone());
         watch(st);
         return;
     };
     let to = rules::lower_of(&n.held, to);
+    if to == n.held && !shut(seat) {
+        // down already (its raise was over first, or the page lowered it)
+        paid(st, seat).await;
+        return;
+    }
     let Some(_held) = crate::revive::hold(seat) else {
         // another start has it: again at the next look
-        mem().entry(seat.to_owned()).or_default().wants = Some(to);
+        mem().entry(seat.to_owned()).or_default().wants = Some(w.clone());
         watch(st);
         return;
     };
@@ -613,13 +690,17 @@ async fn go_down(st: &AppState, seat: &str, to: &Held, why: &str) {
         // no raise is on (one kept for good, or the seat lowering itself): a row of its own
         // keeps it shut, over an aibd restart too
         shut_as_own(st, seat, open.as_ref().map(|r| (r, why)), &to, &n.held).await;
+        paid(st, seat).await;
         return;
     }
     let on = open.filter(|r| r.state == "on");
     if let (false, Some(r)) = (stopped, &on) {
+        // it still is to go down to `to`, which may be lower than where the raise began
+        mem().entry(seat.to_owned()).or_default().wants = Some(w.clone());
         unstopped(st, r).await;
         return;
     }
+    paid(st, seat).await;
     say_low(seat, &to);
     let ends = on.as_ref().is_some_and(|r| {
         Held::read(&r.from_base, &r.from_items).is_none_or(|b| rules::change_ends(&b, &to))
@@ -644,7 +725,7 @@ pub(crate) async fn take_back(
     seat: &str,
     at_once: bool,
     by: &str,
-) -> Result<&'static str, &'static str> {
+) -> Result<(&'static str, Option<i64>), &'static str> {
     let open = open_row(st, seat).await.map_err(|()| "internal")?;
     let (db, id) = (st.messages.clone(), seat.to_owned());
     let r = match open.filter(|r| r.state == "on") {
@@ -660,14 +741,16 @@ pub(crate) async fn take_back(
     if rules::lower_of(&n.held, &back) == n.held {
         return Err("raise_gone");
     }
+    // written before it is said: an aibd that ends now takes it back at its next start
+    if !owe(st, seat, &back, "taken_back").await {
+        return Err("internal");
+    }
     said(st, &r, "taken_back", Some(by)).await;
     if at_once || !mid_turn(st, seat) {
-        Box::pin(go_down(st, seat, &back, "taken_back")).await;
-        Ok("lowered")
+        Box::pin(turn_over(st, seat)).await;
+        Ok(("lowered", None))
     } else {
-        mem().entry(seat.to_owned()).or_default().wants = Some(back);
-        watch(st);
-        Ok("at_turn_end")
+        Ok(("at_turn_end", back_by(seat)))
     }
 }
 
@@ -696,6 +779,8 @@ pub(crate) async fn kept(st: &AppState, on: &PermRaise, kept: PermRaise) -> bool
     .await
     .unwrap_or(false);
     if wrote {
+        // the person's last word: it stays, whatever was to come at its turn's end
+        paid(st, &k.seat_id).await;
         mem().remove(&k.seat_id);
         said(st, &k, "over", Some("kept")).await;
         tokio::spawn(crate::seat_send::redeliver(st.clone(), k.seat_id.clone()));
@@ -756,16 +841,15 @@ async fn stays_stopped(st: &AppState, r: &PermRaise) {
     moved(st, "over", &o).await;
 }
 
+fn lowest() -> Held {
+    let low = crate::perm_apply::LOWEST;
+    Held::new(low, crate::perm_apply::mode_items(low))
+}
+
 /// What a raised seat goes back to: the lower of what it holds now and what it held before. A
 /// row that does not read: the lowest.
 fn back_of(r: &PermRaise, held: &Held) -> Held {
-    Held::read(&r.from_base, &r.from_items).map_or_else(
-        || {
-            let low = crate::perm_apply::LOWEST;
-            Held::new(low, crate::perm_apply::mode_items(low))
-        },
-        |from| rules::lower_of(held, &from),
-    )
+    Held::read(&r.from_base, &r.from_items).map_or_else(lowest, |from| rules::lower_of(held, &from))
 }
 
 /// Whether the raise in `r` holds now for the seat as it is.
@@ -866,6 +950,11 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
         Ok(r) => r,
         Err(()) => return Err("raise_unread"),
     };
+    let wants = mem().get(seat).and_then(|m| m.wants.clone());
+    if let (Some(w), false) = (wants, shut(seat)) {
+        // it was to go down at the end of the turn this start follows
+        return down_at_start(st, seat, row, &w).await;
+    }
     let Some(r) = row else {
         return if shut(seat) {
             Err("raise_unstopped")
@@ -881,10 +970,11 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
         let Some(n) = seat_now(st, seat).await else {
             return Err("raise_unread");
         };
-        let back = back_of(&r, &n.held);
+        let back = owed_too(seat, back_of(&r, &n.held));
         if !put_low(st, seat, &back).await {
             return Err("raise_unstopped");
         }
+        paid(st, seat).await;
         say_low(seat, &back);
         end(st, &r, "stopped_later").await;
         return Ok(true);
@@ -908,21 +998,56 @@ pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
     Ok(true)
 }
 
+/// What a seat goes back to, and what it is to go down to: the lower of the two.
+fn owed_too(seat: &str, back: Held) -> Held {
+    match mem().get(seat).and_then(|m| m.wants.as_ref()) {
+        Some(w) => rules::lower_of(&back, &w.to),
+        None => back,
+    }
+}
+
+/// A start of a seat that is to go down: written low first, its raise over with it.
+async fn down_at_start(
+    st: &AppState,
+    seat: &str,
+    row: Option<PermRaise>,
+    w: &Want,
+) -> Result<bool, &'static str> {
+    let Some(n) = seat_now(st, seat).await else {
+        return Err("raise_unread");
+    };
+    let row = row.filter(|r| matches!(r.state.as_str(), "on" | "parked" | "unstopped"));
+    let to = rules::lower_of(&n.held, &w.to);
+    let to = row
+        .as_ref()
+        .map_or(to.clone(), |r| rules::lower_of(&to, &back_of(r, &n.held)));
+    if !put_low(st, seat, &to).await {
+        return Err("raise_unstopped");
+    }
+    paid(st, seat).await;
+    say_low(seat, &to);
+    if let Some(r) = row {
+        end(st, &r, &w.why).await;
+    }
+    Ok(true)
+}
+
 /// Every row that is not over, looked at once; whether any is left.
 async fn round(st: &AppState) -> bool {
     let db = st.messages.clone();
     let Some(Ok(rows)) = off(move || db.raises_open()).await else {
         return true;
     };
-    let wants: Vec<String> = {
+    let wants: Vec<(String, i64)> = {
         let m = mem();
+        // a shut one is let go by its row, and written down there
         m.iter()
-            .filter(|(_, m)| m.wants.is_some())
-            .map(|(s, _)| s.clone())
+            .filter(|(_, m)| !m.shut)
+            .filter_map(|(s, m)| Some((s.clone(), m.wants.as_ref()?.at)))
             .collect()
     };
-    for s in wants {
-        if !mid_turn(st, &s) {
+    for (s, since) in wants {
+        if !rules::turn_may_finish(mid_turn(st, &s), since, now()) {
             turn_over(st, &s).await;
         }
     }
@@ -954,7 +1079,9 @@ async fn again(st: &AppState, r: &PermRaise) {
     let Some(n) = seat_now(st, &r.seat_id).await else {
         return;
     };
-    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await {
+    let low = owed_too(&r.seat_id, back_of(r, &n.held));
+    if put_low(st, &r.seat_id, &low).await {
+        paid(st, &r.seat_id).await;
         end(st, r, "stopped_later").await;
     }
 }
@@ -998,14 +1125,21 @@ static BOOT_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 pub async fn boot(st: &AppState) {
     mem().clear();
     let db = st.messages.clone();
-    let Some(Ok(rows)) = off(move || db.raises_open()).await else {
+    let read = off(move || Some((db.raises_open().ok()?, db.lowers().ok()?))).await;
+    let Some(Some((rows, lowers))) = read else {
         tracing::warn!("the raises could not be read: no seat starts until they can");
         BOOT_OWED.store(true, std::sync::atomic::Ordering::SeqCst);
         return;
     };
     BOOT_OWED.store(false, std::sync::atomic::Ordering::SeqCst);
     let any = !rows.is_empty();
+    // who was to go down at a turn's end that this aibd never saw: no turn is left, so now
+    owed_at_start(st, &rows, lowers).await;
     for r in rows {
+        // ended just now with what it was to go down to
+        if matches!(open_row(st, &r.seat_id).await, Ok(None)) {
+            continue;
+        }
         let n = seat_now(st, &r.seat_id).await;
         match (r.state.as_str(), n) {
             ("waiting", _) => {
@@ -1029,6 +1163,25 @@ pub async fn boot(st: &AppState) {
     }
     if any {
         watch(st);
+    }
+}
+
+/// [`boot`]'s first part. One that could not be read or written is kept in memory: its next start
+/// does it, and does not start before ([`at_start`]).
+async fn owed_at_start(st: &AppState, rows: &[PermRaise], lowers: Vec<aib_store::PermLower>) {
+    for l in lowers {
+        let to = Held::read(&l.base, &l.items).unwrap_or_else(lowest);
+        let w = Want {
+            to,
+            why: l.why,
+            at: l.at,
+        };
+        let row = rows.iter().find(|r| r.seat_id == l.seat_id).cloned();
+        let shut = row.as_ref().is_some_and(|r| r.state == "unstopped");
+        mem().entry(l.seat_id.clone()).or_default().wants = Some(w.clone());
+        if shut || down_at_start(st, &l.seat_id, row, &w).await.is_err() {
+            watch(st);
+        }
     }
 }
 
@@ -1095,7 +1248,7 @@ pub async fn close(st: &AppState) {
                 let Some(n) = seat_now(st, &r.seat_id).await else {
                     continue;
                 };
-                let back = back_of(&r, &n.held);
+                let back = owed_too(&r.seat_id, back_of(&r, &n.held));
                 // not written low: the row stays `on`, so nothing takes the seat for one that is
                 // low (the next start writes it; an older aibd is not opened on it, 001c4)
                 if !put_low(st, &r.seat_id, &back).await {
@@ -1110,6 +1263,20 @@ pub async fn close(st: &AppState) {
                 moved(st, "on", &o).await;
             }
             _ => {}
+        }
+    }
+    // no turn is left: who was to go down when one ended goes now. One with a row of its own is
+    // written low above, and the next start ends that row ([`owed_at_start`])
+    let wants: Vec<(String, Held)> = mem()
+        .iter()
+        .filter_map(|(s, m)| Some((s.clone(), m.wants.as_ref()?.to.clone())))
+        .collect();
+    for (seat, to) in wants {
+        let (Ok(None), Some(n)) = (open_row(st, &seat).await, seat_now(st, &seat).await) else {
+            continue;
+        };
+        if put_low(st, &seat, &rules::lower_of(&n.held, &to)).await {
+            paid(st, &seat).await;
         }
     }
 }
@@ -1152,6 +1319,7 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
         .iter()
         .map(|r| {
             let mut v = view(r, true);
+            v["back_by"] = json!(back_by(&r.seat_id));
             if r.state == "asked" {
                 let me = format!("seat:{}", r.seat_id);
                 let from: Vec<&str> = facts
@@ -1193,7 +1361,9 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
             continue;
         };
         if !n.archived && rules::lower_of(&n.held, &from) != n.held {
-            kept.push(view(&r, true));
+            let mut v = view(&r, true);
+            v["back_by"] = json!(back_by(&r.seat_id));
+            kept.push(v);
         }
     }
     Some(json!({"raises": rows, "lately": lately, "kept": kept}))
@@ -1262,6 +1432,51 @@ mod tests {
         mem().remove("seat_clock");
     }
 
+    /// The tests' own switch that makes a stop fail is called by no product code (afb95 N1).
+    #[test]
+    fn no_product_code_makes_a_stop_fail() {
+        fn count(dir: &std::path::Path, needle: &str) -> usize {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .map(|p| {
+                    if p.is_dir() {
+                        count(&p, needle)
+                    } else {
+                        std::fs::read_to_string(&p).map_or(0, |t| t.matches(needle).count())
+                    }
+                })
+                .sum()
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let name = concat!("stops_leave_it_running", "_for_test(");
+        assert_eq!(count(&src, name), 1, "reason: called_outside_the_tests");
+    }
+
+    /// A seat that is to go down goes to the lower of the two, and a raise's end does not forget
+    /// it (afb95 M2, L3).
+    #[test]
+    fn what_a_seat_is_to_go_down_to_outlives_its_raise() {
+        let s = "seat_owed";
+        let held = |b: &str| Held::new(b, crate::perm_apply::mode_items(b));
+        assert_eq!(owed_too(s, held("work")), held("work"));
+        mem().entry(s.to_owned()).or_default().wants = Some(Want {
+            to: held("safe"),
+            why: "taken_back".into(),
+            at: 100,
+        });
+        assert_eq!(owed_too(s, held("work")), held("safe"), "reason: not_lower");
+        hold_letters(&row(s), Some(9_000));
+        over_in_memory(s);
+        assert_eq!(holds(s), None, "reason: letters_still_wait");
+        assert_eq!(
+            back_by(s),
+            Some(100 + rules::OVER_TURN_SECS),
+            "reason: forgotten_with_its_raise"
+        );
+        mem().remove(s);
+    }
+
     /// Only a seat whose raise may move at its turn's end is taken out of the one loop.
     #[test]
     fn only_a_raised_seat_has_its_turns_end_apart() {
@@ -1269,7 +1484,11 @@ mod tests {
         hold_letters(&row("seat_apart"), Some(9_000));
         assert!(waits_for_turn("seat_apart"), "reason: others_wait_for_it");
         *mem().get_mut("seat_apart").unwrap() = Mem {
-            wants: Some(Held::new("safe", crate::perm_apply::mode_items("safe"))),
+            wants: Some(Want {
+                to: lowest(),
+                why: "lowered".into(),
+                at: 1,
+            }),
             ..Mem::default()
         };
         assert!(waits_for_turn("seat_apart"), "reason: a_lowering_not_seen");

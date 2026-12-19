@@ -1350,11 +1350,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::perm_raise_act::BACK
             | crate::perm_raise_act::LIST,
         ) => {
-            if !page.confirmed || page.carried || page.preview || held_as_user_page(&page).await {
+            if !page.confirmed || page.preview || held_as_user_page(&page).await {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "a seat's permissions are raised from the built-in page in this pairing only",
+                );
+            }
+            // after an update the person must still be able to take a raise back: the page asks
+            // the fingerprint once and goes on (afb95 12-19 L2)
+            if page.carried {
+                return refuse_carried(
+                    "page_only",
+                    "perm_raise",
+                    "a pairing carried over an update answers no raise; confirm it again",
                 );
             }
             let by = format!("page:{}", hex(&page.digest[..8]));

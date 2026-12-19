@@ -109,6 +109,31 @@ pub async fn until(reason: &str, mut f: impl FnMut() -> bool) {
     panic!("reason: {reason}");
 }
 
+/// No start of the seat is under way.
+pub async fn settled(seat: &str) {
+    until("seat_still_held", || aibd::revive::hold(seat).is_some()).await;
+}
+
+/// Typed by the person once the seat takes words.
+pub async fn say(d: &Daemon, page: &str, seat: &str, cwd: &Path, words: &str) {
+    for _ in 0..200 {
+        let n = texts(cwd).len();
+        if d.act(Some(page), seat, words).await.code == 200 {
+            until("words_lost", || texts(cwd).len() > n).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("reason: seat_takes_no_words {words}");
+}
+
+/// In a turn that does not end by itself (said twice: the end of the one before may come late).
+pub async fn in_a_turn(d: &Daemon, page: &str, seat: &str, cwd: &Path) {
+    say(d, page, seat, cwd, "hold").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    say(d, page, seat, cwd, "hold").await;
+}
+
 /// claude keeps the conversation the seat in `cwd` was opened with, so a restart resumes it.
 pub async fn keep_conversation(claude: &Path, cwd: &Path) -> String {
     until("never_started", || !starts(cwd).is_empty()).await;

@@ -2,7 +2,10 @@
 //! higher permission for a time, one row: from where, to where, how long, what the owner signed,
 //! and how it ended.
 //!
-//! One table only ever added (an older aibd never reads it). Written only by aibd. What the
+//! A seat that is to go down when its turn ends has a row in `perm_lower` from the press on, so an
+//! aibd that ends meanwhile does it at its next start.
+//!
+//! Tables only ever added (an older aibd never reads them). Written only by aibd. What the
 //! fields mean and when a row may move is aibd's (`aibd::perm_raise`); here a row moves only
 //! from the state its writer read ([`MessageDb::raise_move`]). The row is a record a program of
 //! this user can write: what it may give is bound by the signature in it, never by the row.
@@ -40,9 +43,16 @@ CREATE TABLE IF NOT EXISTS perm_raise (
 );
 CREATE INDEX IF NOT EXISTS perm_raise_seat ON perm_raise (seat_id, asked_at);
 CREATE UNIQUE INDEX IF NOT EXISTS perm_raise_one_open ON perm_raise (seat_id) WHERE state != 'over';
+CREATE TABLE IF NOT EXISTS perm_lower (
+    seat_id     TEXT PRIMARY KEY,
+    base        TEXT NOT NULL,
+    items       TEXT NOT NULL,
+    why         TEXT NOT NULL,
+    at          INTEGER NOT NULL
+);
 ";
 
-/// Add the table when it is missing (every open; nothing when it is there).
+/// Add the tables when one is missing (every open; nothing when they are there).
 pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA)?;
     Ok(())
@@ -50,6 +60,16 @@ pub(crate) fn add_tables(conn: &Connection) -> Result<()> {
 
 /// The states of a row. At most one of a seat's rows is not `over`.
 pub const RAISE_STATES: [&str; 6] = ["asked", "waiting", "on", "parked", "unstopped", "over"];
+
+/// A seat that goes down to `base` with `items` when its turn ends (unix seconds: since when).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermLower {
+    pub seat_id: String,
+    pub base: String,
+    pub items: String,
+    pub why: String,
+    pub at: i64,
+}
 
 /// One raise.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,6 +266,48 @@ impl MessageDb {
         })
     }
 
+    /// The seat is to go down: written over an earlier one of it.
+    pub fn lower_put(&self, l: &PermLower) -> Result<()> {
+        if !crate::ranks::key_ok(&l.seat_id) || !crate::ranks::key_ok(&l.base) {
+            return Err(StoreError::Invalid("perm_lower row"));
+        }
+        let l = l.clone();
+        self.write(move |c| {
+            c.execute(
+                "INSERT OR REPLACE INTO perm_lower (seat_id, base, items, why, at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![l.seat_id, l.base, l.items, l.why, l.at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// It went down (or the person chose otherwise since).
+    pub fn lower_done(&self, seat: &str) -> Result<()> {
+        let seat = seat.to_owned();
+        self.write(move |c| {
+            c.execute("DELETE FROM perm_lower WHERE seat_id = ?1", params![seat])?;
+            Ok(())
+        })
+    }
+
+    /// Every seat that is still to go down.
+    pub fn lowers(&self) -> Result<Vec<PermLower>> {
+        let c = self.read()?;
+        let mut st =
+            c.prepare("SELECT seat_id, base, items, why, at FROM perm_lower ORDER BY at")?;
+        let rows = st.query_map([], |r| {
+            Ok(PermLower {
+                seat_id: r.get(0)?,
+                base: r.get(1)?,
+                items: r.get(2)?,
+                why: r.get(3)?,
+                at: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The rows not over, of every seat.
     pub fn raises_open(&self) -> Result<Vec<PermRaise>> {
         let c = self.read()?;
@@ -357,6 +419,33 @@ mod tests {
             over_why: None,
             over_at: None,
         }
+    }
+
+    #[test]
+    fn a_seat_to_go_down_is_kept_until_it_went() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("messages.sqlite");
+        let low = |seat: &str, base: &str, at| PermLower {
+            seat_id: seat.into(),
+            base: base.into(),
+            items: "{}".into(),
+            why: "taken_back".into(),
+            at,
+        };
+        let db = MessageDb::open(&file).unwrap();
+        db.lower_put(&low("s1", "work", 5)).unwrap();
+        db.lower_put(&low("s2", "safe", 4)).unwrap();
+        db.lower_put(&low("s1", "safe", 5)).unwrap();
+        drop(db);
+        let db = MessageDb::open(&file).unwrap();
+        assert_eq!(
+            db.lowers().unwrap(),
+            [low("s2", "safe", 4), low("s1", "safe", 5)],
+            "reason: not_kept_or_twice"
+        );
+        db.lower_done("s1").unwrap();
+        assert_eq!(db.lowers().unwrap(), [low("s2", "safe", 4)]);
+        assert!(db.lower_put(&low("", "safe", 1)).is_err());
     }
 
     #[test]

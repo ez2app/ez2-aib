@@ -280,10 +280,12 @@ async fn lower(st: &AppState, seat: &str, body: &Value) -> Response {
     if to == n.held {
         return Json(json!({"unchanged": true, "mode": n.held.base})).into_response();
     }
-    doing::want_lower(st, seat, to.clone());
+    if !doing::want_lower(st, seat, &to).await {
+        return no("internal");
+    }
     (
         StatusCode::ACCEPTED,
-        Json(json!({"to": to.base, "note": "you are restarted at it when this turn ends"})),
+        Json(json!({"to": to.base, "note": "you are restarted at it when this turn ends, ten minutes from now at the latest"})),
     )
         .into_response()
 }
@@ -561,7 +563,7 @@ async fn back(st: &AppState, body: &Value, by: String) -> Response {
     };
     let at_once = body["now"] == true;
     match doing::take_back(st, seat, at_once, &by).await {
-        Ok(state) => Json(json!({"ok": true, "state": state})).into_response(),
+        Ok((state, by)) => Json(json!({"ok": true, "state": state, "back_by": by})).into_response(),
         Err(code) => no(code),
     }
 }

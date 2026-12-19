@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails, perm_raise_change, perm_raise_unwritten and perm_raise_gap use the seat-input harness (cfg(unix))
-# PX1–PX71 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# aib-knives: os=unix   # perm_raise, perm_raise_restart, perm_raise_unstopped, perm_raise_waits, perm_raise_fails, perm_raise_change, perm_raise_unwritten, perm_raise_gap and perm_raise_owed use the seat-input harness (cfg(unix))
+# PX1–PX81 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
 # time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
 # at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
 # own reason.
@@ -55,7 +55,7 @@ kw crates/aibd/src/perm_raise_act.rs '        .is_some_and(|o| o.keys().all(|k| 
 # PX18 a seat answers its own card
 kw crates/aibd/src/seat_input.rs '            if crate::perm_raise_act::is_page_act(&body) {' '            if crate::perm_raise_act::is_page_act(&body) && body["hold"] == "knife" {'
 # PX19 a user folder page answers it
-kw crates/aibd/src/seat_input.rs '            if !page.confirmed || page.carried || page.preview || held_as_user_page(&page).await {' '            if !page.confirmed || page.carried || page.preview || (held_as_user_page(&page).await && page.carried) {'
+kw crates/aibd/src/seat_input.rs '            if !page.confirmed || page.preview || held_as_user_page(&page).await {' '            if !page.confirmed || page.preview || (held_as_user_page(&page).await && page.carried) {'
 # PX20 the yes for half an hour is taken for an hour
 kw crates/aibd/src/perm_raise_do.rs '        "target": target, "why_sha256": why_sha, "for": hold, "at": at, "latest": latest,' '        "target": target, "why_sha256": why_sha, "for": hold.len() > 99, "at": at, "latest": latest.is_some(),'
 # PX21 it takes effect in the middle of a turn
@@ -67,7 +67,7 @@ kw crates/aibd/src/seat_send.rs '        && !goes_to_a_raised_seat(r)' '        
 # PX24 a lowering to the middle ends the raise
 kw crates/aibd/src/perm_raise.rs '    new.within(before)' '    new.within(before) || rank(&new.base) < Some(3)'
 # PX25 over, it stays where it is
-kw crates/aibd/src/perm_raise_do.rs '        |from| rules::lower_of(held, &from),' '        |from| if from.base.len() > 99 { from } else { held.clone() },'
+kw crates/aibd/src/perm_raise_do.rs '.map_or_else(lowest, |from| rules::lower_of(held, &from))' '.map_or_else(lowest, |from| if from.base.len() > 99 { from } else { held.clone() })'
 # PX26 one kept for good holds letters for good
 kw crates/aibd/src/perm_raise_do.rs '        end(st, &o, "kept").await;' '        said(st, &o, "kept", None).await;'
 # PX27 closing leaves it high on the disk
@@ -131,7 +131,7 @@ kb crates/aibd/src/perm_raise_do.rs '                if !put_low(st, &r.seat_id,
 # PX54 its time over and not written low, it is let go and started again as it was
 kb crates/aibd/src/perm_raise_do.rs '    if !put_low(st, &r.seat_id, &back).await || !stopped {' '    if (!put_low(st, &r.seat_id, &back).await && back.base.is_empty()) || !stopped {'
 # PX55 its program gone, it is let go though not written low
-kb crates/aibd/src/perm_raise_do.rs '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await {' '    if put_low(st, &r.seat_id, &back_of(r, &n.held)).await || !n.held.base.is_empty() {'
+kb crates/aibd/src/perm_raise_do.rs '    if put_low(st, &r.seat_id, &low).await {' '    if put_low(st, &r.seat_id, &low).await || !low.base.is_empty() {'
 # PX56 aibd starts on one that was not written low and cannot write it either: let go
 kb crates/aibd/src/perm_raise_do.rs '                if put_low(st, &r.seat_id, &back).await {' '                if put_low(st, &r.seat_id, &back).await || !back.base.is_empty() {'
 kp() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_never_outlives_its_row \
@@ -166,3 +166,26 @@ kl crates/aibd/src/touch.rs '        s if s >= 12 * 3600 => first + (LAST_MINUTE
 kl crates/aibd/src/touch.rs '        s => first.saturating_sub(s + 60),' '        s => first.saturating_sub(s / 9999),' touch::tests::a_day_ends_at_its_own_last_minute
 # PX71 a seat whose higher program may still run has its work given to another (PR38)
 kl crates/aibd/src/dev_flow_queue.rs '    if crate::perm_raise_do::shut(seat) {' '    if crate::perm_raise_do::shut(seat) && task.is_empty() {' dev_flow_queue::tests::a_shut_seat_keeps_its_work
+ko() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail taken_back_in_a_turn_is_taken_back_though_aibd_ends_first \
+  -- cargo test -p aibd --locked --test perm_raise_owed taken_back_in_a_turn_is_taken_back_though_aibd_ends_first; }
+# PX72 taken back at the turn's end, in memory only (afb95 M2)
+ko crates/aibd/src/perm_raise_do.rs '    if !matches!(off(move || db.lower_put(&row)).await, Some(Ok(()))) {' '    if row.seat_id.is_empty() && !matches!(off(move || db.lower_put(&row)).await, Some(Ok(()))) {'
+# PX73 aibd closes on one kept for good that was to go down: left high for an older aibd
+ko crates/aibd/src/perm_raise_do.rs '        if put_low(st, &seat, &rules::lower_of(&n.held, &to)).await {' '        if to.base.is_empty() && put_low(st, &seat, &rules::lower_of(&n.held, &to)).await {'
+# PX74 killed first: the next aibd does not take it back
+ko crates/aibd/src/perm_raise_do.rs '        if shut || down_at_start(st, &l.seat_id, row, &w).await.is_err() {' '        if shut || w.at >= 0 || down_at_start(st, &l.seat_id, row, &w).await.is_err() {'
+# PX75 it went down and is still on the list
+ko crates/aibd/src/perm_raise_do.rs '    if !matches!(off(move || db.lower_done(&id)).await, Some(Ok(()))) {' '    if !id.is_empty() || !matches!(off(move || db.lower_done(&id)).await, Some(Ok(()))) {'
+# PX76 a page carried over the update is only refused (afb95 L2)
+ko crates/aibd/src/seat_input.rs '                    "perm_raise",' '                    "seat_open",'
+# PX77 no latest time is said (afb95 L1)
+ko crates/aibd/src/perm_raise_do.rs '        Ok(("at_turn_end", back_by(seat)))' '        Ok(("at_turn_end", back_by(seat).filter(|t| *t < 0)))'
+# PX78 the end of a raise forgets what the seat was to go down to (afb95 L3)
+kl crates/aibd/src/perm_raise_do.rs '        m.entry(seat.to_owned()).or_default().wants = Some(wants);' '        m.entry(seat.to_owned()).or_default().wants = Some(wants).filter(|w| w.at < 0);' perm_raise_do::tests::what_a_seat_is_to_go_down_to_outlives_its_raise
+# PX79 it goes back to where the raise began, though it was to go lower
+kl crates/aibd/src/perm_raise_do.rs '        Some(w) => rules::lower_of(&back, &w.to),' '        Some(w) if w.at < 0 => rules::lower_of(&back, &w.to), Some(_) => back,' perm_raise_do::tests::what_a_seat_is_to_go_down_to_outlives_its_raise
+# PX80 product code makes a stop fail (afb95 N1)
+kl crates/aibd/src/perm_raise_do.rs '    crate::seat_token::tokens().revoke(&r.seat_id);' '    crate::seat_token::tokens().revoke(&r.seat_id); crate::sessions::stops_leave_it_running_for_test(false);' perm_raise_do::tests::no_product_code_makes_a_stop_fail
+# PX81 a second press writes a second row, not over the first
+python3 -I scripts/knife.py crates/aib-store/src/perm_raise.rs '                "INSERT OR REPLACE INTO perm_lower (seat_id, base, items, why, at)' '                "INSERT OR IGNORE INTO perm_lower (seat_id, base, items, why, at)' --expect-fail a_seat_to_go_down_is_kept_until_it_went \
+  -- cargo test -p aib-store --locked --lib a_seat_to_go_down_is_kept_until_it_went
