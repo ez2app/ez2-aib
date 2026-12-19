@@ -335,6 +335,9 @@ js = once(js, "...MODELS[b].map(([k,n])=>[b+':'+k,n,''])]}", "...MODELS[b]&&(win
 js = once(js, "String(PK.v).indexOf(':')+1)))?'on':''}\" data-pv=\"${esc(v)}\"", "String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=\"${esc(v)}\"", 'S59');
 js = once(js, "if(window.r40brand)r40brand.ask(u,v);return}", "if(window.r40brand)r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;", 'S60');
 js = once(js, "`:''}<div class=\"tiles\">${L.map(([v", "`:''}${PK.f==='model'&&window.r40model&&r40model.mNote?(n=>n?`<p class=\"hint\">${esc(n)}</p>`:'')(r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')):''}<div class=\"tiles\">${L.map(([v", 'S61');
+// S62、S63 r47(b58db 12-19,DESIGN-r47-open-202 r2 第 8 項):完全權限每次開都要按指紋,這兩句原本寫「不用再按」
+js = once(js, "改設定都<b>不用再按指紋</b>。</p>", "改設定都<b>不用再按指紋</b>。</p><p>開完全權限的席位,每次都要按指紋。</p>", 'S62');
+js = once(js, "align-self:center\">已解鎖,不用再按指紋</span>", "align-self:center\">${L.some(a=>a.seat==='new'?S.mode==='dgrs':(a.s||[]).some(x=>x.id===a.seat&&x.mode==='dgrs'&&!x.on))?'完全權限的每一位都要按一次指紋':'已解鎖,不用再按指紋'}</span>", 'S63');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

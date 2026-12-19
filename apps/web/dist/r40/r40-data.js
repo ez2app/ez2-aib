@@ -54,9 +54,9 @@
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' }; // R22:四語表
   // R22 四語(39ac5 12-17,9ad07 r41):模型選單、預設、「常用」、開 AI / 建專案的通知與原因、席位狀態、樹的層級;中文那句就是鍵,{x} 換成值;語言看 <html lang>,表裡沒有的照中文。api.tr 給 shell.js 的 S50/S51 與 r40-model.js 用
   const TR = {
-    en: { '這版 AIB 還沒有每小時用量': 'This AIB version has no hourly usage yet', '讀取中…': 'Loading…', '讀不到用量': "Couldn't read usage", ' · 最新': ' · latest', '{a} · 還不知道版號': '{a} · version not known yet', '預設 · {v}': 'Default · {v}', '預設(還沒有夥伴說過是哪一版)': 'Default (no partner has said which version yet)', '預設({m})': 'Default ({m})', '預設({b} 自己選)': 'Default ({b} chooses)', '常用': 'Usual', ' 等 {n} 席': ' ({n} seats in all)', '、': ', ', '專案': 'Project', '大項': 'Main item', '小項': 'Sub-item', '任務': 'Task', '已封存': 'Archived', '已停用': 'Disabled', '出錯了': 'Error', '恢復中': 'Recovering', '排隊等空位': 'Waiting in line for a free slot', '上次沒啟動成功': 'Did not start last time', '排程外掛還在開發中': 'The scheduling plugin is still in development', '開 AI': 'open an AI', '存釘選': 'save pins', '建專案': 'create a project', '做這件事': 'do this', '這個專案已經不在了': 'This project no longer exists', '專案的代號不對': 'The project id is not valid', '這台找不到這個人格': 'This computer cannot find this persona', '這一家 AI 現在開不了': 'This AI provider cannot be opened right now', '同時開著的 AI 太多了': 'Too many AIs are open at once', '讀不到帳號紀錄,這次沒開席': 'Could not read the account records, so no seat was opened', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd was just updated; pair this page again to open an AI', '你按了取消,沒有開': 'You pressed Cancel, so it was not opened', 'aibd 剛換過版,重新確認沒有成功': 'aibd was just updated and the re-confirmation failed', '沒有再啟動': 'Not restarted', '{n} 已送出再啟動': 'Restart sent for {n}', '{n} 開好了': '{n} is open', '可以開始派工': 'You can start giving it work', '{n} 沒有開成': '{n} did not open', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. After pairing again, click that AI on the left to retry', '{w}。在左邊那一位上按一下就重試': '{w}. Click that AI on the left to retry', '「{n}」沒建成': '"{n}" was not created', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'To add a project, first turn on "AI dev flow" under "Plugins" at the bottom left', '這個配對不能建專案': 'This pairing cannot create projects', '請再試一次': 'Please try again', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'Paired, but this page cannot read its data. Close this tab and press "Open" in AIB again.', '讀不到 AIB 的資料,請重新整理。': 'Cannot read AIB data. Please reload.' },
-    ja: { '這版 AIB 還沒有每小時用量': 'この版の AIB には 1 時間ごとの使用量がまだありません', '讀取中…': '読み込み中…', '讀不到用量': '使用量を読めません', ' · 最新': ' · 最新', '{a} · 還不知道版號': '{a} · 版はまだ不明', '預設 · {v}': '既定 · {v}', '預設(還沒有夥伴說過是哪一版)': '既定(どのバージョンかはまだ誰も報告していません)', '預設({m})': '既定({m})', '預設({b} 自己選)': '既定({b} が選びます)', '常用': 'いつもの', ' 等 {n} 席': ' など {n} 席', '、': '、', '專案': 'プロジェクト', '大項': '大項目', '小項': '小項目', '任務': 'タスク', '已封存': 'アーカイブ済み', '已停用': '停止中', '出錯了': 'エラー', '恢復中': '復旧中', '排隊等空位': '空き待ち', '上次沒啟動成功': '前回起動できませんでした', '排程外掛還在開發中': 'スケジュール プラグインは開発中です', '開 AI': 'AIを開く', '存釘選': 'ピン留めを保存', '建專案': 'プロジェクトを作成', '做這件事': 'これを行う', '這個專案已經不在了': 'このプロジェクトはもうありません', '專案的代號不對': 'プロジェクトのIDが正しくありません', '這台找不到這個人格': 'このパソコンにこのペルソナが見つかりません', '這一家 AI 現在開不了': 'このAIは今開けません', '同時開著的 AI 太多了': '同時に開いているAIが多すぎます', '讀不到帳號紀錄,這次沒開席': 'アカウントの記録を読めないため、今回は席を開いていません', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd が更新されたばかりです。AIを開くにはこのページを再ペアリングしてください', '你按了取消,沒有開': 'キャンセルが押されたため、開いていません', 'aibd 剛換過版,重新確認沒有成功': 'aibd が更新されたばかりで、再確認に失敗しました', '沒有再啟動': '再起動していません', '{n} 已送出再啟動': '{n} の再起動を送信しました', '{n} 開好了': '{n} を開きました', '可以開始派工': '作業を割り当てられます', '{n} 沒有開成': '{n} を開けませんでした', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}。再ペアリングしてから、左のそのAIを押して再試行してください', '{w}。在左邊那一位上按一下就重試': '{w}。左のそのAIを押すと再試行します', '「{n}」沒建成': '「{n}」を作成できませんでした', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'プロジェクトを追加するには、先に左下の「プラグイン」で「AI開発フロー」をオンにしてください', '這個配對不能建專案': 'このペアリングではプロジェクトを作成できません', '請再試一次': 'もう一度お試しください', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'ペアリングは済みましたが、このページはデータを読めません。このタブを閉じ、AIB からもう一度「開く」を押してください。', '讀不到 AIB 的資料,請重新整理。': 'AIB のデータを読めません。再読み込みしてください。' },
-    ko: { '這版 AIB 還沒有每小時用量': '이 버전의 AIB에는 아직 시간별 사용량이 없습니다', '讀取中…': '불러오는 중…', '讀不到用量': '사용량을 읽을 수 없음', ' · 最新': ' · 최신', '{a} · 還不知道版號': '{a} · 버전 아직 모름', '預設 · {v}': '기본 · {v}', '預設(還沒有夥伴說過是哪一版)': '기본(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設({m})': '기본({m})', '預設({b} 自己選)': '기본({b}이(가) 고름)', '常用': '자주 씀', ' 等 {n} 席': ' 등 {n}자리', '、': ', ', '專案': '프로젝트', '大項': '큰 항목', '小項': '작은 항목', '任務': '작업', '已封存': '보관됨', '已停用': '사용 중지됨', '出錯了': '오류', '恢復中': '복구 중', '排隊等空位': '빈자리 대기 중', '上次沒啟動成功': '지난번에 시작하지 못했습니다', '排程外掛還在開發中': '일정 플러그인은 아직 개발 중입니다', '開 AI': 'AI 열기', '存釘選': '고정 저장', '建專案': '프로젝트 만들기', '做這件事': '이 작업 하기', '這個專案已經不在了': '이 프로젝트는 더 이상 없습니다', '專案的代號不對': '프로젝트 ID가 올바르지 않습니다', '這台找不到這個人格': '이 컴퓨터에서 이 페르소나를 찾을 수 없습니다', '這一家 AI 現在開不了': '이 AI는 지금 열 수 없습니다', '同時開著的 AI 太多了': '동시에 열린 AI가 너무 많습니다', '讀不到帳號紀錄,這次沒開席': '계정 기록을 읽지 못해 이번에는 자리를 열지 않았습니다', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd가 방금 업데이트되었습니다. AI를 열려면 이 페이지를 다시 페어링하세요', '你按了取消,沒有開': '취소를 눌러 열지 않았습니다', 'aibd 剛換過版,重新確認沒有成功': 'aibd가 방금 업데이트되었고 다시 확인하지 못했습니다', '沒有再啟動': '다시 시작하지 않았습니다', '{n} 已送出再啟動': '{n} 다시 시작을 보냈습니다', '{n} 開好了': '{n} 열림', '可以開始派工': '이제 일을 맡길 수 있습니다', '{n} 沒有開成': '{n}을(를) 열지 못했습니다', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. 다시 페어링한 뒤 왼쪽의 그 AI를 눌러 다시 시도하세요', '{w}。在左邊那一位上按一下就重試': '{w}. 왼쪽의 그 AI를 누르면 다시 시도합니다', '「{n}」沒建成': '「{n}」을(를) 만들지 못했습니다', '新增專案要先到左下「外掛」打開「AI 開發流程」': '프로젝트를 추가하려면 먼저 왼쪽 아래 「플러그인」에서 「AI 개발 흐름」을 켜세요', '這個配對不能建專案': '이 페어링으로는 프로젝트를 만들 수 없습니다', '請再試一次': '다시 시도하세요', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': '페어링은 됐지만 이 페이지가 데이터를 읽지 못합니다. 이 탭을 닫고 AIB에서 다시 「열기」를 누르세요.', '讀不到 AIB 的資料,請重新整理。': 'AIB 데이터를 읽을 수 없습니다. 새로 고치세요.' },
+    en: { '這版 AIB 還沒有每小時用量': 'This AIB version has no hourly usage yet', '讀取中…': 'Loading…', '讀不到用量': "Couldn't read usage", ' · 最新': ' · latest', '{a} · 還不知道版號': '{a} · version not known yet', '預設 · {v}': 'Default · {v}', '預設(還沒有夥伴說過是哪一版)': 'Default (no partner has said which version yet)', '預設({m})': 'Default ({m})', '預設({b} 自己選)': 'Default ({b} chooses)', '常用': 'Usual', ' 等 {n} 席': ' ({n} seats in all)', '、': ', ', '專案': 'Project', '大項': 'Main item', '小項': 'Sub-item', '任務': 'Task', '已封存': 'Archived', '已停用': 'Disabled', '出錯了': 'Error', '恢復中': 'Recovering', '排隊等空位': 'Waiting in line for a free slot', '上次沒啟動成功': 'Did not start last time', '排程外掛還在開發中': 'The scheduling plugin is still in development', '開 AI': 'open an AI', '存釘選': 'save pins', '建專案': 'create a project', '做這件事': 'do this', '這個專案已經不在了': 'This project no longer exists', '專案的代號不對': 'The project id is not valid', '這台找不到這個人格': 'This computer cannot find this persona', '這一家 AI 現在開不了': 'This AI provider cannot be opened right now', '同時開著的 AI 太多了': 'Too many AIs are open at once', '讀不到帳號紀錄,這次沒開席': 'Could not read the account records, so no seat was opened', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd was just updated; pair this page again to open an AI', '你按了取消,沒有開': 'You pressed Cancel, so it was not opened', 'aibd 剛換過版,重新確認沒有成功': 'aibd was just updated and the re-confirmation failed', '沒有再啟動': 'Not restarted', '{n} 已送出再啟動': 'Restart sent for {n}', '{n} 開好了': '{n} is open', '可以開始派工': 'You can start giving it work', '{n} 沒有開成': '{n} did not open', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. After pairing again, click that AI on the left to retry', '{w}。在左邊那一位上按一下就重試': '{w}. Click that AI on the left to retry', '「{n}」沒建成': '"{n}" was not created', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'To add a project, first turn on "AI dev flow" under "Plugins" at the bottom left', '這個配對不能建專案': 'This pairing cannot create projects', '請再試一次': 'Please try again', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'Paired, but this page cannot read its data. Close this tab and press "Open" in AIB again.', '讀不到 AIB 的資料,請重新整理。': 'Cannot read AIB data. Please reload.', '。這台的驗證窗還開著的話,也請按取消': '. If the check window on this computer is still open, press Cancel there too', ',{t} 後再試': '; try again after {t}', ',晚點再試': '; try again later', '前一位沒有確認,這位還沒問': 'The one before was not confirmed, so this one was not asked yet', '系統的驗證窗還開著,先在那裡按取消,或等 2 分鐘': 'The system check window is still open; press Cancel there first, or wait 2 minutes', '剛剛才拒絕過': 'It was declined just now', '剛才確認太多次': 'Too many checks just now', '有一個驗證窗還開著': 'A check window is still open', '確認的次數用完了(10 分鐘最多 3 次、一小時最多 6 次)': 'No checks left (at most 3 in 10 minutes, 6 in an hour)', '預覽裡不能開完全權限': 'Full permission cannot be opened in a preview', '這一家 AI 不能用完全權限': 'This AI brand has no full permission', 'AIB 沒有回報開好的席位': 'AIB did not report an opened seat', '不確定有沒有開成,再按一次會接著查(可能要再按一次指紋)': 'Not sure whether it opened; press again to check on (you may need the fingerprint once more)', '用完全權限開 {n}': 'Open {n} with full permission', '{n} 沒有開': '{n} was not opened', 'AI 品牌': 'AI brand', 'AI 模型': 'AI model', '角色': 'Role' },
+    ja: { '這版 AIB 還沒有每小時用量': 'この版の AIB には 1 時間ごとの使用量がまだありません', '讀取中…': '読み込み中…', '讀不到用量': '使用量を読めません', ' · 最新': ' · 最新', '{a} · 還不知道版號': '{a} · 版はまだ不明', '預設 · {v}': '既定 · {v}', '預設(還沒有夥伴說過是哪一版)': '既定(どのバージョンかはまだ誰も報告していません)', '預設({m})': '既定({m})', '預設({b} 自己選)': '既定({b} が選びます)', '常用': 'いつもの', ' 等 {n} 席': ' など {n} 席', '、': '、', '專案': 'プロジェクト', '大項': '大項目', '小項': '小項目', '任務': 'タスク', '已封存': 'アーカイブ済み', '已停用': '停止中', '出錯了': 'エラー', '恢復中': '復旧中', '排隊等空位': '空き待ち', '上次沒啟動成功': '前回起動できませんでした', '排程外掛還在開發中': 'スケジュール プラグインは開発中です', '開 AI': 'AIを開く', '存釘選': 'ピン留めを保存', '建專案': 'プロジェクトを作成', '做這件事': 'これを行う', '這個專案已經不在了': 'このプロジェクトはもうありません', '專案的代號不對': 'プロジェクトのIDが正しくありません', '這台找不到這個人格': 'このパソコンにこのペルソナが見つかりません', '這一家 AI 現在開不了': 'このAIは今開けません', '同時開著的 AI 太多了': '同時に開いているAIが多すぎます', '讀不到帳號紀錄,這次沒開席': 'アカウントの記録を読めないため、今回は席を開いていません', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd が更新されたばかりです。AIを開くにはこのページを再ペアリングしてください', '你按了取消,沒有開': 'キャンセルが押されたため、開いていません', 'aibd 剛換過版,重新確認沒有成功': 'aibd が更新されたばかりで、再確認に失敗しました', '沒有再啟動': '再起動していません', '{n} 已送出再啟動': '{n} の再起動を送信しました', '{n} 開好了': '{n} を開きました', '可以開始派工': '作業を割り当てられます', '{n} 沒有開成': '{n} を開けませんでした', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}。再ペアリングしてから、左のそのAIを押して再試行してください', '{w}。在左邊那一位上按一下就重試': '{w}。左のそのAIを押すと再試行します', '「{n}」沒建成': '「{n}」を作成できませんでした', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'プロジェクトを追加するには、先に左下の「プラグイン」で「AI開発フロー」をオンにしてください', '這個配對不能建專案': 'このペアリングではプロジェクトを作成できません', '請再試一次': 'もう一度お試しください', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'ペアリングは済みましたが、このページはデータを読めません。このタブを閉じ、AIB からもう一度「開く」を押してください。', '讀不到 AIB 的資料,請重新整理。': 'AIB のデータを読めません。再読み込みしてください。', '。這台的驗證窗還開著的話,也請按取消': '。このパソコンの確認ウィンドウがまだ開いていたら、そちらもキャンセルしてください', ',{t} 後再試': '。{t} 以降にもう一度お試しください', ',晚點再試': '。少し後でもう一度お試しください', '前一位沒有確認,這位還沒問': '前の方が確認されなかったため、この方はまだ確認していません', '系統的驗證窗還開著,先在那裡按取消,或等 2 分鐘': 'システムの確認ウィンドウがまだ開いています。そちらでキャンセルするか、2 分お待ちください', '剛剛才拒絕過': 'さきほど拒否されました', '剛才確認太多次': '確認の回数が多すぎます', '有一個驗證窗還開著': '確認ウィンドウがまだ開いています', '確認的次數用完了(10 分鐘最多 3 次、一小時最多 6 次)': '確認できる回数を使い切りました(10 分に 3 回、1 時間に 6 回まで)', '預覽裡不能開完全權限': 'プレビューでは完全権限を開けません', '這一家 AI 不能用完全權限': 'この AI では完全権限を使えません', 'AIB 沒有回報開好的席位': 'AIB から開いた席の報告がありません', '不確定有沒有開成,再按一次會接著查(可能要再按一次指紋)': '開いたかどうか分かりません。もう一度押すと続きを確認します(指紋がもう一度必要な場合があります)', '用完全權限開 {n}': '{n} を完全権限で開く', '{n} 沒有開': '{n} は開きませんでした', 'AI 品牌': 'AI ブランド', 'AI 模型': 'AI モデル', '角色': '役割' },
+    ko: { '這版 AIB 還沒有每小時用量': '이 버전의 AIB에는 아직 시간별 사용량이 없습니다', '讀取中…': '불러오는 중…', '讀不到用量': '사용량을 읽을 수 없음', ' · 最新': ' · 최신', '{a} · 還不知道版號': '{a} · 버전 아직 모름', '預設 · {v}': '기본 · {v}', '預設(還沒有夥伴說過是哪一版)': '기본(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設({m})': '기본({m})', '預設({b} 自己選)': '기본({b}이(가) 고름)', '常用': '자주 씀', ' 等 {n} 席': ' 등 {n}자리', '、': ', ', '專案': '프로젝트', '大項': '큰 항목', '小項': '작은 항목', '任務': '작업', '已封存': '보관됨', '已停用': '사용 중지됨', '出錯了': '오류', '恢復中': '복구 중', '排隊等空位': '빈자리 대기 중', '上次沒啟動成功': '지난번에 시작하지 못했습니다', '排程外掛還在開發中': '일정 플러그인은 아직 개발 중입니다', '開 AI': 'AI 열기', '存釘選': '고정 저장', '建專案': '프로젝트 만들기', '做這件事': '이 작업 하기', '這個專案已經不在了': '이 프로젝트는 더 이상 없습니다', '專案的代號不對': '프로젝트 ID가 올바르지 않습니다', '這台找不到這個人格': '이 컴퓨터에서 이 페르소나를 찾을 수 없습니다', '這一家 AI 現在開不了': '이 AI는 지금 열 수 없습니다', '同時開著的 AI 太多了': '동시에 열린 AI가 너무 많습니다', '讀不到帳號紀錄,這次沒開席': '계정 기록을 읽지 못해 이번에는 자리를 열지 않았습니다', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd가 방금 업데이트되었습니다. AI를 열려면 이 페이지를 다시 페어링하세요', '你按了取消,沒有開': '취소를 눌러 열지 않았습니다', 'aibd 剛換過版,重新確認沒有成功': 'aibd가 방금 업데이트되었고 다시 확인하지 못했습니다', '沒有再啟動': '다시 시작하지 않았습니다', '{n} 已送出再啟動': '{n} 다시 시작을 보냈습니다', '{n} 開好了': '{n} 열림', '可以開始派工': '이제 일을 맡길 수 있습니다', '{n} 沒有開成': '{n}을(를) 열지 못했습니다', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. 다시 페어링한 뒤 왼쪽의 그 AI를 눌러 다시 시도하세요', '{w}。在左邊那一位上按一下就重試': '{w}. 왼쪽의 그 AI를 누르면 다시 시도합니다', '「{n}」沒建成': '「{n}」을(를) 만들지 못했습니다', '新增專案要先到左下「外掛」打開「AI 開發流程」': '프로젝트를 추가하려면 먼저 왼쪽 아래 「플러그인」에서 「AI 개발 흐름」을 켜세요', '這個配對不能建專案': '이 페어링으로는 프로젝트를 만들 수 없습니다', '請再試一次': '다시 시도하세요', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': '페어링은 됐지만 이 페이지가 데이터를 읽지 못합니다. 이 탭을 닫고 AIB에서 다시 「열기」를 누르세요.', '讀不到 AIB 的資料,請重新整理。': 'AIB 데이터를 읽을 수 없습니다. 새로 고치세요.', '。這台的驗證窗還開著的話,也請按取消': '. 이 컴퓨터의 확인 창이 아직 열려 있으면 거기서도 취소를 눌러 주세요', ',{t} 後再試': '. {t} 이후에 다시 시도하세요', ',晚點再試': '. 잠시 후 다시 시도하세요', '前一位沒有確認,這位還沒問': '앞의 자리가 확인되지 않아 이 자리는 아직 묻지 않았습니다', '系統的驗證窗還開著,先在那裡按取消,或等 2 分鐘': '시스템 확인 창이 아직 열려 있습니다. 먼저 거기서 취소하거나 2분 기다려 주세요', '剛剛才拒絕過': '방금 거부했습니다', '剛才確認太多次': '방금 확인을 너무 많이 했습니다', '有一個驗證窗還開著': '확인 창이 아직 열려 있습니다', '確認的次數用完了(10 分鐘最多 3 次、一小時最多 6 次)': '확인 횟수를 다 썼습니다(10분에 3번, 1시간에 6번까지)', '預覽裡不能開完全權限': '미리보기에서는 전체 권한을 열 수 없습니다', '這一家 AI 不能用完全權限': '이 AI는 전체 권한을 쓸 수 없습니다', 'AIB 沒有回報開好的席位': 'AIB가 열린 자리를 알려 주지 않았습니다', '不確定有沒有開成,再按一次會接著查(可能要再按一次指紋)': '열렸는지 확실하지 않습니다. 다시 누르면 이어서 확인합니다(지문이 한 번 더 필요할 수 있습니다)', '用完全權限開 {n}': '{n} 을(를) 전체 권한으로 열기', '{n} 沒有開': '{n} 은(는) 열리지 않았습니다', 'AI 品牌': 'AI 브랜드', 'AI 模型': 'AI 모델', '角色': '역할' },
   };
   const lgOf = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
   const tr = (s, v) => { const T = TR[lgOf()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
@@ -714,9 +714,31 @@
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;
       const i = S.open.findIndex((x) => x.k === b.dataset.room && x.st === 'bad'); if (i < 0 || !S.open[i].re) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      const a = S.open[i].re; S.open.splice(i, 1); openAll([a]);
+      const o0 = S.open[i]; S.open.splice(i, 1); openAll([o0.re], o0); // 權限照當時那一種;斷線的帶同一把 idem_key
     }, true);
-    openAll = function (L) {
+    // r47(b58db 12-19,DESIGN-r47-open-202 r2):完全權限要本人在驗證窗按過才開得起來。aibd 先回 202 + 單號 ⇒ 走 r40owner(畫確認窗、問單、帶單重送);
+    //   aibd 同時只准一個窗 ⇒ 一位一位問;沒同意或被限次 ⇒ 同一批後面的完全權限席不再問
+    const FIN = ['finger_cancel', 'finger_denied', 'finger_expired', 'finger_timeout'], TOUCH = /^pair_touch_(busy|cooling|limited)$/;
+    const ownW = (k) => (window.r40owner ? window.r40owner.tr(window.r40owner._SAY[k] || k) : k);
+    const finSay = (c) => ownW(c) + (c === 'finger_cancel' ? tr('。這台的驗證窗還開著的話,也請按取消') : '');
+    // 沒開成的白話;不是這裡管的回 ''(照 OPEN_WHY / aibd 的代碼)
+    function askWhy(e) {
+      const c = e && e.code, b = (e && e.body) || {}, at = Number(b.retry_at) > 0 ? new Date(Number(b.retry_at) * 1000) : null;
+      const t = at ? String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
+      const when = (w) => w + (t ? tr(',{t} 後再試', { t }) : tr(',晚點再試'));
+      if (c === 'halted') return tr('前一位沒有確認,這位還沒問');
+      if (c === 'pair_touch_busy') return tr('系統的驗證窗還開著,先在那裡按取消,或等 2 分鐘');
+      if (c === 'pair_touch_cooling') return when(tr('剛剛才拒絕過'));
+      if (c === 'pair_touch_limited') return b.limit === 'uncounted' ? when(tr('剛才確認太多次')) : !t && b.remaining === 0 ? tr('有一個驗證窗還開著') : when(tr('確認的次數用完了(10 分鐘最多 3 次、一小時最多 6 次)'));
+      if (c === 'owner_check_unavailable') return ownW('owner_check_unavailable');
+      if (c === 'preview_no_dgrs') return tr('預覽裡不能開完全權限');
+      if (c === 'provider_mode_unsupported') return tr('這一家 AI 不能用完全權限');
+      if (c === 'no_seat') return tr('AIB 沒有回報開好的席位');
+      if (e && e.lost) return tr('不確定有沒有開成,再按一次會接著查(可能要再按一次指紋)');
+      return '';
+    }
+    openAll = function (L, was) {
+      const md = (was && was.md) || S.mode || 'safe'; // 按下那一刻的權限:排隊、重試都用這個,之後改設定不影響
       // 已經開著的舊席(含上面那段把在跑的席放進來的)不再放第二次,只換到對話
       L = L.filter((a) => a.seat === 'new' || !S.open.some((o) => o.code === a.seat && o.st !== 'bad'));
       const jobs = L.map((a, i) => {
@@ -724,7 +746,7 @@
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
         const tmp = a.seat === 'new' ? 'n' + Math.random().toString(16).slice(2, 6) : a.seat;
         if (a.seat === 'new' && catOf(SD.in['h:' + a.u] || '')) SD.in['a:' + tmp] = SD.in['h:' + a.u];
-        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: liveModel(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
+        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: liveModel(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a, md, ik: (was && was.lost && was.ik) || '' });
         return { k, a, tmp };
       });
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
@@ -733,18 +755,41 @@
       let rsq = Promise.resolve();
       //   下一位不等前一位「開起來沒」(r40stop 送出後還要等 2+3+5 秒看結果),只等它送出去(go 的 sent;aeb5c L3:一起開啟後後面幾位晚好幾秒才「啟動中」)
       const rsGo = (id) => { let p; rsq = new Promise((sent) => { p = rsq.catch(() => {}).then(() => window.r40stop.go(id, sent)); p.then(sent, sent); }); return p; };
+      let halt = null; // 這一批停在哪個原因
+      const haltBy = (e) => { if (FIN.includes(e && e.code)) halt = { code: 'halted' }; else if (TOUCH.test((e && e.code) || '')) halt = { code: e.code, body: e.body }; };
+      const gate = () => { if (S !== me) throw Object.assign(new Error('left'), { code: 'left' }); if (halt) throw Object.assign(new Error(halt.code), halt); };
+      const askGo = (fn) => { const p = rsq.catch(() => {}).then(() => { gate(); return fn(); }); rsq = p.catch(haltBy); return p; };
+      // 停著的完全權限席:跟 rsGo 一樣排隊,輪到時先看這一批有沒有停
+      const rsAsk = (id) => { let p; rsq = new Promise((sent) => { p = rsq.catch(() => {}).then(() => { gate(); return window.r40stop.go(id, sent); }); p.then(sent, sent); }); return p; };
+      //   r40stop 回的是一句話,換回原因(它自己的字照留)
+      const stopErr = (v) => { const say = (v && v.say) || '', T = /pair_touch_(busy|cooling|limited)/.exec(say), c = FIN.find((x) => window.r40owner && window.r40owner.said({ code: x }) === say) || (T && T[0]) || say || tr('沒有再啟動'), e = Object.assign(new Error('restart'), { code: c }); haltBy(e); return e; };
       // 從專案開(AI 綁了專案 a.pj):新開的席帶 project_uid,開好後那一席就算做過這個專案(18992 062f19bbe;卡 proj:…、開發流程 = id)。舊 aibd 不帶
       const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');
       // 9ad07:不能因為 project_uid 開不成。400 project_uid(形狀錯)/ project_unknown(專案不在了)/ body(舊 aibd 不認這一欄)⇒ 拿掉再送一次，只是這一席不記在專案下
       const openAct = (b) => act(b).catch((e) => { if (b.project_uid && e && e.status === 400 && ['project_uid', 'project_unknown', 'body'].includes(e.code)) { const c = Object.assign({}, b); delete c.project_uid; return act(c); } throw e; });
-      jobs.forEach(({ k, a, tmp }, i) => {
+      // 完全權限的新席:帶的內容不拿掉專案再送一次(那樣會再叫一次窗);斷線時不知道有沒有開成,記下 idem_key 給重試用
+      const openAsk = (k, a, b) => askGo(() => window.r40owner.act('seat_open', b, tr('用完全權限開 {n}', { n: a.n }), [[tr('AI 品牌'), AIS[a.brand] || a.brand], [tr('AI 模型'), a.model ? modelName(a.brand, a.model) : ''], [tr('角色'), a.role ? (typeof ROLES === 'object' && ROLES[a.role]) || a.role : ''], [tr('專案'), a.pj ? (S.P.find((p) => p.id === a.pj) || {}).n || a.pj : '']].filter((x) => x[1]))
+        .catch((e) => { if (e && (!e.code || /^HTTP 5/.test(e.code))) { e.lost = true; const o = S.open.find((x) => x.k === k); if (o) { o.ik = b.idem_key; o.lost = true; } } throw e; }));
+      // 停著的舊席先排,完全權限的新席在後面
+      const isStop = ({ a }) => a.seat !== 'new' && Array.isArray(a.s) && a.s.some((x) => x.id === a.seat && !x.on && !x.old);
+      jobs.map((j, i) => [j, i]).sort((x, y) => isStop(y[0]) - isStop(x[0]) || x[1] - y[1]).forEach(([{ k, a, tmp }, i]) => {
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
-        const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || tr('沒有再啟動') }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
-          : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
-          : openAct(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
-        open.then((r) => {
+        const body = () => Object.assign({ provider: a.brand, mode: md, persona_uid: a.u, idem_key: ik }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {});
+        const newAsk = a.seat === 'new' && md === 'dgrs' && window.r40owner, ik = S.open.find((x) => x.k === k).ik || 'r40-' + a.u + '-' + Date.now().toString(36) + i;
+        const came = (v) => ({ seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say });
+        const start = () => { // 停著的完全權限席走 rsAsk,別的照舊
+          if (stopped && sx.mode === 'dgrs') return rsAsk(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw stopErr(v); return came(v); });
+          const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw stopErr(v); return came(v); })
+            : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
+            : newAsk ? openAsk(k, a, body()) : openAct(Object.assign({ type: 'seat_open' }, body()));
+          return open;
+        };
+        start().then((r) => {
+          if (!(r && (r.seat_id || (r.seat && r.seat.seat_id)))) throw Object.assign(new Error('no_seat'), { code: 'no_seat' }); // 沒有席位就不准寫「開好了」
+          return r;
+        }).then((r) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
           const id = r.seat_id || (r.seat && r.seat.seat_id), c = code(id);
@@ -756,6 +801,7 @@
             const at = fmt(new Date().toISOString());
             a.h = [[a.pj, at, c]].concat(a.h.filter((h) => !(h[0] === a.pj && h[2] === c)));
             if (Array.isArray(a.s)) { const s0 = a.s.find((x) => x.id === c); if (s0) Object.assign(s0, { on: true, old: false, at }); else a.s.unshift({ id: c, m: a.model || '', at, mode: S.mode || 'safe', ai: a.brand || '', on: true, old: false }); }
+            if (a.seat === 'new') { const s0 = a.s && a.s.find((x) => x.id === c); if (s0) s0.mode = md; }
             S.pjKey = null; // shell 的 pjAuto 看勾的專案沒變就不重算(取消再勾是在專案頁做的,AI 頁畫的時候還是同一組)⇒ 歷史變了,下次畫 AI 頁要重算
           }
           if (r.wait) notify(tr('{n} 已送出再啟動', { n: o.n }), r.wait, k); else notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k);
@@ -764,7 +810,12 @@
         }, (e) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
-          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(tr('{n} 沒有開成', { n: o.n }), CARRY_RE.test(o.err) ? tr('{w}。重新配對後,再在左邊那一位上按一下重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }) : tr('{w}。在左邊那一位上按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true); draw();
+          if (FIN.includes(e && e.code)) { // 本人沒同意:沒有這一席,左欄那一列拿掉
+            S.open.splice(S.open.indexOf(o), 1); if (S.room === k) S.room = '';
+            if (a.seat === 'new') { delete SD.in['a:' + tmp]; delete SD.nm['a:' + tmp]; sdKeep(); }
+            notify(tr('{n} 沒有開', { n: o.n }), finSay(e.code), k, true); return draw();
+          }
+          o.st = 'bad'; o.err = askWhy(e) || String(e.code || e.message || e); notify(tr('{n} 沒有開成', { n: o.n }), CARRY_RE.test(o.err) ? tr('{w}。重新配對後,再在左邊那一位上按一下重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }) : tr('{w}。在左邊那一位上按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true); draw();
         });
       });
     };

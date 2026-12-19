@@ -362,6 +362,8 @@
     '其他語系': ['Another language', 'ほかの言語', '다른 언어'],
     '一次設定好,一起開啟': ['Set up once, open together', '一度に設定して、まとめて開く', '한 번에 설정하고 함께 열기'],
     '已經帶入每位 AI 上次用的設定。點一下要改的格子就好。': ['The settings each AI used last time are already filled in. Click a cell to change it.', '各 AI が前回使った設定を入れてあります。変えたいマスをクリックするだけです。', '각 AI가 지난번에 쓴 설정을 이미 넣어 두었습니다. 바꿀 칸만 클릭하세요.'],
+    '完全權限的每一位都要按一次指紋': ['Each one with full permission needs your fingerprint once', '完全権限の席は 1 つごとに指紋が必要です', '전체 권한 자리는 하나마다 지문이 한 번씩 필요합니다'],
+    '開完全權限的席位,每次都要按指紋。': ['Opening a seat with full permission needs your fingerprint every time.', '完全権限の席を開くときは毎回指紋が必要です。', '전체 권한 자리를 열 때는 매번 지문이 필요합니다.'],
     '已解鎖,不用再按指紋': ['Unlocked; no fingerprint needed again', 'ロック解除済み。指紋はもう不要です', '잠금 해제됨, 지문을 다시 누를 필요 없음'],
     '再想一下': ['Let me think', 'もう少し考える', '좀 더 생각하기'],
     '剛剛': ['just now', 'たった今', '방금'],

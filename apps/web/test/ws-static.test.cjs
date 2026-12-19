@@ -14264,7 +14264,7 @@ lateChecks.push((async () => {
   ok(r('shell.js').includes("<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>") && r('shell.js').includes("安裝於 ${VN.at||r40data.todo('ver.at')}") && !r('shell.js').includes(":'還沒設'}</dd><dt>最近"), 'reason: r40_todo_marked_people');
   { const sh = r('shell.js'), rd = r('r40-data.js');
     ok(sh.includes("A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(") && !/A:\(real\?D\.people:NEWP\)/.test(sh), 'reason: r40_newuser_real_personas');
-    ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("S.open.splice(i, 1); openAll([a]);"), 'reason: r40_open_fail_retry');
+    ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("const o0 = S.open[i]; S.open.splice(i, 1); openAll([o0.re], o0);"), 'reason: r40_open_fail_retry');
     ok(!/預覽的假回覆|data-pmok>按指紋\(模擬\)/.test(sh) && sh.includes('data-todo="perm.switch"'), 'reason: r40_no_fake_words'); }
   ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
   ok(!/模擬/.test(r('shell.js')) && r('shell.js').includes("function sys(kind){if(kind==='unlock'){unlock();return}") && r('shell.js').includes('data-todo="ver.next">按指紋升級</button>'), 'reason: r40_no_simulated');
@@ -14724,13 +14724,13 @@ lateChecks.push((async () => {
       ok(hT('u1') === '[["pc:proj:abc","aaaa1"]]' && pt.find((a) => a.u === 'u1').h[0][1].startsWith(ymdL('2026-12-16T01:00:00Z') + ' ') && hT('u2') === '[["df1","cccc3"]]' && hT('u3') === '[]', 'reason: r40_projects_seats_ever_hist ' + hT('u1') + hT('u2'));
       ok(dat.includes("get('/api/v1/projects').catch(() => null), // 全部專案") && dat.includes('projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains'), 'reason: r40_all_projects_wired');
       ok(dat.includes('flowOn: () => api._pj !== null,'), 'reason: r40_flow_on');
-      ok(ap[0].uid === 'proj:abc' && ap[1].uid === 'proj:x"y' && ap[2].uid === 'df1' && !('uid' in ap[4]) && dat.includes("const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');") && dat.includes("+ i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ?") && dat.includes('api._ap = apList(ap);') && dat.includes("project_unknown: '這個專案已經不在了'"), 'reason: r40_open_with_project_uid');
+      ok(ap[0].uid === 'proj:abc' && ap[1].uid === 'proj:x"y' && ap[2].uid === 'df1' && !('uid' in ap[4]) && dat.includes("const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');") && dat.includes("idem_key: ik }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ?") && dat.includes('api._ap = apList(ap);') && dat.includes("project_unknown: '這個專案已經不在了'"), 'reason: r40_open_with_project_uid');
       // 9ad07:project_uid 不能讓開 AI 失敗:400 project_uid / project_unknown / body(舊 aibd)拿掉再送一次;其他錯照舊丟;沒帶就不重送(實跑 openAct)
       lateChecks.push((async () => { const i = dat.indexOf('const openAct = '), src = dat.slice(i, dat.indexOf('\n', i));
         const run = async (fail, body) => { const sent = []; const act = (b) => { sent.push(Object.assign({}, b)); return sent.length === 1 && fail ? Promise.reject(Object.assign(new Error(fail), { code: fail, status: fail === 'x500' ? 500 : 400 })) : Promise.resolve({ seat_id: 's' }); };
           const openAct = new Function('act', src + '\nreturn openAct;')(act); let err = ''; await openAct(body).catch((e) => { err = e.code; }); return { sent: sent.map((b) => 'project_uid' in b), err }; };
         const B = { type: 'seat_open', project_uid: 'proj:a' }, R = await Promise.all([run('project_uid', B), run('project_unknown', B), run('body', B), run('x500', B), run('', B), run('body', { type: 'seat_open' })]);
-        ok(i > 0 && JSON.stringify(R) === '[{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true],"err":"x500"},{"sent":[true],"err":""},{"sent":[false],"err":"body"}]' && dat.includes('          : openAct(Object.assign({ type: \'seat_open\''), 'reason: r40_open_project_uid_retry ' + JSON.stringify(R)); })());
+        ok(i > 0 && JSON.stringify(R) === '[{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true],"err":"x500"},{"sent":[true],"err":""},{"sent":[false],"err":"body"}]' && dat.includes(': openAct(Object.assign({ type: \'seat_open\''), 'reason: r40_open_project_uid_retry ' + JSON.stringify(R)); })());
       ok(dat.includes("S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();") && dat.includes("c === 'plugin_off' ? tr('新增專案要先到左下「外掛」打開「AI 開發流程」')") && !dat.includes("console.warn('r40: 專案沒建成'"), 'reason: r40_new_project_fail_said');
       const shT = r('shell.js');
       ok(shT.includes("PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top)") && shT.includes("p.id==='proj'?'':TBI[p.id].by"), 'reason: r40_proj_tab_without_plugin');
@@ -17178,6 +17178,69 @@ lateChecks.push((async () => {
     const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '#r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
     const ctl = E.el('完全權限'); E.X._pass(ctl.firstChild, 0); const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
     ok(dec.every((v) => v === '完全權限') && ctl.firstChild.nodeValue === 'Full permission' && (ow.match(/class="sys" data-no-t role="dialog"/g) || []).length === 2, 'reason: r41_i18n_owner_decision_text ' + JSON.stringify(dec)); }
+  // r47 開完全權限不能假裝開好(b58db 12-19;DESIGN-r47-open-202 r2 §4):真的 r40-data.js 開席那一整段 + 真的 r40-owner.js,只代回 fetch;看送出去的、左欄的列、右下的字
+  lateChecks.push((async () => { const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
+    const a0 = rd.indexOf('    const CARRY_RE = '), a1 = rd.indexOf('\n    };\n', rd.indexOf('    openAll = function (L, was) {')) + 7, t0 = rd.indexOf('  const TR = {'), t1 = rd.indexOf('\n', rd.indexOf('  const tr = (s, v)'));
+    const ac0 = rd.indexOf('  const ACT_WHAT = '), ac1 = rd.indexOf('\n  };\n', rd.indexOf('  const act = async (b, again) => {')) + 5;
+    const mk = (o = {}) => { const L = { sent: [], notes: [], tick: [], over: [], go: [] }, over = { innerHTML: '', querySelector: (q) => (q === '[data-r40v]' && over.innerHTML.includes('data-r40v=') ? { focus() {} } : q === '[data-r40vleft]' ? {} : null) }, hs = [];
+      const c = vm.createContext({ L, console, setTimeout: (f) => setTimeout(f, 1), clearTimeout, Date, Promise, encodeURIComponent, sessionStorage: { getItem: () => 'k' }, lgOf: () => c.lang, lang: 'zh-TW', location: { origin: 'x' }, addEventListener() {},
+        document: { documentElement: { get lang() { return c.lang; } }, getElementById: (i) => (i === 'over' ? over : null), addEventListener: (t, f) => hs.push([t, f]), querySelectorAll: () => [] },
+        S: { open: [], as: new Set(), room: '', tab: 'ai', mode: 'dgrs', P: [{ id: 'P1', n: '官網', uid: 'uid-1' }], clicks: 0, t0: 0 }, SDS: false, SD: { nm: {}, in: {}, o: new Set() }, openTo() {}, catOf: () => '', seatName: () => '', liveModel: (b, m) => m, modelName: (b, m) => 'M-' + m, AIS: { claude: 'Claude' }, ROLES: { r1: '審查' },
+        sdKeep: () => { L.keep = (L.keep || 0) + 1; }, close() {}, to() {}, draw: () => {}, notify: (t, w, k, bad) => L.notes.push([t, w, !!bad]), FULL: { old01: 'seat_old01', old02: 'seat_old02' }, code: (id) => String(id || '').replace('seat_', ''), tok: () => 'k', fmt: () => 'now', api: { _ap: true },
+        fetch: async (p, q) => { const j = (st, b) => ({ ok: st < 400, status: st, json: async () => b }), b = q && q.body ? JSON.parse(q.body) : null;
+          if (/owner\/tickets/.test(p)) { const r = (o.ticket || (() => ({ state: 'approved' })))(L.tick.length, c); L.tick.push(r.state); return j(200, r); }
+          L.sent.push(b); L.mid = JSON.stringify(c.S.open.map((y) => y.st)); const r = (o.act || ((y) => (y.ticket ? [200, { seat_id: 'seat_n' + L.sent.length }] : [202, { ticket: 't' + L.sent.length, reason: 'owner_check_pending' }])))(b, L, c); if (r === 'cut') throw new TypeError('net'); return j(r[0], r[1]); } });
+      c.window = c; c.globalThis = c; vm.runInContext(ow, c); c.r40stop = { go: async (id, sent) => { L.go.push(id); const v = (o.stop || (() => ({ kind: 'up' })))(id, c); if (v.kind === 'up' && sent) sent(); return v; } };
+      vm.runInContext('var openAll;' + rd.slice(t0, t1) + '\n' + rd.slice(ac0, ac1) + rd.slice(a0, a1) + 'this.openAll = openAll; this.act = act;', c);
+      c.click = (k) => { const e = { target: { closest: (q) => (q === '[data-room]' && k !== 'cancel' ? { dataset: { room: k } } : q === '[data-r40v="cancel"]' && k === 'cancel' ? {} : null) }, preventDefault() {}, stopImmediatePropagation() {} }; for (const [t, f] of hs) if (t === 'click') f(e); };
+      c.wait = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 2)); await new Promise((r) => setTimeout(r, 6)); }; c.over = over; c.L = L; return c; };
+    const P = (u, e) => Object.assign({ u, n: '甲' + u, seat: 'new', brand: 'claude', model: 'opus', s: [], h: [] }, e), OLD = (id, mode) => P('p' + id, { seat: id, s: [{ id, on: false, old: false, mode }] });
+    const good = (c) => c.L.notes.filter((x) => x[0].includes('開好了')).length, st = (c) => c.S.open.map((y) => y.st).join();
+    // 1、2:先 202 ⇒ 問單 ⇒ 核准 ⇒ 帶單、同一把 idem_key 重送 ⇒ 才寫開好了
+    let hold = true, c = mk({ ticket: () => ({ state: hold ? 'pending' : 'approved' }) }); c.openAll([P('1', { pj: 'P1', role: 'r1' })]); await c.wait(() => c.L.tick.length > 3);
+    ok(st(c) === 'wait' && !c.L.notes.length && c.L.sent.length === 1 && ['用完全權限開 甲1', 'Claude', 'M-opus', '審查', '官網'].every((w) => c.over.innerHTML.includes(w)), 'reason: r47_open_waits_for_owner ' + st(c) + JSON.stringify(c.L.notes) + c.over.innerHTML);
+    hold = false; await c.wait(() => st(c) === 'ok');
+    ok(c.L.sent.length === 2 && c.L.sent[1].ticket === 't1' && c.L.sent[0].idem_key === c.L.sent[1].idem_key && c.L.sent.every((b) => b.type === 'seat_open' && b.mode === 'dgrs' && b.project_uid === 'uid-1') && st(c) === 'ok' && c.S.open[0].code === 'n2' && good(c) === 1, 'reason: r47_open_ticket_then_open ' + JSON.stringify([c.L.sent, c.L.notes, st(c)]));
+    // 沒有 seat_id 一律不算開好(舊路也是)
+    c = mk({ act: () => [202, { ticket: 't', reason: 'x' }] }); c.S.mode = 'work'; c.openAll([P('1')]); await c.wait(() => c.L.notes.length); ok(st(c) === 'bad' && !good(c), 'reason: r47_open_no_seat_not_open ' + JSON.stringify(c.L.notes));
+    // 3:取消、拒絕、逾時 ⇒ 那一列不見、沒有再送、暫存清掉
+    for (const [w, say] of [['cancel', '你按了取消。這台的驗證窗還開著的話,也請按取消'], ['denied', '驗證窗按了拒絕'], ['expired', '時間到了']]) {
+      c = mk({ ticket: () => ({ state: w === 'cancel' ? 'pending' : w }) }); c.openAll([P('1')]); const tmp = c.S.open[0].code; c.SD.in['a:' + tmp] = 'cat'; c.SD.nm['a:' + tmp] = 'n'; await c.wait(() => c.L.tick.length > 0); if (w === 'cancel') c.click('cancel'); await c.wait(() => c.L.notes.length);
+      ok(c.S.open.length === 0 && c.L.sent.length === 1 && !good(c) && JSON.stringify(c.L.notes) === JSON.stringify([['甲1 沒有開', say, true]]) && !Object.keys(c.SD.in).length && !Object.keys(c.SD.nm).length && c.L.keep > 1, 'reason: r47_open_refused_row_gone ' + w + JSON.stringify([c.L.notes, c.S.open.length, c.SD])); }
+    // 4:兩位一位一位問;停著的舊席先排
+    { let n = 0, most = 0; c = mk({ act: (b) => { if (!b.ticket) { n++; most = Math.max(most, n); return [202, { ticket: 't' + b.persona_uid }]; } n--; return [200, { seat_id: 'seat_' + b.persona_uid }]; } }); c.openAll([P('1'), P('2'), OLD('old01', 'dgrs')]); await c.wait(() => st(c) === 'ok,ok,ok');
+      ok(most === 1 && c.L.sent.map((b) => b.persona_uid).join() === '1,1,2,2' && c.L.go.join() === 'seat_old01' && st(c) === 'ok,ok,ok', 'reason: r47_open_one_window_at_a_time ' + JSON.stringify([most, c.L.sent.map((b) => b.persona_uid), st(c)])); }
+    // 5:第一位沒同意 ⇒ 第二位沒送、留紅字;同批不用指紋的舊席照常接回。舊席沒同意也一樣停住後面
+    c = mk({ ticket: () => ({ state: 'denied' }) }); c.openAll([P('1'), P('2'), OLD('old01', 'safe')]); await c.wait(() => c.L.notes.length > 2);
+    ok(c.L.sent.length === 1 && st(c) === 'bad,ok' && c.S.open[0].err === '前一位沒有確認,這位還沒問' && c.L.go.join() === 'seat_old01', 'reason: r47_open_stops_after_no ' + JSON.stringify([c.L.sent.length, st(c), c.L.notes]));
+    c = mk({ stop: (id, x) => ({ kind: 'fail', say: x.r40owner.said({ code: 'finger_denied' }) }) }); c.openAll([P('1'), OLD('old01', 'dgrs'), OLD('old02', 'dgrs')]); await c.wait(() => c.L.notes.length > 2);
+    ok(c.L.go.join() === 'seat_old01' && c.L.sent.length === 0 && st(c) === 'bad,bad', 'reason: r47_open_old_no_stops_rest ' + JSON.stringify([c.L.go, c.L.sent.length, st(c)]));
+    // 6、10、13、14:被限次、還開著:寫對原因和時間
+    { const at = Math.floor(new Date(2026, 11, 19, 14, 5, 0).getTime() / 1000), lim = (b) => [403, Object.assign({ code: 'forbidden' }, b)]; let k = 0;
+      c = mk({ act: (b) => (b.ticket ? [200, { seat_id: 'seat_' + b.persona_uid }] : ++k > 3 ? lim({ reason: 'pair_touch_limited', retry_at: at }) : [202, { ticket: 't' + k }]) }); c.openAll(['1', '2', '3', '4', '5'].map((u) => P(u))); await c.wait(() => c.L.notes.length > 4);
+      ok(st(c) === 'ok,ok,ok,bad,bad' && k === 4 && [3, 4].every((i) => c.S.open[i].err === '確認的次數用完了(10 分鐘最多 3 次、一小時最多 6 次),14:05 後再試'), 'reason: r47_open_limited_says_when ' + JSON.stringify([k, c.S.open.map((y) => y.err)]));
+      const one = async (b) => { const x = mk({ act: () => lim(b) }); x.openAll([P('1')]); await x.wait(() => x.L.notes.length); return x.S.open[0].err; };
+      const got = [await one({ reason: 'pair_touch_busy' }), await one({ reason: 'pair_touch_limited', limit: 'uncounted', retry_at: at }), await one({ reason: 'pair_touch_limited', remaining: 0 }), await one({ reason: 'preview_no_dgrs' })];
+      ok(got.join('|') === '系統的驗證窗還開著,先在那裡按取消,或等 2 分鐘|剛才確認太多次,14:05 後再試|有一個驗證窗還開著|預覽裡不能開完全權限', 'reason: r47_open_reasons ' + got.join('|')); }
+    // 7:不用指紋的照舊一次送出,不畫確認窗
+    c = mk({ act: () => [200, { seat_id: 'seat_s1' }] }); c.S.mode = 'safe'; c.openAll([P('1')]); await c.wait(() => good(c)); ok(c.L.sent.length === 1 && c.L.sent[0].mode === 'safe' && !c.over.innerHTML && good(c) === 1, 'reason: r47_open_safe_same');
+    c = mk({ act: () => [200, {}] }); c.S.mode = 'safe'; c.fetch = (p, q) => { c.L.sent.push(JSON.parse(q.body)); return new Promise(() => {}); }; c.openAll([P('1'), P('2')]); await c.wait(() => c.L.sent.length > 1); ok(c.L.sent.length === 2, 'reason: r47_open_safe_not_queued ' + c.L.sent.length);
+    // 8:別的動作回 202 照樣算成功(provider_relogin_code)
+    c = mk({ act: () => [202, { got: 1 }] }); ok((await c.act({ type: 'provider_relogin_code' }).catch(() => ({}))).got === 1, 'reason: r47_open_other_202_ok');
+    // 9:按下之後改設定:排隊的照原本那種;失敗後再重試也一樣
+    { let bad = true; c = mk({ act: (b, L, x) => { x.S.mode = 'safe'; if (b.persona_uid === '2' && b.ticket && bad) return [409, { reason: 'too_many_sessions' }]; return b.ticket ? [200, { seat_id: 'seat_' + b.persona_uid }] : [202, { ticket: 't' }]; } }); c.openAll([P('1'), P('2')]); await c.wait(() => c.L.notes.length > 1); bad = false; c.click(c.S.open[1].k); await c.wait(() => st(c) === 'ok,ok');
+      ok(c.L.sent.length === 6 && c.L.sent.every((b) => b.mode === 'dgrs') && st(c) === 'ok,ok' && c.L.sent[4].idem_key !== c.L.sent[2].idem_key, 'reason: r47_open_mode_at_press ' + JSON.stringify([c.L.sent.map((b) => b.mode), st(c)])); }
+    // 11:專案不在了:只叫過一次窗,不拿掉專案再送
+    c = mk({ act: (b) => (b.ticket ? [400, { code: 'project_unknown' }] : [202, { ticket: 't' }]) }); c.openAll([P('1', { pj: 'P1' })]); await c.wait(() => c.L.notes.length); ok(c.L.sent.length === 2 && c.L.sent.every((b) => b.project_uid) && c.L.notes[0][1].startsWith('這個專案已經不在了'), 'reason: r47_open_project_gone_one_window ' + JSON.stringify([c.L.sent.length, c.L.notes]));
+    // 12:帶單重送後斷線 ⇒ 說不確定;重試用同一把 idem_key
+    { let cut = true; c = mk({ act: (b) => (b.ticket ? (cut ? 'cut' : [200, { seat_id: 'seat_1' }]) : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); const say = c.S.open[0].err; cut = false; c.click(c.S.open[0].k); await c.wait(() => st(c) === 'ok');
+      ok(say.startsWith('不確定有沒有開成') && new Set(c.L.sent.map((b) => b.idem_key)).size === 1 && c.L.sent.length === 4 && st(c) === 'ok', 'reason: r47_open_lost_same_key ' + say + JSON.stringify(c.L.sent.map((b) => b.idem_key))); }
+    // 人已經離開這個畫面:不再叫窗
+    c = mk({ ticket: (n, x) => { x.S = Object.assign({}, x.S); return { state: 'approved' }; } }); c.openAll([P('1'), P('2')]); await c.wait(() => c.L.sent.length > 1); ok(c.L.sent.every((b) => b.persona_uid === '1'), 'reason: r47_open_left_no_window');
+    // 四語:新字都有翻、沒有留中文
+    for (const lg of ['en', 'ko', 'ja']) { c = mk({ ticket: () => ({ state: 'pending' }) }); c.lang = lg; c.openAll([P('1'), P('2')]); await c.wait(() => c.L.tick.length); const win = c.over.innerHTML; c.click('cancel'); await c.wait(() => c.L.notes.length > 1); const txt = JSON.stringify(c.L.notes) + win; ok(lg === 'ja' ? !/沒有|這台|還開著/.test(txt) : !/[\u4e00-\u9fff]/.test(txt.replace(/甲/g, '')), 'reason: r47_open_four_languages ' + lg + txt); }
+    { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'); ok(sh.includes("<p>開完全權限的席位,每次都要按指紋。</p>") && sh.includes("S.mode==='dgrs':(a.s||[]).some(x=>x.id===a.seat&&x.mode==='dgrs'&&!x.on))?'完全權限的每一位都要按一次指紋':'已解鎖,不用再按指紋'}"), 'reason: r47_open_true_words'); }
+  })().catch((e) => ok(false, /^reason: /.test(e.message) ? e.message : 'reason: r47_open_202 ' + e.stack)));
   // r47 建議按鈕 A1(b58db 12-19;DESIGN-r47-reply-buttons r6 §3):席用狀態列明寫選項的題目,對話裡也出鈕,跟待決同一張卡、同一個 answer()
   lateChecks.push((async () => { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
     const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
