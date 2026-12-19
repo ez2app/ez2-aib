@@ -189,3 +189,8 @@ kl crates/aibd/src/perm_raise_do.rs '    crate::seat_token::tokens().revoke(&r.s
 # PX81 a second press writes a second row, not over the first
 python3 -I scripts/knife.py crates/aib-store/src/perm_raise.rs '                "INSERT OR REPLACE INTO perm_lower (seat_id, base, items, why, at)' '                "INSERT OR IGNORE INTO perm_lower (seat_id, base, items, why, at)' --expect-fail a_seat_to_go_down_is_kept_until_it_went \
   -- cargo test -p aib-store --locked --lib a_seat_to_go_down_is_kept_until_it_went
+# PX82 Windows' clock says 9 past as 9, not 09: not taken as a minute, the window falls back to UTC
+kl crates/aibd/src/touch.rs '        out.push_str(&format!("{n:02}"));' '        out.push_str(&format!("{n}"));' a_format_is_filled_in_as_date_would
+# PX83 a unix second taken as one of 1601's
+python3 -I scripts/knife.py crates/aib-sys/src/localclock.rs '    let t = at.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;' '    let t = at.checked_add(0)?.checked_mul(10_000_000)?;' --expect-fail localclock::tests::a_unix_second_is_counted_from_1601 \
+  -- cargo test -p aib-sys --locked --lib localclock::tests::

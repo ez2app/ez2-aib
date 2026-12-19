@@ -162,8 +162,40 @@ pub fn until_text(left: std::time::Duration) -> String {
     }
 }
 
-/// What `date(1)` says of the unix second `at` in this machine's local time; none when there is
-/// no `date` here (Windows) or it fails.
+/// What the system says of the unix second `at` in this machine's local time, in the few words
+/// of `format` ([`spelled`]'s); none when it does not say.
+#[cfg(windows)]
+fn date_says(at: u64, format: &str) -> Option<String> {
+    let t = aib_sys::localclock::at(at)?;
+    spelled(format, [t.month, t.day, t.hour, t.minute, t.second])
+}
+
+/// `format` as `date(1)` would fill it in, for month, day, hour, minute and second, each of two
+/// digits; none for a sign it does not know.
+#[cfg(any(windows, test))]
+fn spelled(format: &str, [month, day, hour, minute, second]: [u16; 5]) -> Option<String> {
+    let mut out = String::new();
+    let mut signs = format.strip_prefix('+')?.chars();
+    while let Some(c) = signs.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        let n = match signs.next()? {
+            'm' => month,
+            'd' => day,
+            'H' => hour,
+            'M' => minute,
+            'S' => second,
+            _ => return None,
+        };
+        out.push_str(&format!("{n:02}"));
+    }
+    Some(out)
+}
+
+/// What `date(1)` says of the unix second `at` in this machine's local time; none when it fails.
+#[cfg(not(windows))]
 fn date_says(at: u64, format: &str) -> Option<String> {
     // BSD date takes -r EPOCH; GNU takes -d @EPOCH (its -r names a file)
     let args: [String; 2] = if cfg!(target_os = "macos") {
@@ -192,7 +224,7 @@ pub fn hour_of(at: u64) -> (u64, String) {
 
 /// 23:59 of the local day `at` is in (unix seconds). The day's own clock is asked again at what
 /// was counted, so a day an hour longer or shorter still ends at its 23:59. None where `date`
-/// cannot say (Windows): another place's day is not signed as this one's.
+/// cannot say: another place's day is not signed as this one's.
 pub fn day_end_of(at: u64) -> Option<u64> {
     let secs = |t: u64| {
         let s = date_says(t, "+%H %M %S")?;
@@ -2080,6 +2112,30 @@ pub mod tests {
             Err("owner_check_finger_not_now")
         );
         assert_eq!(remembered(Class::NotEnrolled, &seen), Class::NotEnrolled);
+    }
+
+    /// What Windows' own clock says is read as `date`'s words are, two digits each, in the order
+    /// the format gives them.
+    #[test]
+    fn a_format_is_filled_in_as_date_would() {
+        let t = [1, 5, 0, 7, 9];
+        for (format, want) in [
+            ("+%m %d %H %M %S", "01 05 00 07 09"),
+            ("+%m/%d %H:%M", "01/05 00:07"),
+            ("+%H:%M:%S", "00:07:09"),
+        ] {
+            assert_eq!(
+                spelled(format, t).as_deref(),
+                Some(want),
+                "reason: not_as_date"
+            );
+        }
+        assert_eq!(spelled("+%Y", t), None, "reason: unknown_sign_taken");
+        let said = spelled("+%m %d %H %M %S", [12, 26, 13, 15, 30]).unwrap();
+        assert_eq!(
+            hour_from(1_798_263_330, &said).map(|x| x.1),
+            Some("12/26 13 點".to_owned())
+        );
     }
 
     /// The hour a window names is the one `date` is in, however far past it the minute is; a
