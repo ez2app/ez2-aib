@@ -59,7 +59,7 @@
   },
   "chat.html": {
    "tool": "r40-chat",
-   "sha256": "4141e83ec96b4e09117aae084172085409108e11b56d76dcd9d4c4dd9b62aaaf"
+   "sha256": "40d290b48a9dd4c92932717fa39a96eb58636cdad2c6011f11b4f7368f530b8a"
   },
   "meet40.js": {
    "tool": "r40-chat",

@@ -492,6 +492,16 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .tlka{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
 .tlka button.tlkg,.tlka button.tlks{min-height:36px;padding:6px 16px;border-radius:10px;border:1px solid var(--gold);font-size:14px;font-weight:700;cursor:pointer}
 .tlka .tlkg{background:var(--gold);color:var(--gold-ink)}.tlka .tlks{background:none;color:var(--text)}.tlka button:disabled{opacity:.6;cursor:default}
+/* r47 暫時提權(r40-lift.js;b58db 12-19):放權限的卡,每一顆長一樣,沒有哪一顆像「照建議」 */
+.lft .lfl{font-size:14px;line-height:1.6}.lft .lfw{white-space:pre-wrap;overflow-wrap:anywhere}.lft .dw{font-size:13px;line-height:1.6}.lft .dq{overflow-wrap:anywhere}
+.lft .dopt{gap:10px}.lft .chip{min-height:36px;padding:6px 16px}.lft .chip:focus-visible,.lftop button:focus-visible,.lfm:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.lft .lfk{align-items:center;font-size:13px}.lft .lfk span{color:var(--dim)}
+.lfm{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lftop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0;padding:8px 14px;border:1px solid var(--gold);border-radius:10px;background:var(--panel);color:var(--text);font-size:14px}
+.lftop>b,.lftop>.lfm{font-weight:700;min-width:0;overflow-wrap:anywhere}.lftop>span{color:var(--dim);font-size:13px}.lftop .askst{flex-basis:100%;font-size:13px}
+.lftop .chip{min-height:32px;padding:4px 14px;border:1px solid var(--gold);border-radius:16px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer}.lftop .chip:disabled{opacity:.55;cursor:default}
+.lft.lfred,.lftop.lfred{border-color:var(--red);background:var(--panel)}
+.lfz{padding:8px 2px;color:var(--dim);font-size:13px}.lfz ul{margin:8px 0 0;padding-left:18px}.lfz li{margin:4px 0;overflow-wrap:anywhere}
 /* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */
 :root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}
 :root[data-ground] .avcard{background:var(--panel);color:var(--cardtx)}
