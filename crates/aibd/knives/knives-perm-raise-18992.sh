@@ -59,7 +59,7 @@ kw crates/aibd/src/seat_input.rs '            if !page.confirmed || page.carried
 # PX20 the yes for half an hour is taken for an hour
 kw crates/aibd/src/perm_raise_do.rs '        "target": target, "why_sha256": why_sha, "for": hold, "at": at, "latest": latest,' '        "target": target, "why_sha256": why_sha, "for": hold.len() > 99, "at": at, "latest": latest.is_some(),'
 # PX21 it takes effect in the middle of a turn
-kw crates/aibd/src/perm_raise_do.rs '    if st.sessions.in_turn(&r.seat_id) {' '    if st.sessions.in_turn(&r.seat_id) && r.state == "on" {'
+kw crates/aibd/src/perm_raise_do.rs '    if mid_turn(st, &r.seat_id) {' '    if mid_turn(st, &r.seat_id) && r.state == "on" {'
 # PX22 another seat's letter goes in while it is raised
 kw crates/aibd/src/perm_raise_do.rs '    e.holds = Some(until);' '    e.holds = Some(until).filter(|_| r.state == "knife");'
 # PX23 its own inbox shows the letter
@@ -116,3 +116,5 @@ kf crates/aibd/src/perm_raise_do.rs '    moved(st, "over", &o).await;' '    move
 kf crates/aibd/src/perm_raise_do.rs '        // another start has it: shut until that start comes through at_start at the lower one' '        if n.archived || !n.archived { return true; }'
 # PX49 read while raised: the conversation is told at its next turn
 kf crates/aibd/src/sessions.rs '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())' '        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none_or(|_| true))'
+# PX50 stopped in the middle of a turn, it still counts as in it
+kv crates/aibd/src/perm_raise_do.rs '    st.sessions.in_turn(seat) && runs(st, seat)' '    st.sessions.in_turn(seat) && (runs(st, seat) || !seat.is_empty())'

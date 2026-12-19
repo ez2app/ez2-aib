@@ -24,8 +24,15 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-/// In a turn that does not end by itself.
+/// In a turn that does not end by itself. Said twice: the end of the turn before may be read
+/// after the first.
 async fn in_a_turn(d: &Daemon, page: &str, seat: &str, cwd: &Path) {
+    held_open(d, page, seat, cwd).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    held_open(d, page, seat, cwd).await;
+}
+
+async fn held_open(d: &Daemon, page: &str, seat: &str, cwd: &Path) {
     let n = texts(cwd).len();
     for _ in 0..200 {
         let r = d.act(Some(page), seat, "hold").await;
@@ -60,6 +67,21 @@ async fn letter(d: &Daemon, from: &str, to: &str, text: &str) {
         "reason: not_held {}",
         r.body
     );
+}
+
+/// The seat's running session: a raise's row says `on` before its start is through.
+async fn running(d: &Daemon, seat: &str) -> serde_json::Value {
+    for _ in 0..300 {
+        let r = d
+            .call("GET", &format!("/api/v1/seats/{seat}/sessions"), None, None)
+            .await;
+        let mine = r.json["sessions"].as_array().unwrap();
+        if let Some(s) = mine.iter().find(|s| s["state"] == "running") {
+            return s["id"].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("reason: never_ran_again");
 }
 
 fn last(data: &Path, seat: &str) -> (String, String) {
@@ -166,11 +188,9 @@ async fn a_raise_that_does_not_come_about_is_never_taken_later() {
     assert_eq!(r.code, 200, "{}", r.body);
     until_mode(&d, &a, "dgrs", "not_raised_again").await;
     until_raise(&d, &page, &a, "on").await;
-    let r = d
-        .call("GET", &format!("/api/v1/seats/{a}/sessions"), None, None)
-        .await;
-    let mine = r.json["sessions"].as_array().unwrap();
-    let run = mine.iter().find(|s| s["state"] == "running").unwrap()["id"].clone();
+    running(&d, &a).await;
+    in_a_turn(&d, &page, &a, &wa).await;
+    let run = running(&d, &a).await;
     let r = act(
         &d,
         &page,

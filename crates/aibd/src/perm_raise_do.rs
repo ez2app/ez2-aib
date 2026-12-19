@@ -352,6 +352,12 @@ fn runs(st: &AppState, seat: &str) -> bool {
         .any(|s| s.seat_id.as_deref() == Some(seat) && matches!(s.state, "running" | "pending"))
 }
 
+/// In a turn that can still end: one whose program was stopped in the middle of it is in none,
+/// though its end was never said.
+fn mid_turn(st: &AppState, seat: &str) -> bool {
+    st.sessions.in_turn(seat) && runs(st, seat)
+}
+
 /// The seat's turn is over (or it is not in one): a raise that waits for it takes effect now.
 /// Called before anything that waits for the seat is written ([`crate::server`]).
 pub async fn turn_over(st: &AppState, seat: &str) {
@@ -379,7 +385,7 @@ async fn take(st: &AppState, r: PermRaise) {
         end(st, &r, "waited_too_long").await;
         return;
     }
-    if st.sessions.in_turn(&r.seat_id) {
+    if mid_turn(st, &r.seat_id) {
         return;
     }
     // held by another start (an account, a model, a clear): looked at again in half a minute
@@ -476,7 +482,7 @@ pub(crate) async fn wait(st: &AppState, r: &PermRaise) {
 pub(crate) fn want_lower(st: &AppState, seat: &str, to: Held) {
     mem().entry(seat.to_owned()).or_default().wants = Some(to);
     watch(st);
-    if !st.sessions.in_turn(seat) {
+    if !mid_turn(st, seat) {
         let (st, seat) = (st.clone(), seat.to_owned());
         tokio::spawn(async move { Box::pin(turn_over(&st, &seat)).await });
     }
@@ -560,7 +566,7 @@ pub(crate) async fn take_back(
         return Err("raise_gone");
     }
     said(st, &r, "taken_back", Some(by)).await;
-    if at_once || !st.sessions.in_turn(seat) {
+    if at_once || !mid_turn(st, seat) {
         Box::pin(go_down(st, seat, &back, "taken_back")).await;
         Ok("lowered")
     } else {
@@ -701,7 +707,7 @@ async fn look(st: &AppState, r: PermRaise) {
             .over_since
             .get_or_insert(at)
     };
-    if rules::turn_may_finish(st.sessions.in_turn(&r.seat_id), since, at) {
+    if rules::turn_may_finish(mid_turn(st, &r.seat_id), since, at) {
         return;
     }
     lower(st, &r, "time_over").await;
@@ -794,7 +800,7 @@ async fn round(st: &AppState) -> bool {
             .collect()
     };
     for s in wants {
-        if !st.sessions.in_turn(&s) {
+        if !mid_turn(st, &s) {
             turn_over(st, &s).await;
         }
     }

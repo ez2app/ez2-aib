@@ -54,6 +54,11 @@ async fn say(d: &Daemon, page: &str, seat: &str, cwd: &Path, words: &str) {
     panic!("reason: seat_takes_no_words {words}");
 }
 
+/// The row says `on` before the raise's own start has let the seat go: wait for that.
+async fn settled(seat: &str) {
+    until("seat_still_held", || aibd::revive::hold(seat).is_some()).await;
+}
+
 fn last(data: &Path, seat: &str) -> (String, String) {
     rows(data, seat).pop().unwrap()
 }
@@ -103,6 +108,7 @@ async fn a_raise_that_goes_wrong_leaves_the_seat_low() {
     assert_eq!(r.code, 200, "{}", r.body);
     until_mode(&d, &a, "dgrs", "not_raised").await;
     until_raise(&d, &page, &a, "on").await;
+    settled(&a).await;
     // PR40: said meanwhile in a conversation, calling nobody
     let open = json!({"type": "thread_open", "title": "討論",
         "members": [{"seat": a, "role": "author"}, {"seat": b, "role": "reviewer"}]});
@@ -140,6 +146,7 @@ async fn a_raise_that_goes_wrong_leaves_the_seat_low() {
     assert_eq!(r.code, 200, "{}", r.body);
     until_mode(&d, &a, "dgrs", "not_raised_again").await;
     until_raise(&d, &page, &a, "on").await;
+    settled(&a).await;
     let ta = aibd::seat_token::tokens().issue(&a).unwrap();
     let other = aibd::revive::hold(&a).expect("reason: seat_still_held");
     earlier(&data, &a, 2 * 3600);
@@ -164,6 +171,7 @@ async fn a_raise_that_goes_wrong_leaves_the_seat_low() {
     assert_eq!(r.code, 200, "{}", r.body);
     until_mode(&d, &a, "dgrs", "not_raised_third").await;
     until_raise(&d, &page, &a, "on").await;
+    settled(&a).await;
     std::fs::rename(&wa, &away).unwrap();
     earlier(&data, &a, 2 * 3600);
     until_last(&data, &a, "not_started").await;
