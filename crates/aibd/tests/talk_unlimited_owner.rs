@@ -295,8 +295,15 @@ async fn the_owner_opens_it_and_only_the_same_words_or_a_full_account_stop() {
     let press = json!({"type": "talk_go_on", "card_id": up[0]["card_id"]});
     for (who, cred) in [("seat", &ta), ("user_page", &user)] {
         let r = act(&d, cred, press.clone()).await;
-        assert_eq!(r.code, 403, "reason: {who}_let_it_go_on {}", r.body);
+        // a seat does not know the act at all; the page of a user folder is refused it
+        assert!(
+            matches!(r.code, 400 | 403),
+            "reason: {who}_let_it_go_on {}",
+            r.body
+        );
     }
+    let still = cards(&d, &page, "talk.brimming").await;
+    assert_eq!(still.len(), 1, "reason: card_gone_without_a_press");
     let r = act(&d, &page, press.clone()).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let r = act(&d, &page, press).await;

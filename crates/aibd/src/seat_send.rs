@@ -1119,11 +1119,14 @@ impl Pace {
             .collect();
         busy.sort();
         for (cabin, at) in busy {
+            let n = self.cabin_hour.get(cabin).map_or(0, |q| {
+                q.iter().filter(|t| t.elapsed().as_secs() < 3600).count()
+            });
             c.push(open_card(
                 format!("talk:busy:{cabin}:{at}"),
                 "talk.busy",
                 *at,
-                format!("這一小時 AI 互傳超過 {CABIN_PER_HOUR} 封"),
+                format!("這一小時 AI 互傳 {n} 封,中間超過了標準的 {CABIN_PER_HOUR} 封"),
                 "「全不設限」開著,沒有停;看一下是不是在繞圈,不要的話就回到標準".into(),
                 &["talk_standard", "later"],
             ));
@@ -3594,6 +3597,11 @@ mod tests {
             kinds(&mut p, at),
             [format!("talk:busy:c2:{at}")],
             "reason: no_busy_card"
+        );
+        let said = p.open_cards(at).remove(0).item.unwrap_or_default();
+        assert!(
+            said.contains(&format!(" {} 封", CABIN_PER_HOUR + 3)),
+            "reason: busy_card_without_its_count {said}"
         );
         p.say_busy("c2", at + 3599);
         assert_eq!(p.busy["c2"], at, "reason: second_card_in_the_hour");
