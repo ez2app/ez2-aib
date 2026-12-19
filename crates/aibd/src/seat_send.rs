@@ -75,6 +75,11 @@ const STOPPED_CARD: &str = "talk:stopped:";
 /// act type: 繼續 on a stopped pair's card (r46 DESIGN-msg-need-wake §1 A6).
 pub const PAIR_RESUME: &str = "talk_pair_resume";
 
+/// The page's 照樣繼續 on the card of a seat whose account is almost full ([`crate::talk_brim`]):
+/// `{type, card_id: "talk:brim:<seat>:<since>"}`, the built-in page as [`RESUME`].
+pub const GO_ON: &str = "talk_go_on";
+const BRIM_CARD: &str = "talk:brim:";
+
 /// The card id prefix of a pair stopped at [`ROUND_LIMIT`]: `talk:pair:<a>:<b>:<since>`.
 const PAIR_CARD: &str = "talk:pair:";
 
@@ -112,6 +117,8 @@ pub fn refusal_help(code: &str) -> Option<&'static str> {
         SITE_PERSON_ONLY => Some(
             "管網站的席只收本人的字,請回報本人,由本人轉給它 (a site seat takes the owner's words only: report to the owner)",
         ),
+        crate::talk_same::CODE => Some(crate::talk_same::WORDS),
+        crate::talk_brim::CODE => Some(crate::talk_brim::WORDS),
         _ => None,
     }
 }
@@ -394,6 +401,38 @@ pub struct Pace {
     keys: HashMap<(String, String), (Instant, String, Option<Value>)>,
     /// One seat's hour ([`crate::talk_limit`]); read from the data folder on first use.
     level: Option<crate::talk_limit::Level>,
+    /// 「全不設限」 while [`Pace::level`] is it: since when, until when, and how a card says that.
+    open: Option<Opened>,
+    /// One that ran out, for its card and the page: until when it was, as a card says it.
+    ended: Option<(u64, String)>,
+    /// Why a written 「全不設限」 is not in force.
+    dropped: Option<&'static str>,
+    /// When a person last closed it (unix seconds): a conversation's posts count from there.
+    quiet_from: Option<i64>,
+    /// What each pair said within the hour, while it is open.
+    said: HashMap<(String, String), crate::talk_same::Said>,
+    /// Seats whose account is almost full, and the ones the person let go on.
+    brims: crate::talk_brim::Brims,
+    /// Cabins past [`CABIN_PER_HOUR`] while it is open, with when the card was made.
+    busy: HashMap<String, i64>,
+}
+
+/// 「全不設限」 in force.
+#[derive(Debug, Clone)]
+struct Opened {
+    since: u64,
+    until: u64,
+    said: String,
+}
+
+/// What the page's status says of the level now ([`crate::talk_limit`]).
+pub struct OpenNow {
+    pub level: crate::talk_limit::Level,
+    pub since: Option<u64>,
+    pub until: Option<u64>,
+    pub dropped: Option<&'static str>,
+    /// Pairs past [`ROUND_LIMIT`]: they stop when the level is a counted one again.
+    pub pairs: usize,
 }
 
 impl Pace {
@@ -411,13 +450,15 @@ impl Pace {
         if self.stopped.contains_key(cabin) {
             return Err("talk_cabin_stopped");
         }
+        let open = self.level() == crate::talk_limit::Level::Unlimited;
         let hour = |q: &mut VecDeque<Instant>| {
             while q.front().is_some_and(|t| now.duration_since(*t) >= HOUR) {
                 q.pop_front();
             }
             q.len()
         };
-        if hour(self.cabin_hour.entry(cabin.to_owned()).or_default()) >= CABIN_PER_HOUR {
+        let cabin_hour = hour(self.cabin_hour.entry(cabin.to_owned()).or_default());
+        if !open && cabin_hour >= CABIN_PER_HOUR {
             self.stopped.insert(cabin.to_owned(), unix_now());
             return Err("talk_cabin_limit");
         }
@@ -426,7 +467,7 @@ impl Pace {
             return Err("talk_seat_hour_limit");
         }
         let pair = pair_of(from, to);
-        if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
+        if !open && self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
             self.pair_stopped.entry(pair).or_insert_with(unix_now);
             return Err("talk_round_limit");
         }
@@ -453,12 +494,142 @@ impl Pace {
             .or_default()
             .push_back(now);
         *self.rounds.entry(pair).or_insert(0) += 1;
+        if open && cabin_hour >= CABIN_PER_HOUR {
+            self.say_busy(cabin, unix_now());
+        }
         Ok(())
+    }
+
+    /// [`Pace::admit`] for a letter's words: at 「全不設限」 the same ones a fourth time within the
+    /// hour are not sent, seen before anything is counted ([`crate::talk_same`]).
+    pub fn admit_text(
+        &mut self,
+        from: &str,
+        to: &str,
+        cabin: &str,
+        text: &str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        if self.level() != crate::talk_limit::Level::Unlimited {
+            return self.admit(from, to, cabin, now);
+        }
+        let (pair, words) = (pair_of(from, to), crate::talk_same::print(text));
+        let said = self.said.entry(pair.clone()).or_default();
+        if !said.may(&words, now) {
+            said.not_sent(unix_now());
+            return Err(crate::talk_same::CODE);
+        }
+        self.admit(from, to, cabin, now)?;
+        self.said.entry(pair).or_default().went(words, now);
+        Ok(())
+    }
+
+    /// The cabin sent more than [`CABIN_PER_HOUR`] in the hour at 「全不設限」: nothing stops, one
+    /// card an hour says so.
+    fn say_busy(&mut self, cabin: &str, unix: i64) {
+        let quiet = self.busy.get(cabin).is_none_or(|t| unix - t >= 3600);
+        if quiet {
+            self.busy.insert(cabin.to_owned(), unix);
+        }
     }
 
     /// One seat's hour now: the page's switch, else the data folder's, else `standard`.
     pub fn level(&mut self) -> crate::talk_limit::Level {
-        *self.level.get_or_insert_with(crate::talk_limit::load)
+        self.level_at(u64::try_from(unix_now()).unwrap_or(0))
+    }
+
+    /// [`Pace::level`] at the unix second `unix`: 「全不設限」 past its time is `standard` from
+    /// there, whoever asks first.
+    fn level_at(&mut self, unix: u64) -> crate::talk_limit::Level {
+        let level = match self.level {
+            Some(l) => l,
+            None => {
+                let (l, quiet) = crate::talk_limit::load();
+                self.quiet_from = quiet;
+                *self.level.insert(l)
+            }
+        };
+        if level != crate::talk_limit::Level::Unlimited {
+            return level;
+        }
+        if self.open.as_ref().is_some_and(|o| unix < o.until) {
+            return level;
+        }
+        self.run_out();
+        crate::talk_limit::Level::Standard
+    }
+
+    /// 「全不設限」 ran out with no person there: the cabins' and the seats' hours count from zero
+    /// (a night's letters would stop the whole cabin at that minute), the pairs' rounds go on
+    /// (afb95 / aeb5c §八, 12-19).
+    fn run_out(&mut self) {
+        self.level = Some(crate::talk_limit::Level::Standard);
+        self.dropped = Some("expired");
+        self.ended = self.open.take().map(|o| (o.until, o.said));
+        self.cabin_hour.clear();
+        self.seat_hour.clear();
+        self.forget_open();
+    }
+
+    /// What only 「全不設限」 keeps.
+    fn forget_open(&mut self) {
+        self.said.clear();
+        self.brims = crate::talk_brim::Brims::default();
+        self.busy.clear();
+    }
+
+    /// The owner opened 「全不設限」, or a start took the signed one: what stood stopped goes on.
+    /// The level it was.
+    fn open_level(&mut self, since: u64, until: u64, said: &str) -> crate::talk_limit::Level {
+        let was = self.level();
+        self.level = Some(crate::talk_limit::Level::Unlimited);
+        self.open = Some(Opened {
+            since,
+            until,
+            said: said.to_owned(),
+        });
+        self.ended = None;
+        self.dropped = None;
+        self.stopped.clear();
+        self.pair_stopped.clear();
+        was
+    }
+
+    /// A person set one of the counted levels. Closing 「全不設限」 is a press on 繼續 too: every
+    /// count starts again. The level it was.
+    fn set_level(
+        &mut self,
+        level: crate::talk_limit::Level,
+        quiet_from: Option<i64>,
+    ) -> crate::talk_limit::Level {
+        let was = self.level();
+        if was == crate::talk_limit::Level::Unlimited {
+            self.cabin_hour.clear();
+            self.seat_hour.clear();
+            self.rounds.clear();
+            self.forget_open();
+        }
+        self.level = Some(level);
+        self.open = None;
+        self.ended = None;
+        self.dropped = None;
+        self.quiet_from = quiet_from;
+        was
+    }
+
+    fn open_now(&mut self) -> OpenNow {
+        OpenNow {
+            level: self.level(),
+            since: self.open.as_ref().map(|o| o.since),
+            until: self.open.as_ref().map(|o| o.until),
+            dropped: self.dropped,
+            pairs: self.pairs_past(),
+        }
+    }
+
+    /// Pairs that stop at a counted level.
+    fn pairs_past(&self) -> usize {
+        self.rounds.values().filter(|n| **n >= ROUND_LIMIT).count()
     }
 
     /// Seconds until `from` is under its hour again (at least 1): when the message that keeps it
@@ -518,6 +689,7 @@ impl Pace {
     pub fn person_spoke(&mut self, seat: &str) {
         self.rounds.retain(|(a, b), _| a != seat && b != seat);
         self.pair_stopped.retain(|(a, b), _| a != seat && b != seat);
+        self.said.retain(|(a, b), _| a != seat && b != seat);
     }
 
     /// The pairs stopped at [`ROUND_LIMIT`] and when each stopped (unix seconds).
@@ -610,11 +782,98 @@ fn pair_of(a: &str, b: &str) -> (String, String) {
 static PACE: std::sync::LazyLock<Mutex<Pace>> = std::sync::LazyLock::new(Default::default);
 
 /// The page's switch moved one seat's hour ([`crate::talk_limit::set`]); the level it was.
-pub fn set_level(level: crate::talk_limit::Level) -> crate::talk_limit::Level {
+pub fn set_level(
+    level: crate::talk_limit::Level,
+    quiet_from: Option<i64>,
+) -> crate::talk_limit::Level {
+    pace().set_level(level, quiet_from)
+}
+
+/// 「全不設限」 is in force from `since` to `until` (as a card says it, `said`); the level it was.
+pub fn open_level(since: u64, until: u64, said: &str) -> crate::talk_limit::Level {
+    pace().open_level(since, until, said)
+}
+
+/// A written 「全不設限」 a start did not take; `said` = the time it ran out, when it did.
+pub fn open_dropped(d: crate::talk_limit::Dropped, said: Option<&str>) {
     let mut p = pace();
-    let was = p.level();
-    p.level = Some(level);
-    was
+    p.dropped = Some(d.why);
+    p.ended = d.until.zip(said.map(str::to_owned));
+}
+
+/// A conversation's post with words it has had three times this hour was not posted (`true`), or
+/// one was posted (`false`): the third in a row not posted makes the card, as between two seats.
+pub fn thread_same_words(thread_id: &str, not_posted: bool) {
+    let mut p = pace();
+    let said = p
+        .said
+        .entry((thread_id.to_owned(), String::new()))
+        .or_default();
+    if not_posted {
+        said.not_sent(unix_now());
+    } else {
+        said.other_words();
+    }
+}
+
+/// The level now, and what the page says beside it.
+pub fn open_now() -> OpenNow {
+    pace().open_now()
+}
+
+/// The messages counted between two seats since a person last spoke to either.
+pub fn rounds_between(a: &str, b: &str) -> u32 {
+    pace().rounds.get(&pair_of(a, b)).copied().unwrap_or(0)
+}
+
+/// When a person last closed 「全不設限」 (unix seconds).
+pub fn quiet_from() -> Option<i64> {
+    let mut p = pace();
+    p.level();
+    p.quiet_from
+}
+
+/// At 「全不設限」: the account that holds `seat`'s letters now, none of its accounts being below
+/// the brim ([`crate::talk_brim`]) and the person not having let it go on. Its card goes up or
+/// comes down with it.
+pub async fn held_by_account(seat: &str, provider: &str) -> Option<crate::talk_brim::Held> {
+    if level() != crate::talk_limit::Level::Unlimited {
+        return None;
+    }
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let (s, p) = (seat.to_owned(), provider.to_owned());
+    let got = tokio::task::spawn_blocking(move || {
+        let h = crate::talk_brim::held_now(&s, &p, now)?;
+        let said = h.until.map(crate::touch::moment_of);
+        Some((h, said))
+    })
+    .await
+    .ok()
+    .flatten();
+    let mut pace = pace();
+    let Some((held, said)) = got else {
+        pace.brims.free(seat);
+        return None;
+    };
+    pace.brims.stops(seat, &held, said, now).then_some(held)
+}
+
+/// The 429 of a letter or a post no called seat's account takes now; `retry_after` only when a
+/// window's reset is known.
+pub fn brim_refused(held: &crate::talk_brim::Held) -> Response {
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let wait = held.until.map(|t| t.saturating_sub(now).max(1));
+    let mut body = json!({ "code": crate::talk_brim::CODE, "message": crate::talk_brim::WORDS,
+        "why": held.why.word(), "request_id": request_id() });
+    if let Some(w) = wait {
+        body["retry_after"] = json!(w);
+        body["until"] = json!(held.until);
+    }
+    let mut r = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    if let Some(v) = wait.and_then(|w| w.to_string().parse().ok()) {
+        r.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    r
 }
 
 /// One seat's hour now.
@@ -769,10 +1028,196 @@ fn held_in(h: &mut HashMap<String, bool>, message_id: &str) -> bool {
 /// The slot-1 card of each stopped cabin (5d33a answer 3): fixed words only, 繼續 its one
 /// action ([`RESUME`]).
 pub fn cards() -> Vec<crate::slots::Card> {
-    let p = pace();
-    let mut c = cards_of(&p.stopped());
+    let mut p = pace();
+    let mut c = p.open_cards(unix_now());
+    c.extend(cards_of(&p.stopped()));
     c.extend(pair_cards_of(&p.stopped_pairs()));
     c
+}
+
+/// How long before 「全不設限」 runs out its card is up, and how long after.
+const ENDS_CARD_SECS: i64 = 24 * 3600;
+
+/// One card of 「全不設限」: fixed words, slot 1.
+fn open_card(
+    card_id: String,
+    kind: &str,
+    at: i64,
+    item: String,
+    why: String,
+    actions: &'static [&'static str],
+) -> crate::slots::Card {
+    crate::slots::Card {
+        card_id,
+        slot: 1,
+        name: crate::slots::NAMES[0],
+        kind: kind.into(),
+        seat_id: None,
+        session_id: None,
+        at: crate::sessions::rfc3339_of_unix(at),
+        global_seq: None,
+        item: Some(item),
+        why: Some(why),
+        pct: None,
+        card: None,
+        rec: None,
+        state: None,
+        src: None,
+        tag: None,
+        open: None,
+        actions,
+    }
+}
+
+impl Pace {
+    /// The cards of 「全不設限」 (DESIGN-talk-open-18992-1219-r2 §一 5, 6, §二): it runs out
+    /// within a day, it ran out, the cabin is past the hour it would stop at, a pair says the
+    /// same words again, a seat's account is almost full.
+    fn open_cards(&mut self, unix: i64) -> Vec<crate::slots::Card> {
+        let now = u64::try_from(unix).unwrap_or(0);
+        let level = self.level_at(now);
+        let pairs = self.pairs_past();
+        let mut c = Vec::new();
+        if let Some((until, said)) = &self.ended {
+            let t = i64::try_from(*until).unwrap_or(i64::MAX);
+            if unix.saturating_sub(t) < ENDS_CARD_SECS {
+                c.push(open_card(
+                    format!("talk:open_ended:{until}"),
+                    "talk.open_ended",
+                    t,
+                    "「全不設限」到期了".into(),
+                    format!(
+                        "{said}到期,回到一小時 {CABIN_PER_HOUR} 封,從那時起算;有 {pairs} 對會停。要繼續就再開 7 天(按一次指紋)"
+                    ),
+                    &["talk_unlimited", "later"],
+                ));
+            }
+        }
+        if level != crate::talk_limit::Level::Unlimited {
+            return c;
+        }
+        if let Some(o) = &self.open {
+            let from = i64::try_from(o.until).unwrap_or(i64::MAX) - ENDS_CARD_SECS;
+            if unix >= from {
+                c.push(open_card(
+                    format!("talk:open_ends:{}", o.until),
+                    "talk.open_ends",
+                    from,
+                    "「全不設限」快到期".into(),
+                    format!(
+                        "{}到期,之後回到一小時 {CABIN_PER_HOUR} 封,從那時起算;現在有 {pairs} 對到時會停。要繼續就再開 7 天(按一次指紋)",
+                        o.said
+                    ),
+                    &["talk_unlimited", "later"],
+                ));
+            }
+        }
+        let mut busy: Vec<_> = self
+            .busy
+            .iter()
+            .filter(|(_, t)| unix - **t < 3600)
+            .collect();
+        busy.sort();
+        for (cabin, at) in busy {
+            c.push(open_card(
+                format!("talk:busy:{cabin}:{at}"),
+                "talk.busy",
+                *at,
+                format!("這一小時 AI 互傳超過 {CABIN_PER_HOUR} 封"),
+                "「全不設限」開著,沒有停;看一下是不是在繞圈,不要的話就回到標準".into(),
+                &["talk_standard", "later"],
+            ));
+        }
+        let mut same: Vec<_> = self
+            .said
+            .iter()
+            .filter_map(|(p, s)| s.card(unix).map(|at| (p, at)))
+            .collect();
+        same.sort();
+        for ((a, b), at) in same {
+            let in_thread = b.is_empty();
+            let mut card = open_card(
+                format!("talk:same:{a}:{b}:{at}"),
+                "talk.same_words",
+                at,
+                if in_thread {
+                    "共同對話裡一直貼同樣的話".into()
+                } else {
+                    "這兩席一直寄同樣的話".into()
+                },
+                "同樣的字一小時內第四次起沒有送,換了內容就照常送;看一下是不是在繞圈".into(),
+                &["later"],
+            );
+            card.seat_id = (!in_thread).then(|| a.clone());
+            card.src = Some(if in_thread { a.clone() } else { b.clone() });
+            c.push(card);
+        }
+        for (seat, at, why, said, can) in self.brims.cards(now) {
+            let until = match (why, said) {
+                (crate::talk_brim::Why::Window, Some(t)) => format!("到 {t} 自動繼續"),
+                (crate::talk_brim::Why::Window, None) => "用量重置後自動繼續".into(),
+                (crate::talk_brim::Why::Key, _) => "下個月 1 號,或你調高上限後繼續".into(),
+                (crate::talk_brim::Why::Disabled, _) => "先啟用一個帳號".into(),
+            };
+            let mut card = open_card(
+                format!("{BRIM_CARD}{seat}:{at}"),
+                "talk.brimming",
+                at,
+                "這一席的帳號快滿,先停互傳".into(),
+                format!("沒有別的帳號可以換,別席寫給它的信先不送;{until}"),
+                if can { &["go_on", "later"] } else { &["later"] },
+            );
+            card.seat_id = Some(seat);
+            c.push(card);
+        }
+        c
+    }
+}
+
+/// The seat and the moment of a card `talk:brim:<seat>:<since>`, or `None`.
+pub fn brim_of_card(card_id: &str) -> Option<(String, i64)> {
+    let (seat, since) = card_id.strip_prefix(BRIM_CARD)?.rsplit_once(':')?;
+    let fits = seat.starts_with("seat_")
+        && seat.len() <= 64
+        && seat.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+    fits.then_some(())?;
+    Some((seat.to_owned(), since.parse().ok()?))
+}
+
+/// [`GO_ON`] from the built-in page `by` (the slots' gate in seat_input.rs): letters to that
+/// seat go on until the card's time; journaled `talk.go_on` with who pressed. 404 when the card
+/// is not up, or has no such button.
+pub async fn go_on_act(st: AppState, body: Value, by: &str) -> Response {
+    let card = body
+        .get("card_id")
+        .and_then(Value::as_str)
+        .filter(|_| {
+            body.as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "type" || k == "card_id"))
+        })
+        .and_then(brim_of_card);
+    let Some((seat, since)) = card else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, card_id: \"talk:brim:<seat>:<since>\"}",
+        );
+    };
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let Some(until) = pace().brims.go_on(&seat, since, now) else {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "card_not_found",
+            "this seat's letters are not held by a card with this button",
+        );
+    };
+    journal(
+        &st,
+        "talk.go_on",
+        json!({ "seat": seat, "until": until, "by": by }),
+    )
+    .await;
+    Json(json!({ "ok": true, "seat": seat, "until": until })).into_response()
 }
 
 /// r46 A6: the slot-1 card of each pair stopped at [`ROUND_LIMIT`]: 繼續 ([`PAIR_RESUME`]) or
@@ -945,6 +1390,14 @@ fn by_person(r: &aib_store::MessageRow) -> bool {
 /// A row a user folder page (or a carried pairing) wrote: a person, but not this machine's owner.
 fn from_user_page(r: &aib_store::MessageRow) -> bool {
     r.item.get("user_page").and_then(Value::as_bool) == Some(true)
+}
+
+/// Andy 12-18: a row the person wrote themselves (their post calling this seat in a shared
+/// conversation or a project thread), once written into the seat, is the person speaking to it:
+/// its pairs count again, as when the person types in its own box. A user folder page's row is
+/// not the person.
+fn person_wrote(r: &aib_store::MessageRow) -> bool {
+    by_person(r) && !from_user_page(r)
 }
 
 /// D3 / D4 (DECISION-council-driveweb r1, a9136 PREREAD-drive-rust r1): the sender key of a work
@@ -1452,6 +1905,9 @@ pub async fn redeliver(st: AppState, seat: String) {
         };
         match tokio::task::spawn_blocking(write).await {
             Ok(Ok(w)) => {
+                if person_wrote(&r) {
+                    person_spoke(&seat);
+                }
                 // G13: this seat's turn came from that post; its answer goes back there
                 // (a late one is written at the end of another turn: that turn's answer is not
                 // its answer)
@@ -1752,9 +2208,10 @@ async fn to_ledger(
     let to_key = format!("{LEGACY_TO}{code}");
     let now = Instant::now();
     // the pace lock is dropped here, before any await
-    let admitted = pace().admit(from, &to_key, fm.cabin.as_deref().unwrap_or_default(), now);
+    let cabin_now = fm.cabin.as_deref().unwrap_or_default();
+    let admitted = pace().admit_text(from, &to_key, cabin_now, text, now);
     if let Err(code) = admitted {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, code, "not sent");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, refusal_words(code));
     }
     let Some(mut row) = queued_row(from, &to_key, fm.mode.as_deref(), text, &sha) else {
         return refuse(
@@ -2028,9 +2485,14 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         key: idem.map(str::to_owned),
         kept: false,
     };
+    // 「全不設限」 alone: no letter to a seat whose account is almost full (before any count)
+    if let Some(held) = held_by_account(to, &tm.provider).await {
+        tracing::info!(why = crate::talk_brim::CODE, "seat_send_refused");
+        return brim_refused(&held);
+    }
     // the lock is dropped here: it must not be held across the journal's await
     let cabin = fm.cabin.clone().unwrap_or_default();
-    let admitted = pace().admit(&from, to, &cabin, now);
+    let admitted = pace().admit_text(&from, to, &cabin, text, now);
     if let Err(code) = admitted {
         // NR4: which limit, in aibd's own log (codes only)
         tracing::info!(why = code, "seat_send_refused");
@@ -2091,7 +2553,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             )
                 .into_response();
         }
-        return refuse(StatusCode::TOO_MANY_REQUESTS, code, "not sent");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, refusal_words(code));
     }
     // 待審 1.5 期: urgent only when the seat's rank reaches the urgent act's (else plain, Q2)
     let level = if wants_urgent {
@@ -3078,6 +3540,294 @@ mod tests {
             stop,
             Err("talk_round_limit"),
             "reason: off_lifted_the_rounds"
+        );
+    }
+
+    /// 「全不設限」 in force for as long as a test runs.
+    fn opened() -> Pace {
+        Pace {
+            level: Some(crate::talk_limit::Level::Unlimited),
+            open: Some(Opened {
+                since: 1,
+                until: u64::MAX,
+                said: "12/26 13 點".into(),
+            }),
+            ..Pace::default()
+        }
+    }
+
+    /// TO14, TO15, TO21: at 「全不設限」 nothing stops past one seat's hour, a pair's rounds or
+    /// the cabin's hour; the cabin past its hour is one card an hour; the minute's six stay.
+    #[test]
+    fn unlimited_lifts_the_three_stops_and_keeps_the_minute() {
+        let mut p = opened();
+        let mut t = Instant::now();
+        for i in 0..SEAT_PER_HOUR + 10 {
+            t += Duration::from_secs(11);
+            assert_eq!(
+                p.admit("a", "b", "c1", t),
+                Ok(()),
+                "reason: unlimited_held_a_pair_or_seat {i}"
+            );
+        }
+        let seats: Vec<String> = (0..12).map(|i| format!("s{i}")).collect();
+        for i in 0..CABIN_PER_HOUR {
+            t += Duration::from_secs(2);
+            let (x, y) = (&seats[i % 12], &seats[(i + 1) % 12]);
+            assert_eq!(p.admit(x, y, "c2", t), Ok(()));
+        }
+        assert!(p.busy.is_empty(), "reason: busy_card_too_early");
+        for i in 0..3 {
+            t += Duration::from_secs(2);
+            assert_eq!(
+                p.admit(&seats[i], &seats[i + 1], "c2", t),
+                Ok(()),
+                "reason: unlimited_held_the_cabin"
+            );
+        }
+        assert!(p.stopped().is_empty() && p.stopped_pairs().is_empty());
+        let kinds = |p: &mut Pace, unix: i64| -> Vec<String> {
+            p.open_cards(unix).into_iter().map(|c| c.card_id).collect()
+        };
+        let at = p.busy["c2"];
+        assert_eq!(
+            kinds(&mut p, at),
+            [format!("talk:busy:c2:{at}")],
+            "reason: no_busy_card"
+        );
+        p.say_busy("c2", at + 3599);
+        assert_eq!(p.busy["c2"], at, "reason: second_card_in_the_hour");
+        assert!(kinds(&mut p, at + 3600).is_empty());
+        p.say_busy("c2", at + 3600);
+        assert_eq!(p.busy["c2"], at + 3600);
+        for _ in 0..PER_MINUTE {
+            p.admit("x", "y", "c4", t).unwrap();
+        }
+        assert_eq!(
+            p.admit("x", "y", "c4", t),
+            Err("talk_rate_limited"),
+            "reason: unlimited_lifted_the_minute"
+        );
+    }
+
+    /// TO16: what stood stopped when the owner opened it goes on at once, and its cards go.
+    #[test]
+    fn opening_frees_what_was_stopped() {
+        let mut p = Pace {
+            level: Some(crate::talk_limit::Level::Standard),
+            ..Pace::default()
+        };
+        p.stopped.insert("c1".into(), 1);
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT);
+        p.pair_stopped.insert(pair_of("a", "b"), 1);
+        p.open_level(1, u64::MAX, "12/26 13 點");
+        assert!(p.stopped().is_empty(), "reason: cabin_card_stays");
+        assert!(p.stopped_pairs().is_empty(), "reason: pair_card_stays");
+        assert_eq!(
+            p.admit("a", "b", "c1", Instant::now()),
+            Ok(()),
+            "reason: still_stopped_after_opening"
+        );
+    }
+
+    /// TO17: a person closing it is a press on 繼續 too: every count starts again, and the
+    /// conversations count from that moment.
+    #[test]
+    fn a_person_closing_it_counts_from_zero() {
+        use crate::talk_limit::Level;
+        let (mut p, t) = (opened(), Instant::now());
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT + 5);
+        p.cabin_hour
+            .insert("c1".into(), vec![t; CABIN_PER_HOUR + 5].into());
+        p.seat_hour
+            .insert("a".into(), vec![t; SEAT_PER_HOUR + 5].into());
+        assert_eq!(p.set_level(Level::Standard, Some(7)), Level::Unlimited);
+        assert_eq!(p.quiet_from, Some(7));
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Ok(()),
+            "reason: closing_kept_a_count"
+        );
+        // moving between the counted levels starts nothing again, as before
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT);
+        p.set_level(Level::Wide, Some(7));
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Err("talk_round_limit"),
+            "reason: any_move_counts_from_zero"
+        );
+    }
+
+    /// TO8, TO18, TO19: run out with nobody there, it is `standard` at that second: the hours
+    /// count from zero, a pair past its rounds stops, as the card said; one card a day before,
+    /// one when it ran out.
+    #[test]
+    fn it_runs_out_by_itself() {
+        use crate::talk_limit::Level;
+        let until = 1_800_000_000u64;
+        let end = 1_800_000_000i64;
+        let t = Instant::now();
+        let mut p = Pace {
+            level: Some(Level::Unlimited),
+            open: Some(Opened {
+                since: until - 600_000,
+                until,
+                said: "1/15 16 點".into(),
+            }),
+            ..Pace::default()
+        };
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT + 5);
+        p.cabin_hour
+            .insert("c1".into(), vec![t; CABIN_PER_HOUR + 5].into());
+        p.seat_hour
+            .insert("m".into(), vec![t; SEAT_PER_HOUR + 5].into());
+        assert!(
+            p.open_cards(end - ENDS_CARD_SECS - 1).is_empty(),
+            "reason: ends_card_too_early"
+        );
+        let c = p.open_cards(end - ENDS_CARD_SECS);
+        assert_eq!(c.len(), 1, "reason: no_ends_card");
+        assert_eq!(c[0].kind, "talk.open_ends");
+        assert!(
+            c[0].why.as_deref().unwrap().contains("有 1 對"),
+            "reason: card_counts_other_pairs {:?}",
+            c[0].why
+        );
+        assert_eq!(p.level_at(until - 1), Level::Unlimited);
+        assert_eq!(p.level_at(until), Level::Standard, "reason: never_runs_out");
+        assert_eq!(p.dropped, Some("expired"));
+        let c = p.open_cards(end);
+        assert_eq!(c.len(), 1, "reason: no_ended_card");
+        assert_eq!(c[0].kind, "talk.open_ended");
+        assert!(p.open_cards(end + ENDS_CARD_SECS).is_empty());
+        assert_eq!(
+            p.admit("m", "n", "c1", t),
+            Ok(()),
+            "reason: the_night_stops_the_cabin"
+        );
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Err("talk_round_limit"),
+            "reason: pair_counts_from_zero"
+        );
+    }
+
+    /// TO30, TO32, TO34, TO36, TO37, TO48: the fourth time of the same words, either way round,
+    /// is not sent and costs nothing; other words go; a person's word starts it again; three in
+    /// a row not sent make a card; the counted levels do not look at the words.
+    #[test]
+    fn the_same_words_a_fourth_time_are_not_sent() {
+        let (mut p, mut t) = (opened(), Instant::now());
+        for (x, y) in [("a", "b"), ("b", "a"), ("a", "b")] {
+            assert_eq!(p.admit_text(x, y, "c1", "收到", t), Ok(()));
+        }
+        let counted = (p.rounds[&pair_of("a", "b")], p.cabin_hour["c1"].len());
+        for _ in 0..3 {
+            assert!(p.said[&pair_of("a", "b")].card(unix_now()).is_none());
+            assert_eq!(
+                p.admit_text("b", "a", "c1", "收到。", t),
+                Err(crate::talk_same::CODE),
+                "reason: fourth_time_sent"
+            );
+        }
+        assert_eq!(
+            (p.rounds[&pair_of("a", "b")], p.cabin_hour["c1"].len()),
+            counted,
+            "reason: refused_letter_counted"
+        );
+        let c = p.open_cards(unix_now());
+        assert_eq!(c.len(), 1, "reason: no_card_for_the_person");
+        assert_eq!(
+            (c[0].seat_id.as_deref(), c[0].src.as_deref()),
+            (Some("a"), Some("b"))
+        );
+        assert_eq!(
+            p.admit_text("b", "a", "c1", "收到,3 條過", t),
+            Ok(()),
+            "reason: new_words_held"
+        );
+        assert_eq!(
+            p.admit_text("a", "c", "c1", "收到", t),
+            Ok(()),
+            "another pair"
+        );
+        p.person_spoke("a");
+        assert_eq!(
+            p.admit_text("a", "b", "c1", "收到", t),
+            Ok(()),
+            "reason: person_did_not_start_it_again"
+        );
+        p.set_level(crate::talk_limit::Level::Off, None);
+        for _ in 0..5 {
+            t += Duration::from_secs(11);
+            assert_eq!(
+                p.admit_text("a", "b", "c1", "收到", t),
+                Ok(()),
+                "reason: counted_level_looks_at_the_words"
+            );
+        }
+    }
+
+    /// TO46: the button's card names one seat and one moment.
+    #[test]
+    fn a_brim_card_names_its_seat() {
+        assert_eq!(
+            brim_of_card("talk:brim:seat_0123456789abcdef:17"),
+            Some(("seat_0123456789abcdef".to_owned(), 17))
+        );
+        for odd in [
+            "talk:brim:17",
+            "talk:brim:x:17",
+            "talk:brim:seat_a:b",
+            "talk:pair:seat_a:1",
+        ] {
+            assert_eq!(brim_of_card(odd), None, "reason: odd_card_taken {odd}");
+        }
+    }
+
+    /// Andy 12-18: the person's own post, written into a seat, is the person speaking to it; a
+    /// seat's row and a user folder page's row are not.
+    #[test]
+    fn only_the_persons_own_post_counts_as_the_person_speaking() {
+        let row = |from: &str, user_page: bool| {
+            let mut item = serde_json::Map::new();
+            item.insert("post_id".into(), json!("msg_p"));
+            item.insert("thread".into(), json!("t_0123456789abcdef"));
+            if from.starts_with("human:") {
+                item.insert("sender_kind".into(), json!("human"));
+            }
+            if user_page {
+                item.insert("user_page".into(), json!(true));
+            }
+            aib_store::MessageRow {
+                message_id: "msg_d".into(),
+                thread_id: "t_0123456789abcdef".into(),
+                from_key: from.into(),
+                to_key: "seat:b".into(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item,
+                body: Some("繼續".into()),
+                body_sha256: String::new(),
+                len: 6,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            }
+        };
+        assert!(
+            person_wrote(&row("human:00000000000000aa", false)),
+            "reason: person_post_not_the_person"
+        );
+        assert!(
+            !person_wrote(&row("seat:a", false)),
+            "reason: seat_row_taken_as_the_person"
+        );
+        assert!(
+            !person_wrote(&row("human:00000000000000aa", true)),
+            "reason: user_page_taken_as_the_person"
         );
     }
 

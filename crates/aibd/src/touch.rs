@@ -147,7 +147,24 @@ pub fn until_text(left: std::time::Duration) -> String {
     let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
         return rel();
     };
-    let at = (now + left).as_secs();
+    let Some(t) = date_says((now + left).as_secs(), "+%H:%M") else {
+        return rel();
+    };
+    let ok = t.len() == 5
+        && t.as_bytes()[2] == b':'
+        && t.bytes()
+            .enumerate()
+            .all(|(i, b)| i == 2 || b.is_ascii_digit());
+    if ok {
+        t
+    } else {
+        rel()
+    }
+}
+
+/// What `date(1)` says of the unix second `at` in this machine's local time; none when there is
+/// no `date` here (Windows) or it fails.
+fn date_says(at: u64, format: &str) -> Option<String> {
     // BSD date takes -r EPOCH; GNU takes -d @EPOCH (its -r names a file)
     let args: [String; 2] = if cfg!(target_os = "macos") {
         ["-r".into(), at.to_string()]
@@ -156,24 +173,64 @@ pub fn until_text(left: std::time::Duration) -> String {
     };
     let out = std::process::Command::new("date")
         .args(args)
-        .arg("+%H:%M")
-        .output();
-    match out {
-        Ok(o) if o.status.success() => {
-            let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            let ok = t.len() == 5
-                && t.as_bytes()[2] == b':'
-                && t.bytes()
-                    .enumerate()
-                    .all(|(i, b)| i == 2 || b.is_ascii_digit());
-            if ok {
-                t
-            } else {
-                rel()
-            }
-        }
-        _ => rel(),
-    }
+        .arg(format)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// The local hour the unix second `at` is in: when it began, and how a window says it
+/// (「12/26 13 點」, no colon: [`crate::owner_ok::object_shown`] changes one between digits).
+/// Where `date` cannot say, the hour and the words are UTC's, and the words say so.
+pub fn hour_of(at: u64) -> (u64, String) {
+    date_says(at, "+%m %d %H %M %S")
+        .and_then(|t| hour_from(at, &t))
+        .unwrap_or_else(|| utc_hour(at))
+}
+
+/// The local date and minute of the unix second `at` (「12/26 18:05」), for a card's words; UTC's,
+/// and saying so, where `date` cannot say.
+pub fn moment_of(at: u64) -> String {
+    date_says(at, "+%m/%d %H:%M")
+        .filter(|t| t.len() == 11 && t.is_ascii())
+        .unwrap_or_else(|| {
+            let t = crate::sessions::rfc3339_of_unix(i64::try_from(at).unwrap_or(0));
+            let part = |from: usize, to: usize| t.get(from..to).unwrap_or("").to_owned();
+            format!("{}/{} {} (UTC)", part(5, 7), part(8, 10), part(11, 16))
+        })
+}
+
+/// [`hour_of`] from what `date` said: month, day, hour, minute, second.
+fn hour_from(at: u64, said: &str) -> Option<(u64, String)> {
+    let n: Vec<u64> = said
+        .split(' ')
+        .map(|x| x.parse().ok())
+        .collect::<Option<_>>()?;
+    let [month, day, hour, minute, second] = n[..] else {
+        return None;
+    };
+    let fits = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60
+        && second < 61;
+    fits.then(|| {
+        (
+            at.saturating_sub(minute * 60 + second),
+            format!("{month}/{day} {hour} 點"),
+        )
+    })
+}
+
+/// [`hour_of`] in UTC.
+fn utc_hour(at: u64) -> (u64, String) {
+    let start = at - at % 3600;
+    let t = crate::sessions::rfc3339_of_unix(i64::try_from(start).unwrap_or(0));
+    let n = |from: usize| t.get(from..from + 2).and_then(|x| x.parse::<u64>().ok());
+    let (month, day, hour) = (n(5).unwrap_or(0), n(8).unwrap_or(0), n(11).unwrap_or(0));
+    (start, format!("{month}/{day} {hour} 點(UTC)"))
 }
 
 /// Is `t` a clock's `HH:MM:SS`?
@@ -191,21 +248,7 @@ pub fn clock_ok(t: &str) -> bool {
 /// This machine's local `HH:MM:SS` at the unix second `at`, from `date(1)` as [`until_text`];
 /// none when `date` cannot say (the window then says the seconds instead).
 pub fn clock_text(at: u64) -> Option<String> {
-    let args: [String; 2] = if cfg!(target_os = "macos") {
-        ["-r".into(), at.to_string()]
-    } else {
-        ["-d".into(), format!("@{at}")]
-    };
-    let out = std::process::Command::new("date")
-        .args(args)
-        .arg("+%H:%M:%S")
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    clock_ok(&t).then_some(t)
+    date_says(at, "+%H:%M:%S").filter(|t| clock_ok(t))
 }
 
 /// The bytes the key signs for one pairing: a version tag, then each part on its own line.
@@ -1963,5 +2006,32 @@ pub mod tests {
             Err("owner_check_finger_not_now")
         );
         assert_eq!(remembered(Class::NotEnrolled, &seen), Class::NotEnrolled);
+    }
+
+    /// The hour a window names is the one `date` is in, however far past it the minute is; a
+    /// half-hour zone's hour too (its start is no multiple of 3600).
+    #[test]
+    fn an_hour_from_what_date_says() {
+        let at = 1_798_263_330;
+        assert_eq!(
+            hour_from(at, "12 26 13 15 30"),
+            Some((at - 930, "12/26 13 點".to_owned())),
+            "reason: hour_not_down_to_its_start"
+        );
+        assert_eq!(
+            hour_from(at, "1 5 0 0 0").map(|x| x.1),
+            Some("1/5 0 點".to_owned())
+        );
+        for odd in [
+            "",
+            "12 26 13 15",
+            "12 26 24 15 30",
+            "13 1 1 1 1",
+            "a b c d e",
+        ] {
+            assert_eq!(hour_from(at, odd), None, "reason: odd_date_taken {odd}");
+        }
+        let (start, said) = utc_hour(1_800_000_000 + 59);
+        assert_eq!((start, said.as_str()), (1_800_000_000, "1/15 8 點(UTC)"));
     }
 }

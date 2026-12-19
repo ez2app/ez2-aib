@@ -900,14 +900,15 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // its import only; a page or a seat cannot name a file for the person's page to read
     // `auto` stays here (afb95 REVIEW §1): a post marked auto by aibd is left out of the pace
     // (DESIGN-r40-chat-backend §4), so a sender that could write it would slip QUIET_LIMIT
-    if ["doc", "source", "auto"]
+    // `words_sha` too: a sender that could write it would say the same words past the fourth
+    if ["doc", "source", "auto", "words_sha"]
         .iter()
         .any(|k| body.get(*k).is_some())
     {
         return refuse(
             StatusCode::BAD_REQUEST,
             "field_not_allowed",
-            "doc, source and auto are written by aibd, not sent",
+            "doc, source, auto and words_sha are written by aibd, not sent",
         );
     }
     // r40 回覆某一句 (DESIGN-r40-chat-backend §1): the post it answers, a post of this thread;
@@ -1014,7 +1015,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         let (db, o, k2) = (st.messages.clone(), s.key.clone(), k.clone());
         match blocking(move || db.by_idem(&o, &k2)).await {
             Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha => {
-                return answer_post(&st, &s, r, StatusCode::OK).await
+                return answer_post(&st, &s, r, StatusCode::OK, &[]).await
             }
             Some(Some(_)) => {
                 return refuse(
@@ -1032,13 +1033,37 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     let Some(recent) = blocking(move || db.recent_posts(&tid, QUIET_LIMIT as u32)).await else {
         return internal("thread not read");
     };
-    if let Err(code) = pace(&recent, at, s.is_person()) {
+    let open = crate::seat_send::level() == crate::talk_limit::Level::Unlimited;
+    // 「全不設限」 alone: a seat's own post (not its turn's answer aibd brings back) with words
+    // this conversation had three times within the hour is not posted, before any count
+    let words = (open && !s.is_person() && s.auto_reply_to.is_none())
+        .then(|| crate::talk_same::print_hex(text));
+    if let Some(w) = words.clone() {
+        let (db, tid) = (st.messages.clone(), t.thread_id.clone());
+        let Some(n) = blocking(move || db.same_words_posts(&tid, &w, at - 3600)).await else {
+            return internal("thread not read");
+        };
+        let held = n >= crate::talk_same::TIMES as u64;
+        crate::seat_send::thread_same_words(&t.thread_id, held);
+        if held {
+            let code = crate::talk_same::CODE;
+            tracing::info!(why = code, "thread_refused");
+            return refuse(StatusCode::TOO_MANY_REQUESTS, code, crate::talk_same::WORDS);
+        }
+    }
+    let paced = pace(&recent, at, s.is_person());
+    let lifted = quiet_lifted(&recent, open, crate::seat_send::quiet_from());
+    if let Err(code) = paced.or_else(|c| if lifted { not_quiet(c) } else { Err(c) }) {
         // NR4: which limit, in aibd's own log (codes only, no text)
         tracing::info!(why = code, "thread_refused");
         return refuse(StatusCode::TOO_MANY_REQUESTS, code, pace_words(code));
     }
     let Some(metas) = seat_metas(&st).await else {
         return internal("seats not read");
+    };
+    let (to, cc, not_woken) = match called_now(&s, &metas, to, cc).await {
+        Ok(x) => x,
+        Err(r) => return *r,
     };
     let Ok(post_id) = crate::sessions::new_id("q_") else {
         return internal("no message id");
@@ -1132,6 +1157,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     }
     if let Some(m) = mood {
         post_item.insert("mood".into(), m);
+    }
+    if let Some(w) = words {
+        post_item.insert("words_sha".into(), json!(w));
     }
     let post = row(post_id.clone(), t.thread_id.clone(), post_item, idem);
     let mut deliveries = Vec::new();
@@ -1262,7 +1290,64 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             not_running(&st, &t.thread_id, &post.message_id, &asleep).await;
         }
     }
-    answer_post(&st, &s, post, StatusCode::CREATED).await
+    answer_post(&st, &s, post, StatusCode::CREATED, &not_woken).await
+}
+
+/// The seats a seat's post calls now, at 「全不設限」: one whose account is almost full is told,
+/// not woken ([`crate::talk_brim`]), and named in the answer; with every called seat such, the
+/// 429 and no post. Not called again later: the sender calls it again itself. The person's post
+/// and a turn's answer call as ever.
+async fn called_now(
+    s: &Sender,
+    metas: &[aib_store::SeatMeta],
+    to: Vec<String>,
+    mut cc: Vec<String>,
+) -> Result<(Vec<String>, Vec<String>, Vec<Value>), Box<Response>> {
+    if s.is_person() || s.auto_reply_to.is_some() {
+        return Ok((to, cc, Vec::new()));
+    }
+    let (mut woken, mut not_woken, mut first) = (Vec::new(), Vec::new(), None);
+    for key in to {
+        let id = key.trim_start_matches("seat:");
+        let held = match metas.iter().find(|m| m.seat_id == id) {
+            Some(m) => crate::seat_send::held_by_account(id, &m.provider).await,
+            None => None,
+        };
+        let Some(h) = held else {
+            woken.push(key);
+            continue;
+        };
+        not_woken.push(json!({"seat": id, "why": h.why.word(), "until": h.until}));
+        // the one that is free first says when to try again
+        let sooner =
+            |f: &crate::talk_brim::Held| h.until.unwrap_or(u64::MAX) < f.until.unwrap_or(u64::MAX);
+        if first.as_ref().is_none_or(sooner) {
+            first = Some(h);
+        }
+        cc.push(key);
+    }
+    match first {
+        Some(h) if woken.is_empty() => {
+            tracing::info!(why = crate::talk_brim::CODE, "thread_refused");
+            Err(Box::new(crate::seat_send::brim_refused(&h)))
+        }
+        _ => Ok((woken, cc, not_woken)),
+    }
+}
+
+/// Whether the quiet limit does not stop a seat's post: at 「全不設限」, and after a person
+/// closed it (`from`) while fewer than [`QUIET_LIMIT`] posts came since.
+fn quiet_lifted(recent: &[(i64, String)], open: bool, from: Option<i64>) -> bool {
+    open || from.is_some_and(|f| recent.iter().any(|(t, _)| *t < f))
+}
+
+/// The quiet limit's refusal lifted; any other stands.
+fn not_quiet(code: &'static str) -> Result<(), &'static str> {
+    if code == "thread_needs_a_person" {
+        Ok(())
+    } else {
+        Err(code)
+    }
 }
 
 /// The words of the notice that called seats are not running.
@@ -1346,7 +1431,14 @@ pub(crate) async fn system_post(
 /// The sender of aibd's own notices in a thread.
 pub const SYSTEM_KEY: &str = "system:aibd";
 
-async fn answer_post(st: &AppState, s: &Sender, post: MessageRow, status: StatusCode) -> Response {
+/// The post as its sender reads it; `not_woken` names the called seats it did not wake.
+async fn answer_post(
+    st: &AppState,
+    s: &Sender,
+    post: MessageRow,
+    status: StatusCode,
+    not_woken: &[Value],
+) -> Response {
     let (db, tid, pid) = (
         st.messages.clone(),
         post.thread_id.clone(),
@@ -1355,11 +1447,12 @@ async fn answer_post(st: &AppState, s: &Sender, post: MessageRow, status: Status
     let deliveries = blocking(move || db.deliveries_of(&tid, &pid))
         .await
         .unwrap_or_default();
-    (
-        status,
-        Json(json!({ "post": post_object(&post, None, &deliveries, &[], &s.key, s.with_body) })),
-    )
-        .into_response()
+    let mut out =
+        json!({ "post": post_object(&post, None, &deliveries, &[], &s.key, s.with_body) });
+    if !not_woken.is_empty() {
+        out["not_woken"] = json!(not_woken);
+    }
+    (status, Json(out)).into_response()
 }
 
 /// `thread_read {thread_id, message_id}`: the reader's mark in the thread moves to that post
@@ -2175,6 +2268,35 @@ mod tests {
 
     /// 3e53b 30b3176e2a L1: the refused call of a host seat carries the words a seat's letter
     /// is refused with (one function); a code with no words of its own carries none.
+    /// TO14, TO15, TO17: the quiet limit is lifted at 「全不設限」, and after a person closed it
+    /// until twenty posts came since; the minute's twenty never is.
+    #[test]
+    fn the_quiet_limit_is_lifted_while_open_and_counts_from_the_closing() {
+        let posts: Vec<(i64, String)> = (0..20).map(|i| (1000 - i * 10, "seat".into())).collect();
+        assert!(
+            quiet_lifted(&posts, true, None),
+            "reason: open_kept_the_quiet_limit"
+        );
+        assert!(
+            !quiet_lifted(&posts, false, None),
+            "reason: standard_lost_the_quiet_limit"
+        );
+        assert!(
+            quiet_lifted(&posts, false, Some(900)),
+            "reason: old_posts_counted"
+        );
+        assert!(
+            !quiet_lifted(&posts, false, Some(810)),
+            "reason: closing_lifts_for_good"
+        );
+        assert_eq!(not_quiet("thread_needs_a_person"), Ok(()));
+        assert_eq!(
+            not_quiet("thread_rate_limited"),
+            Err("thread_rate_limited"),
+            "reason: minute_lifted"
+        );
+    }
+
     #[test]
     fn a_refused_call_of_a_host_seat_says_what_to_do_next() {
         let row = |id: &str, to: &str, item: Map<String, Value>| MessageRow {

@@ -387,6 +387,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::slots::REVIEW_SEEN,
     crate::seat_send::RESUME,
     crate::seat_send::PAIR_RESUME,
+    crate::seat_send::GO_ON,
     crate::provider_login::RELOGIN,
     crate::provider_login::RELOGIN_CODE,
     crate::provider_login::RELOGIN_STATE,
@@ -3352,7 +3353,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
         // a user folder page neither answers nor takes off a card
-        Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME | crate::seat_send::PAIR_RESUME)) => {
+        Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME | crate::seat_send::PAIR_RESUME | crate::seat_send::GO_ON)) => {
             let user_page_answers_none = held_as_user_page(&page).await;
             if user_page_answers_none {
                 return refuse(
@@ -3379,6 +3380,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::slots::REVIEW_SEEN => crate::consent_cards::seen_act(st, page, body).await,
                 crate::seat_send::RESUME => crate::seat_send::resume_act(st, body).await,
                 crate::seat_send::PAIR_RESUME => crate::seat_send::pair_resume_act(st, body).await,
+                crate::seat_send::GO_ON => {
+                    let by = format!("page:{}", hex(&page.digest[..8]));
+                    crate::seat_send::go_on_act(st, body, &by).await
+                }
                 _ => crate::slots::restore(st, body).await,
             };
         }

@@ -51,10 +51,11 @@ impl Group {
 }
 
 /// The operations whose approval is kept as the key's signature of their own ticket.
-pub const SIGNED: [&str; 3] = [
+pub const SIGNED: [&str; 4] = [
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
     crate::drive_switch::OP,
+    crate::talk_limit::OP,
 ];
 
 /// The group of an operation, or why it is not batched (`signed_alone` / `not_batchable`).
@@ -636,6 +637,11 @@ mod tests {
             "reason: signed_batched"
         );
         assert_eq!(group_of(crate::drive_switch::OP), Err("signed_alone"));
+        assert_eq!(
+            group_of(crate::talk_limit::OP),
+            Err("signed_alone"),
+            "reason: unlimited_batched"
+        );
         assert_eq!(group_of(crate::gh_token::OP), Err("not_batchable"));
         assert_eq!(group_of(crate::repos::OP_REGISTER), Ok(Group::Move));
         assert_eq!(check(&[]), Err(BatchError::Empty));

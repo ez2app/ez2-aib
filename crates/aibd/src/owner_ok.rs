@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 74] = [
+pub const ACTIONS: [(&str, &str); 75] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -162,6 +162,7 @@ pub const ACTIONS: [(&str, &str); 74] = [
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
     (crate::session_policy_add::OP, "補登新找到的 AI 程式"),
     (crate::drive_switch::OP, "打開自動推進派工"),
+    (crate::talk_limit::OP, "AI 互傳全不設限"),
     (crate::persona_propose::OP_WRITE_BACK, "改寫人格卡"),
     (crate::net_card::OP_PRIVATE, "讓 AI 夥伴連內網的一個位址"),
     (
@@ -943,6 +944,10 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         crate::drive_switch::OP if v["to"] == "on" => {
             "打開自動推進派工:aibd 照自動推進的計畫寄派工給網頁席".to_owned()
         }
+        // the window's resource line says until when, what is let go and what stays
+        crate::talk_limit::OP if v["level"] == "unlimited" => {
+            "AI 互傳全不設限 7 天:AI 之間的封數、來回都不擋,用量會增加".to_owned()
+        }
         // stack10: a run's parameters are the plan (its groups), an undo's are {batch_id}; the
         // same operation for both, so the top line says which
         crate::merge_acts::OP_PERSONA | crate::merge_acts::OP_BRAIN => {
@@ -1104,6 +1109,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
     // AUDIT #10
     (crate::drive_switch::OP, Idle::Unaudited),
+    // pressed again while it holds, it holds seven days from now
+    (crate::talk_limit::OP, Idle::Changes),
     (crate::receipt_runner::OP, Idle::Unaudited),
     (crate::test_host_add::OP_ADD, Idle::Unaudited),
     (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
@@ -1255,6 +1262,7 @@ pub const WIRED: &[&str] = &[
     crate::merge_acts::OP_PERSONA,
     crate::merge_acts::OP_BRAIN,
     crate::drive_switch::OP,
+    crate::talk_limit::OP, // talk.unlimited (DESIGN-talk-open-18992-1219-r2), counted
     // one receipt going to one test machine: asked by aibd's own runner, which checks the
     // ticket itself before anything is sent (receipt_runner::TouchOwner)
     crate::receipt_runner::OP,

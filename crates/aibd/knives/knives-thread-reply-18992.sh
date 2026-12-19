@@ -17,7 +17,7 @@ e2e() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
 # R1 another thread's post taken (reason: reply_other_thread_told_apart)
 unit '    if p.thread_id != thread_id {' '    if p.thread_id != thread_id && p.to_key == "" {'
 # R2 auto sent by a page or a seat (reason: aibd_field_sent)
-e2e '    if ["doc", "source", "auto"]' '    if ["doc", "source", "auto"][..2]'
+e2e '    if ["doc", "source", "auto", "words_sha"]' '    if ["doc", "source", "words_sha"]'
 # R3 a body's reply_to beside aibd's brought-back answer (reason: reply_beside_auto)
 unit $'        Some(_) => return Err(REPLY_NOT_A_POST),\n    };\n    if auto {\n        return Err("field_not_allowed");' $'        Some(_) => return Err(REPLY_NOT_A_POST),\n    };\n    if auto && v.is_none() {\n        return Err("field_not_allowed");'
 # R4 stricter, the other side: a post of this thread refused (reason: reply_same_thread_refused)
