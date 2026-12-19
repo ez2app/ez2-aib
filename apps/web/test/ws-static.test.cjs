@@ -17260,7 +17260,7 @@ lateChecks.push((async () => {
     const n0 = mk({ options: undefined }), n1 = mk({ options: undefined, item: '修法甲/乙' }), n2 = mk(); delete n2.S.aslots; const n3 = mk(); n3.S.aslots[0].card_id = 'andy:1';
     ok(![n0, n1, n2, n3].some((x) => x.draw().includes('askc')) && n0.box().includes('data-pick="好"') && n1.box().includes('data-pick="甲"'), 'reason: r47_ask_only_written_options');
     // 指令 / 檔名開頭的選項:不出鈕,選項照列
-    ok(['/clear', '!ls', '@x', '#x', ' /y'].every((o) => { const g = mk({ options: [o, '留'] }).draw(); return g.includes('askc') && !g.includes('data-pick') && g.includes('請自己打字回答') && g.includes('<li>留</li>'); }), 'reason: r47_ask_command_option_no_button');
+    ok(['/clear', '!ls', '@x', '#x', ' /y'].every((o) => { const x = mk({ options: [o, '留'] }), g = x.draw(), b = x.box(); return !b.includes('data-pick') && b.includes('<li>留</li>') && b.includes('請自己打字回答') && b.includes('data-answer=') && g.includes('askc') && !g.includes('data-pick') && g.includes('請自己打字回答') && g.includes('<li>留</li>'); }), 'reason: r47_ask_command_option_no_button');
     // 沒有話可以掛:放最後
     c = mk(); c.rows = [{ h: '<ev>' }]; ok(/^<ev><div class="dcd askc"/.test(c.draw()), 'reason: r47_ask_no_text_at_end');
     // 按一次:只送一次、原字、帶卡號;送出當下兩邊都灰;送完寫選了哪個
@@ -17280,8 +17280,13 @@ lateChecks.push((async () => {
     // 明確被拒 ⇒ 還原;斷線、沒代碼的 5xx ⇒ 不還原、寫不確定、不重送,人按了才還原;已回過 ⇒ 寫回過
     const E = (st, code) => Object.assign(new Error('x'), { status: st, code });
     for (const e of [E(409, 'seat_input_busy'), E(409, 'decision_changed'), E(503, 'swap'), E(0, 'look_only')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(dis(h) === 0 && dis(c.box()) === 0 && picks(h) && !h.includes('✓') && c.L.acts.length === 1, 'reason: r47_ask_refused_restores ' + e.code + h); }
-    for (const e of [E(0, 'offline'), E(502, '')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(dis(h) === 2 && dis(c.box()) === 2 && h.includes('不確定有沒有送到') && h.includes('data-askredo="now:sa:t1"') && c.box().includes('data-askredo=') && c.L.acts.length === 1 && c.L.said[0][0].includes('不確定有沒有送到'), 'reason: r47_ask_lost_not_restored ' + e.code + h); }
-    c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); ok(c.draw().includes('這題已經回過了') && !c.draw().includes('data-askredo'), 'reason: r47_ask_already');
+    for (const e of [E(0, 'offline'), E(502, ''), E(500, 'internal')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(dis(h) === 2 && dis(c.box()) === 2 && h.includes('不確定有沒有送到') && h.includes('data-askredo="now:sa:t1"') && c.box().includes('data-askredo=') && c.L.acts.length === 1 && c.L.said[0][0].includes('不確定有沒有送到'), 'reason: r47_ask_lost_not_restored ' + e.code + h); }
+    c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(h.includes('你剛按的沒有送出') && dis(h) === 2 && !h.includes('data-askredo'), 'reason: r47_ask_already');
+    ok(!h.includes('✓') && !h.includes('aria-pressed') && !/class="chip on"/.test(h), 'reason: r47_ask_already_no_tick ' + h); c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', '我自己寫的'); ok(!c.draw().includes('我自己寫的'), 'reason: r47_ask_already_no_tick own');
+    // 同一句題目換了選項重寫:新卡號配到舊狀態列 ⇒ 不拿舊選項
+    c = mk(); c.S.aslots[0].card_id = 'now:sa:t2'; ok(!c.draw().includes('askc') && !c.box().includes('data-pick="取消"'), 'reason: r47_ask_card_and_line_match');
+    // 在待決按的、對話還沒畫過:打開對話看得到選了哪個,放在按的那時的最後一段話下面
+    { const T = (d) => new Date(Date.now() + d).toISOString(); c = mk(); await c.F.answer('sa', 'now:sa:t1', '取消'); c.rows = [{ rawTx: 'x', key: 'k1', t: T(-9000), h: '<a1>' }, { rawTx: 'y', key: 'k2', t: T(-5000), h: '<a2>' }, { rawTx: 'z', key: 'k3', t: T(60000), h: '<a3>' }]; h = c.draw(); ok(h.includes('✓ 取消') && h.indexOf('<a2>') < h.indexOf('askc') && h.indexOf('askc') < h.indexOf('<a3>'), 'reason: r47_ask_pressed_in_needs_first ' + h); }
     ok(/\[data-askredo\]'\); if \(rd\) \{ if \(!S\.sending && S\.askRec\) delete S\.askRec\[rd\.dataset\.askredo\]; return render\(\); \}/.test(W) && /\n    askPut\(s, rows\);\n    \{ const wr = waitRow/.test(W), 'reason: r47_ask_wired');
     // 別的卡(不是這一席自己寫的那一行)照舊送,不留紀錄
     c = mk(); c.S.aslots[0].card_id = 'dec:9'; await c.F.answer('sa', 'dec:9', '好'); ok(c.L.acts.length === 1 && !c.S.askRec && c.L.said[0][0] === '已回答', 'reason: r47_ask_other_card_same');
