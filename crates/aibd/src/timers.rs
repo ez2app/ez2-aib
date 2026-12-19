@@ -218,6 +218,13 @@ pub static THERMAL_SAMPLE: Timer = Timer::operation(
     "sample CPU die temperature and thermal pressure while aibd's own processes run; begun again at 12 h without a gap (ADR 0005 §1 exception, R1)",
 );
 
+pub static PERM_RAISE_LOOK: Timer = Timer::operation(
+    "perm_raise.look",
+    secs(30),
+    secs(12 * 3600),
+    "while a seat's permission is raised for a time, or asks to be: take it back when its time is over (DESIGN-perm-four r4 §一 7); begun again at 12 h, none while no raise is open",
+);
+
 pub static ALIVE_DUE_WAIT: Timer = Timer::operation(
     "alive.due_wait",
     secs(60),
@@ -790,6 +797,7 @@ pub static ALL: &[&Timer] = &[
     &SELFCHECK_LEAF_LIFE,
     &STARTUP_LOCK_WAIT,
     &THERMAL_SAMPLE,
+    &PERM_RAISE_LOOK,
     &ALIVE_DUE_WAIT,
     &DEV_FLOW_RESOURCE_WAIT,
     &DEV_FLOW_ALIVE,

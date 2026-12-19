@@ -1243,6 +1243,12 @@ pub enum InputError {
     /// Host seat swap r1 (3e53b L1): the preview is being swapped and the seat was closed for it
     /// ([`crate::preview_swap::closed`]); a message waits for the new build.
     Swapping,
+    /// 暫時提權: the program the seat had while its permission was raised was not seen to stop
+    /// ([`crate::perm_raise_do::shut`]); nothing goes into it, a message waits until it is gone.
+    Shut,
+    /// 暫時提權: the seat's permission is raised for a time ([`crate::perm_raise_do::holds`]): what
+    /// another seat or a schedule sends it waits until it is back.
+    Held,
 }
 
 impl InputError {
@@ -1256,6 +1262,8 @@ impl InputError {
             InputError::InTurn => "seat_in_turn",
             InputError::Starting => "seat_starting",
             InputError::Swapping => "seat_swapping",
+            InputError::Shut => "seat_shut",
+            InputError::Held => "held_until_lowered",
         }
     }
 }
@@ -1309,6 +1317,27 @@ impl Drop for DequeueGuard<'_> {
         if std::thread::panicking() {
             lock(self.0).dequeuing = false;
         }
+    }
+}
+
+static LEAVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test hook: while set, a stop asked for ends nothing and answers that the program still runs
+/// (aibd's own shutdown still stops it).
+#[doc(hidden)]
+pub fn stops_leave_it_running_for_test(on: bool) {
+    LEAVES.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What a stop that did not end the program `pid` answers.
+fn left_running(pid: u32) -> Stop {
+    Stop {
+        status: crate::platform::session::StopStatus::TreeNotClean,
+        survivors: vec![pid],
+        tree_size: 1,
+        signals: Vec::new(),
+        blind_spots: Vec::new(),
+        candidates: Default::default(),
     }
 }
 
@@ -1595,6 +1624,15 @@ impl Sessions {
         self.write_input_alone(seat_id, line, &|| {})
     }
 
+    /// [`Sessions::write_input_between_turns`] for what another seat or a schedule sends: a seat
+    /// raised for a time takes none of it ([`InputError::Held`]), it waits until the seat is back.
+    pub fn write_letter(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
+        if crate::perm_raise_do::holds(seat_id).is_some() {
+            return Err(InputError::Held);
+        }
+        self.write_input_between_turns(seat_id, line)
+    }
+
     /// [`Sessions::write_input_between_turns`]; `begun` is called once its turn is begun and
     /// before it is written ([`crate::turns::Turns::begins`]).
     pub fn write_input_alone(
@@ -1657,6 +1695,9 @@ impl Sessions {
     /// stream-json claude session, or the write failed. Call it off the async runtime.
     pub fn write_control(&self, seat_id: &str, line: &[u8]) -> bool {
         use std::io::Write as _;
+        if crate::perm_raise_do::shut(seat_id) {
+            return false;
+        }
         let pipe = {
             let g = lock(&self.inner);
             g.live
@@ -1739,6 +1780,9 @@ impl Sessions {
         if crate::preview_swap::closed(seat_id) {
             return Err(InputError::Swapping);
         }
+        if crate::perm_raise_do::shut(seat_id) {
+            return Err(InputError::Shut);
+        }
         let (id, pipe) = {
             let g = lock(&self.inner);
             let Some((id, e)) = g
@@ -1769,7 +1813,9 @@ impl Sessions {
         }
         // N-workspace: a text that starts a turn carries what the seat has not seen of its
         // shared conversations (catch_up); its read marks move only once it is written
-        let caught = (!self.turns.in_turn(seat_id))
+        // (not while the seat is raised for a time: its marks stay, it is told once it is back)
+        let starts = !self.turns.in_turn(seat_id);
+        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())
             .then(|| self.catch_up.get())
             .flatten()
             .and_then(|c| c.unseen(seat_id).map(|u| (c.clone(), u)));
@@ -1777,6 +1823,14 @@ impl Sessions {
             .as_ref()
             .and_then(|(_, u)| crate::catch_up::prepend(line, &u.block))
             .unwrap_or_else(|| line.to_vec());
+        // 暫時提權: a seat that is back reads so at the start of its next turn
+        let note = starts
+            .then(|| crate::perm_raise_do::note_for(seat_id))
+            .flatten();
+        let line = note
+            .as_deref()
+            .and_then(|n| crate::catch_up::prepend(&line, n))
+            .unwrap_or(line);
         // S89-live-2: a codex seat takes the same line as its turn/start, once its thread is
         // there; before that nothing is written and the text waits (seat_starting)
         let line = match pipe.codex.as_ref() {
@@ -1828,6 +1882,9 @@ impl Sessions {
                 let carried_marks_moved = ok;
                 if let (true, Some((c, u))) = (carried_marks_moved, caught.as_ref()) {
                     c.seen(&seat, &u.marks);
+                }
+                if let (true, Some(n)) = (carried_marks_moved, &note) {
+                    crate::perm_raise_do::noted(&seat, n);
                 }
                 if !ok {
                     turns.ended(&seat);
@@ -3298,7 +3355,14 @@ impl Sessions {
                     .ok_or_else(not_found);
             }
         };
-        let stop = run.lock().unwrap_or_else(|e| e.into_inner()).stop(grace);
+        let stop = {
+            let mut r = run.lock().unwrap_or_else(|e| e.into_inner());
+            if LEAVES.load(std::sync::atomic::Ordering::SeqCst) {
+                left_running(r.pid())
+            } else {
+                r.stop(grace)
+            }
+        };
         self.finish(id, stop, "api").ok_or_else(not_found)
     }
 

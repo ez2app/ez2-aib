@@ -43,32 +43,22 @@ pub fn work_words(b: &CopilotWorkBox<'_>, macos: Option<&str>) -> Result<Vec<OsS
             return Err("copilot_box path must be absolute".to_owned());
         }
     }
-    if b.work == b.user_home {
-        return Err("copilot_box work folder cannot be user_home".to_owned());
-    }
+    crate::work_folder::apart(b.work, &[b.state, b.tmp], b.user_home)
+        .map_err(|e| format!("{e} (copilot_box)"))?;
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let cargo = b.user_home.join(".cargo");
+    let home = |name: &str| crate::work_folder::in_home(b.user_home, name);
     let mut out = Vec::new();
     for (k, v) in [
         ("COPILOT_BIN_DIR", canon(b.copilot_bin_dir).into_os_string()),
-        (
-            "TOOLCHAINS",
-            b.user_home
-                .join(".rustup")
-                .join("toolchains")
-                .into_os_string(),
-        ),
-        ("CARGO_BIN", cargo.join("bin").into_os_string()),
-        ("CARGO_REGISTRY", cargo.join("registry").into_os_string()),
-        ("CARGO_GIT", cargo.join("git").into_os_string()),
+        ("TOOLCHAINS", home(".rustup/toolchains").into_os_string()),
+        ("CARGO_BIN", home(".cargo/bin").into_os_string()),
+        ("CARGO_REGISTRY", home(".cargo/registry").into_os_string()),
+        ("CARGO_GIT", home(".cargo/git").into_os_string()),
         ("STATE", canon(b.state).into_os_string()),
         ("TMP", canon(b.tmp).into_os_string()),
         ("WORK", canon(b.work).into_os_string()),
-        (
-            "USER_COPILOT",
-            b.user_home.join(".copilot").into_os_string(),
-        ),
-        ("USER_SSH", b.user_home.join(".ssh").into_os_string()),
+        ("USER_COPILOT", home(".copilot").into_os_string()),
+        ("USER_SSH", home(".ssh").into_os_string()),
     ] {
         let mut arg = OsString::from(format!("-D{k}="));
         arg.push(v);
@@ -160,6 +150,19 @@ mod tests {
             Some("15.7.9")
         )
         .is_err());
+        // a work folder that holds the home would open all of it
+        for bad in ["/Users", "/Users/nobody"] {
+            let bad = p(bad);
+            assert!(
+                work_words(&CopilotWorkBox { work: &bad, ..b }, Some("15.7.9")).is_err(),
+                "reason: work_holds_home {bad:?}"
+            );
+        }
+        let inner = p("/tmp/cstate/w");
+        assert!(
+            work_words(&CopilotWorkBox { work: &inner, ..b }, Some("15.7.9")).is_err(),
+            "reason: work_in_state"
+        );
     }
 
     #[cfg(target_os = "macos")]

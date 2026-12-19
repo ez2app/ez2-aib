@@ -527,6 +527,15 @@ pub fn text_of(line: &[u8]) -> String {
         .to_string()
 }
 
+/// `name` among the folders aibd makes for seats (`<data>/seat-work`): a seat that becomes a
+/// work seat starts in one of those only.
+#[allow(dead_code)]
+pub fn work_dir(root: &Path, name: &str) -> PathBuf {
+    let p = data_path(root).join("seat-work").join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    p.canonicalize().unwrap()
+}
+
 pub fn seat_dir(root: &Path, name: &str) -> PathBuf {
     let p = root.join(name);
     std::fs::create_dir_all(&p).unwrap();

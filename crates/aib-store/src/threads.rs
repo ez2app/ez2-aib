@@ -592,6 +592,22 @@ impl MessageDb {
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+
+    /// How many posts of seats in the thread since `since_unix` carry `words` as their
+    /// `words_sha` (the mark aibd writes), after the last post of a person.
+    pub fn same_words_posts(&self, thread_id: &str, words: &str, since_unix: i64) -> Result<u64> {
+        let c = self.read()?;
+        let n: i64 = c.query_row(
+            "SELECT count(*) FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND created_unix > ?3 AND json_extract(item, '$.words_sha') = ?2
+             AND json_extract(item, '$.sender_kind') = 'seat'
+             AND rowid > coalesce((SELECT max(rowid) FROM messages WHERE thread_id = ?1
+                 AND to_key = ?1 AND json_extract(item, '$.sender_kind') = 'human'), 0)",
+            params![thread_id, words, since_unix],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
 }
 
 /// `human:<16 hex>`.

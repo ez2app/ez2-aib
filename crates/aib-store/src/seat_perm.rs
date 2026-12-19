@@ -426,6 +426,56 @@ impl MessageDb {
         })
     }
 
+    /// What the seat holds from its next start on, at once and with nothing left waiting (暫時
+    /// 提權: raised for a time, or back from it). A seat with no row gets one. Logged as
+    /// `action` (`raise_timed` / `raise_back`).
+    pub fn seat_perm_set_now(
+        &self,
+        seat: &str,
+        s: &PermState,
+        action: &str,
+        by: &str,
+        at: &str,
+    ) -> Result<PermWrite> {
+        who_checked(seat, by, at)?;
+        state_checked(s)?;
+        need(
+            matches!(action, "raise_timed" | "raise_back"),
+            "action is raise_timed or raise_back",
+        )?;
+        let (seat, s, action, by, at) = (
+            seat.to_owned(),
+            s.clone(),
+            action.to_owned(),
+            by.to_owned(),
+            at.to_owned(),
+        );
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let old = row_of(&tx, &seat)?;
+            tx.execute(
+                "INSERT INTO seat_perm (seat_id, tpl_uid, tpl_rev, base, items_json, set_at, set_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (seat_id) DO UPDATE SET tpl_uid = ?2, tpl_rev = ?3, base = ?4,
+                 items_json = ?5, set_at = ?6, set_by = ?7, pending_tpl_uid = NULL,
+                 pending_rev = NULL, pending_base = NULL, pending_items = NULL,
+                 pending_at = NULL, pending_by = NULL",
+                params![seat, s.tpl_uid, s.tpl_rev, s.base, s.items_json, at, by],
+            )?;
+            let id = log_row(
+                &tx,
+                &seat,
+                &action,
+                old.map(|o| state_json(&o.now)),
+                Some(state_json(&s)),
+                &at,
+                &by,
+            )?;
+            tx.commit()?;
+            Ok(PermWrite::Done(id))
+        })
+    }
+
     /// A seat's row.
     pub fn seat_perm(&self, seat: &str) -> Result<Option<SeatPerm>> {
         let c = self.read()?;

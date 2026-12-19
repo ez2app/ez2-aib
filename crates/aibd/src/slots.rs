@@ -1364,6 +1364,7 @@ pub async fn list(
             dm.extend(crate::ledger_cards::cards(now));
             dm.extend(crate::consent_cards::cards());
             dm.extend(crate::launch_agents::cards());
+            crate::seat_send::brims_again(&st2.store);
             dm.extend(crate::seat_send::cards());
             // r46 ④: what went wrong for a seat that waking does not cover
             dm.extend(crate::alarm::cards(&st2));
