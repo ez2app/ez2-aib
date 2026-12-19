@@ -18,6 +18,11 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/turns.rs "$1" "$2" --expect-f
          -- cargo test -p aibd --locked --lib dev_flow_council::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
+# one test only, by its whole name: the knives of DCN-S4 have no other test to turn red
+k1() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" \
+         --expect-fail a_council_row_is_kept_once_by_its_trigger_and_by_its_table \
+         -- cargo test -p aib-store --locked --lib \
+         flow::tests::a_council_row_is_kept_once_by_its_trigger_and_by_its_table; }
 
 # DCN1 (DCN-1, aeb5c r2) a brand nobody measured is taken
 kc '    version.is_some_and(|v| table.iter().any(|r| r.brand == brand && r.version == v))' \
@@ -158,13 +163,11 @@ ks '    if from < V_COUNCIL {' \
    a_version_16_file_comes_to_the_council_version_with_every_table
 # DCN34 (DCN-S4, 18992 r1 L2) a member answers twice: the table's own UNIQUE, asked with the trigger
 # away (with it there the trigger answers first and this knife could not bite)
-ks $'    words   INTEGER NOT NULL,\n    at_ms   INTEGER NOT NULL,\n    at      TEXT NOT NULL,\n    UNIQUE (council, member)\n' \
-   $'    words   INTEGER NOT NULL,\n    at_ms   INTEGER NOT NULL,\n    at      TEXT NOT NULL\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'    words   INTEGER NOT NULL,\n    at_ms   INTEGER NOT NULL,\n    at      TEXT NOT NULL,\n    UNIQUE (council, member)\n' \
+   $'    words   INTEGER NOT NULL,\n    at_ms   INTEGER NOT NULL,\n    at      TEXT NOT NULL\n'
 # DCN35 (DCN-S4) a mark of a kind is written twice: the same of council_marks
-ks $'    at      TEXT NOT NULL,\n    UNIQUE (council, member, kind)\n' \
-   $'    at      TEXT NOT NULL\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'    at      TEXT NOT NULL,\n    UNIQUE (council, member, kind)\n' \
+   $'    at      TEXT NOT NULL\n'
 # DCN36 (DCN-S3, R13) an ended council is still open
 ks "            \"WHERE id NOT IN (SELECT council FROM council_marks WHERE member = '' AND kind IN \\" \
    "            \"WHERE id NOT IN (SELECT council FROM council_marks WHERE member = 'x' AND kind IN \\" \
@@ -220,33 +223,40 @@ kc $'    if n != *seen {\n        *seen = n;\n        return false;' \
    $'    if n != *seen {\n        *seen = n;\n    }\n    if n != *seen {\n        return false;' \
    a_kick_while_the_thread_ends_is_not_lost
 # DCN48 (DCN-S4) a member is in a council twice: the UNIQUE of council_members
-ks $'    excluded TEXT,\n    at       TEXT NOT NULL,\n    UNIQUE (council, member)\n' \
-   $'    excluded TEXT,\n    at       TEXT NOT NULL\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'    excluded TEXT,\n    at       TEXT NOT NULL,\n    UNIQUE (council, member)\n' \
+   $'    excluded TEXT,\n    at       TEXT NOT NULL\n'
 # DCN49 (DCN-S4) a council has two conclusions: the UNIQUE of council_conclusions
-ks $'    id        TEXT PRIMARY KEY,\n    council   TEXT NOT NULL UNIQUE,\n' \
-   $'    id        TEXT PRIMARY KEY,\n    council   TEXT NOT NULL,\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'    id        TEXT PRIMARY KEY,\n    council   TEXT NOT NULL UNIQUE,\n' \
+   $'    id        TEXT PRIMARY KEY,\n    council   TEXT NOT NULL,\n'
 # DCN50 (DCN-S4) the trigger of council_members looks at the id only (the table's name is in the anchor:
 # two tables have the same key words)
-ks $'        table: "council_members",\n        cols: CN_MEMBER_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",\n' \
-   $'        table: "council_members",\n        cols: CN_MEMBER_COLS,\n        key: "id = NEW.id",\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'        table: "council_members",\n        cols: CN_MEMBER_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",\n' \
+   $'        table: "council_members",\n        cols: CN_MEMBER_COLS,\n        key: "id = NEW.id",\n'
 # DCN51 (DCN-S4) the trigger of council_answers looks at the id only (the table's name is in the anchor:
 # two tables have the same key words)
-ks $'        table: "council_answers",\n        cols: CN_ANSWER_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",\n' \
-   $'        table: "council_answers",\n        cols: CN_ANSWER_COLS,\n        key: "id = NEW.id",\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'        table: "council_answers",\n        cols: CN_ANSWER_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",\n' \
+   $'        table: "council_answers",\n        cols: CN_ANSWER_COLS,\n        key: "id = NEW.id",\n'
 # DCN52 (DCN-S4) the trigger of council_marks looks at the id only (the table's name is in the anchor:
 # two tables have the same key words)
-ks $'        table: "council_marks",\n        cols: CN_MARK_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member AND kind = NEW.kind)",\n' \
-   $'        table: "council_marks",\n        cols: CN_MARK_COLS,\n        key: "id = NEW.id",\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'        table: "council_marks",\n        cols: CN_MARK_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member AND kind = NEW.kind)",\n' \
+   $'        table: "council_marks",\n        cols: CN_MARK_COLS,\n        key: "id = NEW.id",\n'
 # DCN53 (DCN-S4) the trigger of council_conclusions looks at the id only (the table's name is in the anchor:
 # two tables have the same key words)
-ks $'        table: "council_conclusions",\n        cols: CN_CONCLUSION_COLS,\n        key: "id = NEW.id OR council = NEW.council",\n' \
-   $'        table: "council_conclusions",\n        cols: CN_CONCLUSION_COLS,\n        key: "id = NEW.id",\n' \
-   a_council_row_is_kept_once_by_its_trigger_and_by_its_table
+k1 $'        table: "council_conclusions",\n        cols: CN_CONCLUSION_COLS,\n        key: "id = NEW.id OR council = NEW.council",\n' \
+   $'        table: "council_conclusions",\n        cols: CN_CONCLUSION_COLS,\n        key: "id = NEW.id",\n'
+
+# DCN54 (DCN-S4) the same text goes to an outside member twice: the UNIQUE of council_sends
+k1 $'    ticket      TEXT NOT NULL,\n    by          TEXT NOT NULL,\n    at_ms       INTEGER NOT NULL,\n    at          TEXT NOT NULL,\n    UNIQUE (council, member)\n' \
+   $'    ticket      TEXT NOT NULL,\n    by          TEXT NOT NULL,\n    at_ms       INTEGER NOT NULL,\n    at          TEXT NOT NULL\n'
+# DCN55 (DCN-S4) two combos have the same name: the UNIQUE of council_combos
+k1 $'    name_key     TEXT NOT NULL UNIQUE,\n    members_json TEXT NOT NULL,\n' \
+   $'    name_key     TEXT NOT NULL,\n    members_json TEXT NOT NULL,\n'
+# DCN56 (DCN-S4) the trigger of council_sends looks at the id only
+k1 $'        table: "council_sends",\n        cols: CN_SEND_COLS,\n        key: "id = NEW.id OR (council = NEW.council AND member = NEW.member)",\n' \
+   $'        table: "council_sends",\n        cols: CN_SEND_COLS,\n        key: "id = NEW.id",\n'
+# DCN57 (DCN-S4) the trigger of council_combos looks at the id only
+k1 $'        table: "council_combos",\n        cols: CN_COMBO_COLS,\n        key: "id = NEW.id OR name_key = NEW.name_key",\n' \
+   $'        table: "council_combos",\n        cols: CN_COMBO_COLS,\n        key: "id = NEW.id",\n'
 
 # DCN0 the control: a change to a comment only must leave every council test green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DCN0 \

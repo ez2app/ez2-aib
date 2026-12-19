@@ -18709,36 +18709,46 @@ mod tests {
         let p = d.path().join(FLOW_FILE);
         drop(open_at(&p));
         let c = raw(&p);
-        // table, columns, what names the row, the rest of it
+        // table, what names the row (its first column is the one the UNIQUE speaks of), the rest
         let rows = [
             (
                 "council_members",
-                "council, member, id, kind, brand, at",
-                "'c1', 'seat_a'",
-                "'seat', 'claude', 't'",
+                ["council, member", "'c1', 'seat_a'"],
+                ["kind, brand, at", "'seat', 'claude', 't'"],
             ),
             (
                 "council_answers",
-                "council, member, id, text, words, at_ms, at",
-                "'c1', 'seat_a'",
-                "'x', 1, 1, 't'",
+                ["council, member", "'c1', 'seat_a'"],
+                ["text, words, at_ms, at", "'x', 1, 1, 't'"],
             ),
             (
                 "council_marks",
-                "council, member, kind, id, by, at_ms, at",
-                "'c1', '', 'summarizer_called'",
-                "'aibd', 1, 't'",
+                ["council, member, kind", "'c1', '', 'summarizer_called'"],
+                ["by, at_ms, at", "'aibd', 1, 't'"],
             ),
             (
                 "council_conclusions",
-                "council, id, verdict, body_json, by, at",
-                "'c1'",
-                "'go', '{}', 'seat_a', 't'",
+                ["council", "'c1'"],
+                ["verdict, body_json, by, at", "'go', '{}', 'seat_a', 't'"],
+            ),
+            (
+                "council_sends",
+                ["council, member", "'c1', 'seat_a'"],
+                [
+                    "brand, text, text_sha256, chars, est_usage, ticket, by, at_ms, at",
+                    "'codex', 'x', 'h', 1, 1, 'k', 'owner', 1, 't'",
+                ],
+            ),
+            (
+                "council_combos",
+                ["name_key", "'c1'"],
+                ["name, members_json, by, at", "'C1', '[]', 'owner', 't'"],
             ),
         ];
-        for (t, cols, named, rest) in rows {
+        for (t, [key, named], [cols, rest]) in rows {
             let add = |named: &str, id: &str| {
-                let sql = format!("INSERT INTO {t} ({cols}) VALUES ({named}, '{id}', {rest})");
+                let sql =
+                    format!("INSERT INTO {t} ({key}, id, {cols}) VALUES ({named}, '{id}', {rest})");
                 c.execute(&sql, [])
             };
             assert_eq!(add(named, "r1").expect("first"), 1, "{t}");
@@ -18749,11 +18759,12 @@ mod tests {
                 Ok(_) => panic!("reason: table_lets_two {t}"),
                 Err(e) => e.to_string(),
             };
-            let unique = format!("UNIQUE constraint failed: {t}.council");
+            let first = key.split(',').next().unwrap_or_default();
+            let unique = format!("UNIQUE constraint failed: {t}.{first}");
             assert!(said.contains(&unique), "reason: not_by_unique {t}: {said}");
-            // the same words with another council go in: it was the row's name that was refused
+            // the same words under another name go in: it was the row's name that was refused
             let other = named.replace("'c1'", "'c2'");
-            assert_eq!(add(&other, "r3").expect("another council"), 1, "{t}");
+            assert_eq!(add(&other, "r3").expect("another name"), 1, "{t}");
         }
     }
 
