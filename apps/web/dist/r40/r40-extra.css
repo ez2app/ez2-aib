@@ -472,6 +472,23 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 @media(max-width:640px){.hltc:not(.ok){display:block}.hltf{display:block;margin-left:auto;min-height:32px}}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
+/* r47 AI 互傳「全不設限」(r40-raise.js;b58db 12-19):AIB 標誌右邊的標記 + 提醒卡。.hl 是標誌和標記的那一格 */
+.hl{display:flex;align-items:center;gap:20px;min-width:0;justify-self:start}.hl>.brandt.brandt{flex:none;width:max-content}
+.tlk{display:flex;align-items:center;gap:10px;min-width:0;height:34px;box-sizing:border-box;padding:0 5px 0 14px;border:1px solid var(--gold);border-radius:17px;background:var(--panel);font-size:13px;white-space:nowrap}
+.tlk[hidden]{display:none}
+.tlk b{color:var(--gold-tx);font-weight:700}.tlk i{font-style:normal}.tlk small{color:var(--dim);font-size:13px}
+.tlk button{height:24px;padding:0 12px;border:0;border-radius:12px;background:var(--gold);color:var(--gold-ink);font-size:13px;font-weight:700;cursor:pointer}.tlk button:disabled{opacity:.6;cursor:default}
+.tlk button:focus-visible,#tlkb button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tlk .tlkn{display:none}
+@media(max-width:1320px){.tlk small{display:none}}
+@media(max-width:1100px){.tlk i{display:none}.hl{gap:14px}}
+@media(max-width:640px){.tlk{padding:0;border:0;background:none}.tlk b,.tlk .tlkb{display:none}.tlk .tlkn{display:block;height:30px;border-radius:15px}}
+#tlkb{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#tlkb>*{pointer-events:auto}
+#tlkb[hidden]{display:none}
+.hltc.tlkc{border-color:var(--gold)}.hltp.tlkp{border-color:var(--gold)}
+.tlka{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.tlka button.tlkg,.tlka button.tlks{min-height:36px;padding:6px 16px;border-radius:10px;border:1px solid var(--gold);font-size:14px;font-weight:700;cursor:pointer}
+.tlka .tlkg{background:var(--gold);color:var(--gold-ink)}.tlka .tlks{background:none;color:var(--text)}.tlka button:disabled{opacity:.6;cursor:default}
 /* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */
 :root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}
 :root[data-ground] .avcard{background:var(--panel);color:var(--cardtx)}

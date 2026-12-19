@@ -375,6 +375,10 @@
     const hl = document.createElement('script');
     hl.src = 'r40-halt.js';
     document.body.append(hl);
+    // AI 互傳「全不設限」:頂列標記、開與重讀、五種提醒卡(r40-raise.js,b58db 12-19 r47)
+    const tl = document.createElement('script');
+    tl.src = 'r40-raise.js';
+    document.body.append(tl);
     // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';
@@ -671,6 +675,8 @@
     if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
+    const talkHook = () => { if (!window.r40talk || window.r40talk.__r40) return; window.r40talk.__r40 = 1; window.r40talk.init({ act, get, ver: () => api._ver }); };
+    if (window.r40talk) talkHook(); else window.__r40talkHook = talkHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code) /* R22:鍵在 主控台(給開發看) */);
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) if (x.on && liveAdd(a, x)) live++;

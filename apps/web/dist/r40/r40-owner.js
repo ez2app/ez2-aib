@@ -98,12 +98,15 @@
     finally { if (box && box.querySelector('#r40rct')) box.innerHTML = ''; }
   }
   /** 送一個要本人驗證的 act。what = 沒有 aibd 的 words 時寫的那句;more = 接在 aibd 的 shown 後面的幾行 [[標題, 字]](頁面自己知道的實話,例:技能開了誰讀得到),或 (aibd 第一次的回應) => 那幾行(要拿 aibd 的 sha8 對照時)。回 aibd 的結果;沒做成丟 {code: finger_* | aibd 的原因} */
+  // more 也可以是 {echo: ['at', 'until']}(b58db 12-19 r47,DESIGN-r47-talk-perm-page r3 〇之 2):第二次帶單時,把第一次回應裡這幾個欄位原樣帶回去;少一個 ⇒ 不開窗、不送第二次
+  //   帶單那一次出錯的,錯誤上記 ticketed(aibd 可能已經做了)和 until(單號到期的毫秒),叫的那一支自己決定怎麼寫
   async function act(type, body, what, more, again) {
     let first;
     try { first = await call('POST', '/api/v1/act', Object.assign({ type }, body)); }
     catch (e) { if (isCarried(e) && !again) { await carried(type, body, what, e.body && e.body.reconfirm_act); return act(type, body, what, more, true); } throw e; }
     if (!(first.__status === 202 && first.ticket)) return first;
     const ticket = String(first.ticket); let until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒);讀單時 aibd 給了 expires_at 就照它(18992 r41)
+    const kept = {}; for (const k of (more && Array.isArray(more.echo) ? more.echo : [])) { if (first[k] == null) throw Object.assign(new Error('odd_answer'), { code: 'odd_answer' }); kept[k] = first[k]; }
     const code = String(first.code || first.pair_code || '').toUpperCase();
     cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [kt(String((x && x.k) || '')), String((x && x.v) || '')]) : []).concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();
@@ -124,8 +127,8 @@
           else if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st });
           else if (st !== 'approved') continue;
         }
-        try { const r = await call('POST', '/api/v1/act', Object.assign({ type }, body, { ticket })); if (r.__status !== 202) return r; }
-        catch (e) { if (e && e.code !== 'owner_check_not_approved') throw e; }
+        try { const r = await call('POST', '/api/v1/act', Object.assign({ type }, body, kept, { ticket })); if (r.__status !== 202) return r; }
+        catch (e) { if (e && e.code !== 'owner_check_not_approved') throw Object.assign(e, { ticketed: true, until }); }
       }
     } finally { if (cur === o) shut(); }
   }

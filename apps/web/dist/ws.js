@@ -594,10 +594,13 @@
     S.inbox = ib && Array.isArray(ib.rows || ib.items) ? { rows: ib.rows || ib.items, counts: ib.counts || {}, next: ib.next || null, bridge: ib.bridge } : null;
     S.inbPfx = S.inbox && Number(S.inbox.counts.urgent) > 0 ? '(急 ' + (Number(S.inbox.counts.urgent) | 0) + ') ' : '';
   }
+  const TALK_K = ['talk.open_ended', 'talk.open_ends', 'talk.busy', 'talk.brimming', 'talk.same_words'];
   function slotsTake(slotsR) {
     S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
     // r46 整艙停發:新外框上方那一條(r40-halt.js)的資料;有變才交
     if (S.aslots && typeof R40_FRAME !== 'undefined' && R40_FRAME) { const H = S.aslots.filter((c) => c && c.kind === 'talk.stopped'), hk = JSON.stringify(H); if (hk !== S.haltK) { S.haltK = hk; try { parent.postMessage({ r40halt: H }, location.origin); } catch (e) { /* 外框不在 */ } } }
+    // r47 AI 互傳全不設限的五種提醒卡(r40-raise.js);另一個欄位,上面整艙停發那一份不動
+    if (S.aslots && typeof R40_FRAME !== 'undefined' && R40_FRAME) { const H = S.aslots.filter((c) => c && TALK_K.includes(c.kind)), hk = JSON.stringify(H); if (hk !== S.talkK) { S.talkK = hk; try { parent.postMessage({ r40talk: H }, location.origin); } catch (e) { /* 外框不在:它開頁自己讀一次 */ } } }
     S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
     { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
     const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
@@ -13596,20 +13599,28 @@
   // AI 互傳上限(Andy 12-10 00:1x「發訊上限依 aib 2.0 開發規格做一個開關,不然會一直卡對話」;5b560 DESIGN-talk-limit-switch r0)
   // talk_limit_status → {level, seat_per_hour, cabin_per_hour, round_limit};talk_limit_set {level: standard|wide|off} → 同形 + {done, from}
   // 只動「一席一小時」;整艙一小時與兩席 40 輪不管哪一檔都在(數字照 aibd 給的寫)。只限這台內建頁的本配對(其他回 403 page_only)。按一檔就送
-  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off'];
+  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off', 'unlimited'];
   const TL_L = {
     'zh-TW': { title: 'AI 互傳上限', standard: '標準', wide: '放寬', off: '關閉', isStd: '目前:每位夥伴一小時最多傳 {n} 封。', isWide: '目前:放寬,每位夥伴一小時最多傳 {n} 封。', isOff: '目前:不限每位夥伴一小時的封數。', keep: '整艙上限與 40 輪上限仍在:整艙一小時合計 {c} 封會先停,兩位夥伴來回 {r} 輪沒有人插話也會停。', read: '讀不到目前的設定。', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', done: '已改好。' },
     en: { title: 'AI message limit', standard: 'Standard', wide: 'Wider', off: 'Off', isStd: 'Now: each partner sends at most {n} messages an hour.', isWide: 'Now: wider, each partner sends at most {n} messages an hour.', isOff: 'Now: no hourly count per partner.', keep: 'The cabin limit and the 40-round limit stay: the cabin stops after {c} messages in an hour, and two partners stop after {r} rounds with nobody typing.', read: 'Could not read the current setting.', pageOnly: "This can only be changed on this AIB's own page.", fail: 'Not changed: ', done: 'Changed.' },
     ja: { title: 'AI 同士の送信上限', standard: '標準', wide: '緩め', off: 'オフ', isStd: '今は:パートナー 1 人あたり 1 時間に {n} 通まで。', isWide: '今は:緩め、パートナー 1 人あたり 1 時間に {n} 通まで。', isOff: '今は:パートナーごとの 1 時間の通数は数えません。', keep: 'キャビンの上限と 40 往復の上限は残ります:キャビン全体で 1 時間に {c} 通で止まり、人が入力しないまま 2 人が {r} 往復しても止まります。', read: '今の設定を読めませんでした。', pageOnly: 'この AIB 自身のページでだけ変更できます。', fail: '変更できませんでした:', done: '変更しました。' },
     ko: { title: 'AI 간 메시지 한도', standard: '표준', wide: '완화', off: '끄기', isStd: '지금: 파트너마다 한 시간에 최대 {n}통.', isWide: '지금: 완화, 파트너마다 한 시간에 최대 {n}통.', isOff: '지금: 파트너별 시간당 통수를 세지 않습니다.', keep: '캐빈 한도와 40회 한도는 그대로입니다: 캐빈 전체가 한 시간에 {c}통이면 멈추고, 사람이 입력하지 않은 채 두 파트너가 {r}회 주고받아도 멈춥니다.', read: '지금 설정을 읽지 못했습니다.', pageOnly: '이 AIB 자체 페이지에서만 바꿀 수 있습니다.', fail: '바꾸지 못했습니다: ', done: '바꿨습니다.' },
   };
+  // r47 全不設限(b58db 12-19,DESIGN-r47-talk-perm-page r3 一之 1;跟 r40-set.js 同一套判斷):第四檔要本人確認,開 7 天;回標準不用
+  Object.assign(TL_L['zh-TW'], { unlimited: '全不設限', isUn: '目前:全不設限,開到 {x},重開 AIB 也還在。', unHow: '選「全不設限」:上面這些都不擋,用量會增加。本人確認一次,開 7 天。', toStd: '要停,按「標準」就回去,不用再確認;從現在重新算,不會馬上停。', perMin: '兩位夥伴之間每分鐘最多 {n} 封仍在,防止壞掉的迴圈。', noWin: '要先打開本人確認,才能選全不設限。', back: '回到標準', unsure: '不確定有沒有開成;等一下再看這裡寫的是哪一檔。', notKept: '這次關了,但存不進去,重開 AIB 可能又會打開。' });
+  Object.assign(TL_L.en, { unlimited: 'No limits', isUn: 'Now: no limits until {x}; still on after AIB restarts.', unHow: 'No limits: none of the stops above apply, and usage goes up. Confirm once that it’s you; it lasts 7 days.', toStd: 'To stop, press Standard; no need to confirm. Counting starts over from now, so nothing stops at once.', perMin: 'At most {n} messages a minute between two partners still applies, to stop a broken loop.', noWin: 'Turn on owner confirmation first to choose No limits.', back: 'Back to standard', unsure: 'Not sure whether it was turned on; check here again in a moment.', notKept: 'Off for now, but it could not be saved; it may be on again after AIB restarts.' });
+  Object.assign(TL_L.ja, { unlimited: '制限なし', isUn: '今は:制限なし、{x} まで。AIB を再起動しても続きます。', unHow: '「制限なし」:上の上限はどれも止めず、使用量が増えます。本人確認 1 回で 7 日間。', toStd: 'やめるには「標準」を押します(確認は不要)。今から数え直すので、すぐには止まりません。', perMin: 'パートナー 2 人の間は 1 分に最大 {n} 通のまま(壊れたループを防ぐため)。', noWin: '「制限なし」を選ぶには、先に本人確認をオンにしてください。', back: '標準に戻す', unsure: 'オンになったか確認できません。少ししてからここを見てください。', notKept: '今回はオフにしましたが保存できませんでした。AIB を再起動するとまたオンになるかもしれません。' });
+  Object.assign(TL_L.ko, { unlimited: '제한 없음', isUn: '지금: 제한 없음, {x}까지. AIB를 다시 시작해도 유지됩니다.', unHow: '“제한 없음”: 위의 한도가 모두 적용되지 않아 사용량이 늘어납니다. 본인 확인 한 번으로 7일.', toStd: '멈추려면 “표준”을 누르세요. 다시 확인하지 않아도 됩니다. 지금부터 다시 세므로 바로 멈추지 않습니다.', perMin: '두 파트너 사이 1분에 최대 {n}통은 그대로입니다(고장 난 반복 방지).', noWin: '“제한 없음”을 고르려면 먼저 본인 확인을 켜세요.', back: '표준으로', unsure: '켜졌는지 확실하지 않습니다. 잠시 뒤 여기를 다시 보세요.', notKept: '이번에는 껐지만 저장하지 못했습니다. AIB를 다시 시작하면 다시 켜질 수 있습니다.' });
+  const tlWhen = (sec) => new Date(sec * 1000).toLocaleString(typeof askLang === 'function' ? askLang() : 'zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const tlW = (k) => { const T = TL_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || TL_L['zh-TW']; return Object.prototype.hasOwnProperty.call(T, k) ? T[k] : TL_L['zh-TW'][k]; };
   const tlN = (n) => (Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
   function tlTake(r) {
     if (!r || typeof r !== 'object' || !TL_LV.includes(r.level)) return null;
+    const more = { offered: r.offered === true, why: String(r.not_offered_why || ''), pm: tlN(r.per_minute) };
+    if (r.level === 'unlimited') return ['seat_per_hour', 'cabin_per_hour', 'round_limit', 'thread_quiet_limit'].every((k) => r[k] === null) && Number.isFinite(r.until) && r.until > 0 ? Object.assign(more, { level: r.level, n: null, c: null, r: null, until: r.until }) : null; // 四格全是 null 才算
     const c = tlN(r.cabin_per_hour), rd = tlN(r.round_limit), n = r.seat_per_hour === null ? null : tlN(r.seat_per_hour);
     if (!c || !rd || (r.level === 'off') !== (n === null)) return null; // 檔位跟數字對不上就當讀不到,不猜
-    return { level: r.level, n, c, r: rd };
+    return Object.assign(more, { level: r.level, n, c, r: rd });
   }
   async function tlLoad() {
     if (hasAct(TL_ST) !== true) { S.tl = null; return; }
@@ -13620,17 +13631,21 @@
   function tlHtml() {
     const T = S.tl; if (!T || hasAct(TL_ST) !== true) return '';
     const msg = T.msg ? `<div class="${T.msg.bad ? 'aerr' : 'aok'}" role="${T.msg.bad ? 'alert' : 'status'}">${esc(T.msg.text)}</div>` : '';
-    const d = T.d; if (!d) return T.bad ? `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(T.off ? tlW('pageOnly') : tlW('read'))}</div>${msg}` : '';
+    const d = T.d; if (!d) return T.bad ? `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(T.off ? tlW('pageOnly') : tlW('read'))}${!T.off && hasAct(TL_SET) === true ? `<div class="nact"><button type="button" class="k tlb" data-tlset="standard"${T.busy ? ' disabled' : ''}>${esc(tlW('back'))}</button></div>` : ''}</div>${msg}` : '';
     const can = hasAct(TL_SET) === true && !T.busy;
-    const now = d.level === 'off' ? tlW('isOff') : tlW(d.level === 'wide' ? 'isWide' : 'isStd').replace('{n}', String(d.n));
+    const un = d.level === 'unlimited', ln = (t) => (t ? `<div class="apn">${esc(t)}</div>` : ''), pm = d.pm ? tlW('perMin').replace('{n}', String(d.pm)) : '';
+    const now = un ? tlW('isUn').replace('{x}', tlWhen(d.until)) : d.level === 'off' ? tlW('isOff') : tlW(d.level === 'wide' ? 'isWide' : 'isStd').replace('{n}', String(d.n));
     const btn = (lv) => `<button type="button" class="k tlb${d.level === lv ? ' on' : ''}" data-tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv ? '' : ' disabled'}>${esc(tlW(lv))}</button>`;
-    return `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(now)}<div class="nact">${TL_LV.map(btn).join('')}</div><div class="apn">${esc(tlW('keep').replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</div></div>${msg}`;
+    return `<div class="occ tlim"><b>${esc(tlW('title'))}</b>${esc(now)}<div class="nact">${TL_LV.filter((lv) => lv !== 'unlimited' || un || d.offered).map(btn).join('')}</div>${un ? ln(tlW('toStd')) + ln(pm) : `<div class="apn">${esc(tlW('keep').replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</div>${d.offered ? ln(tlW('unHow')) + ln(pm) : d.why === 'owner_window_none' ? ln(tlW('noWin')) : ''}`}</div>${msg}`;
   }
+  // 帶單那一次要把 aibd 第一次給的兩個時刻原樣帶回去;少一個就不問人、不送第二次
+  function tlKept(f) { if (f.at == null || f.until == null) throw Object.assign(new Error('odd_answer'), { code: 'odd_answer' }); return { at: f.at, until: f.until }; }
   async function tlSet(level) {
     const T = S.tl; if (!T || T.busy || hasAct(TL_SET) !== true || !TL_LV.includes(level)) return;
+    if (level === 'unlimited' && !(T.d && T.d.offered)) return;
     T.busy = true; T.msg = null; render();
-    try { const d = tlTake(await act(TL_SET, { level })); if (!d) throw new Error('odd'); T.d = d; T.msg = { bad: false, text: tlW('done') }; }
-    catch (e) { T.msg = { bad: true, text: rgCode(e) === 'page_only' ? tlW('pageOnly') : tlW('fail') + errText(e) }; tlLoad(); }
+    try { const d = tlTake(level === 'unlimited' ? await fingerAct(TL_SET, { level }, null, tlKept) : await act(TL_SET, { level })); if (!d) throw new Error('odd'); T.d = d; T.msg = { bad: false, text: tlW('done') }; }
+    catch (e) { const c = rgCode(e), un = level === 'unlimited' && (!e || !e.status || (e.status >= 500 && (!c || c === 'internal'))) && !/^(finger_|owner_|odd_answer)/.test(c); T.msg = c === 'talk_limit_closed_not_kept' ? { bad: false, text: tlW('notKept') } : { bad: true, text: c === 'page_only' ? tlW('pageOnly') : un ? tlW('unsure') : tlW('fail') + errText(e) }; tlLoad(); }
     T.busy = false; render();
   }
   // 卡上「關掉上限」:打開設定、捲到這一格(不直接關:關不關由人在設定裡按)
@@ -16930,6 +16945,11 @@
     if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c); // 沒有的不叫 go:它會改回共同對話
     if (D.cur !== c) { say('這一席不在這個畫面的清單裡，沒有換過去', 'err'); render(); }
   }
+  // r47 提醒卡的「看這兩席 / 看這個對話」(外框 r40-raise.js 送來):只換畫面,不送任何東西
+  if (R40_FRAME && typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('message', (e) => {
+    const g = e.origin === location.origin && e.source === parent && e.data && typeof e.data === 'object' ? e.data.r40see : null; if (!g) return;
+    if (typeof g.seat === 'string' && seatById(g.seat)) openSeat(g.seat); else if (typeof g.thread === 'string' && g.thread) openAt(g.thread, '', ''); else say('這一席不在這個畫面的清單裡，沒有換過去', 'err');
+  });
   function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; dsTell(m); S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
@@ -18273,6 +18293,7 @@
       if (PUSH.up && typeof flowFileRead === 'function') flowFileRead(); // 換版或退版後接上:流程檔打不打得開重看一次
       if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); } else if (typeof ppFirst === 'function') ppFirst();
       if (typeof railLoad === 'function') railLoad(); // 上次沒讀到側欄設定才會讀
+      if (R40_FRAME && PUSH.up) { try { parent.postMessage({ r40tl: 1 }, location.origin); } catch (e) { /* 外框不在 */ } } // 斷著時別處可能換了 AI 互傳上限:外框重讀一次(第一次接上不用,開頁讀過)
       // r45 M3:外框開頁讀 sessions 到這裡接上之間開起來的席,session.started 事件收不到 ⇒ 每次接上(第一次也算)都請外框再讀一次
       if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }
       PUSH.up = true;
@@ -18298,6 +18319,7 @@
             if (R40_FRAME && blk.includes('"qa.changed"')) window.dispatchEvent(new CustomEvent('r40qa:changed')); // r44 問答:aibd 只說哪一對變了(不帶字),問答鈕重數、浮板重讀
             if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
             if (R40_FRAME && /"type":"session\.(started|exited|stop_unconfirmed|cancelled|interrupted|killed|timeout|spawn_failed)"/.test(blk)) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在:下次開頁讀 */ } } // r40 左欄(aeb5c N4):有一席開始 / 結束了,外框讀一次 sessions(停著的 AI、已停止);不輪詢
+            if (R40_FRAME && blk.includes('"talk.limit.set"')) { try { parent.postMessage({ r40tl: 1 }, location.origin); } catch (e) { /* 外框不在 */ } } // r47 AI 互傳上限換了(這一頁、別的分頁、到期前都算)
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }

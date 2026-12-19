@@ -338,6 +338,8 @@ js = once(js, "`:''}<div class=\"tiles\">${L.map(([v", "`:''}${PK.f==='model'&&w
 // S62、S63 r47(b58db 12-19,DESIGN-r47-open-202 r2 第 8 項):完全權限每次開都要按指紋,這兩句原本寫「不用再按」
 js = once(js, "改設定都<b>不用再按指紋</b>。</p>", "改設定都<b>不用再按指紋</b>。</p><p>開完全權限的席位,每次都要按指紋。</p>", 'S62');
 js = once(js, "align-self:center\">已解鎖,不用再按指紋</span>", "align-self:center\">${L.some(a=>a.seat==='new'?S.mode==='dgrs':(a.s||[]).some(x=>x.id===a.seat&&x.mode==='dgrs'&&!x.on))?'完全權限的每一位都要按一次指紋':'已解鎖,不用再按指紋'}</span>", 'S63');
+// S64 r47(b58db 12-19,DESIGN-r47-talk-perm-page r3 一之 2):AIB 標誌右邊留一個位子給「AI 互傳:全不設限」的標記(內容由 r40-raise.js 給;沒開著是空的)
+js = once(js, "<header class=\"head\">${brandt()}<div class=\"tabs\"", "<header class=\"head\"><div class=\"hl\">${brandt()}${window.r40talk?r40talk.mark():''}</div><div class=\"tabs\"", 'S64');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

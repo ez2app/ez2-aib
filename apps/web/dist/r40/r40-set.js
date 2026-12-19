@@ -134,38 +134,51 @@
 
   /* ---------- AI 互傳上限(ws.js tlHtml / tlSet;5b560 DESIGN-talk-limit-switch r0):talk_limit_status → {level, seat_per_hour, cabin_per_hour, round_limit};talk_limit_set {level} ---------- */
   // 只動「一席一小時」;整艙一小時與兩席 40 輪不管哪一檔都在(數字照 aibd 給的寫)。按一檔就送
-  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off'];
+  const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off', 'unlimited'];
   const TLW = {
     title: 'AI 互傳上限', standard: '標準', wide: '放寬', off: '關閉', isStd: '目前:每位夥伴一小時最多傳 {n} 封。', isWide: '目前:放寬,每位夥伴一小時最多傳 {n} 封。',
     isOff: '目前:不限每位夥伴一小時的封數。', keep: '整艙上限與 40 輪上限仍在:整艙一小時合計 {c} 封會先停,兩位夥伴來回 {r} 輪沒有人插話也會停。',
     read: '讀不到目前的設定。', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', done: '已改好。',
+    // 全不設限(b58db 12-19 r47,DESIGN-r47-talk-perm-page r3 一之 1;接口 API-talk-open-perm-raise r2)
+    unlimited: '全不設限', isUn: '目前:全不設限,開到 {x},重開 AIB 也還在。', unHow: '選「全不設限」:上面這些都不擋,用量會增加。本人確認一次,開 7 天。',
+    unKeep: '整艙一小時的封數超過標準會提醒你,不會停。', perMin: '兩位夥伴之間每分鐘最多 {n} 封仍在,防止壞掉的迴圈。', toStd: '要停,按「標準」就回去,不用再確認;從現在重新算,不會馬上停。',
+    pairs: '照現在,自己到期時有 {n} 對會停。', noWin: '要先打開本人確認,才能選全不設限。', dropped: '上次開的全不設限,這次沒有採用({x})。', back: '回到標準',
+    notKept: '這次關了,但存不進去,重開 AIB 可能又會打開。', store: 'AIB 存不進去,沒有改。',
   };
   const tlN = (n) => (Number.isInteger(n) && n > 0 && n < 100000 ? n : null);
   function tlTake(r) {
     if (!r || typeof r !== 'object' || !TL_LV.includes(r.level)) return null;
+    const more = { offered: r.offered === true, why: String(r.not_offered_why || ''), pm: tlN(r.per_minute), dropped: r.dropped ? String(r.dropped) : '' };
+    // 全不設限:四格全是 null 才算,又要有到期的時刻;帶著數字 ⇒ 當讀不到,不猜
+    if (r.level === 'unlimited') return ['seat_per_hour', 'cabin_per_hour', 'round_limit', 'thread_quiet_limit'].every((k) => r[k] === null) && Number.isFinite(r.until) && r.until > 0 ? Object.assign(more, { level: r.level, n: null, c: null, r: null, until: r.until, pairs: tlN(r.stops_if_standard && r.stops_if_standard.pairs) }) : null;
     const c = tlN(r.cabin_per_hour), rd = tlN(r.round_limit), n = r.seat_per_hour === null ? null : tlN(r.seat_per_hour);
     if (!c || !rd || (r.level === 'off') !== (n === null)) return null; // 檔位跟數字對不上就當讀不到,不猜
-    return { level: r.level, n, c, r: rd };
+    return Object.assign(more, { level: r.level, n, c, r: rd });
   }
   const TL = { d: null, bad: false, off: false, busy: false, msg: null };
   async function tlLoad() {
     if (!has(TL_ST)) return;
-    try { TL.d = tlTake(await ST.act({ type: TL_ST })); TL.bad = !TL.d; TL.off = false; } catch (e) { TL.d = null; TL.bad = true; TL.off = codeOf(e) === 'page_only'; }
+    try { tlGot(await ST.act({ type: TL_ST }), true); } catch (e) { TL.d = null; TL.bad = true; TL.off = codeOf(e) === 'page_only'; }
   }
+  // 狀態有兩個地方在讀(這裡、頂列標記 r40-raise.js):誰讀到就交給另一邊,不各問一次
+  function tlGot(r, tell) { TL.d = tlTake(r); TL.bad = !TL.d; TL.off = false; if (tell && window.r40talk) window.r40talk.got(r); }
   function tlHtml() {
     if (!has(TL_ST)) return '';
     const d = TL.d, msg = msgHtml(TL.msg);
-    if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${msg}`);
+    if (!d) return sec('r40tl', TLW.title, `<p class="dim">${TL.bad ? esc(TL.off ? TLW.pageOnly : TLW.read) : '…'}</p>${TL.bad && !TL.off && has(TL_SET) ? `<div class="seg"><button type="button" class="s" data-r40tlset="standard"${TL.busy ? ' disabled' : ''}>${esc(TLW.back)}</button></div>` : ''}${msg}`);
+    const R = window.r40talk, hold = !!(R && R.held()), un = d.level === 'unlimited';
     const can = has(TL_SET) && !TL.busy;
-    const now = d.level === 'off' ? TLW.isOff : (d.level === 'wide' ? TLW.isWide : TLW.isStd).replace('{n}', String(d.n));
-    const btn = (lv) => `<button type="button" class="s${d.level === lv ? ' on' : ''}" data-r40tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv ? '' : ' disabled'}>${esc(TLW[lv])}</button>`;
-    return sec('r40tl', TLW.title, `<p>${esc(now)}</p><div class="seg">${TL_LV.map(btn).join('')}</div><p class="dim">${esc(TLW.keep.replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</p>${msg}`);
+    const now = un ? TLW.isUn.replace('{x}', R ? R.when(d.until) : '') : d.level === 'off' ? TLW.isOff : (d.level === 'wide' ? TLW.isWide : TLW.isStd).replace('{n}', String(d.n));
+    const p = (L) => L.filter(Boolean).map((t) => `<p class="dim">${esc(t)}</p>`).join(''), pm = d.pm && TLW.perMin.replace('{n}', String(d.pm)), plain = (t) => t.replace(/[^\w .:-]/g, '').slice(0, 60);
+    const btn = (lv) => `<button type="button" class="s${d.level === lv ? ' on' : ''}" data-r40tlset="${lv}" aria-pressed="${d.level === lv}"${can && d.level !== lv && !(hold && lv === 'unlimited') ? '' : ' disabled'}>${esc(TLW[lv])}</button>`;
+    return sec('r40tl', TLW.title, `<p>${esc(now)}</p><div class="seg">${TL_LV.filter((lv) => lv !== 'unlimited' || un || (d.offered && R)).map(btn).join('')}</div>${un ? p([TLW.toStd, TLW.unKeep, d.pairs && TLW.pairs.replace('{n}', String(d.pairs)), pm]) : `<p class="dim">${esc(TLW.keep.replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</p>${p([d.offered && R ? TLW.unHow : d.why === 'owner_window_none' && TLW.noWin, d.offered && R && pm])}`}${d.dropped ? p([TLW.dropped.replace('{x}', plain(d.dropped))]) : ''}${R ? msgHtml(R.note()) : ''}${msg}`);
   }
   async function tlSet(level) {
     if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;
+    if (level === 'unlimited') { TL.msg = null; if (TL.d && TL.d.offered && window.r40talk) await window.r40talk.open(); return; } // 要本人確認、可能斷線後重讀:頂列、卡片、這裡共用同一條
     TL.busy = true; TL.msg = null; repaint();
-    try { const d = tlTake(await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」')); if (!d) throw Object.assign(new Error('odd'), { code: '回答不對' }); TL.d = d; TL.msg = { bad: false, text: TLW.done }; }
-    catch (e) { TL.msg = { bad: true, text: codeOf(e) === 'page_only' ? TLW.pageOnly : said(e) || TLW.fail + (codeOf(e) || '連不上') }; await tlLoad(); }
+    try { const r = await own(TL_SET, { level }, 'AI 互傳上限改成「' + TLW[level] + '」'); if (!tlTake(r)) throw Object.assign(new Error('odd'), { code: '回答不對' }); tlGot(r, true); TL.msg = { bad: false, text: TLW.done }; }
+    catch (e) { const c = codeOf(e); TL.msg = c === 'talk_limit_closed_not_kept' ? { bad: false, text: TLW.notKept } : { bad: true, text: c === 'page_only' ? TLW.pageOnly : c === 'talk_limit_store' ? TLW.store : said(e) || TLW.fail + (c || '連不上') }; await tlLoad(); }
     TL.busy = false; repaint();
   }
 
@@ -418,6 +431,6 @@
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.get = o.get || null; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, D, drHtml, drSet, drGet, AT, atHtml, atSet, Q, aqHtml, aqGo, aqEnd, aqHeard, PV, pvHtml, pvLoad, pvClick, pvStart, pvStop, pvAsk, ST } };
+  window.r40set = { html, repaint, load, tlGot(r) { tlGot(r); repaint(); }, init(o) { ST.act = o.act; ST.ver = o.ver; ST.get = o.get || null; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, D, drHtml, drSet, drGet, AT, atHtml, atSet, Q, aqHtml, aqGo, aqEnd, aqHeard, PV, pvHtml, pvLoad, pvClick, pvStart, pvStop, pvAsk, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();
