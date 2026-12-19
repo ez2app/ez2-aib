@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # talk_unlimited_owner, talk_limit_page and talk_rounds_thread_call use the seat-input harness (cfg(unix))
-# TU1–TU41 (DESIGN-talk-open-18992-1219-r2, Andy 12-19 「全不設限」): the talk limit `unlimited` is opened by the
+# TU1–TU58 (DESIGN-talk-open-18992-1219-r2, Andy 12-19 「全不設限」): the talk limit `unlimited` is opened by the
 # owner's signed yes for seven days, checked again at every start; what stops a letter at it is the same words a
 # fourth time within the hour and a seat whose account is almost full; closing and running out go back to the
 # counted levels. Each, broken, turns its test red on its own reason.
@@ -14,6 +14,8 @@ ku() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail the_owner_opens_
   -- cargo test -p aibd --locked --test talk_unlimited_owner the_owner_opens_it_and_only_the_same_words_or_a_full_account_stop; }
 kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_persons_call_in_a_shared_conversation_counts_the_rounds_again \
   -- cargo test -p aibd --locked --test talk_rounds_thread_call a_persons_call_in_a_shared_conversation_counts_the_rounds_again; }
+kc() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_seat_reads_which_called_seats_were_not_woken \
+  -- cargo test -p aibd --locked --bin aibd a_seat_reads_which_called_seats_were_not_woken; }
 # TU1 the same words go a fourth time (red on fourth_time_sent)
 kl crates/aibd/src/talk_same.rs '        self.sent.iter().filter(|(_, w)| w == words).count() < TIMES' '        self.sent.iter().filter(|(_, w)| w == words).count() <= TIMES' talk_same::tests::the_fourth_time_is_not_sent_and_other_words_are
 # TU2 they are held for good
@@ -96,3 +98,37 @@ kl crates/aibd/src/threads.rs '    open || from.is_some_and(|f| recent.iter().an
 kr crates/aibd/src/seat_send.rs '                if person_wrote(&r) {' '                if person_wrote(&r) && false {'
 # TU41 the hour said is not the hour's beginning
 kl crates/aibd/src/touch.rs '            at.saturating_sub(minute * 60 + second),' '            at.saturating_sub(minute + second),' an_hour_from_what_date_says
+# TU42 the calling seat is not told who was not woken
+kc crates/aibd/src/ctl.rs '        not_woken_words(&r, now)' '        not_woken_words(&r["post"], now)'
+# TU43 opening it leaves a stopped cabin stopped
+kl crates/aibd/src/seat_send.rs '        self.stopped.clear();' '' opening_frees_what_was_stopped
+# TU44 opening it leaves a pair’s card up
+kl crates/aibd/src/seat_send.rs '        self.pair_stopped.clear();' '' opening_frees_what_was_stopped
+# TU45 closing it keeps the cabin’s hour
+kl crates/aibd/src/seat_send.rs '            self.cabin_hour.clear();' '' a_person_closing_it_counts_from_zero
+# TU46 closing it keeps one seat’s hour
+kl crates/aibd/src/seat_send.rs '            self.seat_hour.clear();' '' a_person_closing_it_counts_from_zero
+# TU47 no card the day before it runs out
+kl crates/aibd/src/seat_send.rs '            if unix >= from {' '            if unix >= from && false {' it_runs_out_by_itself
+# TU48 no card once it ran out
+kl crates/aibd/src/seat_send.rs '            if unix.saturating_sub(t) < ENDS_CARD_SECS {' '            if unix.saturating_sub(t) < ENDS_CARD_SECS && false {' it_runs_out_by_itself
+# TU49 the card before leaves the conversations out
+kl crates/aibd/src/seat_send.rs '現在有 {pairs} 對到時會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續' '現在有 {pairs} 對到時會停,{quiet}。要繼續' it_runs_out_by_itself
+# TU50 the card after leaves the conversations out
+kl crates/aibd/src/seat_send.rs '從那時起算;有 {pairs} 對會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續' '從那時起算;有 {pairs} 對會停,{quiet}。要繼續' it_runs_out_by_itself
+# TU51 a letter not sent counts
+kl crates/aibd/src/seat_send.rs '            said.not_sent(unix_now());' '            said.not_sent(unix_now()); *self.rounds.entry(pair).or_insert(0) += 1;' the_same_words_a_fourth_time_are_not_sent
+# TU52 an answer aibd brings back is looked at
+kl crates/aibd/src/threads.rs '    open && !s.is_person() && s.auto_reply_to.is_none()' '    open && !s.is_person() && (s.auto_reply_to.is_none() || true)' only_a_seats_own_post_has_its_words_looked_at
+# TU53 a seat’s press on the switch is not the refusal it should read
+ku crates/aibd/src/seat_input.rs '                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)' '                Some(crate::talk_limit::STATUS)'
+# TU54 a user folder page asks for the window
+ku crates/aibd/src/talk_limit.rs '    !user_page && !carried' '    (!user_page || true) && !carried'
+# TU55 a user folder page lets a seat go on
+ku crates/aibd/src/seat_input.rs '            let user_page_answers_none = held_as_user_page(&page).await;' '            let user_page_answers_none = held_as_user_page(&page).await && false;'
+# TU56 the card stays when the account has room again
+ku crates/aibd/src/slots.rs '            crate::seat_send::brims_again(&st2.store);' '            let _ = crate::seat_send::brims_again as fn(&aib_store::Store);'
+# TU57 the file not written, it stays open
+ku crates/aibd/src/talk_limit.rs '    if closes {' '    if closes && false {'
+# TU58 not kept, and not said
+ku crates/aibd/src/talk_limit.rs '        if !closes {' '        if !closes || true {'

@@ -858,6 +858,36 @@ pub async fn held_by_account(seat: &str, provider: &str) -> Option<crate::talk_b
     pace.brims.stops(seat, &held, said, now).then_some(held)
 }
 
+/// The cards of seats held for their account, judged again as the page reads its cards: the
+/// person may have moved the seat, raised a cap or let an account back on, and no letter came
+/// since to say so (aeb5c REVIEW-talk-open-code L1). Blocking.
+pub fn brims_again(store: &aib_store::Store) {
+    let up = pace().brims.up();
+    if up.is_empty() {
+        return;
+    }
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    for (seat, was) in up {
+        // a record not read says nothing: the card stays as it is
+        let Ok(meta) = store.seat_meta(&seat) else {
+            continue;
+        };
+        let held = meta.and_then(|m| crate::talk_brim::held_now(&seat, &m.provider, now));
+        match held {
+            Some(h) if h == was => {}
+            Some(h) => {
+                let said = h.until.map(crate::touch::moment_of);
+                let mut p = pace();
+                // let on or closed meanwhile: no card is made here
+                if p.brims.up().iter().any(|(s, _)| *s == seat) {
+                    p.brims.stops(&seat, &h, said, now);
+                }
+            }
+            None => pace().brims.free(&seat),
+        }
+    }
+}
+
 /// The 429 of a letter or a post no called seat's account takes now; `retry_after` only when a
 /// window's reset is known.
 pub fn brim_refused(held: &crate::talk_brim::Held) -> Response {
@@ -1097,6 +1127,7 @@ impl Pace {
         let now = u64::try_from(unix).unwrap_or(0);
         let level = self.level_at(now);
         let pairs = self.pairs_past();
+        let quiet = crate::threads::QUIET_LIMIT;
         let mut c = Vec::new();
         if let Some((until, said)) = &self.ended {
             let t = i64::try_from(*until).unwrap_or(i64::MAX);
@@ -1107,7 +1138,7 @@ impl Pace {
                     t,
                     "「全不設限」到期了".into(),
                     format!(
-                        "{said}到期,回到一小時 {CABIN_PER_HOUR} 封,從那時起算;有 {pairs} 對會停。要繼續就再開 7 天(按一次指紋)"
+                        "{said}到期,回到一小時 {CABIN_PER_HOUR} 封,從那時起算;有 {pairs} 對會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續就再開 7 天(按一次指紋)"
                     ),
                     &["talk_unlimited", "later"],
                 ));
@@ -1125,7 +1156,7 @@ impl Pace {
                     from,
                     "「全不設限」快到期".into(),
                     format!(
-                        "{}到期,之後回到一小時 {CABIN_PER_HOUR} 封,從那時起算;現在有 {pairs} 對到時會停。要繼續就再開 7 天(按一次指紋)",
+                        "{}到期,之後回到一小時 {CABIN_PER_HOUR} 封,從那時起算;現在有 {pairs} 對到時會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續就再開 7 天(按一次指紋)",
                         o.said
                     ),
                     &["talk_unlimited", "later"],
@@ -3775,12 +3806,20 @@ mod tests {
             "reason: card_counts_other_pairs {:?}",
             c[0].why
         );
+        assert!(
+            c[0].why.as_deref().unwrap().contains("共同對話超過 20 則"),
+            "reason: ends_card_leaves_out_the_conversations"
+        );
         assert_eq!(p.level_at(until - 1), Level::Unlimited);
         assert_eq!(p.level_at(until), Level::Standard, "reason: never_runs_out");
         assert_eq!(p.dropped, Some("expired"));
         let c = p.open_cards(end);
         assert_eq!(c.len(), 1, "reason: no_ended_card");
         assert_eq!(c[0].kind, "talk.open_ended");
+        assert!(
+            c[0].why.as_deref().unwrap().contains("共同對話超過 20 則"),
+            "reason: ended_card_leaves_out_the_conversations"
+        );
         assert!(p.open_cards(end + ENDS_CARD_SECS).is_empty());
         assert_eq!(
             p.admit("m", "n", "c1", t),
