@@ -31,7 +31,7 @@ k r40/r40-owner.js 'throw Object.assign(e, { ticketed: true, until });' 'throw e
 # TL10 斷線重讀是舊的就讓人再按(r47_tl_lost_then_on)
 k r40/r40-raise.js "st.held = true; tell({ bad: true, text: '不確定" "drop(); tell({ bad: true, text: '不確定"
 # TL11 事件來了還停在「目前還沒有開成」(r47_tl_lost_then_on)
-k r40/r40-raise.js 'if (hold && isOn(raw, Date.now()) && raw.until > hold.was) settled();' ''
+k r40/r40-raise.js 'if (hold && isOn(raw, Date.now()) && raw.until >= hold.want) settled();' ''
 # TL12 到期了鈕也不還原(r47_tl_lost_then_off)
 k r40/r40-raise.js 'const good = await load(); if (!hold) return; drop();' 'const good = await load(); if (!hold) return;'
 # TL13 aibd 明確說不行也當斷線(r47_tl_said_no)
@@ -83,7 +83,7 @@ k r40/r40-extra.css '#r40set input[type=number]{background:var(--bg);color:var(-
 # TL36 外框捲軸是白的(r47_shell_scrollbar_not_white)
 k r40/r40-extra.css ':root{scrollbar-color:var(--dim) transparent}' ''
 # TL37 已經開著再延長、斷線讀到舊的就說開好了(r47_tl_extend_lost)
-k r40/r40-raise.js ' && raw.until > hold.was)' ')'
+k r40/r40-raise.js ' && raw.until >= hold.want)' ')'
 # TL38 最後一次讀不到也說沒有開成(r47_tl_last_read_fails)
 k r40/r40-raise.js "!good ? '讀不到 AIB,不確定有沒有開成。' :" ''
 # TL39 讀取不回就一直等(r47_tl_read_hangs)
@@ -102,6 +102,10 @@ k r40/shell.js 'for(let k=1;mk&&wide&&k<3&&over();k++)TF(k);' ''
 k r40/shell.js 'for(let k=3;mk&&wide&&k<5&&over();k++)TF(k);' ''
 # TL46 等本人確認時還能按別檔(r47_tl_asking_locks)
 k r40/r40-set.js 'if (window.r40talk && window.r40talk.asking()) return;' ''
+# TL47 存不進去但已經關了,還在等(r47_tl_std_ends_wait)
+k r40/r40-raise.js "if (c === 'talk_limit_closed_not_kept') drop();" ''
+# TL48 不知道這張單簽到幾點(r47_tl_extend_lost)
+k r40/r40-owner.js 'more.kept = kept;' 'more.kept = null;'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-talk-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-talk-b58db: 全咬"

@@ -107,6 +107,7 @@
     if (!(first.__status === 202 && first.ticket)) return first;
     const ticket = String(first.ticket); let until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒);讀單時 aibd 給了 expires_at 就照它(18992 r41)
     const kept = {}; for (const k of (more && Array.isArray(more.echo) ? more.echo : [])) { if (first[k] == null) throw Object.assign(new Error('odd_answer'), { code: 'odd_answer' }); kept[k] = first[k]; }
+    if (more && Array.isArray(more.echo)) more.kept = kept; // 叫的那一支要知道這張單簽的是什麼(斷線後拿來對)
     const code = String(first.code || first.pair_code || '').toUpperCase();
     cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [kt(String((x && x.k) || '')), String((x && x.v) || '')]) : []).concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();

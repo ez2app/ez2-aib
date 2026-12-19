@@ -20235,6 +20235,9 @@ lateChecks.push((async () => {
     // 已經開著再延長時斷線:讀到同一個時刻不算開好;比它晚才算;到最後還是舊的 ⇒ 沒有延長(afb95 P1 M1)
     const u0 = UN({ until: SEC() + 3600 }), x = await lostRun(u0), xa = x.bx.r40talk.note().text; if (x.late[0]) x.late[0].f(); await x.wait(); const xb = x.bx.r40talk.note().text; const y = await lostRun(u0); y.st.cur = UN(); y.msg({ r40tl: 1 }); await y.wait(); const yb = y.bx.r40talk.note().text;
     ok(x.sets().length === 2 && xa === '目前還沒有延長。先不要再按,等一下會再讀一次。' && xb === '沒有延長,還是到 ' + RA.when(u0.until) + '。' && !x.bx.r40talk.held() && yb === '全不設限開好了,到 ' + RA.when(y.st.cur.until) + '。', 'reason: r47_tl_extend_lost ' + [xa, xb, yb].join('|'));
+    // 開頁那次沒讀到,再延長時斷線:讀到舊的一樣不算開好(afb95 P1 r2 L1)
+    { const old = UN({ until: SEC() + 3600 }); let first = true; const c2 = mk({ now: () => { if (first) { first = false; return { err: 503, why: 'x' }; } return old; }, srv: (n) => (n === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : null) }); c2.go(); await c2.wait(); c2.bx.r40talk.open(); await c2.wait(40);
+      ok(c2.sets().length === 2 && c2.bx.r40talk.held() && c2.bx.r40talk.note().text.startsWith('目前還沒有延長。'), 'reason: r47_tl_extend_unread ' + c2.bx.r40talk.note().text); }
     // 最後一次也讀不到 ⇒ 說不確定,不說沒有開成(L1);讀取一直不回 ⇒ 10 秒當讀不到,鈕還得回來(L3)
     const o1 = await lostRun(); o1.st.cur = { err: 503, why: 'x' }; o1.late[0].f(); await o1.wait(); const oa = o1.bx.r40talk.note().text, o2 = await lostRun(); o2.st.cur = new Promise(() => {}); o2.late[0].f(); await o2.wait(); const ob = o2.bx.r40talk.held(), t10 = o2.late.find((v) => v.ms === 10000); if (t10) t10.f(); await o2.wait();
     ok(oa === '讀不到 AIB,不確定有沒有開成。', 'reason: r47_tl_last_read_fails ' + oa); ok(ob && !o2.bx.r40talk.held() && o2.bx.r40talk.note().text === oa, 'reason: r47_tl_read_hangs ' + ob + !!t10);
@@ -20242,8 +20245,8 @@ lateChecks.push((async () => {
     let w1 = null, wc = 0; const w = mk({ now: () => (++wc === 1 ? new Promise((z1) => { w1 = z1; }) : UN()) }); w.go(); await w.wait(); for (let i = 0; i < 3; i++) w.msg({ r40tl: 1 }); await w.wait(); w1(STD()); await w.wait();
     ok(wc === 2 && w.mark.outerHTML.includes('data-r40tlk="std"'), 'reason: r47_tl_read_again ' + wc);
     // 等待中按了「回到標準」⇒ 之後不再跳「沒有開成」(N1);頂列和設定頁兩邊都是
-    const v = []; for (const how of ['bar', 'set']) { let nn = 0; const c1 = mk({ now: () => STD({ level: 'wide', seat_per_hour: 240 }), srv: (n, q1) => (q1.level === 'standard' ? [200, STD()] : ++nn === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : null) }); c1.go(); await c1.wait(); await c1.T.tlLoad(); await c1.T.tlSet('unlimited'); await c1.wait(); const h0 = c1.bx.r40talk.held(); if (how === 'bar') await c1.press('std'); else await c1.T.tlSet('standard'); await c1.wait(); v.push(h0 && !c1.bx.r40talk.held() && !c1.late.length); }
-    ok(v.join() === 'true,true', 'reason: r47_tl_std_ends_wait ' + v);
+    const v = []; for (const how of ['bar', 'set', 'kept']) { let nn = 0; const c1 = mk({ now: () => STD({ level: 'wide', seat_per_hour: 240 }), srv: (n, q1) => (q1.level === 'standard' ? (how === 'kept' ? [500, { reason: 'talk_limit_closed_not_kept' }] : [200, STD()]) : ++nn === 1 ? [202, { ticket: 'tk', at: AT, until: AT + 604800 }] : null) }); c1.go(); await c1.wait(); await c1.T.tlLoad(); await c1.T.tlSet('unlimited'); await c1.wait(); const h0 = c1.bx.r40talk.held(); if (how !== 'set') await c1.press('std'); else await c1.T.tlSet('standard'); await c1.wait(); v.push(h0 && !c1.bx.r40talk.held() && !c1.late.length); }
+    ok(v.join() === 'true,true,true', 'reason: r47_tl_std_ends_wait ' + v);
     // 等本人確認時其他檔也停(aeb5c P1 L3);確認窗的標題照語言
     { let go = null; const p1 = mk({ now: () => STD(), srv: () => new Promise((z1) => { go = () => z1([403, { reason: 'x' }]); }) }); p1.go(); await p1.wait(); await p1.T.tlLoad(); p1.T.tlSet('unlimited'); await p1.wait(); const ph = p1.T.tlHtml(); p1.T.tlSet('wide'); await p1.wait(); const pn = p1.sets().length; go(); await p1.wait();
       ok(pn === 1 && (ph.match(/ disabled/g) || []).length === 4 && !p1.bx.r40talk.asking() && rsrc.includes("word('AI 互傳改成「全不設限」')"), 'reason: r47_tl_asking_locks ' + pn); }

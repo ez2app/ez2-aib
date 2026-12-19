@@ -79,7 +79,7 @@
     seen = el; if (wo) wo.disconnect(); wo = new ResizeObserver(() => { if (typeof topFit === 'function') topFit(); }); // eslint-disable-line no-undef
     wo.observe(el); const t = document.querySelector('.head .tabs'); if (t) wo.observe(t);
   }
-  function got(r) { raw = r && typeof r === 'object' ? r : null; if (hold && isOn(raw, Date.now()) && raw.until > hold.was) settled(); draw(); }
+  function got(r) { raw = r && typeof r === 'object' ? r : null; if (hold && isOn(raw, Date.now()) && raw.until >= hold.want) settled(); draw(); }
   // 讀一次最多等 10 秒,不回的當讀不到(afb95 P1 L3:不然鈕一直鎖著)
   const ask = () => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('slow')), 10000); A.act({ type: ST }).then(ok, no).finally(() => clearTimeout(t)); });
   // 回有沒有讀到。正在讀的時候又有人要讀 ⇒ 那一次可能是換檔前讀的,讀完再讀一次(L2)
@@ -97,27 +97,27 @@
   function drop() { if (!hold) return; clearTimeout(hold.t); hold = null; st.held = false; }
   function settled() { drop(); tell(opened()); }
   // 斷線:aibd 可能還在做 ⇒ 讀到舊狀態只說「目前還沒有成」,鈕先不還原;等事件來(load → got)或這張確認單到期再讀一次,那時才算數(afb95 r3 L1)
-  // was = 按之前開到幾點(沒開著是 0):已經開著再延長的,讀到的時刻要比它晚才算成功(afb95 P1 M1)
-  async function wait(until, was) {
+  // want = 這張單簽的到期時刻:已經開著再延長的,讀到的時刻不早於它才算成功(afb95 P1 M1;不比「按之前開到幾點」,開頁那次可能沒讀到)
+  async function wait(until, want) {
     const end = Number.isFinite(until) && until > Date.now() ? Math.min(until, Date.now() + 900000) : Date.now() + 120000;
-    hold = { was, t: setTimeout(async () => {
+    hold = { want, t: setTimeout(async () => {
       const good = await load(); if (!hold) return; drop();
-      tell({ bad: true, text: !good ? '讀不到 AIB,不確定有沒有開成。' : was && isOn(raw, Date.now()) ? '沒有延長,還是到 ' + when(raw.until) + '。' : '沒有開成。要的話再按一次。' }); draw();
+      tell({ bad: true, text: !good ? '讀不到 AIB,不確定有沒有開成。' : isOn(raw, Date.now()) ? '沒有延長,還是到 ' + when(raw.until) + '。' : '沒有開成。要的話再按一次。' }); draw();
     }, end - Date.now() + 1000) };
     st.held = true; tell({ bad: true, text: '不確定有沒有開成,正在重讀…' });
     const good = await load();
-    if (hold) tell({ bad: true, text: !good ? '讀不到 AIB,還不確定有沒有開成。先不要再按,等一下會再讀一次。' : was ? '目前還沒有延長。先不要再按,等一下會再讀一次。' : '目前還沒有開成。先不要再按,等一下會再讀一次。' });
+    if (hold) tell({ bad: true, text: !good ? '讀不到 AIB,還不確定有沒有開成。先不要再按,等一下會再讀一次。' : isOn(raw, Date.now()) ? '目前還沒有延長。先不要再按,等一下會再讀一次。' : '目前還沒有開成。先不要再按,等一下會再讀一次。' });
   }
   async function open() {
     if (busy || hold || !has(SET) || !window.r40owner) return;
-    const was = isOn(raw, Date.now()) ? raw.until : 0;
+    const ask2 = { echo: ['at', 'until'] }, want = () => (ask2.kept && ask2.kept.until) || 0;
     busy = true; note = null; draw(); setRepaint();
     try {
-      const r = await window.r40owner.act(SET, { level: 'unlimited' }, word('AI 互傳改成「全不設限」'), { echo: ['at', 'until'] });
-      if (!isOn(r, Date.now()) || r.until <= was) throw Object.assign(new Error('odd'), { ticketed: true }); // 說成了、內容卻不是:當不確定,重讀
+      const r = await window.r40owner.act(SET, { level: 'unlimited' }, word('AI 互傳改成「全不設限」'), ask2);
+      if (!isOn(r, Date.now()) || r.until < want()) throw Object.assign(new Error('odd'), { ticketed: true }); // 說成了、內容卻不是:當不確定,重讀
       got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell(opened());
     } catch (e) {
-      if (lost(e)) await wait(e.until, was);
+      if (lost(e)) await wait(e.until, want());
       else { tell({ bad: true, text: window.r40owner.said(e) || WHY[e && e.code] || '沒有開:' + (plain(e && e.code, 60) || '連不上') }); await load(); }
     }
     busy = false; draw(); setRepaint();
@@ -127,7 +127,7 @@
     busy = true; note = null; draw();
     try { const r = await A.act({ type: SET, level: 'standard' }); drop(); got(r); if (window.r40set && window.r40set.tlGot) window.r40set.tlGot(r); tell({ bad: false, text: '已回到標準。' }); }
     catch (e) {
-      const c = e && e.code;
+      const c = e && e.code; if (c === 'talk_limit_closed_not_kept') drop(); // 這次已經關了,不用再等
       tell(c === 'talk_limit_closed_not_kept' ? { bad: false, text: '這次關了,但存不進去,重開 AIB 可能又會打開。' } : { bad: true, text: c === 'talk_limit_store' ? 'AIB 存不進去,沒有改。' : WHY[c] || '沒改成:' + (plain(c, 60) || '連不上') });
       await load();
     }
