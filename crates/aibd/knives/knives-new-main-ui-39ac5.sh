@@ -82,9 +82,17 @@ k '{ npTabSet(S.npSqFrom); S.npSqFrom = '\'''\''; } }' '{ npTabSet(S.npSqFrom); 
 # NM36 舊版面:到期後第一下沒蓋住(r47_np_idle_wake_covers)
 k 'if (!S.npLocked && npIdleGet() && npIdleLeft() === 0) { render(); return true; }' ''
 # NM37 舊版面:那一下的點擊沒吃掉(r47_np_idle_wake_covers)
-k $'if (e.type === \'pointerdown\') npEat = Date.now() + 700;' ''
+k $'if (e.type === \'pointerdown\') npEat = Infinity;' ''
 # NM38 舊版面:到期後那一下沒先攔(r47_np_idle_wake_covers)
-k $'  for (const ev of [\'pointerdown\', \'keydown\', \'click\']) window.addEventListener(ev, npIdleFirst, true);\n' ''
+k $'for (const ev of [\'pointerdown\', \'pointerup\', \'pointercancel\', \'keydown\', \'click\']) window.addEventListener(ev, npIdleFirst, true);' '// 拿掉'
+# NM39 舊版面:按住 Enter 不放會接著按到「打開畫面」(r47_np_idle_held_key)
+k $'if (S.npLocked && e.type === \'keydown\' && e.repeat) return stop();' ''
+# NM40 舊版面:程式自己叫的點擊也算有人在用(按下去那一支)(r47_np_idle_page_click)
+k 'if (e.isTrusted === false) return;' ''
+# NM41 舊版面:程式自己叫的點擊也算有人在用(滑過那一支)(r47_np_idle_page_click)
+k 'if (e && e.isTrusted === false) return;' ''
+# NM42 舊版面:按住再放,跟著來的點擊沒吃掉(r47_np_idle_held_press)
+k 'if (npEat === Infinity) npEat = Date.now() + 700; return;' 'npEat = 0; return;'
 # NM0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name NM0 \
   --mark apps/web/dist/ws.js '// 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)' \

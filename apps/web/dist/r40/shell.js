@@ -25,9 +25,9 @@ const IDLE=[[10,'10 秒(試用)'],[60,'1 分'],[300,'5 分'],[900,'15 分'],[180
 const NEWP=[{u:'aib000',n:'聊天陪伴',c:'內建',d:'',s:[],b:'',r:'',h:[]},{u:'aib001',n:'寫手',c:'內建',d:'',s:[],b:'',r:'author',h:[]},{u:'aib002',n:'檢查員',c:'內建',d:'',s:[],b:'',r:'reviewer',h:[]}];
 const GRACE=3000;
 let S,last=Date.now();
-let idEat=0;const idOver=()=>!!S&&S.v==='main'&&!S.locked&&Date.now()-last>=S.idle*1000+GRACE,idHit=e=>{if(!S||S.locked)return false;if(!idOver()){last=Date.now();return false}lock();if(e){if(e.type==='pointerdown')idEat=Date.now()+700;if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()}return true};window.r40idle=idHit;
-for(const k of ['pointermove','wheel','touchmove'])addEventListener(k,idHit,{passive:true,capture:true});for(const k of ['pointerdown','keydown'])addEventListener(k,idHit,true);
-addEventListener('click',e=>{if(Date.now()<idEat){e.preventDefault();e.stopImmediatePropagation()}},true);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&idOver())lock()});
+let idEat=0;const idOver=()=>!!S&&S.v==='main'&&!S.locked&&Date.now()-last>=S.idle*1000+GRACE,idStop=e=>{if(e.cancelable)e.preventDefault();e.stopImmediatePropagation()},idHit=e=>{if(!S||e&&e.isTrusted===false)return;const k=e?e.type:'';if(k==='pointerup'||k==='pointercancel'){if(idEat===Infinity)idEat=Date.now()+700;return}if(k==='pointerdown')idEat=0;if(k==='click'&&Date.now()<idEat){idEat=0;return idStop(e)}if(S.locked&&k==='keydown'&&e.repeat)return idStop(e);if(S.locked)return;if(!idOver()){last=Date.now();return}lock();if(e){if(k==='pointerdown')idEat=Infinity;idStop(e)}};window.r40idle=idHit;
+for(const k of ['pointermove','wheel','touchmove'])addEventListener(k,idHit,{passive:true,capture:true});for(const k of ['pointerdown','pointerup','pointercancel','keydown','click'])addEventListener(k,idHit,true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&idOver())lock()});
 function first(a){const s=a.s.find(x=>x.on)||a.s.find(x=>!x.old);return s?{seat:s.id,brand:s.ai,model:s.m||''}:{seat:'new',brand:'claude',model:MODELS.claude[0][0]}}
 let PIN=r40data.pins('ai'),PINP=r40data.pins('project');
 const savePin=()=>r40data.pinSave('ai',PIN),savePinP=()=>r40data.pinSave('project',PINP);
