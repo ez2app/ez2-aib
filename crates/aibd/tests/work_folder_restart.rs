@@ -15,8 +15,8 @@ mod harness;
 mod owner;
 use harness::{seat_dir, work_dir, Daemon, Reply};
 use owner::{
-    act, data_of, keep_conversation, mode_of, resumed, settled, sql, starts, until, until_mode,
-    Owner,
+    act, data_of, keep_conversation, mode_of, raise, resumed, settled, sql, starts, until,
+    until_mode, until_raise, Owner,
 };
 use serde_json::{json, Value};
 use std::path::Path;
@@ -56,6 +56,12 @@ async fn restart(d: &Daemon, page: &str, seat: &str, key: &str) -> Reply {
 
 fn written(data: &Path, seat: &str, mode: &str) {
     let words = format!("UPDATE seat_meta SET mode = '{mode}' WHERE seat_id = '{seat}'");
+    sql(data, "aibd.sqlite", &words);
+}
+
+fn in_folder(data: &Path, seat: &str, cwd: &Path) {
+    let at = cwd.to_str().unwrap();
+    let words = format!("UPDATE seat_meta SET cwd = '{at}' WHERE seat_id = '{seat}'");
     sql(data, "aibd.sqlite", &words);
 }
 
@@ -157,6 +163,51 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     assert_eq!(r.json["mode"], "work", "reason: lowered_too_far {}", r.body);
     assert!(r.json["lowered_further"].is_null(), "{}", r.body);
     until("not_started_low", || resumed(&down, &conv)).await;
+
+    // raised, and its folder is the person's by the time it goes back: to the lowest
+    let moved = work_dir(dir.path(), "moved");
+    let (f, _) = d.open("work", &moved).await;
+    keep_conversation(&claude, &moved).await;
+    let up = json!({"type": "perm_raise_answer", "seat_id": f, "to": "dgrs", "hold": "1h"});
+    let r = raise(&d, &o, &page, &up).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    until_mode(&d, &f, "dgrs", "not_raised").await;
+    until_raise(&d, &page, &f, "on").await;
+    settled(&f).await;
+    let theirs = seat_dir(dir.path(), "project4");
+    in_folder(&data, &f, &theirs);
+    let back = json!({"type": "perm_raise_back", "seat_id": f, "now": true});
+    let r = act(&d, &page, back).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    until_raise(&d, &page, &f, "none").await;
+    assert_eq!(
+        mode_of(&d, &f).await,
+        "safe",
+        "reason: back_to_work_outside"
+    );
+    settled(&f).await;
+    stopped(&d, &page, &f).await;
+
+    // another brand for a work seat there, and a raise of a seat whose folder is gone: refused
+    // before the owner is asked
+    let (g, _) = d.open("work", &own).await;
+    stopped(&d, &page, &g).await;
+    in_folder(&data, &g, &theirs);
+    let n = o.asked.load(Ordering::SeqCst);
+    let brand = json!({"type": "seat_brand_set", "seat_id": g, "brand": "codex"});
+    let r = act(&d, &page, brand).await;
+    assert_eq!(r.code, 409, "reason: brand_changed_outside {}", r.body);
+    assert!(r.body.contains(OUTSIDE), "reason: brand_why {}", r.body);
+    in_folder(&data, &a, &dir.path().join("not-there"));
+    let up = json!({"type": "perm_raise_answer", "seat_id": a, "to": "dgrs", "hold": "1h"});
+    let r = act(&d, &page, up).await;
+    assert_eq!(r.code, 409, "reason: raised_with_no_folder {}", r.body);
+    assert!(r.body.contains("work_cwd_gone"), "{}", r.body);
+    assert_eq!(
+        o.asked.load(Ordering::SeqCst),
+        n,
+        "reason: asked_for_nothing"
+    );
 
     // aibd itself stops and starts, as for an update: the seat is picked up by itself
     let before = starts(&down).len();

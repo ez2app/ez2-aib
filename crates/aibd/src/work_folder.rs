@@ -5,7 +5,13 @@
 //! - [`ok`] is the one rule: every start ([`crate::revive`]) asks it, and each way to such a mode
 //!   ([`crate::perm_switch`], [`crate::perm_raise_act`], [`crate::seat_brand`]) asks it before the
 //!   owner's window, so nobody signs for what will not start.
+//!   [`before_window`] looks besides whether the folder is there.
 //! - Going down ([`fit`]): a folder that is not aibd's takes the seat to the lowest mode instead.
+//!   One whose record cannot be read just now is left as it is: its start asks again.
+//! - codex alone is held to its own folder here. At an open every brand but claude is
+//!   ([`crate::seats::works_off_another`]); a grok, agy or copilot work seat in a tree aibd made
+//!   comes only from a claude one whose brand was changed, its sandbox opens that one folder
+//!   only, and it goes on as it did.
 //! - Both names the seat folders ever had are aibd's (`seat-work`, `seat-work.noindex`:
 //!   [`crate::folders`]), with everything under them (a seat's own, a tree made for it).
 
@@ -17,6 +23,10 @@ use std::path::{Component, Path, PathBuf};
 pub const OUTSIDE: &str = "work_cwd_outside_root";
 /// The system does not say where the folder really is, and its name is not under aibd's.
 pub const UNREAD: &str = "work_cwd_unread";
+/// aibd's own record of the seat could not be read just now: nothing is known of its folder.
+pub const NOT_READ: &str = "seat_not_read";
+/// The folder is not there now.
+pub const GONE: &str = "work_cwd_gone";
 /// A codex work seat works in its own folder only (as at its open).
 pub const CODEX_OWN: &str = "codex_work_own_folder";
 
@@ -26,6 +36,8 @@ pub fn words(code: &str) -> Option<&'static str> {
         OUTSIDE => "這一位開在你指定的資料夾,不能換成開發。請另開一位開發席。",
         CODEX_OWN => "這一位不在它自己的資料夾,Codex 換不成開發。請另開一位開發席。",
         UNREAD => "讀不出這一位的資料夾實際在哪裡,沒有換成開發。",
+        NOT_READ => "剛才讀不到這一位的紀錄,什麼都沒改。請再試一次。",
+        GONE => "這一位的資料夾現在不在,換了也開不起來。請先把資料夾放回來。",
         _ => return None,
     })
 }
@@ -48,9 +60,17 @@ fn inside(cwd: &Path, root: &Path, real: impl Fn(&Path) -> Option<PathBuf>) -> O
         (Some(c), Some(r)) => Some(c != r && c.starts_with(&r)),
         _ => {
             let plain = !cwd.components().any(|c| matches!(c, Component::ParentDir));
-            (plain && cwd != root && cwd.starts_with(root)).then_some(true)
+            let named = plain && cwd != root && cwd.starts_with(root);
+            named.then(|| !linked_below(cwd, root))
         }
     }
+}
+
+/// Whether `cwd` or a folder between it and `root` is a link.
+fn linked_below(cwd: &Path, root: &Path) -> bool {
+    cwd.ancestors()
+        .take_while(|p| *p != root)
+        .any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
 }
 
 /// Whether a seat of `provider` may be started in `mode` in `cwd`; the refusal's code. Blocking.
@@ -114,27 +134,66 @@ pub async fn of_seat(
     mode: &str,
     brand: Option<&str>,
 ) -> Result<(), &'static str> {
+    asked(st, seat, mode, brand, false).await
+}
+
+/// [`of_seat`] before the owner's window, or anyone, is asked: the folder is there besides.
+pub async fn before_window(
+    st: &AppState,
+    seat: &str,
+    mode: &str,
+    brand: Option<&str>,
+) -> Result<(), &'static str> {
+    asked(st, seat, mode, brand, true).await
+}
+
+async fn asked(
+    st: &AppState,
+    seat: &str,
+    mode: &str,
+    brand: Option<&str>,
+    there: bool,
+) -> Result<(), &'static str> {
     let (store, sessions) = (st.store.clone(), st.sessions.private_dir().to_path_buf());
     let (seat, mode, brand) = (seat.to_owned(), mode.to_owned(), brand.map(str::to_owned));
     tokio::task::spawn_blocking(move || {
         let Ok(Some(m)) = store.seat_meta(&seat) else {
-            return Err(UNREAD);
+            return Err(NOT_READ);
         };
+        if there && !Path::new(&m.cwd).is_dir() {
+            return Err(GONE);
+        }
         let brand = brand.unwrap_or(m.provider);
         ok(&brand, &mode, &m.cwd, &sessions, &seat)
     })
     .await
-    .unwrap_or(Err(UNREAD))
+    .unwrap_or(Err(NOT_READ))
 }
 
-/// What `seat` goes down to when it is to go down to `to`: the lowest where its folder is not one
-/// a seat of that mode starts in.
+/// What `seat` goes down to when it is to go down to `to`: no more than the lowest where its
+/// folder is not one a seat of that mode starts in.
 pub async fn fit(st: &AppState, seat: &str, to: &Held) -> Held {
-    if of_seat(st, seat, &to.base, None).await.is_ok() {
-        return to.clone();
+    lowered(of_seat(st, seat, &to.base, None).await, to)
+}
+
+fn lowered(folder: Result<(), &'static str>, to: &Held) -> Held {
+    match folder {
+        Ok(()) | Err(NOT_READ) => to.clone(),
+        Err(_) => {
+            let low = crate::perm_apply::LOWEST;
+            let lowest = Held::new(low, crate::perm_apply::mode_items(low));
+            crate::perm_raise::lower_of(to, &lowest)
+        }
     }
-    let low = crate::perm_apply::LOWEST;
-    Held::new(low, crate::perm_apply::mode_items(low))
+}
+
+/// The person's home, for a seat whose sandbox closes folders of it: not known, not started.
+pub fn home() -> Result<PathBuf, &'static str> {
+    home_of(crate::workspace::seat_login_home())
+}
+
+fn home_of(h: Option<PathBuf>) -> Result<PathBuf, &'static str> {
+    h.ok_or("no home folder")
 }
 
 /// `name` in the person's home, as the system names it: a sandbox compares real paths.
@@ -320,6 +379,18 @@ mod tests {
             Err(UNREAD),
             "reason: dots_taken"
         );
+        // a link on the way there leads outside whatever the names say
+        #[cfg(unix)]
+        {
+            m.dir("project/in");
+            std::os::unix::fs::symlink(&out, m.data.join("seat-work").join("ln")).unwrap();
+            let through = m.data.join("seat-work").join("ln").join("in");
+            assert_eq!(
+                by(through.to_str().unwrap()),
+                Err(OUTSIDE),
+                "reason: through_a_link_by_name"
+            );
+        }
     }
 
     #[test]
@@ -383,9 +454,53 @@ mod tests {
 
     #[test]
     fn every_code_has_its_words() {
-        for c in [OUTSIDE, CODEX_OWN, UNREAD] {
+        for c in [OUTSIDE, CODEX_OWN, UNREAD, NOT_READ, GONE] {
             assert!(words(c).is_some(), "reason: no_words {c}");
         }
         assert_eq!(words("seat_busy"), None);
+    }
+
+    /// Down in a folder of the person's: to the lowest, with nothing it did not have. A record
+    /// that could not be read just now lowers nobody for good.
+    #[test]
+    fn what_a_seat_goes_down_to_by_its_folder() {
+        let held =
+            |base: &str, keys: &[&str]| Held::new(base, crate::perm_tpl::Items::from_keys(keys));
+        let work = Held::new("work", crate::perm_apply::mode_items("work"));
+        for c in [OUTSIDE, CODEX_OWN, UNREAD] {
+            assert_eq!(
+                lowered(Err(c), &work).base,
+                crate::perm_apply::LOWEST,
+                "reason: stays_work {c}"
+            );
+        }
+        assert_eq!(lowered(Ok(()), &work), work);
+        assert_eq!(
+            lowered(Err(NOT_READ), &work),
+            work,
+            "reason: lowered_for_an_unread_record"
+        );
+        // it had nothing: it gets nothing
+        let none = held("work", &[]);
+        assert_eq!(
+            lowered(Err(OUTSIDE), &none).items,
+            none.items,
+            "reason: given_more"
+        );
+    }
+
+    #[test]
+    fn with_no_home_no_sandboxed_seat_starts() {
+        assert!(home_of(None).is_err(), "reason: started_with_no_home");
+        assert_eq!(home_of(Some("/u/me".into())), Ok("/u/me".into()));
+        for (f, src) in [
+            ("turn_wire", include_str!("turn_wire.rs")),
+            ("agy_work", include_str!("agy_work.rs")),
+        ] {
+            let asks = src
+                .matches("let user_home = crate::work_folder::home()")
+                .count();
+            assert_eq!(asks, 1, "reason: home_not_asked {f}");
+        }
     }
 }

@@ -187,7 +187,7 @@ async fn ask(st: &AppState, seat: &str, body: &Value) -> Response {
     if let Err(code) = rules::may_raise(&n.provider, &n.held.base, to) {
         return no(code);
     }
-    if let Err(code) = crate::work_folder::of_seat(st, seat, to, None).await {
+    if let Err(code) = crate::work_folder::before_window(st, seat, to, None).await {
         return no(code);
     }
     if !opens(to) {
@@ -384,7 +384,7 @@ async fn answer(st: &AppState, body: &Value, by: String) -> Response {
         return no(code);
     }
     // before the window: nobody signs for a seat that would not start
-    if let Err(code) = crate::work_folder::of_seat(st, seat, &to, None).await {
+    if let Err(code) = crate::work_folder::before_window(st, seat, &to, None).await {
         return no(code);
     }
     if !opens(&to) {

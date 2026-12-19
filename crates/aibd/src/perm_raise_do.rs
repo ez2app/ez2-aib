@@ -797,9 +797,11 @@ pub(crate) async fn tell(st: &AppState, seat: &str, key: &str, words: &str) {
     }
 }
 
-/// The seat reads at its next turn that it is at `to` now.
+/// The seat reads at its next turn what it is at now: as it is written ([`put_low`] may have gone
+/// lower than `to` for its folder), `to` when that is not read.
 async fn say_low(st: &AppState, seat: &str, to: &Held) {
-    note_low(seat, &crate::work_folder::fit(st, seat, to).await);
+    let now = seat_now(st, seat).await;
+    note_low(seat, now.as_ref().map_or(to, |n| &n.held));
 }
 
 fn note_low(seat: &str, to: &Held) {

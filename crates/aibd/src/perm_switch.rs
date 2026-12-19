@@ -313,8 +313,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         .as_ref()
         .map(|p| p.base.as_str())
         .zip(pending.as_ref());
-    let (mut ch, mut from, mut from_items) =
-        change_over(&mode, &now_state.base, &now, waits, to, &new);
+    let (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);
     if ch == Change::Same && pending_state.is_none() && from == mode {
         return Json(json!({"seat_id": seat_id, "unchanged": true, "mode": to,
             "items": serde_json::from_str::<Value>(&new.json()).ok()}))
@@ -355,16 +354,24 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     // 重開時補核工作資料夾 (afb95 12-19): the seat would not start in this mode in its folder.
     // Up: refused before the owner is asked. Down: to the lowest, and said
     let mut folder_why = None;
-    if let Err(code) = crate::work_folder::of_seat(&st, &seat_id, to, None).await {
-        if ch == Change::Raise {
+    if ch == Change::Raise {
+        if let Err(code) = crate::work_folder::before_window(&st, &seat_id, to, None).await {
             let w = crate::work_folder::words(code).unwrap_or_default();
             return refuse(StatusCode::CONFLICT, code, w);
         }
-        folder_why = Some(code);
-        to = crate::perm_apply::LOWEST;
-        new = effective(to, &asked);
-        (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);
+    } else if let Err(code) = crate::work_folder::of_seat(&st, &seat_id, to, None).await {
+        // a record not read just now takes nobody lower: the start asks again
+        if code != crate::work_folder::NOT_READ {
+            folder_why = Some(code);
+            to = crate::perm_apply::LOWEST;
+            new = effective(to, &asked);
+        }
     }
+    let (ch, from, from_items) = if folder_why.is_some() {
+        change_over(&mode, &now_state.base, &now, waits, to, &new)
+    } else {
+        (ch, from, from_items)
+    };
     if ch == Change::Raise {
         let raised = turned_on(&from_items, &new);
         let who = seat_who(&st, &seat_id).await;

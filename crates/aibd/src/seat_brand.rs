@@ -402,8 +402,8 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
         return Err((s, c, format!("nothing changed: {c}")));
     }
     // 重開時補核工作資料夾: said before anyone is asked, as the start would refuse it
-    if let Err(c) = crate::work_folder::of_seat(st, &a.seat_id, &mode, Some(a.brand.as_str())).await
-    {
+    let there = crate::work_folder::before_window(st, &a.seat_id, &mode, Some(&a.brand)).await;
+    if let Err(c) = there {
         let w = crate::work_folder::words(c).unwrap_or_default();
         return Err((StatusCode::CONFLICT, c, w.to_owned()));
     }

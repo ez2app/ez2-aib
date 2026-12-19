@@ -278,8 +278,7 @@ pub fn spawn(
     let work_dir = spec.cwd.clone();
     let data_dir = data_dir.to_path_buf();
     // what the sandbox closes is in the home: not known, not started
-    let user_home = crate::workspace::seat_login_home()
-        .ok_or_else(|| pipe_err(std::io::Error::other("no home folder")))?;
+    let user_home = crate::work_folder::home().map_err(|e| pipe_err(std::io::Error::other(e)))?;
     let seat_name = seat_key.to_owned();
     let spec_id = spec.id.clone();
     let base_env = spec.env.clone();
