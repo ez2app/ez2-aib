@@ -106,7 +106,7 @@ k r40/r40-perm.js 'if (r && r.lowered_further) return' 'if (false) return'
 # LF48 停著的窗少一個原因(r47_stop_folder_four_languages)
 k r40/r40-stop.js 'work_cwd_unread:' 'work_cwd_x:'
 # LF49 經典版的重開原因表不認得(r47_ws_folder_four_languages)
-k ws.js '(work_cwd_outside_root|work_cwd_unread|codex_work_own_folder)$/.test(r)' '(work_cwd_x)$/.test(r)'
+k ws.js '(work_cwd_outside_root|work_cwd_unread|work_cwd_gone|seat_not_read|codex_work_own_folder)$/.test(r)' '(work_cwd_x)$/.test(r)'
 # LF50 讀不到也寫成再按一樣不會成(r47_ws_folder_again)
 k ws.js "'pair_touch_busy', 'work_cwd_unread']" "'pair_touch_busy']"
 # LF51 提權卡沒有這個原因的字(r47_lf_folder_words)
@@ -115,6 +115,12 @@ k r40/r40-lift.js 'e_work_cwd_outside_root:' 'e_work_cwd_x:'
 k r40/r40-lift.js ' && whole(r.raises) && whole(r.kept) ?' ' ?'
 # LF53 回 500 之後收成了,那句沒收掉(r47_lf_500_then_done)
 k r40/r40-lift.js "set(id, 'notDone', { bad: true, done }); // 不用確認單" "set(id, 'notDone', { bad: true }); // 不用確認單"
+# LF54 換品牌的表少「資料夾不在」(r47_brand_folder_four_languages)
+k r40/r40-brand.js 'work_cwd_gone:' 'work_cwd_x:'
+# LF55 權限頁不認得「剛才讀不到紀錄」(r47_perm_folder_four_languages)
+k r40/r40-perm.js 'seat_not_read:' 'seat_not_x:'
+# LF56 經典版「剛才讀不到紀錄」不說可以再按(r47_ws_folder_again)
+k ws.js "'pair_touch_limited', 'seat_not_read'," "'pair_touch_limited',"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-lift-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-lift-b58db: 全咬"

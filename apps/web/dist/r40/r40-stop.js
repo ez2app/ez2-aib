@@ -56,6 +56,8 @@
     // 工作資料夾不合(18992 work_folder.rs);英日韓在 r40-i18n.js「開不起來:…」整句
     work_cwd_outside_root: '它的工作資料夾不是 AIB 建的,開發的席不能用;要開發請另開一席',
     codex_work_own_folder: '它不在自己的資料夾,Codex 的開發席只能用自己的資料夾;要開發請另開一席',
+    work_cwd_gone: '它的資料夾現在不在,開不起來;請先把資料夾放回來',
+    seat_not_read: '剛才讀不到它的紀錄,什麼都沒改;等一下再試一次',
     work_cwd_unread: '這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次',
   };
   function refusedWhy(m) { const r = String(m || '').trim(); return Object.prototype.hasOwnProperty.call(REFUSED, r) ? REFUSED[r] : r ? 'AIB 擋下了(' + r + ')' : 'AIB 擋下了,沒說原因'; }

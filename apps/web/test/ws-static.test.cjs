@@ -18994,6 +18994,8 @@ lateChecks.push((async () => {
   const old = mk(['acct_list']); await old.B.ask('+7', 'codex');
   ok(old.sent.length === 0 && old.B._st().note.text === '這版 AIB 還不能換品牌，沒有改動' && old.B._st().note.bad && old.o.c.brand === 'claude', 'reason: r42_brand_old_aibd_no_switch ' + JSON.stringify(old.B._st()));
   const same = mk(['seat_brand_set']); await same.B.ask('+7', 'claude'); ok(same.sent.length === 0 && !same.B._st().note, 'reason: r42_brand_same_sends_nothing');
+  // 工作資料夾不合 ⇒ 換品牌前就擋:五個原因都說得出來,四種語言,不露代號(afb95 7f6ff2a451)
+  for (const c of ['work_cwd_outside_root', 'codex_work_own_folder', 'work_cwd_unread', 'work_cwd_gone', 'seat_not_read']) { const t = []; for (const l of ['zh-TW', 'en', 'ja', 'ko']) { const x = mk(['seat_brand_set'], l, c); await x.B.ask('+7', 'codex'); t.push(x.B._st().note.text); } ok(new Set(t).size === 4 && !t.some((x) => x.includes(c)) && !/[\u4e00-\u9fff]/.test(t[1] + t[3]), 'reason: r47_brand_folder_four_languages ' + c + JSON.stringify(t)); }
   const go = mk(['seat_brand_set']); await go.B.ask('+7', 'codex'); const g = go.sent[0] || [];
   ok(g[0] === 'seat_brand_set' && JSON.stringify(g[1]) === JSON.stringify({ seat_id: 'seat_41eda0123456789a', brand: 'codex' }) && g[2] === '把 頁面工程師(41eda)從 Claude 換成 Codex'
     && typeof g[3] === 'function' && JSON.stringify(g[3]({})) === JSON.stringify([['改前', '讀不到，以驗證窗為準'], ['改後', 'Codex'], ['之後', '同一席重開一段新對話，先讀交接摘要;原本的對話留著可看']]) && JSON.stringify(g[3]({ shown: [{ k: '席', v: '@41eda' }] })) === '[]' && go.o.c.brand === 'codex' && go.o.brand === 'codex' && go.B._st().note.text === '已換成 Codex,重新開始中(先讀交接摘要)',
@@ -20708,7 +20710,7 @@ lateChecks.push((async () => {
 // r47 換到開發而工作資料夾不合(aeb5c 12-19 M、L;18992 work_folder.rs):aibd 再降到討論研究並回 lowered_further ⇒ 照回答的模式寫、說為什麼;三個新原因四語都有
 lateChecks.push((async () => {
   const D = path.join(__dirname, '../dist/r40'), pm = fs.readFileSync(path.join(D, 'r40-perm.js'), 'utf8'), ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ic = fs.readFileSync(path.join(D, 'r40-i18n.js'), 'utf8');
-  const CODES = ['work_cwd_outside_root', 'codex_work_own_folder', 'work_cwd_unread'], LN = ['zh-TW', 'en', 'ja', 'ko'], PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
+  const CODES = ['work_cwd_outside_root', 'codex_work_own_folder', 'work_cwd_unread', 'work_cwd_gone', 'seat_not_read'], LN = ['zh-TW', 'en', 'ja', 'ko'], PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
   const on = (...k) => Object.fromEntries(k.map((x) => [x, true])), FULL = on('chat', 'code', 'own', 'cmd', 'brain', 'any', 'anycmd', 'net', 'push'), WORK = on('chat', 'code', 'own', 'cmd', 'brain');
   const mk = async (res, lang) => {
     const box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: PI, __r40RISK: [] }, Promise, Object, document: { documentElement: { lang: lang || 'zh-TW' }, getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null } };
@@ -20732,7 +20734,7 @@ lateChecks.push((async () => {
   { const a = ws.indexOf('  const FP_REF = {'), b = ws.indexOf('\n  }\n', ws.indexOf('  function fpRefused(e) {', a)) + 4, r0 = ws.indexOf('  const RESTART_WHY = {'), r1 = ws.indexOf('\n', ws.indexOf('  function restartWhyOf(e) {')) + 1;
     const X = (l) => { const sb = { askLang: () => l, openWhy: (w) => '開不起來(' + w + ')' }; vm.createContext(sb); vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(r0, r1) + '\nthis.X = { fpRefused, restartWhyOf };', sb); return sb.X; };
     for (const c of CODES) { const w = LN.map((l) => X(l).restartWhyOf({ body: { message: c } })); ok(new Set(w).size === 4 && !w.some((x) => x.includes(c)) && !/[\u4e00-\u9fff]/.test(w[1] + w[3]), 'reason: r47_ws_folder_four_languages ' + c + JSON.stringify(w)); }
-    ok(CODES.map((c) => X('zh-TW').fpRefused({ status: 409, code: c }).again).join() === 'false,false,true', 'reason: r47_ws_folder_again'); }
+    ok(CODES.map((c) => X('zh-TW').fpRefused({ status: 409, code: c }).again).join() === 'false,false,true,false,true', 'reason: r47_ws_folder_again'); }
   // 暫時提權:aibd 在問人之前就擋下,卡上說得出原因
   const L = require(path.join(D, 'r40-lift.js')); ok(CODES.every((c) => L.W['e_' + c] && L.W['e_' + c].length === 4), 'reason: r47_lf_folder_words');
   const row = { raise_id: 'r1', seat_id: 's1', state: 'on' }, full = { raises: [row], lately: [], kept: [row] };
