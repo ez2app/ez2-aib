@@ -7368,8 +7368,9 @@
   // r47 暫時提權(r40-lift.js;只有 r40/chat.html 載):aibd 的動作清單讀到、而且有這一種才開始(舊 aibd 什麼都不畫);開始時它自己讀第一次
   function lift() {
     const L = typeof window !== 'undefined' && window.__r40Lift; if (!L) return null;
+    if (hasAct('perm_raise_list') === false) S.lift = null; // 退回舊版、頁面沒重新整理:舊的卡和那一行收掉
     if (!S.lift && hasAct('perm_raise_list') === true) S.lift = L.make({ act, finger: (t, b, extra) => fingerAct(t, b, null, extra), confirm: (b) => call('POST', '/api/v1/pair/reconfirm', b), paint: () => renderSoft(), lang: askLang, has: (t) => hasAct(t) === true,
-      name: (id) => seatShort(seatById(id) || { seat_id: id }), code: (c) => { const o = S.seats.find((x) => String(x.seat_id).replace(/^(seat_|old_)/, '').slice(0, 5) === c); return o ? seatShort(o) : c; }, busy: (id) => !!(turnOf(id) || {}).running, run: (id) => running(id) });
+      name: (id) => seatShort(seatById(id) || { seat_id: id }), code: (c) => { const o = S.seats.find((x) => String(x.seat_id).replace(/^(seat_|old_)/, '').slice(0, 5) === c); return o ? seatShort(o) : c; }, busy: (id) => !!(turnOf(id) || {}).running, run: (id) => running(id), since: (id) => Date.parse((lastSession(id) || {}).started_at || '') });
     return S.lift || null;
   }
   const liftRead = () => { const L = lift(); if (L) L.load(); };
