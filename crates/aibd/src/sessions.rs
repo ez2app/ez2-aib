@@ -1243,6 +1243,9 @@ pub enum InputError {
     /// Host seat swap r1 (3e53b L1): the preview is being swapped and the seat was closed for it
     /// ([`crate::preview_swap::closed`]); a message waits for the new build.
     Swapping,
+    /// 暫時提權: the program the seat had while its permission was raised was not seen to stop
+    /// ([`crate::perm_raise_do::shut`]); nothing goes into it, a message waits until it is gone.
+    Shut,
 }
 
 impl InputError {
@@ -1256,6 +1259,7 @@ impl InputError {
             InputError::InTurn => "seat_in_turn",
             InputError::Starting => "seat_starting",
             InputError::Swapping => "seat_swapping",
+            InputError::Shut => "seat_shut",
         }
     }
 }
@@ -1657,6 +1661,9 @@ impl Sessions {
     /// stream-json claude session, or the write failed. Call it off the async runtime.
     pub fn write_control(&self, seat_id: &str, line: &[u8]) -> bool {
         use std::io::Write as _;
+        if crate::perm_raise_do::shut(seat_id) {
+            return false;
+        }
         let pipe = {
             let g = lock(&self.inner);
             g.live
@@ -1738,6 +1745,9 @@ impl Sessions {
         use std::sync::atomic::Ordering::SeqCst;
         if crate::preview_swap::closed(seat_id) {
             return Err(InputError::Swapping);
+        }
+        if crate::perm_raise_do::shut(seat_id) {
+            return Err(InputError::Shut);
         }
         let (id, pipe) = {
             let g = lock(&self.inner);

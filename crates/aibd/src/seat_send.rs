@@ -954,6 +954,7 @@ pub fn waits_for_start(code: &str) -> bool {
     matches!(
         code,
         "seat_not_running" | "seat_queued" | "seat_in_turn" | "seat_input_busy" | "seat_starting"
+            | "seat_shut"
     )
 }
 

@@ -761,6 +761,21 @@ async fn rejoin_with(
         }
         Err(why) => return Err(Skip::Refused(why)),
     };
+    // 暫時提權: a raise that is over is written down before the mode is read; a seat whose
+    // higher program may still run is not started
+    let meta = match crate::perm_raise_do::at_start(st, &seat.seat_id).await {
+        Ok(false) => meta,
+        Ok(true) => {
+            let (store, id) = (st.store.clone(), seat.seat_id.clone());
+            tokio::task::spawn_blocking(move || store.seat_meta(&id))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .ok_or(Skip::Refused("raise_unread"))?
+        }
+        Err(why) => return Err(Skip::Refused(why)),
+    };
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived

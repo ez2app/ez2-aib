@@ -15,6 +15,7 @@ mod messages;
 mod migrate;
 pub mod nav_folders;
 pub mod net_allow;
+pub mod perm_raise;
 pub mod perm_templates;
 pub mod ranks;
 pub mod registry_archive;
@@ -42,6 +43,7 @@ pub use messages::{
 };
 pub use migrate::{Migration, MIGRATIONS};
 pub use nav_folders::{Exists, NavChange, NavFolder, NavItem, NavTree, NavWrite, Place};
+pub use perm_raise::{PermRaise, RAISE_STATES};
 pub use perm_templates::{PermTemplate, PermTemplateLog, TplWrite};
 pub use registry_archive::{ArchivedItem, MergeBatch, MergeStep, SeatNext};
 pub use seat_meta::{BrandRow, ResumeFill, SeatMeta};

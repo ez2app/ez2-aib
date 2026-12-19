@@ -710,7 +710,7 @@ pub fn outcome_of(e: InputError) -> Outcome {
         }
         // a preview swap is under way: the sentence waits like a busy seat (its own arm, so the
         // line above stays the knives-seat-tick.sh KT anchor)
-        InputError::Swapping => Outcome::Later,
+        InputError::Swapping | InputError::Shut => Outcome::Later,
         e @ (InputError::NoSession | InputError::NoInput | InputError::Closed) => {
             Outcome::Skipped(e.code())
         }

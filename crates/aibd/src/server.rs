@@ -653,6 +653,8 @@ pub async fn run(
     let redeliver_state = state.clone();
     tokio::spawn(async move {
         while let Some(seat) = started_rx.recv().await {
+            // 暫時提權: a raise that waits for this turn's end comes before what waits for it
+            crate::perm_raise_do::turn_over(&redeliver_state, &seat).await;
             crate::seat_send::redeliver(redeliver_state.clone(), seat.clone()).await;
             // N-webonly-c32: then its open messages that are due are named once more
             crate::mail_nudge::nudge(redeliver_state.clone(), seat.clone()).await;
@@ -668,6 +670,8 @@ pub async fn run(
             crate::mail_nudge::at_start(&ids);
         }
     });
+    // 暫時提權: what a raise left is settled before any seat starts
+    crate::perm_raise_do::boot(&state).await;
     // N-revive: seats running when aibd last stopped on purpose start again, conversation kept
     if rejoin {
         let st = state.clone();
@@ -688,6 +692,7 @@ pub async fn run(
     // the models seats say they run are kept in aibd's data folder (the page's model picker)
     let private = state.sessions.private_dir();
     crate::model_seen::install(state.store.clone(), private.parent().unwrap_or(private));
+    let closing = state.clone();
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {
@@ -729,6 +734,8 @@ pub async fn run(
         crate::events_push::close();
         let _ = tokio::task::spawn_blocking(crate::hotkeys::stop).await;
         let _ = tokio::task::spawn_blocking(move || sweep.shutdown_all()).await;
+        // 暫時提權: every raised seat's permission is written back before aibd is gone
+        crate::perm_raise_do::close(&closing).await;
         // §20: the preview build goes with this aibd
         let _ = tokio::task::spawn_blocking(crate::preview::shutdown).await;
     };

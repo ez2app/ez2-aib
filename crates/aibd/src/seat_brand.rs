@@ -524,7 +524,7 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
 
 /// Stop every running session of the seat; `true` only when each stop is confirmed and none of
 /// the seat's sessions still holds its slot (a stop aibd could not look at).
-async fn stop_all(st: &AppState, seat_id: &str) -> bool {
+pub(crate) async fn stop_all(st: &AppState, seat_id: &str) -> bool {
     let mine: Vec<_> = st
         .sessions
         .list()
