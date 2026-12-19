@@ -489,7 +489,7 @@
   const avcName = (s) => { const d = String(s.display || ''), t = ' · ' + String(s.provider || '') + ' · ' + String(s.mode || '?'), i = s.provider ? d.indexOf(t) : -1; return i > 0 ? d.slice(0, i) : String(s.name || d || s.seat_id || ''); };
   // 對客的模型名:先照 aibd 給的清單(capabilities.providers[].models[].label),沒有就把 id 排成字(claude-opus-5-5 → Claude Opus 5.5);品牌不在模型名裡才補在前面
   const avcModel = (s) => {
-    const id = String(s.model || ''), b = brandName(s.provider);
+    const id = String(s.model || modelSeen(s) || ''), b = brandName(s.provider); // 沒挑過模型(model 空)⇒ 用這一席自己報的 model_seen;兩個都沒有只寫品牌,不猜
     const P = (S.version && S.version.capabilities && Array.isArray(S.version.capabilities.providers) ? S.version.capabilities.providers : []).find((p) => p && p.id === s.provider);
     const m = id && P && Array.isArray(P.models) ? P.models.find((x) => x && x.id === id && x.source !== 'seen') : null;
     let l = m && m.label ? String(m.label).replace(/[((][^()()]*[))]\s*$/, '').trim() : '';

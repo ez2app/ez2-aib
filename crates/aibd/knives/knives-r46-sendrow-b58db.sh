@@ -47,6 +47,8 @@ k ws.js "st.replace(/<[^>]*>/g, '')" "''"
 k ws.js "return seatById(go.dataset.go) ? openSeat(go.dataset.go) : setMode(go.dataset.go);" "return setMode(go.dataset.go);"
 # SR19 兩層對不上時，共同對話那一層照樣接手送給全部(先紅在 r40_regen_equals_dist;後面還有 r46_group_send_only_when_shared)
 k r40/chat-group40.js "if(typeof window.__seatMode==='function'&&window.__seatMode()!=='shared')return false;" ""
+# SR20 沒挑過模型的席不看它自己報的，只剩品牌、沒有版號(r46_send_row_model_seen)
+k ws.js "String(s.model || modelSeen(s) || '')" "String(s.model || '')"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-sendrow-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r46-sendrow-b58db: 全咬"

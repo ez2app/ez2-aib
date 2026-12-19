@@ -19885,6 +19885,11 @@ lateChecks.push((async () => {
   ok(on.length === 3 && !/setTimeout|setInterval|requestAnimationFrame|MutationObserver|\bget\(|\bact\(|fetch\(/.test(own) && !/\.snd[^{}]*\{[^}]*(transition|animation)/.test(xc) && W.includes("if (x.closest('[data-sndto]')) return void sndAt(x);") && W.indexOf("x.closest('[data-openseat]')") < W.indexOf("x.closest('[data-sndto]')) return") && W.indexOf("x.closest('[data-sndto]')) return") < W.indexOf("const wk = x.closest('[data-wk]'); if (wk"), 'reason: r46_send_row_cheap ' + on.length);
   const L4 = ['zh-TW', 'en', 'ja', 'ko'].map((l) => txt(row('seat_001c4aaaaaaaaaaa', l)));
   ok(L4.join('|') === '傳訊息給 @001c4▸|Message @001c4▸|@001c4 にメッセージを送る▸|@001c4에게 메시지 보내기▸' && ['en', 'ja', 'ko'].every((l) => box.SND_W[l].length === 4 && box.SND_W[l].every((w, k) => w && w !== box.SND_W['zh-TW'][k])), 'reason: r46_send_row_lang ' + L4.join('|')); }
+// 「傳訊息給」展開那一列與頭像小卡的模型名(Andy「AI模型+數字編號」):沒挑過模型的席用它自己報的 model_seen;挑過的照舊;兩個都沒有 / 形狀不合只寫品牌(真檔在 vm 裡實跑)
+{ const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), b = { S: {}, brandName: () => 'Claude' }; vm.createContext(b);
+  vm.runInContext((W.match(/  const modelSeen = .*\n/) || [''])[0] + (W.match(/  const avcModel = \(s\) => \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.M = avcModel;', b);
+  const g = [[null, 'claude-opus-5-5'], ['claude-sonnet-5-5', 'claude-opus-5-5'], [null, null], [null, '<i>x']].map(([model, model_seen]) => b.M({ provider: 'claude', model, model_seen }));
+  ok(g.join('|') === 'Claude Opus 5.5|Claude Sonnet 5.5|Claude|Claude' && W.includes('${brandBox(s.provider)}<span>${esc(avcModel(s))}</span>'), 'reason: r46_send_row_model_seen ' + g.join('|')); }
 // r46 整艙停發(r40-halt.js;b58db 12-19,9ad07 派):新畫面上方一條 + 「繼續」送 talk_resume {card_id};字照 aibd;沒成功鈕還在;四語
 { const HL = require(path.join(__dirname, '../dist/r40/r40-halt.js')), hsrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-halt.js'), 'utf8'), W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const rs = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/seat_send.rs'), 'utf8'), lim = (rs.match(/const CABIN_PER_HOUR: \w+ = (\d+)/) || [])[1] || '';
