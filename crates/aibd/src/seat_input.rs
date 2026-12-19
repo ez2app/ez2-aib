@@ -1350,7 +1350,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::perm_raise_act::BACK
             | crate::perm_raise_act::LIST,
         ) => {
-            if !page.confirmed || page.preview || page.carried || held_as_user_page(&page).await {
+            if !page.confirmed || page.carried || page.preview || held_as_user_page(&page).await {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",

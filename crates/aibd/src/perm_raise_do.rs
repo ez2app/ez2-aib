@@ -840,6 +840,7 @@ pub fn watch(st: &AppState) {
 /// aibd starts: before any seat does. A raise aibd closed itself goes on when all of it still
 /// holds; one a crash left on is written down; one that waited is over.
 pub async fn boot(st: &AppState) {
+    mem().clear();
     let db = st.messages.clone();
     let Some(Ok(rows)) = off(move || db.raises_open()).await else {
         tracing::warn!("the raises could not be read: no seat starts until they can");
