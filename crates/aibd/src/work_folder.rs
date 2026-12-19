@@ -78,7 +78,8 @@ fn ok_by(
         return Ok(());
     }
     let p = Path::new(cwd);
-    if std::fs::symlink_metadata(p).map_or(true, |m| m.file_type().is_symlink()) {
+    // one that is not there now goes by its name: that it is missing is said by the start itself
+    if std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(OUTSIDE);
     }
     let roots = roots(sessions);
@@ -261,9 +262,11 @@ mod tests {
                 );
             }
         }
+        // gone for now: not called a folder the person named
         assert_eq!(
             m.ok("claude", "work", &format!("{root}/none")),
-            Err(OUTSIDE)
+            Ok(()),
+            "reason: missing_called_outside"
         );
         #[cfg(unix)]
         {

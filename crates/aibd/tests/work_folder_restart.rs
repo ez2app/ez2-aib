@@ -33,13 +33,15 @@ fn switch(seat: &str, on: &[&str], key: &str) -> Value {
 }
 
 /// The running program of the seat stopped, as the page stops it.
-async fn stopped(d: &Daemon, page: &str, session: &str) {
-    let r = act(
-        d,
-        page,
-        json!({"type": "session_stop", "session_id": session}),
-    )
-    .await;
+async fn stopped(d: &Daemon, page: &str, seat: &str) {
+    let r = d.call("GET", "/api/v1/sessions", None, None).await;
+    let all = r.json["sessions"].as_array().unwrap().clone();
+    let run = all
+        .iter()
+        .find(|s| s["seat_id"] == seat && s["state"] == "running")
+        .unwrap_or_else(|| panic!("reason: not_running {}", r.body));
+    let body = json!({"type": "session_stop", "session_id": run["id"]});
+    let r = act(d, page, body).await;
     assert_eq!(r.code, 200, "{}", r.body);
 }
 
@@ -73,7 +75,7 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     let data = data_of(dir.path());
     aibd::seat_input::set_dgrs_input(true);
     let page = d.page(true).await;
-    let (a, sa) = d.open("safe", &out).await;
+    let (a, _) = d.open("safe", &out).await;
     until("never_started", || !starts(&out).is_empty()).await;
 
     // refused before the owner is asked: the page's switch, its raise, the seat's own ask
@@ -98,7 +100,7 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     assert_eq!(mode_of(&d, &a).await, "safe");
 
     // written as a work seat by whatever way: not started, and it says why
-    stopped(&d, &page, &sa).await;
+    stopped(&d, &page, &a).await;
     written(&data, &a, "work");
     let before = starts(&out).len();
     let r = restart(&d, &page, &a, "r1").await;
@@ -109,6 +111,8 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     written(&data, &a, "safe");
     let r = restart(&d, &page, &a, "r2").await;
     assert_eq!(r.code, 200, "reason: safe_shut_out {}", r.body);
+    // only so many run at once on a machine: each is stopped once looked at
+    stopped(&d, &page, &a).await;
 
     // down from 完全權限 to 沙盒開發: to 討論研究 there, and said
     let (b, _) = d.open("dgrs", &full).await;
@@ -118,6 +122,7 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     assert_eq!(r.json["mode"], "safe", "reason: lowered_to_work {}", r.body);
     assert_eq!(r.json["lowered_further"], OUTSIDE, "{}", r.body);
     assert_eq!(mode_of(&d, &b).await, "safe", "reason: lowered_to_work");
+    stopped(&d, &page, &b).await;
     // the same by the seat itself
     let full3 = seat_dir(dir.path(), "project3");
     let (c, _) = d.open("dgrs", &full3).await;
@@ -128,18 +133,20 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     assert_eq!(r.json["to"], "safe", "reason: said_work {}", r.body);
     until_mode(&d, &c, "safe", "seat_lowered_to_work").await;
     settled(&c).await;
+    stopped(&d, &page, &c).await;
 
     // a seat aibd made the folder of: started again as a work seat, in its conversation
     for (n, cwd) in [("own", &own), ("tree", &tree)] {
-        let (s, sid) = d.open("work", cwd).await;
+        let (s, _) = d.open("work", cwd).await;
         let conv = keep_conversation(&claude, cwd).await;
-        stopped(&d, &page, &sid).await;
+        stopped(&d, &page, &s).await;
         let before = starts(cwd).len();
         let r = restart(&d, &page, &s, &format!("r-{n}")).await;
         assert_eq!(r.code, 200, "reason: work_seat_shut_out {n} {}", r.body);
         until("not_started_again", || starts(cwd).len() > before).await;
         assert!(resumed(cwd, &conv), "reason: another_conversation {n}");
         assert_eq!(mode_of(&d, &s).await, "work");
+        stopped(&d, &page, &s).await;
     }
     // and one brought down from 完全權限 there is a work seat
     let down = work_dir(dir.path(), "down");
