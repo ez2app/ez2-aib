@@ -365,6 +365,20 @@ mod tests {
             !stands("30m", &late, AT + WAIT_SECS + 2),
             "reason: took_too_late"
         );
+        // only these two have no other bound on when it took effect: their end is not counted
+        // from it
+        for hold in [Hold::Today, Hold::Always] {
+            let from = |at: i64| stands(hold.word(), &took(hold, at, AT + 9000), at + 1);
+            assert!(from(AT) && from(AT + WAIT_SECS), "{hold:?}");
+            assert!(
+                !from(AT + WAIT_SECS + 1),
+                "reason: took_too_late_by_itself {hold:?}"
+            );
+            assert!(
+                !from(AT - 1),
+                "reason: took_before_the_press_by_itself {hold:?}"
+            );
+        }
     }
 
     /// PR7: over in the middle of a turn, the turn may end, for ten minutes and no more.
