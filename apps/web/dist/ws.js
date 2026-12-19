@@ -7055,14 +7055,14 @@
     const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${esc(needW(def ? 'later' : 'move'))}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
     return `<div class="dcd"><div class="dh"><b>${esc(needW('head'))}</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
       <div class="dq">${typeof q === 'string' && q ? esc(q) : esc(needW('noq'))}</div>${why1 ? `<div class="dw">${line ? esc(needW('whyq')) : ''}${esc(why1)}</div>` : line ? `<div class="dw">${esc(needW('nowhy'))}</div>` : ''}
-      ${typed ? askList(got) : ''}<div class="dopt">${(typed ? [] : opts).map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}"${!def && got.includes(o) ? ' data-no-t' : ''} ${off}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>${R ? askSaid(card, R, true) : ''}
+      ${typed ? askList(got, R) : ''}<div class="dopt">${(typed ? [] : opts).map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}"${!def && got.includes(o) ? ' data-no-t' : ''} ${off}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>${R ? askSaid(card, R, true) : ''}
       <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">${esc(needW('ans'))}</button>${def ? '' : later}</div></div>`;
   }
   // r47(Andy 12-19「在對話畫面上,先用 markdown 讓用戶直接按?他同時聯動待決」;DESIGN-r47-reply-buttons r6 §3):席用狀態列明寫選項的題目,也畫在那一席最新一段話下面。
   // 兩邊同一張卡、同一個 answer();S.askRec[卡號] = 這一頁按過的那一題(只在記憶體,重新整理就沒了)
   const optSay = (o, i) => (i + 1) + ' · ' + o; // Andy 12-19「每個選項,都要標上號碼,這樣客戶也可以回 數字 等同回覆」:鈕上、待決、打數字送出的都是這一句
   const askTyped = (O) => O.some((o) => /^\s*[\/!@#]/.test(o)); // 這幾種字開頭會被 AI 的程式當成指令或檔名:不出鈕,請人自己打(兩邊一樣)
-  const askList = (O) => `<ul class="askl" data-no-t>${O.map((o) => `<li>${esc(o)}</li>`).join('')}</ul><div class="askst">${esc(needW('typeit'))}</div>`;
+  const askList = (O, said) => `<ul class="askl" data-no-t>${O.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>${said ? '' : `<div class="askst">${esc(needW('typeit'))}</div>`}`;
   const askSaid = (card, R, live) => `<div class="askst ${R.st}" role="status">${esc(needW(R.st))}${live && R.st === 'unsure' ? ` <button type="button" class="chip" data-askredo="${esc(card)}">${esc(needW('redo'))}</button>` : ''}</div>`;
   function askRec(seat, card, text) {
     const s = /^now:/.test(card || '') && seatById(seat), q = s && decideBox(s, true);
@@ -7071,7 +7071,7 @@
   }
   function askHtml(seat, card, q, R, live) {
     const typed = askTyped(q.own), hit = R && R.st !== 'gone' && R.st !== 'shut' ? R.text : null; // gone:送到的是別的答案,不打勾、不寫「你回了」
-    const btns = typed ? askList(q.own)
+    const btns = typed ? askList(q.own, R)
       : q.own.length ? `<div class="dopt">${q.own.map(optSay).map((o) => `<button type="button" class="chip${hit === o ? ' on' : ''}" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(seat)}"${hit === o ? ' aria-pressed="true"' : ''} ${S.sending || R ? 'disabled' : ''}>${hit === o ? '✓ ' : ''}${esc(o)}</button>`).join('')}</div>` : '';
     return `<div class="dcd askc" data-no-t role="group" aria-label="${esc(needW('head'))}"><div class="dq">${esc(q.q)}</div><div class="dw">${q.why ? esc(needW('whyq') + q.why) : esc(needW('nowhy'))}</div>${btns}${hit !== null && !q.own.map(optSay).includes(hit) ? `<div class="askst">${esc(needW('yours'))}${esc(hit)}</div>` : ''}${R ? askSaid(card, R, live) : ''}</div>`;
   }

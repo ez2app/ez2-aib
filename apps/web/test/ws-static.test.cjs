@@ -17235,6 +17235,13 @@ lateChecks.push((async () => {
     // 12:帶單重送後斷線 ⇒ 說不確定;重試用同一把 idem_key
     { let cut = true; c = mk({ act: (b) => (b.ticket ? (cut ? 'cut' : [200, { seat_id: 'seat_1' }]) : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); const say = c.S.open[0].err; cut = false; c.click(c.S.open[0].k); await c.wait(() => st(c) === 'ok');
       ok(say.startsWith('不確定有沒有開成') && new Set(c.L.sent.map((b) => b.idem_key)).size === 1 && c.L.sent.length === 4 && st(c) === 'ok', 'reason: r47_open_lost_same_key ' + say + JSON.stringify(c.L.sent.map((b) => b.idem_key))); }
+    // 斷線之後不管中間撞到什麼,拿到席位之前都是同一把;取消時不說「沒有開」、那一列留著
+    for (const [w, mid] of [['忙線', [403, { reason: 'pair_touch_busy' }]], ['限次', [403, { reason: 'pair_touch_limited', retry_at: 1 }]], ['取消', null]]) { let n = 0; c = mk({ ticket: () => ({ state: w === '取消' && n === 1 ? 'denied' : 'approved' }), act: (b) => (b.ticket ? (n === 0 ? 'cut' : [200, { seat_id: 'seat_1' }]) : n === 1 && mid ? mid : [202, { ticket: 't' + n }]) });
+      const go = async () => { if (!c.S.open[0]) return; const k = c.L.notes.length; c.click(c.S.open[0].k); await c.wait(() => c.L.notes.length > k); }; c.openAll([P('1')]); await c.wait(() => c.L.notes.length); n = 1; await go(); const m1 = c.S.open[0] && c.S.open[0].err; n = 2; await go();
+      ok(st(c) === 'ok' && new Set(c.L.sent.map((b) => b.idem_key)).size === 1 && c.L.notes[1][0] === '甲1 沒有開成' && /前一次不確定有沒有開成,先看左欄有沒有多這一位$/.test(m1), 'reason: r47_open_lost_key_stays ' + w + JSON.stringify([st(c), m1, c.L.sent.map((b) => b.idem_key), c.L.notes])); }
+    { let n = 0; c = mk({ ticket: () => ({ state: n ? 'denied' : 'approved' }), act: (b) => (b.ticket ? (n === 0 ? 'cut' : [200, { seat_id: 'seat_' + b.persona_uid }]) : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); const key = c.S.open[0].ik; n = 1; c.openAll([P('2'), P('1')], c.S.open.splice(0, 1)[0]); await c.wait(() => c.L.notes.length > 2); ok(c.S.open.some((o) => o.err && o.err.startsWith('前一位沒有確認') && o.ik === key && o.lost), 'reason: r47_open_lost_key_stays halted'); }
+    c = mk({ act: (b) => (b.ticket ? [500, { code: 'internal' }] : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); ok(c.S.open[0].lost && c.S.open[0].err.startsWith('不確定有沒有開成'), 'reason: r47_open_internal_not_sure ' + c.S.open[0].err);
+    c = mk({ act: (b) => (b.ticket ? [409, { code: 'idempotency_conflict' }] : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); ok(c.S.open[0].err.startsWith('上一次還在開'), 'reason: r47_open_conflict_words ' + c.S.open[0].err);
     // 人已經離開這個畫面:不再叫窗
     c = mk({ ticket: (n, x) => { x.S = Object.assign({}, x.S); return { state: 'approved' }; } }); c.openAll([P('1'), P('2')]); await c.wait(() => c.L.sent.length > 1); ok(c.L.sent.every((b) => b.persona_uid === '1'), 'reason: r47_open_left_no_window');
     // 四語:新字都有翻、沒有留中文
@@ -17261,6 +17268,7 @@ lateChecks.push((async () => {
     ok(![n0, n1, n2, n3].some((x) => x.draw().includes('askc')) && n0.box().includes('data-pick="好"') && n1.box().includes('data-pick="甲"'), 'reason: r47_ask_only_written_options');
     // 指令 / 檔名開頭的選項:不出鈕,選項照列
     ok(['/clear', '!ls', '@x', '#x', ' /y'].every((o) => { const x = mk({ options: [o, '留'] }), g = x.draw(), b = x.box(); return !b.includes('data-pick') && b.includes('<li>留</li>') && b.includes('請自己打字回答') && b.includes('data-answer=') && g.includes('askc') && !g.includes('data-pick') && g.includes('請自己打字回答') && g.includes('<li>留</li>'); }), 'reason: r47_ask_command_option_no_button');
+    c = mk({ options: ['/clear', '留'] }); c.draw(); await c.F.answer('sa', 'now:sa:t1', '留著'); ok(c.draw().includes('你回了:留著') && !c.draw().includes('請自己打字'), 'reason: r47_ask_command_answered');
     // 沒有話可以掛:放最後
     c = mk(); c.rows = [{ h: '<ev>' }]; ok(/^<ev><div class="dcd askc"/.test(c.draw()), 'reason: r47_ask_no_text_at_end');
     // 按一次:只送一次、原字、帶卡號;送出當下兩邊都灰;送完寫選了哪個

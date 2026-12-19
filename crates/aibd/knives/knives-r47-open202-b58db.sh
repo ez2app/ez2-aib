@@ -14,7 +14,7 @@ k r40/r40-data.js 'newAsk ? openAsk(k, a, body()) : openAct(' 'false ? openAsk(k
 # OP2 沒有席位也寫開好了(r47_open_no_seat_not_open)
 k r40/r40-data.js 'if (!(r && (r.seat_id || (r.seat && r.seat.seat_id)))) throw' 'if (false) throw'
 # OP3 沒同意還留著那一列(r47_open_refused_row_gone)
-k r40/r40-data.js 'if (FIN.includes(e && e.code)) { // 本人沒同意' 'if (false) { // 本人沒同意'
+k r40/r40-data.js 'if (FIN.includes(e && e.code) && !o.lost) { // 本人沒同意' 'if (false) { // 本人沒同意'
 # OP4 沒同意不清暫存的分類和名字(r47_open_refused_row_gone)
 k r40/r40-data.js $'if (a.seat === \'new\') { delete SD.in[\'a:\' + tmp]; delete SD.nm[\'a:\' + tmp]; sdKeep(); }' ''
 # OP5 兩位同時問(r47_open_one_window_at_a_time)
@@ -43,12 +43,18 @@ k r40/r40-data.js $'ik: (was && was.lost && was.ik) || \'\'' $'ik: \'\''
 k r40/r40-data.js 'e.lost = true; const o = S.open' 'const o = S.open'
 # OP17 人離開了還叫窗(r47_open_left_no_window)
 k r40/r40-data.js $'if (S !== me) throw Object.assign(new Error(\'left\'), { code: \'left\' });' ''
-# OP18 不用指紋的也排隊走確認(r47_open_safe_not_queued)
+# OP18 不用指紋的也排隊走確認(r47_open_no_seat_not_open)
 k r40/r40-data.js $'const newAsk = a.seat === \'new\' && md === \'dgrs\' && window.r40owner,' $'const newAsk = a.seat === \'new\' && window.r40owner,'
 # OP19 共用的 act 把 202 一律當失敗(r47_open_other_202_ok)
 k r40/r40-data.js $'    if (!r.ok) {\n      const c = j.reason || j.code' $'    if (!r.ok || r.status === 202) {\n      const c = j.reason || j.code'
 # OP20 設定頁又寫成全都不用按指紋(r40_regen_equals_dist 先紅:shell.js 是產生的)
 k r40/shell.js '<p>開完全權限的席位,每次都要按指紋。</p>' ''
+# OP21 斷線的記號沒有跟著那一列(r47_open_lost_key_stays)
+k r40/r40-data.js ', lost: !!(was && was.lost) });' ' });'
+# OP22 斷線過的那位取消，就寫沒有開、拿掉那一列(r47_open_lost_key_stays)
+k r40/r40-data.js 'e.code) && !o.lost) {' 'e.code)) {'
+# OP23 500 internal 當成一般失敗(r47_open_internal_not_sure)
+k r40/r40-data.js $'(e.status >= 500 && e.code === \'internal\')' 'false'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r47-open202-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r47-open202-b58db: 全咬"
