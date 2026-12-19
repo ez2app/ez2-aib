@@ -35,13 +35,15 @@
     return paths.map((p) => `<div class="qac qa-file" data-artpath="${esc(p)}"><span class="qai" aria-hidden="true">📄</span><div class="qacb"><b data-no-t>${esc(name(p))}</b><code data-no-t>${esc(p)}</code><button type="button" class="s" data-artcopy="${esc(p)}">複製路徑</button></div></div>`).join('')
       + (note ? `<small class="dim artnote">${esc(note)}</small>` : '');
   }
+  const vname = (n, many) => (/\.html?$/i.test(n) ? '以程式碼開啟' + (many > 1 ? ' ' + esc(n) : '') : '預覽 ' + esc(n));
   function inner(k) {
     const c = C.get(k); if (!c) return '';
     if (!can('file_cards')) return chips(c.paths, '這版 AIB 還不能預覽檔案');
     if (c.cards) {
       const pair = { id: k, cards: c.cards };
       const html = typeof window.r40qaCards === 'function' ? window.r40qaCards(c.cards, pair) : '';
-      const view = can('file_view') ? c.cards.map((x, i) => (x && x.in_scope !== false && !x.missing ? `<button type="button" class="s artv" data-artview="${esc(k)}" data-artidx="${i}">預覽 ${esc(x.name || name(x.path || ''))}</button>` : '')).join('') : '';
+      // Andy 12-19:網頁這顆打開看到的是程式碼,就叫「以程式碼開啟」;同一則有兩個以上的成品才接檔名。圖片、md 照舊寫「預覽」
+      const view = can('file_view') ? c.cards.map((x, i) => (x && x.in_scope !== false && !x.missing ? `<button type="button" class="s artv" data-artview="${esc(k)}" data-artidx="${i}">${vname(x.name || name(x.path || ''), c.cards.length)}</button>` : '')).join('') : '';
       const miss = c.cards.filter((x) => x && x.missing).map((x) => `<small class="bad">找不到這個檔:<code data-no-t>${esc(x.path)}</code></small>`).join('');
       return html + (view ? `<div class="artvs">${view}</div>` : '') + miss;
     }

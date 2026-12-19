@@ -19278,6 +19278,12 @@ lateChecks.push((async () => {
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   const g = [tr('en', '📎 1 個成品'), tr('en', '📎 2 個成品'), tr('ja', '這版 AIB 還不能預覽檔案'), tr('ko', '複製路徑'), tr('en', '預覽 a1.png')];
   ok(g.join('|') === '📎 1 file|📎 2 files|この AIB ではまだファイルをプレビューできません|경로 복사|Preview a1.png', 'reason: r44_arts_lang ' + JSON.stringify(g));
+  // Andy 12-19:網頁的鈕叫「以程式碼開啟」,只有一個成品就不接檔名;圖片、md 仍是「預覽」;四語都有,句子裡不剩中文
+  const lab = async (names) => { const q = mk(['file_cards', 'file_view'], () => ({ cards: names.map((x) => ({ kind: 'file', name: x, path: '/Users/x/' + x, in_scope: true })) })), t = names.map((x) => '/Users/x/' + x).join(' '); q.R.block(t, 'k', 's'); await new Promise((r) => setImmediate(r)); return [...q.R.block(t, 'k', 's').matchAll(/data-artidx="\d+">([^<]*)</g)].map((m) => m[1]); };
+  const one = await lab(['V-1.html']), two = await lab(['A.HTM', 'b.html', 'c.md', 'd.png']);
+  ok(one.join('|') === '以程式碼開啟' && two.join('|') === '以程式碼開啟 A.HTM|以程式碼開啟 b.html|預覽 c.md|預覽 d.png', 'reason: r47_arts_open_as_code ' + JSON.stringify([one, two]));
+  const w = ['en', 'ja', 'ko'].map((l) => [tr(l, one[0]), tr(l, two[1])]);
+  ok(JSON.stringify(w) === JSON.stringify([['Open as code', 'Open b.html as code'], ['コードとして開く', 'b.html をコードとして開く'], ['코드로 열기', 'b.html 코드로 열기']]), 'reason: r47_arts_open_as_code_lang ' + JSON.stringify(w));
 })());
 // r44 左欄收合 / 先不提醒 / 封存停著的席(b58db 12-17,Andy 18:1x「左上的停著的 AI 與共同對話要能收合、或不顯示…或者能對停著的 AI 關閉」;9ad07 派)
 lateChecks.push((async () => {

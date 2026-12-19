@@ -51,6 +51,12 @@ k ws.js " || window.__hasAct('file_view') !== true) return '';" ") return '';"
 k r40/r40-arts.js ": why({ refused: e.code }) || '讀不到:'" ": '讀不到:'"
 # AR21 列接回舊的畫法,鈕從來不出現(reason: r46_readimg_old_aibd)
 k ws.js "h: (typeof wkRow === 'function' ? wkRow : wkHtml)(c, RES.get(c.id) || (full ? OUT_LOST : undefined), seatId)" "h: wkHtml(c, RES.get(c.id) || (full ? OUT_LOST : undefined))"
+# AR22 網頁的鈕又叫「預覽」(reason: r47_arts_open_as_code)
+k r40/r40-arts.js "(/\\.html?\$/i.test(n) ? '以程式碼開啟'" "(/\\.html?\$/i.test(n) ? '預覽'"
+# AR23 兩個網頁的鈕長得一樣,分不出是哪一個(reason: r47_arts_open_as_code)
+k r40/r40-arts.js "(many > 1 ? ' ' + esc(n) : '')" "''"
+# AR24 有檔名的那句少了翻譯(先紅 r41_i18n_table_whole;r47_arts_open_as_code_lang 在後面)
+k r40/r40-i18n.js "['以程式碼開啟 {x}', ['Open {x} as code'," "['以程式碼開啟 {y}', ['Open {y} as code',"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-arts-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-arts-b58db: 全咬"
