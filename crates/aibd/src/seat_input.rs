@@ -3850,6 +3850,9 @@ async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Valu
     if crate::seats::restart_overfills(&st, seat_id).await {
         return crate::seats::folder_writers_full();
     }
+    if !crate::perm_raise_do::read_in(&st).await {
+        return refuse(StatusCode::CONFLICT, "restart_refused", "raise_unread");
+    }
     let gate = crate::repos::GateAct::Restart;
     if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
     {

@@ -939,12 +939,8 @@ pub async fn lower(st: &AppState, r: &PermRaise, why: &str) -> bool {
 /// Every start of a seat's program asks this first ([`crate::revive`]): `Err` = it does not
 /// start. `Ok(true)`: the seat's permission was written down, read it again.
 pub async fn at_start(st: &AppState, seat: &str) -> Result<bool, &'static str> {
-    // aibd could not read the raises as it started: that is done before any seat starts
-    if BOOT_OWED.load(std::sync::atomic::Ordering::SeqCst) {
-        boot(st).await;
-        if BOOT_OWED.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err("raise_unread");
-        }
+    if !read_in(st).await {
+        return Err("raise_unread");
     }
     let row = match open_row(st, seat).await {
         Ok(r) => r,
@@ -1119,6 +1115,17 @@ pub fn watch(st: &AppState) {
 
 /// The raises could not be read as aibd started ([`boot`]); asked again by [`at_start`].
 static BOOT_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Where aibd could not read the raises as it started: that is done before any seat starts, and
+/// before a person's restart is judged by the mode the seat holds (a crash may have left it
+/// high: no fingerprint is asked for a start that will be low). `false`: still not read.
+pub(crate) async fn read_in(st: &AppState) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if BOOT_OWED.load(SeqCst) {
+        boot(st).await;
+    }
+    !BOOT_OWED.load(SeqCst)
+}
 
 /// aibd starts: before any seat does. A raise aibd closed itself goes on when all of it still
 /// holds; one a crash left on is written down; one that waited is over.

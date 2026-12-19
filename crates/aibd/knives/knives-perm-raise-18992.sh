@@ -200,3 +200,5 @@ kz() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail what_a_raised_se
 kz crates/aibd/src/revive.rs '        dir.is_dir() && crate::seats::project_settings_in(&dir, home.as_deref()).is_none()' '        dir.is_dir() || crate::seats::project_settings_in(&dir, home.as_deref()).is_none()'
 # PX85 it stays stopped and nobody is told by what
 kz crates/aibd/src/perm_raise_do.rs '            v["folder_has"] = json!(folder_has(st, seat).await);' '            v["folder_has"] = json!(folder_has(st, seat).await.filter(String::is_empty));'
+# PX86 the raises not read, a restart is judged by what a crash left: a fingerprint for a start that will be low
+kp crates/aibd/src/seat_input.rs '    if !crate::perm_raise_do::read_in(&st).await {' '    if seat_id.is_empty() {'

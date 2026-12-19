@@ -16,7 +16,7 @@ mod owner;
 use harness::{seat_dir, Daemon};
 use owner::{
     act, data_of, in_a_turn, keep_conversation, mode_of, perm_base, raise, rows, say, settled, sql,
-    until_mode, until_raise, Owner,
+    starts, until_mode, until_raise, Owner,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -104,6 +104,7 @@ async fn taken_back_in_a_turn_is_taken_back_though_aibd_ends_first() {
             );
         }
         carried(dir.path(), &later);
+        let before = starts(&wa).len();
         d = Daemon::start(dir.path()).await;
         assert_eq!(
             mode_of(&d, &a).await,
@@ -127,7 +128,10 @@ async fn taken_back_in_a_turn_is_taken_back_though_aibd_ends_first() {
         page = d.page(true).await;
         let mut up = false;
         for i in 0..100 {
-            if act(&d, &page, again(&format!("k-{n}-{i}"))).await.code == 200 {
+            // aibd starts it by itself where the stop was seen, else the person does
+            if starts(&wa).len() > before
+                || act(&d, &page, again(&format!("k-{n}-{i}"))).await.code == 200
+            {
                 up = true;
                 break;
             }
