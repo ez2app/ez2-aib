@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix   # perm_raise and perm_raise_restart use the seat-input harness (cfg(unix))
+# PX1–PX30 (DESIGN-perm-four-18992-1219-r4 §一, Andy 12-19 「暫時提權可以寫」): a seat's permission is raised for a
+# time by the owner's signed yes for these very words, when its turn ends; letters wait meanwhile; over, it is back
+# at the lower of what it was and what it is, whatever happened in between. Each, broken, turns its test red on its
+# own reason.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+  -- cargo test -p aibd --locked --lib "$4"; }
+kw() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself \
+  -- cargo test -p aibd --locked --test perm_raise a_raise_is_the_owners_waits_for_the_turn_and_goes_back_by_itself; }
+kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_raise_is_low_on_the_disk_and_goes_on_only_when_all_of_it_holds \
+  -- cargo test -p aibd --locked --test perm_raise_restart a_raise_is_low_on_the_disk_and_goes_on_only_when_all_of_it_holds; }
+# PX1 a raise goes on at the second it ends (red on past_its_time)
+kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    Some(until) == hold.until(took, t.latest) && until <= latest && now <= until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX2 the row says when it ends
+kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    (Some(until) == hold.until(took, t.latest) || true) && until <= latest && now < until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX3 past the latest the key signed
+kl crates/aibd/src/perm_raise.rs '    Some(until) == hold.until(took, t.latest) && until <= latest && now < until' '    Some(until) == hold.until(took, t.latest) && (until <= latest || true) && now < until' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX4 a raise for a time is for good when the row says so
+kl crates/aibd/src/perm_raise.rs '        return t.until.is_none() && t.latest.is_none();' '        return t.until.is_none() || t.latest.is_some();' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX5 it took effect more than an hour after the press
+kl crates/aibd/src/perm_raise.rs '    let waited = t.at <= took && took <= t.at + WAIT_SECS;' '    let waited = t.at <= took && took <= t.at + WAIT_SECS * 9;' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX6 it took effect before the press
+kl crates/aibd/src/perm_raise.rs '    let waited = t.at <= took && took <= t.at + WAIT_SECS;' '    let waited = took <= t.at + WAIT_SECS;' perm_raise::tests::a_raise_holds_only_in_what_was_signed
+# PX7 the clock put back is not seen
+kl crates/aibd/src/perm_raise.rs '    let back = t.seen_at.is_some_and(|s| now < s - CLOCK_BACK_SECS) || now < took - CLOCK_BACK_SECS;' '    let back = t.seen_at.is_some_and(|s| now < s - CLOCK_BACK_SECS * 99) || now < took - CLOCK_BACK_SECS;' perm_raise::tests::the_clock_put_back_ends_it
+# PX8 one that waited more than an hour still takes effect
+kl crates/aibd/src/perm_raise.rs '    at - CLOCK_BACK_SECS <= now && now <= at + WAIT_SECS' '    at - CLOCK_BACK_SECS <= now && now <= at + WAIT_SECS * 9' perm_raise::tests::what_waits_too_long_never_takes_effect
+# PX9 「今天」 with nine minutes left
+kl crates/aibd/src/perm_raise.rs '    day_end - at >= TODAY_LEAST_SECS' '    day_end - at >= TODAY_LEAST_SECS / 2' perm_raise::tests::what_waits_too_long_never_takes_effect
+# PX10 a raise to what it has
+kl crates/aibd/src/perm_raise.rs '        Some(want) if want <= have => Err("not_a_raise"),' '        Some(want) if want < have => Err("not_a_raise"),' perm_raise::tests::up_only_and_only_where_the_conversation_stays
+# PX11 a brand that begins a new conversation is raised
+kl crates/aibd/src/perm_raise.rs '    if LOSES_TALK.contains(&provider) {' '    if LOSES_TALK[..2].contains(&provider) {' perm_raise::tests::up_only_and_only_where_the_conversation_stays
+# PX12 coming back takes the higher of two
+kl crates/aibd/src/perm_raise.rs '        (Some(x), Some(y)) if x <= y => a.base.as_str(),' '        (Some(x), Some(y)) if x >= y => a.base.as_str(),' perm_raise::tests::coming_back_never_goes_up
+# PX13 an item switched off meanwhile comes back
+kl crates/aibd/src/perm_raise.rs '    Held::new(base, a.items.both(&b.items).both(&gives))' '    Held::new(base, b.items.both(&gives))' perm_raise::tests::coming_back_never_goes_up
+# PX14 a mode aibd does not know is kept
+kl crates/aibd/src/perm_raise.rs '        _ => crate::perm_apply::LOWEST,' '        _ => b.base.as_str(),' perm_raise::tests::coming_back_never_goes_up
+# PX15 asked again at once after a no
+kl crates/aibd/src/perm_raise.rs '            && a.over_why == Some("refused")' '            && a.over_why == Some("refused_knife")' perm_raise::tests::a_no_holds_an_hour_and_three_asks_ten_minutes
+# PX16 a fourth ask within ten minutes
+kl crates/aibd/src/perm_raise.rs '    if before.iter().filter(|a| now - a.at < ASKS_SECS).count() >= ASKS {' '    if before.iter().filter(|a| now - a.at < ASKS_SECS).count() > ASKS {' perm_raise::tests::a_no_holds_an_hour_and_three_asks_ten_minutes
+# PX17 a seat names another seat in its ask
+kw crates/aibd/src/perm_raise_act.rs '        .is_some_and(|o| o.keys().all(|k| k == "type" || keys.contains(&k.as_str())))' '        .is_some_and(|o| o.keys().all(|k| k == "type" || keys.contains(&k.as_str()) || k == "seat_id"))'
+# PX18 a seat answers its own card
+kw crates/aibd/src/seat_input.rs '            if crate::perm_raise_act::is_page_act(&body) {' '            if crate::perm_raise_act::is_page_act(&body) && body["hold"] == "knife" {'
+# PX19 a user folder page answers it
+kw crates/aibd/src/seat_input.rs '            if !page.confirmed || page.carried || page.preview || held_as_user_page(&page).await {' '            if !page.confirmed || page.carried || page.preview || (held_as_user_page(&page).await && page.carried) {'
+# PX20 the yes for half an hour is taken for an hour
+kw crates/aibd/src/perm_raise_do.rs '        "target": target, "why_sha256": why_sha, "hold": hold, "at": at, "latest": latest,' '        "target": target, "why_sha256": why_sha, "hold": hold.len() > 99, "at": at, "latest": latest.is_some(),'
+# PX21 it takes effect in the middle of a turn
+kw crates/aibd/src/perm_raise_do.rs '    if st.sessions.in_turn(&r.seat_id) {' '    if st.sessions.in_turn(&r.seat_id) && r.state == "on" {'
+# PX22 another seat's letter goes in while it is raised
+kw crates/aibd/src/perm_raise_do.rs '    e.holds = Some(until);' '    e.holds = Some(until).filter(|_| r.state == "knife");'
+# PX23 its own inbox shows the letter
+kw crates/aibd/src/seat_send.rs '        && !goes_to_a_raised_seat(r)' '        && (!goes_to_a_raised_seat(r) && by_person(r))'
+# PX24 a lowering to the middle ends the raise
+kw crates/aibd/src/perm_raise.rs '    new.within(before)' '    new.within(before) || rank(&new.base) < Some(3)'
+# PX25 over, it stays where it is
+kw crates/aibd/src/perm_raise_do.rs '        |from| rules::lower_of(held, &from),' '        |from| if from.base.len() > 99 { from } else { held.clone() },'
+# PX26 one kept for good holds letters for good
+kw crates/aibd/src/perm_raise_do.rs '        end(st, &o, "kept").await;' '        said(st, &o, "kept", None).await;'
+# PX27 closing leaves it high on the disk
+kr crates/aibd/src/perm_raise_do.rs '                let wrote = put_both(st, &r.seat_id, &back, "raise_back").await;' '                let wrote = back.base.len() < 99;'
+# PX28 one a crash left on goes on
+kr crates/aibd/src/perm_raise_do.rs '            ("on", Some(n)) => {' '            ("on", Some(n)) if n.archived => {'
+# PX29 over while aibd was closed, it goes on
+kr crates/aibd/src/perm_raise_do.rs '    if !same || n.archived || !good(&o, n, now()) {' '    if !same || n.archived || (!good(&o, n, now()) && n.archived) {'
+# PX30 aibd back, the letters go in while it is still raised
+kr crates/aibd/src/perm_raise_do.rs '        hold_letters(r, r.until);' '        hold_letters(r, r.until);mem().entry(r.seat_id.clone()).or_default().holds = None;'
