@@ -32,16 +32,14 @@ fn switch(seat: &str, on: &[&str], key: &str) -> Value {
     json!({"type": "seat_perm_set", "seat_id": seat, "items": m, "idem_key": key})
 }
 
-/// The running program of the seat in `cwd` stopped.
-async fn stopped(d: &Daemon, session: &str) {
-    let r = d
-        .call(
-            "POST",
-            &format!("/api/v1/sessions/{session}/stop"),
-            None,
-            Some("{}"),
-        )
-        .await;
+/// The running program of the seat stopped, as the page stops it.
+async fn stopped(d: &Daemon, page: &str, session: &str) {
+    let r = act(
+        d,
+        page,
+        json!({"type": "session_stop", "session_id": session}),
+    )
+    .await;
     assert_eq!(r.code, 200, "{}", r.body);
 }
 
@@ -100,7 +98,7 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     assert_eq!(mode_of(&d, &a).await, "safe");
 
     // written as a work seat by whatever way: not started, and it says why
-    stopped(&d, &sa).await;
+    stopped(&d, &page, &sa).await;
     written(&data, &a, "work");
     let before = starts(&out).len();
     let r = restart(&d, &page, &a, "r1").await;
@@ -135,7 +133,7 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     for (n, cwd) in [("own", &own), ("tree", &tree)] {
         let (s, sid) = d.open("work", cwd).await;
         let conv = keep_conversation(&claude, cwd).await;
-        stopped(&d, &sid).await;
+        stopped(&d, &page, &sid).await;
         let before = starts(cwd).len();
         let r = restart(&d, &page, &s, &format!("r-{n}")).await;
         assert_eq!(r.code, 200, "reason: work_seat_shut_out {n} {}", r.body);
