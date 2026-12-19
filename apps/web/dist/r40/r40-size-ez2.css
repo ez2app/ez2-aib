@@ -140,6 +140,8 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .dcd .dq:not(#r40fz){font-size:calc(15px*var(--fz,1))}
 .dcd .dw:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .dcd .chip:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
+.dcd .askst:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.askc .askl:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ek:not(#r40fz){font-size:calc(11px*var(--fz,1))}
 .et:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.4}
 .ecd:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:normal}

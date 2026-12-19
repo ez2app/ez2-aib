@@ -7026,17 +7026,18 @@
   }
   // 待決卡什麼選項都拆不出來時的預設鈕(四語;跟 ASK_WORD 同一個 askLang)
   const NEED_DEF = {
-    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫', head: '等你決定', ans: '回答', move: '移至暫不處理', noq: '(這一席沒寫題目)' },
-    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own', head: 'Your decision', ans: 'Answer', move: 'Move to Not now', noq: '(this seat wrote no question)' },
-    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く', head: 'あなたの判断待ち', ans: '回答', move: '保留に移す', noq: '(この席は質問を書いていません)' },
-    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기', head: '결정 대기', ans: '답하기', move: '보류로 옮기기', noq: '(이 자리는 질문을 쓰지 않았습니다)' },
+    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫', head: '等你決定', ans: '回答', move: '移至暫不處理', noq: '(這一席沒寫題目)', whyq: '為什麼問:', nowhy: '它沒說為什麼問', typeit: '這題請自己打字回答', sending: '送出中…', done: '已送給它', late: '已交給它,它做完這一回合就收到', yours: '你回了:', gone: '這題已經回過了', unsure: '不確定有沒有送到。先看它有沒有接著做', redo: '再選一次' },
+    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own', head: 'Your decision', ans: 'Answer', move: 'Move to Not now', noq: '(this seat wrote no question)', whyq: 'Why it asks: ', nowhy: 'It did not say why it asks', typeit: 'Please type your answer to this one', sending: 'Sending…', done: 'Sent', late: 'Handed over; it gets this when its current turn ends', yours: 'You answered: ', gone: 'This one was already answered', unsure: 'Not sure it arrived. First check whether it carried on', redo: 'Choose again' },
+    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く', head: 'あなたの判断待ち', ans: '回答', move: '保留に移す', noq: '(この席は質問を書いていません)', whyq: '質問の理由:', nowhy: '質問の理由は書かれていません', typeit: 'この質問は自分で入力して答えてください', sending: '送信中…', done: '送りました', late: '渡しました。今の作業が終わると届きます', yours: 'あなたの回答:', gone: 'この質問は回答済みです', unsure: '届いたかどうか分かりません。続きを進めているか先に確認してください', redo: 'もう一度選ぶ' },
+    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기', head: '결정 대기', ans: '답하기', move: '보류로 옮기기', noq: '(이 자리는 질문을 쓰지 않았습니다)', whyq: '묻는 이유: ', nowhy: '묻는 이유를 쓰지 않았습니다', typeit: '이 질문은 직접 입력해서 답해 주세요', sending: '보내는 중…', done: '보냈습니다', late: '전달했습니다. 지금 하는 일이 끝나면 받습니다', yours: '내 답: ', gone: '이미 답한 질문입니다', unsure: '도착했는지 확실하지 않습니다. 먼저 이어서 하고 있는지 보세요', redo: '다시 고르기' },
   };
   const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };
-  function decideBox(s) {
+  // raw:只要這一題的資料(對話裡那一份 askPut、答題紀錄 askRec 用),題目、選項、卡號跟待決畫的是同一份
+  function decideBox(s, raw) {
     const c = (S.aslots || []).find((x) => (x.level || x.slot) === 1 && x.seat_id === s.seat_id && !oaKind(x) && !S.dismissed.has(x.card_id) && x.kind !== 'seat.asked'); // 被問的題有自己一張(needCards 的 ask),不畫兩次
     const n = nowOf(s.seat_id);
     // 有卡槽(7ebca)只看卡;沒有就看狀態列,答過同一行就不再出(等那一席寫新的一行)
-    if (S.aslots ? !c : !(n && n.state === 'decide') || S.answered[s.seat_id] === n.updated_at) return '';
+    if (S.aslots ? !c : !(n && n.state === 'decide') || S.answered[s.seat_id] === n.updated_at) return raw ? null : '';
     const q = c ? c.text || c.item : n.item;
     const why = c ? c.rec ? '我們的建議:' + c.rec : c.why : n && n.why;
     const card = c ? c.card_id : '';
@@ -7045,22 +7046,54 @@
     const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;
     // 席寫的選項(got)畫成 data-no-t:四語表不換(席寫「取消」就是「取消」,送出的也是這個字);照建議 / 預設的好、不要由 needW 照這一框的語言給
     const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);
+    const why1 = typeof why === 'string' && why ? why : '', line = card.indexOf('now:') === 0; // now: = 這一席自己寫的那一行
+    if (raw) return { card: line ? card : '', q: typeof q === 'string' ? q : '', why: why1, own: nOpt && got.length > 1 && nOpt.includes(got[0]) ? got : [] }; // own:只有席明寫的;從題目拆的、預設的好 / 不要不算
+    const R = (S.askRec || {})[card], off = S.sending || R ? 'disabled' : '';
     const key = card || 'local:' + s.seat_id;
     const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${esc(needW(def ? 'later' : 'move'))}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
     return `<div class="dcd"><div class="dh"><b>${esc(needW('head'))}</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
-      <div class="dq">${typeof q === 'string' && q ? esc(q) : esc(needW('noq'))}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
-      <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}"${!def && got.includes(o) ? ' data-no-t' : ''} ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>
+      <div class="dq">${typeof q === 'string' && q ? esc(q) : esc(needW('noq'))}</div>${why1 ? `<div class="dw">${line ? esc(needW('whyq')) : ''}${esc(why1)}</div>` : line ? `<div class="dw">${esc(needW('nowhy'))}</div>` : ''}
+      <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}"${!def && got.includes(o) ? ' data-no-t' : ''} ${off}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>${R ? askSaid(card, R, true) : ''}
       <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">${esc(needW('ans'))}</button>${def ? '' : later}</div></div>`;
+  }
+  // r47(Andy 12-19「在對話畫面上,先用 markdown 讓用戶直接按?他同時聯動待決」;DESIGN-r47-reply-buttons r6 §3):席用狀態列明寫選項的題目,也畫在那一席最新一段話下面。
+  // 兩邊同一張卡、同一個 answer();S.askRec[卡號] = 這一頁按過的那一題(只在記憶體,重新整理就沒了)
+  const askSaid = (card, R, live) => `<div class="askst ${R.st}" role="status">${esc(needW(R.st))}${live && R.st === 'unsure' ? ` <button type="button" class="chip" data-askredo="${esc(card)}">${esc(needW('redo'))}</button>` : ''}</div>`;
+  function askRec(seat, card, text) {
+    const s = /^now:/.test(card || '') && seatById(seat), q = s && decideBox(s, true);
+    if (!q || q.card !== card) return null;
+    return ((S.askRec = S.askRec || {})[card] = { seat, q: q.q, why: q.why, own: q.own, text, st: 'sending', at: (S.askAt || {})[card] || '' });
+  }
+  function askHtml(seat, card, q, R, live) {
+    const typed = q.own.some((o) => /^\s*[\/!@#]/.test(o)); // 這幾種字開頭會被 AI 的程式當成指令或檔名:不出鈕
+    const btns = typed ? `<ul class="askl">${q.own.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>${R ? '' : `<div class="askst">${esc(needW('typeit'))}</div>`}`
+      : q.own.length ? `<div class="dopt">${q.own.map((o) => `<button type="button" class="chip${R && R.text === o ? ' on' : ''}" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(seat)}"${R && R.text === o ? ' aria-pressed="true"' : ''} ${S.sending || R ? 'disabled' : ''}>${R && R.text === o ? '✓ ' : ''}${esc(o)}</button>`).join('')}</div>` : '';
+    return `<div class="dcd askc" data-no-t role="group" aria-label="${esc(needW('head'))}"><div class="dq">${esc(q.q)}</div><div class="dw">${q.why ? esc(needW('whyq') + q.why) : esc(needW('nowhy'))}</div>${btns}${R && !q.own.includes(R.text) ? `<div class="askst">${esc(needW('yours'))}${esc(R.text)}</div>` : ''}${R ? askSaid(card, R, live) : ''}</div>`;
+  }
+  // 把題目插進這一席的列:等著的那題跟著最新一段話(沒有話就放最後);按過的留在按的時候那一段下面,那一段不在了就不畫
+  function askPut(s, rows) {
+    const A = S.askRec || {}, q = S.aslots ? decideBox(s, true) : null, live = q && q.card && q.own.length > 1 ? q.card : '';
+    let last = -1; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].rawTx) { last = i; break; }
+    const add = []; // [第幾列後面, 字]
+    for (const k of Object.keys(A)) { const R = A[k]; if (R.seat !== s.seat_id || k === live || !R.own.length) continue; const i = R.at ? rows.findIndex((r) => r.key === R.at) : -1; if (i >= 0) add.push([i, askHtml(s.seat_id, k, R, R, false)]); }
+    if (live) { const R = A[live]; if (!R) (S.askAt = S.askAt || {})[live] = last >= 0 ? rows[last].key : ''; const i = R && R.at ? rows.findIndex((r) => r.key === R.at) : -1; add.push([i >= 0 ? i : last >= 0 ? last : rows.length - 1, askHtml(s.seat_id, live, R || q, R, true)]); }
+    for (const [i, h] of add.sort((a, b) => b[0] - a[0])) rows.splice(i + 1, 0, { h });
+    return rows;
   }
   // 答一題:有卡走 decision_answer(7ebca),沒卡(這版 aibd 沒有卡槽)就當一句話送進那一席
   async function answer(seat, card, text) {
     if (!text || S.sending) return;
     S.sending = true;
+    const R = askRec(seat, card, text); if (R) render(); // 送出的當下兩邊的鈕就變灰,不等回應
     try {
-      if (card && !card.startsWith('local:')) { const r = await act('decision_answer', Object.assign(seat ? { seat_id: seat } : {}, { answer: text, card_id: card })); if (card.startsWith('andy:')) dqRemember(card, text); S.dismissed.add(card); say(r.__status === 202 ? '已交給它,這一回合結束就收到' : '已回答'); }
+      if (card && !card.startsWith('local:')) { const r = await act('decision_answer', Object.assign(seat ? { seat_id: seat } : {}, { answer: text, card_id: card })); if (card.startsWith('andy:')) dqRemember(card, text); S.dismissed.add(card); if (R) R.st = r.__status === 202 ? 'late' : 'done'; say(r.__status === 202 ? '已交給它,這一回合結束就收到' : '已回答'); }
       else { await act('seat_input', { seat_id: seat, text }); const n = nowOf(seat); if (n) S.answered[seat] = n.updated_at; say('已回答'); }
       delete S.ansDraft[card];
-    } catch (er) { say(er && er.code === 'decision_changed' ? '那一席換了題目,看新的那張' : er && er.code === 'already_answered' ? '已經答過了' : errText(er), 'err'); }
+    } catch (er) {
+      const lost = R && !(er && (er.code === 'look_only' || (er.status > 0 && (er.status < 500 || er.code)))); // aibd 沒有明確回話:可能已經送到,鈕不還原、不自動重送
+      if (lost) R.st = 'unsure'; else if (R && er.code === 'already_answered') R.st = 'gone'; else if (R) delete S.askRec[card];
+      say(lost ? needW('unsure') : er && er.code === 'decision_changed' ? '那一席換了題目,看新的那張' : er && er.code === 'already_answered' ? '已經答過了' : errText(er), 'err');
+    }
     S.sending = false; return tick(true);
   }
   // 長對話(9ad07 12-07,39ac5 RCPT-longthread):每次重畫整窗重建、重新排版,1000 則時每來一則主執行緒卡 0.3 秒、打字 P95 破 90 ms。
@@ -7251,6 +7284,7 @@
     const uc = u && u.pct != null ? (u.pct >= (S.usage.red_pct || 95) ? 'red' : u.pct >= (S.usage.handoff_pct || 85) ? 'warn' : '') : '';
     const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    askPut(s, rows);
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span>${mswBtn(s)}<small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${nv}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${mswRow(s)}${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
@@ -17249,6 +17283,7 @@
     }
     const aq = x.closest('[data-askq]'); if (aq) return askQuick(aq.dataset.acard, aq.dataset.askq);
     const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }
+    { const rd = x.closest('[data-askredo]'); if (rd) { if (!S.sending && S.askRec) delete S.askRec[rd.dataset.askredo]; return render(); } }
     const pk = x.closest('[data-pick]');
     if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
     // 沒卡槽的「晚點再說」:只在這頁收起來、不送字;那一席寫新的一行(updated_at 變了)再出
