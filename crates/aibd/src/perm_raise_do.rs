@@ -983,7 +983,7 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
                     .filter(|f| f.to_key == me)
                     .filter_map(|f| f.from_key.strip_prefix("seat:"))
                     .collect();
-                let who: std::collections::BTreeSet<&str> =
+                let who: std::collections::BTreeSet<String> =
                     from.iter().map(|s| crate::seats::seat_code(s)).collect();
                 v["letters"] = json!({"n": from.len(), "from": who, "since": at - LETTERS_SECS});
             }
