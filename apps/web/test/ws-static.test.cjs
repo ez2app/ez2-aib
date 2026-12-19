@@ -17244,17 +17244,17 @@ lateChecks.push((async () => {
   // r47 建議按鈕 A1(b58db 12-19;DESIGN-r47-reply-buttons r6 §3):席用狀態列明寫選項的題目,對話裡也出鈕,跟待決同一張卡、同一個 answer()
   lateChecks.push((async () => { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
     const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
-    const src = cut('  function optSlash(t) {', '  // 長對話(9ad07 12-07') + cut('  function optionsOf(item, given) {', '  // 第一段比後面長') + 'this.F = { decideBox, askPut, answer, NEED_DEF };';
-    const O = ['取消', '照 A 做'], Q = '要用哪個';
+    const src = cut('  function optSlash(t) {', '  // 長對話(9ad07 12-07') + cut('  function optionsOf(item, given) {', '  // 第一段比後面長') + 'this.F = { decideBox, askPut, answer, NEED_DEF, numOf, numHtml, numGo, numSend, numLists };';
+    const O = ['取消', '照 A 做'], Q = '要用哪個', A1 = '1 · 取消';
     const mk = (over, fail) => { const L = { acts: [], said: [], draws: 0 }, now = Object.assign({ state: 'decide', item: Q, why: '不選就停在這裡', options: O, updated_at: 't1' }, over);
-      const c = vm.createContext({ S: { aslots: [{ card_id: 'now:sa:t1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: now.item, why: now.why }], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => now, ago: String, askLang: () => c.lang, lang: 'zh-TW', dqRemember() {}, errText: () => 'ERR',
+      const c = vm.createContext({ S: { aslots: [{ card_id: 'now:sa:t1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: now.item, why: now.why }], dismissed: new Set(), answered: {}, ansDraft: {}, drafts: {}, wait: {}, mode: 'sa' }, oaKind: () => false, nowOf: () => now, ago: String, askLang: () => c.lang, lang: 'zh-TW', dqRemember() {}, outItems: () => c.rows, CT: { att: [], txt: [], fil: [] }, dsSent: (k) => { L.sentDraft = k; }, document: { getElementById: (i) => (i === 'numh' ? c.numh : i === 'inp' ? c.inp : null) }, numh: { innerHTML: '', firstChild: 1 }, inp: { value: '' }, errText: () => 'ERR',
         esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), seatById: (id) => ({ seat_id: id }), render: () => { L.draws++; L.mid = c.draw(); }, tick: async () => {}, say: (t, k) => L.said.push([t, k]),
         act: async (t, f) => { L.acts.push([t, f]); if (fail) throw fail; return { __status: L.status || 200 }; } });
       vm.runInContext(src, c); c.L = L; c.now = now; c.rows = [{ rawTx: 'x', key: 'k1', h: '<a1>' }, { h: '<ev>' }, { rawTx: 'y', key: 'k2', h: '<a2>' }, { h: '<done>' }];
       c.draw = () => c.F.askPut({ seat_id: 'sa' }, c.rows.slice()).map((r) => r.h).join(''); c.box = () => c.F.decideBox({ seat_id: 'sa' }); return c; };
     const picks = (h) => (h.match(/data-pick="[^"]*"/g) || []).join(), dis = (h) => (h.match(/data-pick="[^"]*"[^>]*disabled/g) || []).length;
     let c = mk(), h = c.draw();
-    ok(h.indexOf('<a2>') < h.indexOf('askc') && h.indexOf('askc') < h.indexOf('<done>') && (h.match(/askc/g) || []).length === 1 && picks(h) === 'data-pick="取消",data-pick="照 A 做"' && h.includes('data-pcard="now:sa:t1"') && h.includes('data-no-t') && h.includes(Q), 'reason: r47_ask_under_last_text ' + h);
+    ok(h.indexOf('<a2>') < h.indexOf('askc') && h.indexOf('askc') < h.indexOf('<done>') && (h.match(/askc/g) || []).length === 1 && picks(h) === 'data-pick="1 · 取消",data-pick="2 · 照 A 做"' && h.includes('data-pcard="now:sa:t1"') && h.includes('data-no-t') && h.includes(Q), 'reason: r47_ask_under_last_text ' + h);
     ok(h.includes('為什麼問:不選就停在這裡') && c.box().includes('為什麼問:不選就停在這裡') && mk({ why: '' }).draw().includes('它沒說為什麼問') && mk({ why: '' }).box().includes('它沒說為什麼問'), 'reason: r47_ask_why_shown');
     // 沒明寫選項:只在待決出鈕;沒有卡槽的舊 aibd 不畫;共同的卡(andy:)不畫
     const n0 = mk({ options: undefined }), n1 = mk({ options: undefined, item: '修法甲/乙' }), n2 = mk(); delete n2.S.aslots; const n3 = mk(); n3.S.aslots[0].card_id = 'andy:1';
@@ -17264,10 +17264,10 @@ lateChecks.push((async () => {
     // 沒有話可以掛:放最後
     c = mk(); c.rows = [{ h: '<ev>' }]; ok(/^<ev><div class="dcd askc"/.test(c.draw()), 'reason: r47_ask_no_text_at_end');
     // 按一次:只送一次、原字、帶卡號;送出當下兩邊都灰;送完寫選了哪個
-    c = mk(); c.draw(); const p1 = c.F.answer('sa', 'now:sa:t1', '取消'), p2 = c.F.answer('sa', 'now:sa:t1', '取消'); const mid = [c.L.draws, dis(c.L.mid || ''), dis(c.box())]; await p1; await p2; h = c.draw();
-    ok(JSON.stringify(c.L.acts) === JSON.stringify([['decision_answer', { seat_id: 'sa', answer: '取消', card_id: 'now:sa:t1' }]]), 'reason: r47_ask_one_send ' + JSON.stringify(c.L.acts));
+    c = mk(); c.draw(); const p1 = c.F.answer('sa', 'now:sa:t1', A1), p2 = c.F.answer('sa', 'now:sa:t1', A1); const mid = [c.L.draws, dis(c.L.mid || ''), dis(c.box())]; await p1; await p2; h = c.draw();
+    ok(JSON.stringify(c.L.acts) === JSON.stringify([['decision_answer', { seat_id: 'sa', answer: A1, card_id: 'now:sa:t1' }]]), 'reason: r47_ask_one_send ' + JSON.stringify(c.L.acts));
     ok(mid.join() === '1,2,2', 'reason: r47_ask_grey_at_once ' + mid);
-    ok(h.includes('✓ 取消') && h.includes('已送給它') && dis(h) === 2 && c.box() === '', 'reason: r47_ask_chosen_both_sides ' + h);
+    ok(h.includes('✓ 1 · 取消') && h.includes('已送給它') && dis(h) === 2 && c.box() === '', 'reason: r47_ask_chosen_both_sides ' + h);
     // 又說新話:答過的留在原來那一段下面;新題目出在最新一段,舊題不重畫
     c.rows.push({ rawTx: 'z', key: 'k3', h: '<a3>' }); h = c.draw(); ok(h.indexOf('askc') < h.indexOf('<a3>'), 'reason: r47_ask_answered_stays');
     c.now.updated_at = 't2'; c.now.item = '第二題'; c.S.aslots = [{ card_id: 'now:sa:t2', slot: 1, seat_id: 'sa', item: '第二題', why: '' }]; h = c.draw(); ok((h.match(/askc/g) || []).length === 2 && h.indexOf('第二題') > h.indexOf('<a3>') && h.indexOf(Q) < h.indexOf('<a3>'), 'reason: r47_ask_second_question ' + h);
@@ -17279,19 +17279,45 @@ lateChecks.push((async () => {
     c = mk(); c.L.status = 202; c.draw(); await c.F.answer('sa', 'now:sa:t1', '都不要<b>'); h = c.draw(); ok(h.includes('你回了:都不要&lt;b>') && h.includes('做完這一回合就收到') && !h.includes('✓'), 'reason: r47_ask_own_words ' + h);
     // 明確被拒 ⇒ 還原;斷線、沒代碼的 5xx ⇒ 不還原、寫不確定、不重送,人按了才還原;已回過 ⇒ 寫回過
     const E = (st, code) => Object.assign(new Error('x'), { status: st, code });
-    for (const e of [E(409, 'seat_input_busy'), E(409, 'decision_changed'), E(503, 'swap'), E(0, 'look_only')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(dis(h) === 0 && dis(c.box()) === 0 && picks(h) && !h.includes('✓') && c.L.acts.length === 1, 'reason: r47_ask_refused_restores ' + e.code + h); }
-    for (const e of [E(0, 'offline'), E(502, ''), E(500, 'internal')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(dis(h) === 2 && dis(c.box()) === 2 && h.includes('不確定有沒有送到') && h.includes('data-askredo="now:sa:t1"') && c.box().includes('data-askredo=') && c.L.acts.length === 1 && c.L.said[0][0].includes('不確定有沒有送到'), 'reason: r47_ask_lost_not_restored ' + e.code + h); }
-    c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); h = c.draw(); ok(h.includes('你剛按的沒有送出') && dis(h) === 2 && !h.includes('data-askredo'), 'reason: r47_ask_already');
+    for (const e of [E(409, 'seat_input_busy'), E(409, 'decision_changed'), E(503, 'swap'), E(0, 'look_only')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', A1); h = c.draw(); ok(dis(h) === 0 && dis(c.box()) === 0 && picks(h) && !h.includes('✓') && c.L.acts.length === 1, 'reason: r47_ask_refused_restores ' + e.code + h); }
+    for (const e of [E(0, 'offline'), E(502, ''), E(500, 'internal')]) { c = mk({}, e); c.draw(); await c.F.answer('sa', 'now:sa:t1', A1); h = c.draw(); ok(dis(h) === 2 && dis(c.box()) === 2 && h.includes('不確定有沒有送到') && h.includes('data-askredo="now:sa:t1"') && c.box().includes('data-askredo=') && c.L.acts.length === 1 && c.L.said[0][0].includes('不確定有沒有送到'), 'reason: r47_ask_lost_not_restored ' + e.code + h); }
+    c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', A1); h = c.draw(); ok(h.includes('你剛按的沒有送出') && dis(h) === 2 && !h.includes('data-askredo'), 'reason: r47_ask_already');
     ok(!h.includes('✓') && !h.includes('aria-pressed') && !/class="chip on"/.test(h), 'reason: r47_ask_already_no_tick ' + h); c = mk({}, E(409, 'already_answered')); c.draw(); await c.F.answer('sa', 'now:sa:t1', '我自己寫的'); ok(!c.draw().includes('我自己寫的'), 'reason: r47_ask_already_no_tick own');
     // 同一句題目換了選項重寫:新卡號配到舊狀態列 ⇒ 不拿舊選項
-    c = mk(); c.S.aslots[0].card_id = 'now:sa:t2'; ok(!c.draw().includes('askc') && !c.box().includes('data-pick="取消"'), 'reason: r47_ask_card_and_line_match');
+    c = mk(); c.S.aslots[0].card_id = 'now:sa:t2'; ok(!c.draw().includes('askc') && !c.box().includes('取消'), 'reason: r47_ask_card_and_line_match');
     // 在待決按的、對話還沒畫過:打開對話看得到選了哪個,放在按的那時的最後一段話下面
-    { const T = (d) => new Date(Date.now() + d).toISOString(); c = mk(); await c.F.answer('sa', 'now:sa:t1', '取消'); c.rows = [{ rawTx: 'x', key: 'k1', t: T(-9000), h: '<a1>' }, { rawTx: 'y', key: 'k2', t: T(-5000), h: '<a2>' }, { rawTx: 'z', key: 'k3', t: T(60000), h: '<a3>' }]; h = c.draw(); ok(h.includes('✓ 取消') && h.indexOf('<a2>') < h.indexOf('askc') && h.indexOf('askc') < h.indexOf('<a3>'), 'reason: r47_ask_pressed_in_needs_first ' + h); }
+    { const T = (d) => new Date(Date.now() + d).toISOString(); c = mk(); await c.F.answer('sa', 'now:sa:t1', A1); c.rows = [{ rawTx: 'x', key: 'k1', t: T(-9000), h: '<a1>' }, { rawTx: 'y', key: 'k2', t: T(-5000), h: '<a2>' }, { rawTx: 'z', key: 'k3', t: T(60000), h: '<a3>' }]; h = c.draw(); ok(h.includes('✓ 1 · 取消') && h.indexOf('<a2>') < h.indexOf('askc') && h.indexOf('askc') < h.indexOf('<a3>'), 'reason: r47_ask_pressed_in_needs_first ' + h); }
     ok(/\[data-askredo\]'\); if \(rd\) \{ if \(!S\.sending && S\.askRec\) delete S\.askRec\[rd\.dataset\.askredo\]; return render\(\); \}/.test(W) && /\n    askPut\(s, rows\);\n    \{ const wr = waitRow/.test(W), 'reason: r47_ask_wired');
     // 別的卡(不是這一席自己寫的那一行)照舊送,不留紀錄
     c = mk(); c.S.aslots[0].card_id = 'dec:9'; await c.F.answer('sa', 'dec:9', '好'); ok(c.L.acts.length === 1 && !c.S.askRec && c.L.said[0][0] === '已回答', 'reason: r47_ask_other_card_same');
     // 英文介面:外面的字換,席寫的「取消」照畫照送
-    c = mk(); c.lang = 'en'; h = c.draw(); await c.F.answer('sa', 'now:sa:t1', '取消'); ok(h.includes('Why it asks: 不選就停在這裡') && h.includes('>取消</button>') && c.L.acts[0][1].answer === '取消' && c.draw().includes('>Sent<'), 'reason: r47_ask_english ' + h);
+    c = mk(); c.lang = 'en'; h = c.draw(); await c.F.answer('sa', 'now:sa:t1', A1); ok(h.includes('Why it asks: 不選就停在這裡') && h.includes('>1 · 取消</button>') && c.L.acts[0][1].answer === A1 && c.draw().includes('>Sent<'), 'reason: r47_ask_english ' + h);
+    // 收起來的(席寫了 clear / 別處回過):不無聲消失;暫不處理的不寫
+    c = mk(); c.draw(); c.S.aslots = []; h = c.draw(); ok(h.includes('這題已經收起來了') && h.includes(Q) && !h.includes('data-pick') && !h.includes('✓'), 'reason: r47_ask_shut_said ' + h);
+    c = mk(); c.draw(); c.S.dismissed.add('now:sa:t1'); c.S.aslots = []; ok(!c.draw().includes('askc'), 'reason: r47_ask_shut_not_for_later');
+    // A2:整句只打數字 = 按那一顆(r7 §7a)
+    const AT = '2026-12-19T05:00:00.000Z', at = (m) => '2026-12-19T05:0' + m + ':00.000Z', CARD = 'now:sa:' + AT;
+    const mn = (rows, over) => { const x = mk(Object.assign({ updated_at: AT }, over)); x.S.aslots[0].card_id = CARD; x.rows = rows || [{ rawTx: '早先的話', key: 'k0', t: '2026-12-19T04:00:00Z', h: '' }, { end: true, t: '2026-12-19T04:00:01Z', h: '' }, { rawTx: '做好了,要你定。', key: 'k1', t: at(1), h: '' }, { end: true, t: at(2), h: '' }]; x.type = (v) => { x.inp.value = v; x.S.drafts.sa = v; x.numh.innerHTML = x.F.numHtml('sa', v); return x.numh.innerHTML; }; x.enter = async () => { const z = x.F.numGo('sa', x.inp.value.trim()); for (let i = 0; i < 6; i++) await 0; return z; }; return x; };
+    for (const v of ['1', ' 1 ', '\uFF11']) { c = mn(); h = c.type(v); const z = await c.enter(); ok(z === true && h.includes('會送出:<b>' + A1 + '</b>') && h.includes('data-numraw') && h.includes('照原字送出 ' + v.trim()) && JSON.stringify(c.L.acts) === JSON.stringify([['decision_answer', { seat_id: 'sa', answer: A1, card_id: CARD }]]) && c.S.drafts.sa === '' && c.inp.value === '' && c.L.sentDraft === 'sa', 'reason: r47_num_presses_button ' + JSON.stringify([v, z, h, c.L.acts, c.S.drafts])); }
+    // 照一般的話送:夾在句子、1.、一、第1個、大數字、有附件、它正在等回覆、沒有題、這一回合還沒做完
+    for (const v of ['我選1個', '1.', '一', '第1個', '1 2', '30', '9', '7', '0', '2-1', '']) { c = mn(); ok(c.type(v) === '' && (await c.enter()) === false && !c.L.acts.length, 'reason: r47_num_plain ' + v); }
+    for (const [w, f] of [['附件', (x) => x.CT.att.push({})], ['檔案', (x) => x.CT.fil.push({})], ['等回覆', (x) => { x.S.wait.sa = {}; }], ['沒有題', (x) => { x.S.aslots = []; }], ['回卡片', (x) => { x.S.cinbAns = { seat: 'sa' }; }], ['還沒做完', (x) => { x.rows.pop(); }], ['收起', (x) => x.S.dismissed.add(CARD)]]) { c = mn(); f(c); ok(c.type('1') === '' && (await c.enter()) === false && !c.L.acts.length, 'reason: r47_num_plain_when ' + w); }
+    // 昨天的題還在等、今天又開了新的一回合(普通清單):打 1 不會按到昨天的題
+    for (const R of [{ rawTx: '今天的:\n1. 先修登入\n2. 先修圖片', key: 'k2', t: at(5), h: '' }, { wk: true, t: at(5), h: '' }]) { c = mn(); c.rows.push(R); if (R.rawTx) c.rows.push({ end: true, t: at(6), h: '' }); ok(c.type('1') === '' && (await c.enter()) === false && !c.L.acts.length, 'reason: r47_num_not_old_question'); }
+    // 同一回合又有別的編號清單 ⇒ 不猜,兩顆讓人選;清單跟選項一樣 ⇒ 照送
+    for (const L1 of ['\uFF11\uFF0E甲\n\uFF12\uFF0E乙', '1. 照 A 做\n2. 取消', '1、先修登入\n2、先修圖片', '**1.** 甲\n**2.** 乙', '(1)甲\n(2)乙', '1️⃣ 甲']) { c = mn(); c.rows[2].rawTx = '說明\n' + L1; h = c.type('1'); const z = await c.enter(); ok(z === true && !c.L.acts.length && h.includes('還是訊息裡的清單') && h.includes('data-numpick="' + A1 + '"') && h.includes('data-numraw') && c.S.drafts.sa === '1', 'reason: r47_num_list_asks ' + L1 + h); }
+    c = mn(); c.rows[2].rawTx = '選:\n1. 取消\n2. **照 A 做** ⭐'; c.type('2'); await c.enter(); ok(c.L.acts.length === 1 && c.L.acts[0][1].answer === '2 · 照 A 做', 'reason: r47_num_same_list_ok ' + JSON.stringify(c.L.acts));
+    // 沒有這個號碼;指令開頭的選項沒有鈕 ⇒ 照一般的話送
+    c = mn(); h = c.type('5'); ok((await c.enter()) === true && !c.L.acts.length && h.includes('沒有這個號碼'), 'reason: r47_num_none'); c = mn(null, { options: ['/clear', '留'] }); ok(c.type('1') === '', 'reason: r47_num_command_options');
+    // 畫面上寫的那一句才送:中間換了題 ⇒ 不送、重畫,再按一次才送
+    c = mn(); c.type('1'); c.now.options = ['改了', '照 A 做']; ok((await c.enter()) === true && !c.L.acts.length && c.numh.innerHTML.includes('1 · 改了'), 'reason: r47_num_shown_is_sent ' + c.numh.innerHTML); await c.enter(); ok(c.L.acts.length === 1 && c.L.acts[0][1].answer === '1 · 改了', 'reason: r47_num_second_enter');
+    c = mn(); c.inp.value = '1'; ok((await c.enter()) === true && !c.L.acts.length && c.numh.innerHTML.includes(A1), 'reason: r47_num_not_drawn_yet');
+    // 照原字送出;連送兩次「1」;它說了新話以後照一般的話送
+    c = mn(); c.type('1'); c.S.numRaw = true; ok(c.F.numGo('sa', '1') === false && c.S.numRaw === false && !c.L.acts.length, 'reason: r47_num_raw');
+    c = mn(); c.draw(); c.type('1'); await c.enter(); h = c.type('1'); ok((await c.enter()) === true && c.L.acts.length === 1 && h.includes('這題已經選過了') && h.includes('data-numraw'), 'reason: r47_num_twice_once ' + h); c.rows.push({ rawTx: '好,照做', key: 'k9', t: at(8), h: '' }); ok(c.type('1') === '', 'reason: r47_num_after_it_spoke');
+    // 沒送成:打的字留著
+    c = mk({}, E(409, 'seat_input_busy')); { const y = mn(); c.rows = y.rows; } c.now.updated_at = AT; c.S.aslots[0].card_id = CARD; c.inp.value = c.S.drafts.sa = '1'; c.numh.innerHTML = c.F.numHtml('sa', '1'); c.F.numGo('sa', '1'); for (let i = 0; i < 6; i++) await 0; ok(c.L.acts.length === 1 && c.S.drafts.sa === '1' && c.inp.value === '1', 'reason: r47_num_refused_keeps_text');
+    ok(/\n    if \(kind === 'seat' && numGo\(S\.mode, typed\)\) return;/.test(W) && /numBox\(s\)\}\n/.test(W) && /= e\.target\.value; if \(document\.getElementById\('numh'\)\) numPaint\(e\.target\.value\);/.test(W) && /\[data-numpick\]'\); if \(b\) return numSend\(S\.mode, b\.dataset\.numcard, b\.dataset\.numpick\)/.test(W) && /\[data-numraw\]'\)\) \{ S\.numRaw = true; return doSend\('seat'\); \}/.test(W) && /rows\.push\(\{ end: true, t: it\.occurred_at/.test(W) && /rows\.push\(\{ wk: true, t: it\.occurred_at/.test(W), 'reason: r47_num_wired');
   })());
   // 39ac5 12-17 待決英文實走(integ b7da5b63bc):頁面換英文、瀏覽器是中文時,卡上鈕字(needW / ASK_WORD 照 askLang)還是中文,
   // 席寫的選項「取消」「新增」卻被四語表換成 Cancel / Add。改:r40 框的 askLang 照那一框的 <html lang>;席寫的選項標 data-no-t;標哪一席的 .nwho 不換

@@ -14,9 +14,9 @@ k ws.js '    askPut(s, rows);' '    void askPut;'
 # AK2 題目不跟最新一段話，畫在最前面那一段(r47_ask_under_last_text)
 k ws.js 'if (rows[i].rawTx) { last = i; break; }' 'if (rows[i].rawTx) { last = i; }'
 # AK3 從題目硬拆的選項也畫進對話(r47_ask_only_written_options)
-k ws.js 'own: nOpt && got.length > 1 && nOpt.includes(got[0]) ? got : []' 'own: got'
+k ws.js '&& nOpt && got0.length > 1 && nOpt.includes(got0[0]) ? got0 : []' '? got0 : []'
 # AK4 不是這一席自己寫的那張卡也畫進對話(r47_ask_only_written_options)
-k ws.js "card: line ? card : ''" 'card'
+k ws.js 'const ownQ = /^now:/.test(card) && nOpt' 'const ownQ = /^(now|andy):/.test(card) && nOpt'
 # AK5 / ! @ # 開頭的選項照樣出鈕(r47_ask_command_option_no_button)
 k ws.js 'const askTyped = (O) => O.some((o) => /^\s*[\/!@#]/.test(o));' 'const askTyped = () => false;'
 # AK6 送出的當下鈕沒變灰(r47_ask_grey_at_once)
@@ -44,7 +44,7 @@ k ws.js 'if (!S.sending && S.askRec) delete S.askRec[rd.dataset.askredo];' ''
 # AK17 已經回過卻寫成還能按(r47_ask_already)
 k ws.js "R.st = 'gone';" 'delete S.askRec[card];'
 # AK18 別人先答了，這一頁還打勾(r47_ask_already_no_tick)
-k ws.js "hit = R && R.st !== 'gone' ? R.text : null;" "hit = R ? R.text : null;"
+k ws.js "hit = R && R.st !== 'gone' && R.st" "hit = R && R.st"
 # AK19 新卡號配到舊選項(r47_ask_card_and_line_match)
 k ws.js "(!/^now:/.test(card) || card === 'now:' + s.seat_id + ':' + n.updated_at)" "true"
 # AK20 在待決按的，對話裡看不到選了哪個(r47_ask_pressed_in_needs_first)
