@@ -151,10 +151,22 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     // and one brought down from 完全權限 there is a work seat
     let down = work_dir(dir.path(), "down");
     let (e, _) = d.open("dgrs", &down).await;
-    keep_conversation(&claude, &down).await;
+    let conv = keep_conversation(&claude, &down).await;
     let r = act(&d, &page, switch(&e, &["chat", "code"], "k3")).await;
     assert_eq!(r.code, 200, "{}", r.body);
     assert_eq!(r.json["mode"], "work", "reason: lowered_too_far {}", r.body);
     assert!(r.json["lowered_further"].is_null(), "{}", r.body);
+    until("not_started_low", || resumed(&down, &conv)).await;
+
+    // aibd itself stops and starts, as for an update: the seat is picked up by itself
+    let before = starts(&down).len();
+    d.shutdown().await;
+    let mut d = Daemon::start(dir.path()).await;
+    until("work_seat_lost_at_aibds_start", || {
+        starts(&down).len() > before
+    })
+    .await;
+    assert!(resumed(&down, &conv), "reason: another_conversation_after");
+    assert_eq!(mode_of(&d, &e).await, "work");
     d.shutdown().await;
 }

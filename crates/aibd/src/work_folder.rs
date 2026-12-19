@@ -273,6 +273,15 @@ mod tests {
             let link = format!("{root}/ln");
             std::os::unix::fs::symlink(&out, &link).unwrap();
             assert_eq!(m.ok("claude", "work", &link), Err(OUTSIDE), "reason: link");
+            // nor one to another seat's folder: what it points to can be changed later
+            let other = m.dir("seat-work/seat_b");
+            let there = format!("{root}/ln2");
+            std::os::unix::fs::symlink(&other, &there).unwrap();
+            assert_eq!(
+                m.ok("claude", "work", &there),
+                Err(OUTSIDE),
+                "reason: link_inside"
+            );
             m.dir("project/in");
             let through = format!("{link}/in");
             assert_eq!(
