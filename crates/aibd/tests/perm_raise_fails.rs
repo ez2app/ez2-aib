@@ -54,6 +54,13 @@ async fn say(d: &Daemon, page: &str, seat: &str, cwd: &Path, words: &str) {
     panic!("reason: seat_takes_no_words {words}");
 }
 
+/// `cwd` is there (one that is gone is refused before the owner is asked: `work_cwd_gone`) and no
+/// program starts in it, or it is as before.
+fn shut_folder(cwd: &Path, shut: bool) {
+    let m = std::os::unix::fs::PermissionsExt::from_mode(if shut { 0o000 } else { 0o700 });
+    std::fs::set_permissions(cwd, m).unwrap();
+}
+
 /// The row says `on` before the raise's own start has let the seat go: wait for that.
 async fn settled(seat: &str) {
     until("seat_still_held", || aibd::revive::hold(seat).is_some()).await;
@@ -93,11 +100,11 @@ async fn a_raise_that_goes_wrong_leaves_the_seat_low() {
     o.any.store(true, Ordering::SeqCst);
 
     // PR35: stopped, and it cannot start at the higher one: what it was is written back
-    std::fs::rename(&wa, &away).unwrap();
+    shut_folder(&wa, true);
     let r = raise(&d, &o, &page, &hour).await;
     assert_eq!(r.code, 200, "{}", r.body);
     until_last(&data, &a, "start_failed").await;
-    std::fs::rename(&away, &wa).unwrap();
+    shut_folder(&wa, false);
     assert_eq!(mode_of(&d, &a).await, "safe", "reason: mode_left_high");
     assert_eq!(perm_base(&data, &a), "safe", "reason: row_left_high");
     again(&d, &page, &a, "k-1").await;
