@@ -1337,7 +1337,7 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
             v
         })
         .collect();
-    let lately: Vec<Value> = over
+    let mut lately: Vec<Value> = over
         .iter()
         .filter(|r| {
             !matches!(
@@ -1351,6 +1351,12 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
             v
         })
         .collect();
+    for v in &mut lately {
+        if matches!(v["over_why"].as_str(), Some("not_started" | "start_failed")) {
+            let seat = v["seat_id"].as_str().unwrap_or("").to_owned();
+            v["folder_has"] = json!(folder_has(st, seat).await);
+        }
+    }
     let db = st.messages.clone();
     let mut kept = Vec::new();
     for r in off(move || db.raises_kept().ok()).await?? {
@@ -1367,6 +1373,21 @@ pub(crate) async fn page_list(st: &AppState) -> Option<Value> {
         }
     }
     Some(json!({"raises": rows, "lately": lately, "kept": kept}))
+}
+
+/// The name of the file or folder that keeps the seat from starting (`CLAUDE.md`, `.claude`):
+/// what it wrote or fetched while it was raised is not loaded at its old level, and nothing of
+/// it is deleted, so the person has to be told what to move (afb95
+/// REVIEW-DESIGN-raise-manage-r2 L1). As it is now: none once it is moved.
+async fn folder_has(st: &AppState, seat: String) -> Option<String> {
+    let store = st.store.clone();
+    off(move || {
+        let cwd = store.seat_meta(&seat).ok()??.cwd;
+        let home = crate::seats::home_dir(|k| std::env::var(k).ok());
+        let found = crate::seats::project_settings_in(std::path::Path::new(&cwd), home.as_deref())?;
+        Some(found.file_name()?.to_string_lossy().into_owned())
+    })
+    .await?
 }
 
 /// What a page and the seat itself read of a seat's raise; the reason only for the page.

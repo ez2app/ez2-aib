@@ -194,3 +194,9 @@ kl crates/aibd/src/touch.rs '        out.push_str(&format!("{n:02}"));' '       
 # PX83 a unix second taken as one of 1601's
 python3 -I scripts/knife.py crates/aib-sys/src/localclock.rs '    let t = at.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;' '    let t = at.checked_add(0)?.checked_mul(10_000_000)?;' --expect-fail localclock::tests::a_unix_second_is_counted_from_1601 \
   -- cargo test -p aib-sys --locked --lib localclock::tests::
+kz() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail what_a_raised_seat_left_in_its_folder_is_not_started_at_its_old_level \
+  -- cargo test -p aibd --locked --test perm_raise_folder what_a_raised_seat_left_in_its_folder_is_not_started_at_its_old_level; }
+# PX84 a settings file it left is loaded when it starts at its old level (afb95 L1)
+kz crates/aibd/src/revive.rs '        dir.is_dir() && crate::seats::project_settings_in(&dir, home.as_deref()).is_none()' '        dir.is_dir() || crate::seats::project_settings_in(&dir, home.as_deref()).is_none()'
+# PX85 it stays stopped and nobody is told by what
+kz crates/aibd/src/perm_raise_do.rs '            v["folder_has"] = json!(folder_has(st, seat).await);' '            v["folder_has"] = json!(folder_has(st, seat).await.filter(String::is_empty));'
