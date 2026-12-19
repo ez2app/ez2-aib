@@ -57,7 +57,7 @@ kw crates/aibd/src/seat_input.rs '            if crate::perm_raise_act::is_page_
 # PX19 a user folder page answers it
 kw crates/aibd/src/seat_input.rs '            if !page.confirmed || page.preview || held_as_user_page(&page).await {' '            if !page.confirmed || page.preview || (held_as_user_page(&page).await && page.carried) {'
 # PX20 the yes for half an hour is taken for an hour
-kw crates/aibd/src/perm_raise_do.rs '        "target": target, "why_sha256": why_sha, "for": hold, "at": at, "latest": latest,' '        "target": target, "why_sha256": why_sha, "for": hold.len() > 99, "at": at, "latest": latest.is_some(),'
+kl crates/aibd/src/perm_raise_do.rs '        "target": target, "why_sha256": why_sha, "for": hold, "at": at, "latest": latest,' '        "target": target, "why_sha256": why_sha, "for": hold.len() > 99, "at": at, "latest": latest.is_some(),' perm_raise_do::tests::a_row_is_signed_whole
 # PX21 it takes effect in the middle of a turn
 kw crates/aibd/src/perm_raise_do.rs '    if mid_turn(st, &r.seat_id) {' '    if mid_turn(st, &r.seat_id) && r.state == "on" {'
 # PX22 another seat's letter goes in while it is raised
