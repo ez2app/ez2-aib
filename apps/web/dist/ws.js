@@ -829,24 +829,27 @@
   }
   // auto = 進席自動補帶(oldAuto):上一段要是換版停的、或這一段是換帳號開的才讀;清空過、人停過重開的留鈕給人按。每往前一段都重看一次
   // 讀不到(清單 / 內容;SEG_WAIT 沒回也算)⇒ P.err,鈕留著讓人再按,不自己重試;真的沒有更早的才 done
+  // 標頭到了、內文斷在半路時 call() 給的是空的 {} ⇒ 當讀失敗,不當「沒有更早的」(afb95 REVIEW-r46-final5 L1)
+  const oldArr = (r, k) => { if (!r || !Array.isArray(r[k])) throw new Error('cut'); return r[k]; };
   async function oldMore(seatId, auto) {
     if (!segOn()) return 0;
     const se = lastSession(seatId), cur = se ? String(se.id || se.session_id || '') : ''; if (!cur) return 0;
-    let P = S.outOld[seatId]; if (!P || P.cur !== cur) P = S.outOld[seatId] = { cur, list: [], ss: null, relay: null, done: false, busy: false, err: false };
+    let P = S.outOld[seatId]; if (!P || P.cur !== cur) P = S.outOld[seatId] = { cur, list: [], ss: null, relay: null, done: false, busy: false, err: false, auto: false, run: null };
     if (P.busy) return 0;
-    P.busy = true;
+    if (auto) P.auto = true;
+    let fin; P.run = new Promise((ok) => { fin = ok; }); P.busy = true;
     try {
       const g0 = P.list[0];
       if (g0 && g0.o.more && g0.o.prev != null) { // 最早接上的那一段還有更早的行
         const r = await segGet(segBase(g0.sid) + '?before=' + g0.o.prev + '&limit=' + SEG_N + outMb());
-        const [L] = segRun(r.output), old = segUp(L, null, g0.o.prev);
+        const [L] = segRun(oldArr(r, 'output')), old = segUp(L, null, g0.o.prev);
         P.err = false; g0.o.items.unshift(...old); const pv = segNum(r.prev); if (pv != null && old.length) g0.o.prev = pv; g0.o.more = r.more_before === true && old.length > 0;
         return old.length;
       }
       if (P.done) return 0;
       if (!P.ss) {
-        const r = await segGet('/api/v1/seats/' + encodeURIComponent(seatId) + '/sessions'), relay = await oldRelay();
-        P.relay = relay; P.ss = (Array.isArray(r && r.sessions) ? r.sessions : []).filter((x) => x && (x.id || x.session_id)).sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
+        const r = await segGet('/api/v1/seats/' + encodeURIComponent(seatId) + '/sessions'); P.relay = await oldRelay();
+        P.ss = oldArr(r, 'sessions').filter((x) => x && (x.id || x.session_id)).sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
       }
       const ids = P.ss.map((x) => String(x.id || x.session_id)), i0 = ids.indexOf(cur), at = (i0 < 0 ? 0 : i0 + 1) + P.list.length;
       const want = P.ss[at], newer = at > 0 ? P.ss[at - 1] : se;
@@ -854,22 +857,28 @@
       if (auto && !OLD_SWAP.includes(want.ended_by) && !P.relay[newer.id || newer.session_id]) return 0;
       const wid = String(want.id || want.session_id);
       const r = await segGet(segBase(wid) + '?limit=' + SEG_N + outMb());
-      const [L] = segRun(r.output);
+      const [L] = segRun(oldArr(r, 'output'));
       P.list.unshift({ sid: wid, at: String((newer && newer.started_at) || want.ended_at || ''), sep: oldSep(want, newer, P.relay), o: { seg: true, items: L, prev: segNum(r.prev), more: r.more_before === true } });
       P.err = false; if (at + 1 >= P.ss.length) P.done = true;
       return L.length || 1;
-    } catch (e) { P.err = true; return 0; } finally { P.busy = false; }
+    } catch (e) { P.err = true; return 0; } finally { P.busy = false; fin(); }
   }
   // 進席補帶:segLoad 只在「第一次讀那一席時人正好在那一席」才帶上一段;共同對話先讀過的席,換版後點進去是空的(b58db WALK-swapview 40/40 席)
-  //   這一段已經有紀錄就不做(不會帶兩次);帶回來的一列都看不到(中間沒講過話)就再往前,最多讀 OLD_AUTO 次
+  //   每一段 session 只做一次(P.auto);開頁那條路(segLoad)先帶了就等它,帶回來的是空的才接著往前
+  //   帶回來的一列都看不到(中間沒講過話)就再往前,連開頁那次最多讀 OLD_AUTO 次
   const OLD_AUTO = 3;
   async function oldAuto(seatId) {
-    const id = () => { const x = lastSession(seatId); return x ? String(x.id || x.session_id || '') : ''; }, cur = id(), P0 = S.outOld[seatId];
-    if (!segOn() || !cur || !S.out[cur] || !S.out[cur].seg || (P0 && P0.cur === cur)) return 0;
-    let n = 0;
-    for (let i = 0; i < OLD_AUTO; i++) {
-      const k = await oldMore(seatId, true), P = S.outOld[seatId], g = P && P.list[0]; n += k;
-      if (!k || id() !== cur || !g || outItemsOf(seatId, g.o, g.sid).length) break;
+    const id = () => { const x = lastSession(seatId); return x ? String(x.id || x.session_id || '') : ''; }, cur = id();
+    const mine = () => { const P = S.outOld[seatId]; return P && P.cur === cur ? P : null; }, seen = (P) => !P.list[0] || outItemsOf(seatId, P.list[0].o, P.list[0].sid).length > 0;
+    if (!segOn() || !cur || !S.out[cur] || !S.out[cur].seg) return 0;
+    let P = mine(), i = 0, n = 0;
+    if (P && !P.auto && P.busy) await P.run;
+    P = mine();
+    if (id() !== cur || (P && P.auto)) return 0;
+    if (P) { P.auto = true; if (P.err || seen(P)) return 0; i = 1; }
+    for (; i < OLD_AUTO; i++) {
+      const k = await oldMore(seatId, true); n += k; P = mine();
+      if (!k || id() !== cur || !P || seen(P)) break;
     }
     if (S.mode === seatId) renderSoft();
     return n;

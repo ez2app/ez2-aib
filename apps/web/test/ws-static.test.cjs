@@ -19090,11 +19090,12 @@ lateChecks.push((async () => {
   const a0 = W.indexOf('  S.outOld = S.outOld || {};'), a1 = W.indexOf('  // 段列表:cut / changed 要說');
   // chain = 新到舊 [id, ended_by, 有沒有看得見的列, 還有更早的行]
   const mk = (chain, o = {}) => {
-    const reqs = [], S = { mode: 'seat_x', out: { [chain[0][0]]: { seg: true, items: [] } } }, st = { fail: o.fail || null, soft: 0, chain, lim: [] };
+    const reqs = [], S = { mode: 'seat_x', out: { [chain[0][0]]: { seg: true, items: [] } } }, st = { fail: o.fail || null, cut: o.cut || null, soft: 0, chain, lim: [] };
     const SS = () => st.chain.map(([id, by], i) => ({ id, seat_id: 'seat_x', ended_by: by, started_at: '2026-12-19T0' + (9 - i) + ':00:00Z' }));
     const segGet = async (u) => {
       reqs.push(u); if (st.fail && u.includes(st.fail)) throw new Error('timeout');
-      if (u.endsWith('/seats/seat_x/sessions')) return { sessions: SS() };
+      if (u.endsWith('/seats/seat_x/sessions')) return st.cut === 'list' ? {} : { sessions: SS() };
+      if (st.cut && u.includes(st.cut)) return {}; // 內文斷在半路:call() 給空的 {}
       const m = /sessions\/(\w+)\/output\?(limit|before)=/.exec(u), c = m && st.chain.find((x) => x[0] === m[1]); if (!c) throw new Error('unexpected ' + u);
       return { output: [{ n: m[2] === 'before' ? 1 : 9, vis: c[2] }], prev: 9, more_before: !!c[3] };
     };
@@ -19135,6 +19136,22 @@ lateChecks.push((async () => {
   ok(l.S.outOld.seat_x.cur === 'm' && l.sids() === 'n', 'reason: r46_oldenter_next_session ' + l.sids());
   const z = await go([['n', null, 0], ['p', 'shutdown', 1]], { old: true }), z2 = mk([['n', null, 0], ['p', 'shutdown', 1]]); z2.S.out = {}; await z2.X.oldAuto('seat_x');
   ok(z.reqs.length === 0 && z2.reqs.length === 0 && !z.X.oldShow('seat_x'), 'reason: r46_oldenter_old_aibd');
+  // 內文斷在半路也算讀失敗:鈕在、按了讀得回來、不接上一段空的
+  const U = []; for (const w of ['list', '/sessions/p/output']) { const x = await go([['n', null, 0], ['p', 'shutdown', 1]], { cut: w }); const k = [x.X.oldShow('seat_x'), x.sids()]; x.st.cut = null; await x.X.oldMore('seat_x'); U.push([...k, x.sids(), x.S.outOld.seat_x.err]); }
+  ok(JSON.stringify(U) === '[[true,"","p",false],[true,"","p",false]]', 'reason: r46_oldenter_cut_body ' + JSON.stringify(U));
+  // 連換兩次版、中間沒講話:開頁那條路只帶到空的那一段 ⇒ 接著往前(讀完才來 / 還在讀就來都一樣);那一段有東西、讀失敗就不接
+  const V = []; for (const wait of [1, 0]) { const x = mk([['n', null, 0], ['e', 'shutdown', 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]); const y = x.X.oldMore('seat_x'); if (wait) await y; await Promise.all([x.X.oldAuto('seat_x'), x.X.oldAuto('seat_x')]); await x.X.oldAuto('seat_x'); V.push(x.sids()); }
+  ok(V.join('|') === 'p,e|p,e', 'reason: r46_oldenter_goes_on_after_open ' + JSON.stringify(V));
+  const x3 = mk([['n', null, 0], ['e1', 'shutdown', 0], ['e2', 'shutdown', 0], ['e3', 'shutdown', 0], ['p', 'shutdown', 1]]); await x3.X.oldMore('seat_x'); await x3.X.oldAuto('seat_x');
+  const x3n = x3.reqs.length; for (let i = 0; i < 3; i++) await x3.X.oldAuto('seat_x'); // 之後每次 tick 都不再往前
+  ok(x3.reqs.length === x3n, 'reason: r46_oldenter_once_per_session ' + JSON.stringify(x3.sids()));
+  const x6 = mk([['n', null, 0], ['p', 'shutdown', 1], ['q', 'shutdown', 1]]); await x6.X.oldMore('seat_x'); const x6n = x6.reqs.length; await x6.X.oldAuto('seat_x'); // 開頁那次帶到的有字 ⇒ 一次換版只帶一段
+  ok(x6.sids() === 'p' && x6.reqs.length === x6n, 'reason: r46_oldenter_one_is_enough ' + x6.sids());
+  const x4 = mk([['n', null, 0], ['e', 'shutdown', 0], ['p', 'api', 1]]); await x4.X.oldMore('seat_x'); await x4.X.oldAuto('seat_x');
+  ok(x3.sids() === 'e3,e2,e1' && x4.sids() === 'e', 'reason: r46_oldenter_goes_on_same_limits ' + JSON.stringify([x3.sids(), x4.sids()]));
+  // 讀到一半這一席換了一段:停,不替新的一段亂接;鈕只認現在這一段
+  const x5 = mk([['n', null, 0], ['e', 'shutdown', 0], ['p', 'shutdown', 1]]), y5 = x5.X.oldAuto('seat_x'); await null; x5.st.chain = [['m', null, 0], ...x5.st.chain.map((c, i) => (i ? c : ['n', 'shutdown', 0]))]; await y5;
+  ok(x5.S.outOld.seat_x.cur === 'n' && x5.S.outOld.seat_x.list.length <= 1 && x5.X.oldShow('seat_x') === false, 'reason: r46_oldenter_changed_midway ' + JSON.stringify([x5.S.outOld.seat_x.cur, x5.sids()]));
   // 接線:tick 讀完那一席就補帶;一列都沒有時鈕走 tlCap(tlMore 要有 S.tlWin[key] 才動),下面照寫還沒有輸出
   ok(W.includes('{ await loadOut(S.mode); oldAuto(S.mode).catch(() => {}); }'), 'reason: r46_oldenter_wired');
   ok(W.includes("${rows.length || oldShow(s.seat_id) ? tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id)) : ''}${rows.length ? '' : '<div class=\"empty\">這一席還沒有輸出</div>'}</div>"), 'reason: r46_oldenter_button_without_rows');
