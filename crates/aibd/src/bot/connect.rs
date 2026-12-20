@@ -28,6 +28,8 @@
 //!   bot's address and model ([`super::transport_api::Settings`]). Changing only the model is
 //!   kept at once; a new address needs the owner's fingerprint ([`OP_API`]), because the key is
 //!   sent there: the window names its host.
+//! - `bot_codex_set {bot, endpoint, thread_id}` (batch 8): Dots' Codex desktop App Server address
+//!   (this computer only) and conversation ([`super::connect_codex`]); kept at once.
 
 use std::path::Path;
 
@@ -461,6 +463,8 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
                     &settings_dir,
                 );
                 add_local(&mut v, &root);
+                // Dots' address and conversation (batch 8)
+                super::connect_codex::add_codex(&mut v, &data);
                 Some(v)
             })
             .await;
@@ -537,6 +541,7 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
         }
         KEY_SET => key_set(st, body, by, data).await,
         API_SET => api_set(st, body, by, data).await,
+        super::connect_codex::CODEX_SET => super::connect_codex::act(st, body, by, data).await,
         _ => refuse(StatusCode::BAD_REQUEST, "body"),
     }
 }

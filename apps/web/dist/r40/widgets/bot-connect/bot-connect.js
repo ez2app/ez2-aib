@@ -7,6 +7,7 @@
      plugin_settings_get / plugin_settings_set {id:'duet-mailbox', expected_revision, patch}(只送改了的格)
      bot_key_set {bot, key}(要本人確認：回 202 由外框的確認窗處理);bot_key_forget {bot};bot_check {bot} → {ok, line, steps[{step,title,state,say}]}
    bot_api_set {bot, base_url, model}(第 5 批，Andy 12-20「外掛頁加兩格」):API 類 bot(Grok)的網址與模型;只改模型直接存，網址換了要本人確認(金鑰會送到那裡，回 202 由外框的確認窗處理)。
+   bot_codex_set {bot, endpoint, thread_id}(第 8 批 Dots):Codex 桌面版 App Server 的位址(只收這台電腦的 ws://127.0.0.1:埠、localhost、[::1],Mac/Linux 也可 unix:///路徑)與桌面對話編號(UUID);直接存，不送金鑰。
    金鑰：只在送出那一刻從輸入框讀，送完就清掉;不畫回頁面、不放進狀態、不寫進錯誤字。
    第 9 批(Andy 12-20):bot 席預設的連線方式改成「本機資料夾」:預設用第二大腦外掛設定的資料夾，在裡面的 aib-bots 底下每一席一個資料夾(inbox、outbox),
    aibd 只讀寫這些，不碰第二大腦的其他檔;可以在這裡改成別的資料夾(local_folder,留空＝第二大腦的)。第二大腦沒設資料夾時，這一格變灰、寫先去設第二大腦。
@@ -26,7 +27,7 @@
   const ERR = {
     bot_key_shape: '這不像 API 金鑰(只能有英數字和 - _ .),沒有存', bot_key_fields: '送出的內容不對，沒有存', bot_takes_no_key: '這家不用 API 金鑰',
     bot_unknown: '沒有這個 bot', plugin_off: '外掛關著', page_only: '只有這台 AIB 的內建頁能改這裡', key_store: '存不進去，沒有改動',
-    store_unreadable: '設定檔讀不到', bot_api_shape: '網址要是 https:// 開頭，模型名稱只能有英數字和 . _ - : /,沒有存', bot_api_fields: '網址和模型都要填，沒有存', bot_api_write: '存不進去，沒有改動', bad_plugin_setting: '這個值不收', bot_resume_fields: '不是一個席位，沒有改動', bot_resume_write: '存不進去，沒有改動', revision_conflict: '設定剛被別處改過，已重讀，請再按一次',
+    store_unreadable: '設定檔讀不到', bot_api_shape: '網址要是 https:// 開頭，模型名稱只能有英數字和 . _ - : /,沒有存', bot_api_fields: '網址和模型都要填，沒有存', bot_api_write: '存不進去，沒有改動', bot_codex_shape: '位址要是這台電腦的 ws://127.0.0.1:埠號(Mac、Linux 也可以 unix:///路徑),對話編號要是 UUID,沒有存', bot_codex_fields: '位址和對話編號都要填，沒有存', bot_codex_write: '存不進去，沒有改動', bot_not_codex: '這家不是 Codex 桌面版', bad_plugin_setting: '這個值不收', bot_resume_fields: '不是一個席位，沒有改動', bot_resume_write: '存不進去，沒有改動', revision_conflict: '設定剛被別處改過，已重讀，請再按一次',
   };
   const FIELDS = [
     ['sync_repo', '私人同步 repo(帳號/repo 名稱)', 'text'], ['max_chars', '一封最多幾字(1000–8000)', 'number'], ['per_min', '每席每分鐘最多幾封(1–6)', 'number'],
@@ -40,7 +41,7 @@
   const old = (e) => /unknown_act|HTTP 404|not_wired/.test((e && e.code) || '');
 
   function mount(el, ctx) {
-    const S = { st: null, err: '', tab: 'claude', busy: '', msg: '', check: {}, form: {}, key: {}, api: {} };
+    const S = { st: null, err: '', tab: 'claude', busy: '', msg: '', check: {}, form: {}, key: {}, api: {}, codex: {} };
     let dead = false;
     const said = (e) => ERR[e && e.code] || ctx.said(e) || '沒有成功';
     const ready = () => !!(S.st && S.st.shared && S.st.shared.ready);
@@ -93,6 +94,14 @@
           + `<div class="bc-two"><label class="bc-lab">網址<input class="bc-in" type="url" spellcheck="false" placeholder="https://…/v1" data-bcapi="base_url" data-bcid="${esc(b.id)}" value="${esc(val('base_url'))}"${dis}></label>`
           + `<label class="bc-lab">模型名稱<input class="bc-in" type="text" spellcheck="false" data-bcapi="model" data-bcid="${esc(b.id)}" value="${esc(val('model'))}"${dis}></label>`
           + `<button type="button" class="bc-sm" data-bc="api" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'api:' + b.id ? '存檔中…' : '存網址與模型'}</button></div>`;
+      }
+      if (b.via === 'codex_desktop') {
+        const a = b.codex || {}, f = S.codex[b.id] || {}, set = a.endpoint && a.thread_id;
+        const val = (k) => (k in f ? f[k] : a[k] || '');
+        h += `<p class="bc-line">Codex 桌面版:<span class="bc-st ${set ? 'ok' : 'dim'}">${set ? '已設好' : '還沒設'}</span><small class="bc-dim">只收這台電腦的位址;信會排進那條桌面對話，桌面版開著、那條對話閒著才會跑</small></p>`
+          + `<div class="bc-two"><label class="bc-lab">App Server 位址<input class="bc-in" type="text" spellcheck="false" placeholder="ws://127.0.0.1:…" data-bccodex="endpoint" data-bcid="${esc(b.id)}" value="${esc(val('endpoint'))}"${dis}></label>`
+          + `<label class="bc-lab">桌面對話編號<input class="bc-in" type="text" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" data-bccodex="thread_id" data-bcid="${esc(b.id)}" value="${esc(val('thread_id'))}"${dis}></label>`
+          + `<button type="button" class="bc-sm" data-bc="codex" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'codex:' + b.id ? '存檔中…' : '存位址與對話'}</button></div>`;
       }
       h += longRunHtml(b.id, !!b.unlimited, b.paused, dis);
       h += `<button type="button" class="bc-sm" data-bc="check" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'check:' + b.id ? '測試中…' : '測一下'}</button>`;
@@ -196,6 +205,13 @@
       return run('api:' + bot, async () => { await ctx.act('bot_api_set', { bot, base_url, model }); delete S.api[bot]; S.msg = '網址與模型已存'; await status(); });
     }
 
+    function codexSet(bot) {
+      const pick = (k) => { const i = el.querySelector(`[data-bccodex="${k}"][data-bcid="${bot}"]`); return i ? String(i.value || '').trim() : ''; };
+      const endpoint = pick('endpoint'), thread_id = pick('thread_id');
+      if (!endpoint || !thread_id) { S.msg = '位址和對話編號都要填'; paint(); return undefined; }
+      return run('codex:' + bot, async () => { await ctx.act('bot_codex_set', { bot, endpoint, thread_id }); delete S.codex[bot]; S.msg = '位址與對話已存'; await status(); });
+    }
+
     const click = (e) => {
       const b = e.target.closest && e.target.closest('[data-bc],[data-bctab]'); if (!b || b.disabled) return;
       e.preventDefault();
@@ -207,6 +223,7 @@
       else if (k === 'resume' && ready()) { const seat = b.getAttribute('data-bcseat'); run('resume:' + seat, async () => { await ctx.act('bot_resume', { seat }); S.msg = '已繼續'; await status(); }); }
       else if (k === 'key' && ready()) keySet(bot);
       else if (k === 'api' && ready()) apiSet(bot);
+      else if (k === 'codex' && ready()) codexSet(bot);
       else if (k === 'forget' && ready()) run('forget:' + bot, async () => { await ctx.act('bot_key_forget', { bot }); S.msg = '金鑰已刪掉'; await status(); });
       else if (k === 'check' && ready()) run('check:' + bot, async () => { S.check[bot] = await ctx.act('bot_check', { bot }); });
     };
@@ -215,6 +232,8 @@
       if (t.getAttribute('data-bcf')) S.form[t.getAttribute('data-bcf')] = t.value;
       const k = t.getAttribute('data-bcapi'), id = t.getAttribute('data-bcid');
       if (k && id) (S.api[id] = S.api[id] || {})[k] = t.value;
+      const c = t.getAttribute('data-bccodex');
+      if (c && id) (S.codex[id] = S.codex[id] || {})[c] = t.value;
     };
     el.addEventListener('click', click); el.addEventListener('input', input);
     paint(); status();
@@ -223,7 +242,7 @@
 
   C.reg({
     id: ID, slot: 'card', title: 'BOT 串接',
-    permissions: { acts: ['bot_connect_status', 'plugin_settings_set', 'bot_key_set', 'bot_key_forget', 'bot_check', 'bot_api_set', 'bot_resume'] },
+    permissions: { acts: ['bot_connect_status', 'plugin_settings_set', 'bot_key_set', 'bot_key_forget', 'bot_check', 'bot_api_set', 'bot_resume', 'bot_codex_set'] },
     mount,
   });
 })();
