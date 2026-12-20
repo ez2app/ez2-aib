@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 76] = [
+pub const ACTIONS: [(&str, &str); 77] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -158,6 +158,7 @@ pub const ACTIONS: [(&str, &str); 76] = [
         "開一位管夥伴用測試機的 AI 夥伴",
     ),
     (crate::gh_token::OP, "存 GitHub 權杖"),
+    (crate::bot::connect::OP, "存 bot 的 API 金鑰"),
     (crate::provider_login::OP, "重新登入 AI"),
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
     (crate::session_policy_add::OP, "補登新找到的 AI 程式"),
@@ -880,6 +881,10 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             "把 GitHub 權杖存進這台,給 {} 推分支與開 PR 用",
             piece(&v, "slug")?
         ),
+        crate::bot::connect::OP => format!(
+            "把 {} 的 API 金鑰存進這台,只給 aibd 送信用",
+            piece(&v, "bot")?
+        ),
         // W-10: only the fixed names of the programs written; their paths are the object line
         crate::session_policy_setup::OP => format!(
             "允許 AIB 在這台開:{}",
@@ -1093,6 +1098,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::pr_open::OP, Idle::Unaudited),
     (crate::send_back::OP_SEND_BACK, Idle::Checked),
     (crate::gh_token::OP, Idle::Unaudited),
+    (crate::bot::connect::OP, Idle::Unaudited),
     (crate::seat_tick::OP_SET, Idle::Unaudited),
     // AUDIT #9
     (crate::seat_tick::OP_RESUME, Idle::Unaudited),
@@ -1250,6 +1256,7 @@ pub const WIRED: &[&str] = &[
     crate::pr_open::OP,
     crate::send_back::OP_SEND_BACK, // repo.send_back (0eed7 a82)
     crate::gh_token::OP,            // repo.gh_token_set (DESIGN-gh-token-card)
+    crate::bot::connect::OP,        // bot.key_set (shared bot core plan §7, batch 4)
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
     crate::ghost_act::OP_REST,

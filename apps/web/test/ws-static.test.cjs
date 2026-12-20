@@ -20957,6 +20957,67 @@ lateChecks.push((async () => {
   const R = fs.readFileSync(path.join(D, 'r40/r40-owner.js'), 'utf8'), P = ['r40/r40-plug.js', 'r40/widgets/r40-slots.js'].map((f) => fs.readFileSync(path.join(D, f), 'utf8'));
   ok(!/what \|\| type/.test(R) && (R.match(/what \|\| tr\('做一件要你本人確認的事'\)/g) || []).length === 2 && (R.match(/'做一件要你本人確認的事':/g) || []).length === 3 && P.every((x) => !/\+ ':' \+ type/.test(x) && /\[\['外掛', (?:d|plug)\.title \|\| (?:d|plug)\.id\]\]\)/.test(x)), 'reason: r47_fp_owner_window_no_code');
 })());
+// BOT 串接(duet-mailbox 的一格;共用核心計畫第 12 節、第 4 批,Andy 12-20):上方共用設定、下方品牌分頁;共用沒設好 ⇒ 分頁變灰、寫先完成哪一項;金鑰不畫回頁面,vm 實跑
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'widgets/bot-connect/bot-connect.js'), 'utf8');
+  const man = JSON.parse(fs.readFileSync(path.join(D, 'widgets/bot-connect/aib-plugin.json'), 'utf8')), css = fs.readFileSync(path.join(D, 'widgets/bot-connect/bot-connect.css'), 'utf8');
+  const plug = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8');
+  const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+  let reg = null; const bx = { window: { __r40Card: { reg: (d) => { reg = d; } } }, Date, Number, String, Array, Object, JSON, Math, Promise, Error };
+  vm.createContext(bx); vm.runInContext(src, bx);
+  const items = (ready) => [
+    { id: 'mailbox', title: '信箱 repo', ok: ready, required: true, say: ready ? '已設好:me/box,PR #7' : '還沒填信箱 repo 和 PR 號碼' },
+    { id: 'github_token', title: 'GitHub 通行碼', ok: ready, required: true, say: ready ? '已設好' : '這台還沒有 GitHub 通行碼' },
+    { id: 'sync_repo', title: '私人同步 repo', ok: false, required: false, say: '還沒填' },
+  ];
+  const ST = (ready) => ({ store: 'key_file', shared: { ready, first_missing: ready ? null : { id: 'mailbox', title: '信箱 repo', say: '還沒填信箱 repo 和 PR 號碼' }, items: items(ready) },
+    settings: { id: 'duet-mailbox', revision: 3, values: { sync_repo: '', max_chars: 8000, per_min: 6, keep_days: 14, wake_times: '' } },
+    tabs: [{ brand: 'claude', title: 'Claude Duet', soon: false, bots: [{ id: 'claudebot', name: 'Claude Duet（bot）', wired: true, via: 'github_mailbox', needs_key: false, letters_out: 3, replies_in: 2, woke: null }] },
+      { brand: 'grok', title: 'Grok', soon: false, bots: [{ id: 'grokapi', name: 'Grok API（bot）', wired: false, via: 'api', needs_key: true, key: 'no_key' }] },
+      { brand: 'codex', title: 'Dots', soon: false, bots: [] }, { brand: 'muse', title: 'Muse', soon: true, bots: [] }] });
+  const mountWith = (answer) => {
+    const sent = [], H = {}, inputs = {};
+    const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: (q) => { const m = /data-bckey="([^"]+)"/.exec(q); return m ? (inputs[m[1]] = inputs[m[1]] || { value: '' }) : null; } };
+    const ctx = { lang: 'zh-TW', said: () => '', act: async (type, body) => { sent.push([type, body]); return answer(type, body); } };
+    const off = reg.mount(el, ctx);
+    const press = (attrs) => H.click({ target: { closest: () => ({ disabled: false, hasAttribute: (a) => a in attrs, getAttribute: (a) => (a in attrs ? attrs[a] : null) }) }, preventDefault() {} });
+    const type = (key, value) => H.input({ target: { value, getAttribute: (a) => (a === 'data-bcf' ? key : null) } });
+    return { el, sent, off, press, type, inputs };
+  };
+  const r = {};
+  try {
+    const g = mountWith((t) => (t === 'bot_connect_status' ? ST(false) : null)); await tick(); r.grey = g.el.innerHTML; g.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.greySent = g.sent.map((s) => s[0]);
+    let ready = true;
+    const a = mountWith((t, b) => t === 'bot_connect_status' ? ST(ready) : t === 'bot_check' ? { bot: b.bot, ok: false, line: '卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo', steps: [{ step: 'settings', title: '設定在不在', state: 'pass', say: '過了' }, { step: 'credentials', title: '金鑰或授權有效', state: 'fail', say: '通行碼沒勾到信箱 repo' }, { step: 'send', title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] }
+      : t === 'bot_key_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
+    await tick(); r.ok = a.el.innerHTML;
+    a.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.check = a.el.innerHTML;
+    a.press({ 'data-bctab': 'grok' }); r.grok = a.el.innerHTML;
+    a.inputs.grokapi = { value: '  xai-SECRETKEY123456  ' }; a.press({ 'data-bc': 'key', 'data-bcid': 'grokapi' }); await tick(); r.keyed = a.el.innerHTML; r.keyIn = a.inputs.grokapi.value;
+    a.press({ 'data-bctab': 'muse' }); r.muse = a.el.innerHTML;
+    a.type('per_min', '3'); a.type('wake_times', '09:00,14:00'); a.press({ 'data-bc': 'save' }); await tick();
+    r.sent = a.sent;
+  } catch (x) { r.err = String(x && x.stack || x); }
+  const keySent = (r.sent || []).find((s) => s[0] === 'bot_key_set'), setSent = (r.sent || []).find((s) => s[0] === 'plugin_settings_set');
+  ok(!r.err && reg && reg.id === 'duet-mailbox' && reg.slot === 'card' && reg.title === 'BOT 串接'
+    && JSON.stringify(man.permissions.acts) === JSON.stringify(reg.permissions.acts) && man.first_party === true
+    && plug.includes("bs.src = 'widgets/bot-connect/bot-connect.js'") && plug.includes("bc.href = 'widgets/bot-connect/bot-connect.css'") && css.includes('.bc-grey'),
+  'reason: bot_connect_registers_as_the_mailbox_plugins_card ' + (r.err || ''));
+  // 共用在上、分頁在下;沒設好 ⇒ 分頁灰、寫先完成哪一項、按鈕不能按、按了也不送
+  ok(r.grey.indexOf('共用設定') < r.grey.indexOf('role="tablist"') && r.grey.includes('class="bc-tabs bc-grey"') && r.grey.includes('class="bc-pane bc-grey"')
+    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後下面的分頁才能用') && r.grey.includes('aria-disabled="true"')
+    && /data-bc="check"[^>]*disabled/.test(r.grey) && !r.greySent.includes('bot_check') && r.grey.includes('要先完成') && r.grey.includes('Claude Duet</button>') && r.grey.includes('Muse</button>'),
+  'reason: bot_connect_tabs_grey_until_shared_is_set');
+  ok(!r.ok.includes('bc-grey') && !r.ok.includes('先完成') && r.ok.includes('已設好:me/box,PR #7') && r.ok.includes('共送出 3 封、收回 2 封') && !/data-bc="check"[^>]*disabled/.test(r.ok)
+    && r.check.includes('卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo') && r.check.includes('<li class="bad"><span>✗</span> 金鑰或授權有效') && r.check.includes('前一段沒過，這段沒測'),
+  'reason: bot_connect_check_says_where_it_is_stuck');
+  ok(r.grok.includes('type="password"') && r.grok.includes('API 金鑰:<span class="bc-st dim">還沒存') && r.grok.includes('存成只有你讀得到的金鑰檔')
+    && keySent && keySent[1].bot === 'grokapi' && keySent[1].key === 'xai-SECRETKEY123456' && r.keyIn === '' && !r.keyed.includes('SECRETKEY') && r.keyed.includes('金鑰已存')
+    && r.muse.includes('Muse 還沒開放'),
+  'reason: bot_connect_key_is_sent_once_and_never_drawn');
+  ok(setSent && setSent[1].id === 'duet-mailbox' && setSent[1].expected_revision === 3 && JSON.stringify(setSent[1].patch) === JSON.stringify({ per_min: 3, wake_times: '09:00,14:00' }),
+  'reason: bot_connect_saves_only_changed_shared_fields ' + JSON.stringify(setSent));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
   let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }
