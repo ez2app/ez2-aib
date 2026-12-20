@@ -185,6 +185,9 @@ pub struct RowRef {
     /// The bot put 👀 on the letter (it started reading): the row is read.
     #[serde(default)]
     pub read: bool,
+    /// When the letter was posted (unix seconds; 0 for one kept before this was written).
+    #[serde(default)]
+    pub at: i64,
 }
 
 /// A conversation's line waiting for a bot seat (a delivery row aibd queued for it).
@@ -605,6 +608,7 @@ fn send_rows(
                     thread: Some(w.thread.clone()),
                     post_id: w.post_id.clone(),
                     read: false,
+                    at: env.now,
                 },
             );
             rows.delivered(&w.id);
@@ -733,6 +737,60 @@ fn read_in(
         }
     }
     Ok(())
+}
+
+/// A pass at least this often (seconds).
+pub const SLOW_SECS: i64 = 60;
+/// ... and this often while a bot seat's letter posted in the last [`FAST_FOR`] waits for its
+/// reply (Andy 12-20 17:25 「回應太慢了」).
+pub const FAST_SECS: i64 = 8;
+/// How long after its letter a reply is looked for fast.
+pub const FAST_FOR: i64 = 600;
+
+static KICKS: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+static KICKED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Wake the mailbox now: a line to a bot seat was posted.
+pub fn kick() {
+    let mut n = KICKS.lock().unwrap_or_else(|e| e.into_inner());
+    *n = n.wrapping_add(1);
+    KICKED.notify_all();
+}
+
+/// [`kick`] when one of `deliveries` goes to a bot seat of `metas`.
+pub fn kick_for(deliveries: &[aib_store::MessageRow], metas: &[aib_store::SeatMeta]) {
+    let seats: Vec<(&str, &str)> = metas
+        .iter()
+        .map(|m| (m.seat_id.as_str(), m.provider.as_str()))
+        .collect();
+    if calls_bot(deliveries.iter().map(|d| d.to_key.as_str()), &seats) {
+        kick();
+    }
+}
+
+/// Whether one of `to_keys` (`seat:<id>`) is a bot seat of `seats` (id, provider).
+pub fn calls_bot<'a>(to_keys: impl IntoIterator<Item = &'a str>, seats: &[(&str, &str)]) -> bool {
+    to_keys.into_iter().any(|k| {
+        k.strip_prefix("seat:")
+            .is_some_and(|id| seats.iter().any(|(s, p)| *s == id && is_bot(p)))
+    })
+}
+
+/// Whether a pass is due at `now`: woken, a minute since the last, or [`FAST_SECS`] while a
+/// bot seat's recent letter waits.
+pub fn due(state: &State, now: i64, last: i64, woken: bool) -> bool {
+    if woken || now - last >= SLOW_SECS {
+        return true;
+    }
+    waits_fast(state, now) && now - last >= FAST_SECS
+}
+
+/// Whether a bot seat's letter posted in the last [`FAST_FOR`] still waits for its reply.
+pub fn waits_fast(state: &State, now: i64) -> bool {
+    state
+        .rows
+        .values()
+        .any(|r| r.thread.is_some() && r.at > 0 && now - r.at < FAST_FOR)
 }
 
 /// At most this many letters are looked at for 👀 in a pass.
@@ -1092,6 +1150,7 @@ pub fn send_opening(data_dir: &Path, seat: &str, text: &str) -> Result<String, S
             thread: None,
             post_id: None,
             read: false,
+            at: 0,
         },
     );
     state.tally.letters_out += 1;
@@ -1298,19 +1357,19 @@ pub fn start(st: crate::api::AppState) -> bool {
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
-            let op = crate::timers::DUET_MAILBOX.begin(None);
-            while op.tick() {
+            // one pass when due; whether a recent bot letter still waits (look fast)
+            let one = |last: &mut i64, woken: bool| -> bool {
                 let on = crate::plugins_page::home_now()
                     .is_some_and(|h| crate::plugins_page::builtin_on(&h, PLUGIN));
                 if !on {
-                    continue;
+                    return false;
                 }
                 let settings = match Settings::load(&data_dir) {
                     Ok(Some(s)) => s,
-                    Ok(None) => continue,
+                    Ok(None) => return false,
                     Err(e) => {
                         tracing::warn!(error = %e, "duet mailbox: settings not read");
-                        continue;
+                        return false;
                     }
                 };
                 let _one = turn();
@@ -1318,13 +1377,17 @@ pub fn start(st: crate::api::AppState) -> bool {
                     Ok(st) => st,
                     Err(e) => {
                         tracing::warn!(error = %e, "duet mailbox: state not read, nothing sent");
-                        continue;
+                        return false;
                     }
                 };
-                let store = aib_dmq_store::Store::new(&state_root, &state_root).without_git();
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                if !due(&state, now, *last, woken) {
+                    return waits_fast(&state, now);
+                }
+                *last = now;
+                let store = aib_dmq_store::Store::new(&state_root, &state_root).without_git();
                 let e = Env {
                     store: &store,
                     relay_dirs: &relay_dirs,
@@ -1346,6 +1409,31 @@ pub fn start(st: crate::api::AppState) -> bool {
                 }
                 if let Err(e) = state.save(&data_dir) {
                     tracing::warn!(error = %e, "duet mailbox: state not kept");
+                }
+                waits_fast(&state, now)
+            };
+            let op = crate::timers::DUET_MAILBOX.begin(None);
+            let (mut seen, mut last) = (0u64, 0i64);
+            loop {
+                let before = seen;
+                if !op.tick_or_wake(&KICKS, &KICKED, &mut seen) {
+                    break;
+                }
+                if !one(&mut last, seen != before) {
+                    continue;
+                }
+                // a bot letter waits: every few seconds, for at most FAST_FOR
+                let end = std::time::Instant::now()
+                    + std::time::Duration::from_secs(FAST_FOR.unsigned_abs());
+                let fast = crate::timers::DUET_MAILBOX_FAST.begin(Some(end));
+                loop {
+                    let before = seen;
+                    if !fast.tick_or_wake(&KICKS, &KICKED, &mut seen) {
+                        break;
+                    }
+                    if !one(&mut last, seen != before) {
+                        break;
+                    }
                 }
             }
         });
@@ -1619,6 +1707,54 @@ mod tests {
         pass(&s, &mut state, &e).unwrap();
         assert_eq!(rows.closed.lock().unwrap().len(), 1, "reason: closed_twice");
         drop(d);
+    }
+
+    /// Andy 12-20 17:25 「回應太慢了」: a pass once a minute; every 8 seconds while a bot seat's
+    /// letter posted in the last 10 minutes waits; at once when woken.
+    #[test]
+    fn a_pass_is_due_fast_while_a_recent_bot_letter_waits() {
+        let mut st = State::default();
+        let t = 1_700_000_000;
+        assert!(due(&st, t, 0, false), "reason: first_pass");
+        assert!(!due(&st, t + 10, t, false), "reason: idle_fast");
+        assert!(due(&st, t + 60, t, false), "reason: minute_missed");
+        assert!(due(&st, t + 1, t, true), "reason: kick_missed");
+        st.rows.insert(
+            L2.into(),
+            RowRef {
+                seat: "seat_bot1".into(),
+                thread: Some("th_1".into()),
+                post_id: None,
+                read: false,
+                at: t,
+            },
+        );
+        assert!(!due(&st, t + 5, t, false), "reason: faster_than_fast");
+        assert!(due(&st, t + 8, t, false), "reason: fast_missed");
+        assert!(
+            !due(&st, t + 700, t + 695, false),
+            "reason: fast_after_ten_minutes"
+        );
+        // an opening letter and an old row (no time) are not looked for fast
+        st.rows.get_mut(L2).unwrap().at = 0;
+        assert!(!due(&st, t + 8, t, false), "reason: old_row_fast");
+    }
+
+    #[test]
+    fn a_line_to_a_bot_seat_wakes_the_mailbox() {
+        let seats = [("seat_bot1", "claudebot"), ("seat_cli", "claude")];
+        assert!(calls_bot(["seat:seat_cli", "seat:seat_bot1"], &seats));
+        assert!(
+            !calls_bot(["seat:seat_cli"], &seats),
+            "reason: woken_for_a_cli_seat"
+        );
+        assert!(
+            !calls_bot(["seat_bot1"], &seats),
+            "reason: key_without_seat_prefix"
+        );
+        let before = *KICKS.lock().unwrap();
+        kick();
+        assert_ne!(*KICKS.lock().unwrap(), before);
     }
 
     /// Andy 12-20 17:07 「要 👀」: the bot's 👀 on a letter, from an author the settings name,

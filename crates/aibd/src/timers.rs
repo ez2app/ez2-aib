@@ -587,7 +587,16 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
 pub static DUET_MAILBOX: Timer = Timer::resident(
     "duet.mailbox",
     secs(60),
-    "only with <data>/duet-mailbox.json there at start and the duet-mailbox plugin on: post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13)",
+    "only with <data>/duet-mailbox.json there at start and the duet-mailbox plugin on: post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13); woken early when a line to a bot seat is posted",
+);
+
+/// Andy 12-20 17:25 「回應太慢了」: while a bot seat's letter posted in the last 10 minutes
+/// waits for its reply, the mailbox looks every few seconds (a pass at most every 8 s).
+pub static DUET_MAILBOX_FAST: Timer = Timer::operation(
+    "duet.mailbox_fast",
+    secs(4),
+    secs(600),
+    "only while a bot seat's letter posted in the last 10 minutes waits for its reply: look at the mailbox for the reply and the bot's 👀 (a pass at most every 8 s), then back to the minute",
 );
 
 /// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
@@ -853,6 +862,7 @@ pub static ALL: &[&Timer] = &[
     &MODEL_SET_WAIT,
     &MSG_SWEEP,
     &DUET_MAILBOX,
+    &DUET_MAILBOX_FAST,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,

@@ -16856,7 +16856,7 @@
     }).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));
   }
   // §6.14 bot 席等候卡(Andy 12-20 16:48:bot 回得慢,送出就先說它是 bot、比較慢;輪播幾十句,不讓人乾等)。
-  //   位置跟原生「正在回覆」那一列一樣(.msg.runl);階段照它那封信的投遞狀態(calls[].status):queued 已寄出 → delivered 已送達信箱 → read 已讀 → done 回覆中;
+  //   位置跟原生「正在回覆」那一列一樣,但不用 .msg.runl(r40 對話框沒有 data-busy 時把 .runl 整列藏起來,卡就看不到;Andy 12-20 17:24);階段照它那封信的投遞狀態(calls[].status):queued 已寄出 → delivered 已送達信箱 → read 已讀 → done 回覆中;
   //   每一階段第一次看到的時間記在 S.botSeen。10 分鐘還沒回 ⇒ 不再輪播,照實說。句子放在語系表,別的語言以後加(沒有的語言用中文)
   const BOT_WAIT_W = {
     'zh-TW': {
@@ -16909,7 +16909,7 @@
     const line = failed ? `<span class="stn">${esc(W.failed)}</span>` : stale ? `<span class="bwl stale">${esc(W.stale(Math.floor(el / 60000)))}</span>` : `<span class="bwl" data-bwl="${esc(key)}" data-bwat="${base}">${esc(botLine(key, base, now))}</span>`;
     const iso = new Date(base).toISOString();
     const head = `${stale || failed ? '' : '<span class="spn"></span> '}${esc(W.head(seatShort(s)))} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>`;
-    return { t: shared ? '\uffff' + seatId : '\uffff', run: true, bot: true, h: `<div class="msg runl bwait"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}<div class="bwline">${line}</div><div class="bwst">${chips}</div></div>${shared ? `<button type="button" class="wsum" data-openseat="${esc(seatId)}"><b>看這一席 ›</b></button>` : ''}</div>` };
+    return { t: shared ? '\uffff' + seatId : '\uffff', run: true, bot: true, h: `<div class="msg bwait"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}<div class="bwline">${line}</div><div class="bwst">${chips}</div></div>${shared ? `<button type="button" class="wsum" data-openseat="${esc(seatId)}"><b>看這一席 ›</b></button>` : ''}</div>` };
   }
   // 輪播:每秒看一次,換句時才改字(不整頁重畫)
   if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { const now = Date.now(); for (const b of document.querySelectorAll('[data-bwl]')) { const at = Number(b.dataset.bwat); if (!at || now - at > BOT_STALE_MS) continue; const t = botLine(b.dataset.bwl, at, now); if (b.textContent !== t) b.textContent = t; } }, 1000);

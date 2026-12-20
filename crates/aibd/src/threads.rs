@@ -1285,6 +1285,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         None => return internal("post not written"),
     };
     if fresh {
+        // §6.14 a line to a bot seat goes out now, not at the mailbox's next minute
+        crate::duet_mailbox::kick_for(&deliveries, &metas);
         if looked_at {
             crate::seat_send::thread_same_words(&t.thread_id, false);
         }

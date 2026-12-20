@@ -15309,8 +15309,12 @@ lateChecks.push((async () => {
   const me = (st) => ({ message_id: 'q_1', from_seat: 'human:me', created: '2026-12-20T09:00:00Z', calls: [{ seat: 'seat:seat_bot', status: st }] });
   const r1 = bx.row('seat_bot', [me('queued')], false, t0 + 30000), r2 = bx.row('seat_bot', [me('delivered')], false, t0 + 90000);
   const on = (r) => (r.h.match(/class="bws on"/g) || []).length;
-  ok(r1 && r1.h.includes('是 Claude Duet（bot），回覆會比較慢，通常 1 到 2 分鐘') && r1.h.includes('data-bwl="q_1"') && on(r1) === 1 && r1.h.includes('>已寄出 <small>') && on(r2) === 2 && r2.h.includes('class="msg runl bwait"'), 'reason: r40_bot_wait_card ' + (r1 && r1.h));
+  ok(r1 && r1.h.includes('是 Claude Duet（bot），回覆會比較慢，通常 1 到 2 分鐘') && r1.h.includes('data-bwl="q_1"') && on(r1) === 1 && r1.h.includes('>已寄出 <small>') && on(r2) === 2 && r2.h.includes('class="msg bwait"') && !r2.h.includes('runl'), 'reason: r40_bot_wait_card ' + (r1 && r1.h));
   const reply = { message_id: 'q_2', from_seat: 'seat:seat_bot', created: '2026-12-20T09:01:30Z', calls: [] };
+  { // Andy 12-20 17:24:1:1 送出後卡沒出來 = r40 對話框 html:not([data-busy]) .msg.runl{display:none} 把它藏了;卡不能帶 runl
+    const css = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8'), wcss = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+    const hid = /html:not\(\[data-busy\]\) \.msg\.runl\{display:none\}/.test(css), cls = (r1.h.match(/^<div class="([^"]+)"/) || [])[1] || '';
+    ok(hid && cls.split(' ').includes('msg') && !cls.split(' ').includes('runl') && wcss.includes('.msg.bwait .body{display:flex;'), 'reason: r40_bot_wait_card_hidden ' + cls); }
   ok(bx.row('seat_bot', [me('done'), reply], false, t0 + 95000) === null && bx.row('seat_bot', [], false, t0) === null, 'reason: r40_bot_wait_not_gone');
   const old = bx.row('seat_bot', [me('delivered')], false, t0 + 11 * 60000), bad = bx.row('seat_bot', [me('failed')], false, t0 + 1000);
   ok(old.h.includes('已經等了 11 分鐘還沒回覆') && !old.h.includes('data-bwl') && !old.h.includes('class="spn"') && bad.h.includes('這封沒寄出去'), 'reason: r40_bot_wait_stale');
