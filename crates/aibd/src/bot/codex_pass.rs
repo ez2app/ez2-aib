@@ -24,7 +24,7 @@ use super::health::{chain, Outcome};
 use super::limits::{self, BY_AIBD, RETRIES};
 use super::transport::{Health, Response, Sent, Transport, TransportError};
 use super::transport_codex::{Codex, Pending, Settings};
-use crate::duet_mailbox::Rows;
+use crate::duet_mailbox::{guard_after_reply, Rows};
 
 /// The `why` a letter Dots answered closes with.
 pub const ANSWERED: &str = super::api_pass::ANSWERED;
@@ -132,6 +132,11 @@ pub fn pass(
         };
         if !caps_seen.iter().any(|k| k.id == cap.id) {
             caps_seen.push(cap);
+        }
+        // paused by the loop guard: nothing new is queued until the person's 「繼續」 (what is
+        // already queued is still looked for, so its reply is not lost)
+        if rows.paused(seat) {
+            continue;
         }
         let waiting = rows.waiting(seat);
         if waiting.is_empty() {
@@ -299,6 +304,7 @@ pub fn pass(
                         continue;
                     }
                     rows.answered(&p.seat, &p.id, ANSWERED);
+                    guard_after_reply(rows, &p.seat, &p.thread, p.post_id.as_deref(), now);
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     if !p.read {
                         st.tally.read += 1;
@@ -492,11 +498,21 @@ mod tests {
         closed: Mutex<Vec<(String, String)>>,
         delivered: Mutex<Vec<String>>,
         read: Mutex<Vec<String>>,
+        /// the loop guard paused the seat
+        paused: bool,
+        /// the loop guard finds the thread looping after a reply
+        loops: bool,
     }
 
     impl Rows for Book {
         fn seats(&self) -> Vec<String> {
             vec!["seat_dots".into()]
+        }
+        fn paused(&self, _: &str) -> bool {
+            self.paused
+        }
+        fn loop_check(&self, _: &str, _: &str, _: i64) -> Option<String> {
+            self.loops.then(|| "迴圈，已暫停".to_owned())
         }
         // the row is not wired in the table yet (batch 6 turns it on), so the book says it
         fn via(&self, _: &str) -> Via {
@@ -625,6 +641,79 @@ mod tests {
         fn health(&self) -> Health {
             Health::untried()
         }
+    }
+
+    /// A transport that queues every letter and, on a look, answers the letter it is given.
+    struct Answers(String);
+
+    impl Transport for Answers {
+        fn cap(&self) -> &'static Cap {
+            cap()
+        }
+        fn send(&self, _: &Letter) -> Result<Sent, TransportError> {
+            Ok(Sent::Posted {
+                remote: "sha".into(),
+            })
+        }
+        fn poll(&self) -> Result<Vec<Response>, TransportError> {
+            Ok(vec![Response::Reply {
+                letter: self.0.clone(),
+                text: "回覆".into(),
+            }])
+        }
+        fn health(&self) -> Health {
+            Health::untried()
+        }
+    }
+
+    /// The loop guard (Andy 12-20): a seat it paused gets nothing new queued in the desktop app,
+    /// while a letter queued before is still looked for, so its reply is not lost.
+    #[test]
+    fn a_paused_dots_seat_gets_nothing_queued() {
+        let book = Book {
+            paused: true,
+            ..Book::default()
+        };
+        book.waiting.lock().unwrap().push(line(1, "在嗎"));
+        let of = |_: &'static Cap| -> Option<Box<dyn Transport>> {
+            Some(Box::new(Answers("q_none".into())))
+        };
+        let st = Mutex::new(State::default());
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, 1000);
+        assert_eq!(c.queued, 0, "reason: paused_dots_seat_queued");
+        assert!(book.delivered.lock().unwrap().is_empty());
+        assert!(st.lock().unwrap().pending.is_empty());
+    }
+
+    /// The loop guard after the desktop app's reply: the thread looping ⇒ the line is said under
+    /// aibd's name right after the reply.
+    #[test]
+    fn a_looping_dots_reply_pauses_the_seat() {
+        let book = Book {
+            loops: true,
+            ..Book::default()
+        };
+        let id = line(1, "").id;
+        let st = Mutex::new(State {
+            pending: vec![Pending {
+                id: id.clone(),
+                seat: "seat_dots".into(),
+                thread: "th_1".into(),
+                post_id: Some("p1".into()),
+                sha: "sha".into(),
+                at: 900,
+                read: false,
+            }],
+            ..State::default()
+        });
+        let of = move |_: &'static Cap| -> Option<Box<dyn Transport>> {
+            Some(Box::new(Answers(id.clone())))
+        };
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, 1000);
+        assert_eq!(c.answered, 1);
+        let said = book.said.lock().unwrap();
+        assert_eq!(said.len(), 2, "reason: loop_not_checked_after_dots_reply");
+        assert!(said[1].0.starts_with("loop_paused:seat_dots:") && said[1].1.starts_with(BY_AIBD));
     }
 
     #[test]

@@ -75,6 +75,10 @@ pub fn pass(
         if rows.via(&seat) != Via::Api {
             continue;
         }
+        // paused by the loop guard: its letters wait until the person's 「繼續」
+        if rows.paused(&seat) {
+            continue;
+        }
         let Some(cap) = rows.provider(&seat).and_then(|p| caps::of(&p)) else {
             continue;
         };
@@ -124,6 +128,17 @@ pub fn pass(
                     if rows.reply(&seat, &w.thread, w.post_id.as_deref(), &text, &key("api")) {
                         rows.delivered(&w.id);
                         rows.answered(&seat, &w.id, ANSWERED);
+                        if crate::duet_mailbox::guard_after_reply(
+                            rows,
+                            &seat,
+                            &w.thread,
+                            w.post_id.as_deref(),
+                            now,
+                        ) {
+                            carry.tries.remove(&w.id);
+                            c.answered += 1;
+                            break;
+                        }
                     }
                     carry.tries.remove(&w.id);
                     c.answered += 1;
@@ -271,11 +286,21 @@ mod tests {
         said: Mutex<Vec<(String, String)>>,
         closed: Mutex<Vec<(String, String)>>,
         delivered: Mutex<Vec<String>>,
+        /// seats the loop guard paused
+        paused: Vec<String>,
+        /// the loop guard finds the thread looping after a reply
+        loops: bool,
     }
 
     impl Rows for Book {
         fn seats(&self) -> Vec<String> {
             self.seats.iter().map(|(s, _)| s.clone()).collect()
+        }
+        fn paused(&self, seat: &str) -> bool {
+            self.paused.iter().any(|s| s == seat)
+        }
+        fn loop_check(&self, _: &str, _: &str, _: i64) -> Option<String> {
+            self.loops.then(|| "迴圈，已暫停".to_owned())
         }
         fn via(&self, seat: &str) -> Via {
             self.provider(seat)
@@ -396,6 +421,46 @@ mod tests {
 
     fn answer(t: &str) -> Result<Sent, TransportError> {
         Ok(Sent::Answered { text: t.into() })
+    }
+
+    /// The loop guard (Andy 12-20): a seat it paused is sent nothing by the API.
+    #[test]
+    fn a_paused_api_seat_is_sent_nothing() {
+        let mut b = book(2);
+        b.paused = vec!["seat_g".into()];
+        let (c, letters) = run(
+            &b,
+            vec![answer("一"), answer("二")],
+            &mut Carry::default(),
+            1000,
+        );
+        assert!(letters.is_empty(), "reason: paused_api_seat_sent_to");
+        assert_eq!(c.answered, 0);
+        assert!(b.closed.lock().unwrap().is_empty());
+    }
+
+    /// The loop guard after an API's answer: the thread looping ⇒ the line is said under aibd's
+    /// name and the seat's later letters wait.
+    #[test]
+    fn a_looping_api_answer_pauses_the_seat() {
+        let mut b = book(2);
+        b.loops = true;
+        let (c, letters) = run(
+            &b,
+            vec![answer("一"), answer("二")],
+            &mut Carry::default(),
+            1000,
+        );
+        assert_eq!(c.answered, 1);
+        assert_eq!(
+            letters.len(),
+            1,
+            "reason: loop_not_checked_after_api_answer"
+        );
+        let said = b.said.lock().unwrap();
+        assert!(said
+            .iter()
+            .any(|(k, t)| k.starts_with("loop_paused:seat_g:") && t.starts_with(BY_AIBD)));
     }
 
     #[test]

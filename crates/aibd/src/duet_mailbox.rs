@@ -263,6 +263,40 @@ pub trait Rows {
     ) -> Vec<crate::bot::transport::Turn> {
         Vec::new()
     }
+    /// Whether the loop guard paused `seat` ([`crate::bot::loop_guard`]): a paused seat is
+    /// sent nothing until the person's 「繼續」 on the plugin page.
+    fn paused(&self, _seat: &str) -> bool {
+        false
+    }
+    /// After `seat`'s reply went into `thread`: the loop guard reads who spoke in the thread
+    /// and when, and when bots are answering each other with no person in between it pauses
+    /// the seat; the line to say there when it did.
+    fn loop_check(&self, _seat: &str, _thread: &str, _now: i64) -> Option<String> {
+        None
+    }
+}
+
+/// The loop guard after a bot seat's reply went into `thread` (Andy 12-20, every way a bot's
+/// reply comes back: the mailbox, an API, the Codex desktop app): the thread looping ⇒ the seat
+/// is paused and the line is said there under aibd's name. True when it was paused now.
+pub fn guard_after_reply(
+    rows: &dyn Rows,
+    seat: &str,
+    thread: &str,
+    post_id: Option<&str>,
+    now: i64,
+) -> bool {
+    let Some(line) = rows.loop_check(seat, thread, now) else {
+        return false;
+    };
+    let _ = rows.reply(
+        seat,
+        thread,
+        post_id,
+        &format!("{}{line}", crate::bot::limits::BY_AIBD),
+        &format!("loop_paused:{seat}:{now}"),
+    );
+    true
 }
 
 impl State {
@@ -665,6 +699,10 @@ fn send_rows(
             }
             continue;
         }
+        // paused by the loop guard: its letters wait in the queue until the person's 「繼續」
+        if rows.paused(&seat) {
+            continue;
+        }
         // a delivered letter no reply waits for any more was answered before (a reply read
         // before letters were closed): closed now, so the count is what still waits
         for id in rows.open_ids(&seat) {
@@ -801,6 +839,7 @@ fn read_in(
                     if sent {
                         let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
                         rows.answered(&r.seat, letter, &why);
+                        guard_after_reply(rows, &r.seat, t, r.post_id.as_deref(), env.now);
                     }
                     sent
                 }
@@ -1410,6 +1449,35 @@ impl Rows for LiveRows {
             .collect()
     }
 
+    fn paused(&self, seat: &str) -> bool {
+        crate::bot::loop_guard::Paused::load(&crate::registry::data_of(&self.st)).is_paused(seat)
+    }
+
+    fn loop_check(&self, seat: &str, thread: &str, now: i64) -> Option<String> {
+        let bots = self.seats();
+        let turns: Vec<crate::bot::loop_guard::Turn> = self
+            .st
+            .messages
+            .posts_page(thread, None, crate::bot::loop_guard::LOOK_BACK)
+            .map(|(posts, _)| posts)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| crate::bot::loop_guard::Turn {
+                from_bot: p
+                    .from_key
+                    .strip_prefix("seat:")
+                    .is_some_and(|s| bots.iter().any(|b| b == s)),
+                at: p.created_unix,
+            })
+            .collect();
+        let bot = self.provider(seat).unwrap_or_default();
+        let name = crate::bot::of(&bot).map_or(bot.as_str(), |c| c.name);
+        let data = crate::registry::data_of(&self.st);
+        crate::bot::loop_guard::check(&data, seat, &bot, name, &turns, now)
+            .ok()
+            .flatten()
+    }
+
     fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
         let meta = self
             .st
@@ -1787,6 +1855,10 @@ mod tests {
         closed: Mutex<Vec<(String, String, String)>>,
         /// how the seat's letters go (none: the GitHub mailbox)
         via: Mutex<Option<crate::bot::Via>>,
+        /// the loop guard paused the seat
+        paused: Mutex<bool>,
+        /// the loop guard finds the thread looping after a reply
+        loops: Mutex<bool>,
     }
     /// A reply posted back: seat, thread, the line it answers, its text, its key.
     type Reply = (String, String, Option<String>, String, String);
@@ -1838,6 +1910,15 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((seat.into(), id.into(), why.into()));
+        }
+        fn paused(&self, _seat: &str) -> bool {
+            *self.paused.lock().unwrap()
+        }
+        fn loop_check(&self, _seat: &str, _thread: &str, _now: i64) -> Option<String> {
+            self.loops
+                .lock()
+                .unwrap()
+                .then(|| "迴圈，已暫停".to_owned())
         }
         fn open_ids(&self, _seat: &str) -> Vec<String> {
             let shut: Vec<String> = self
@@ -1922,6 +2003,67 @@ mod tests {
         );
         pass(&s, &mut state, &e).unwrap();
         assert_eq!(rows.closed.lock().unwrap().len(), 1, "reason: closed_twice");
+        drop(d);
+    }
+
+    fn one_line(rows: &FakeRows) {
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: L2.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: Some("q_00000000000000b1".into()),
+            text: "幫我看一下這段".into(),
+        });
+    }
+
+    /// The loop guard (Andy 12-20): a seat it paused is sent nothing; its line waits for the
+    /// person's 「繼續」 and goes out after it.
+    #[test]
+    fn a_paused_bot_seat_is_sent_nothing_by_the_mailbox() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        *rows.paused.lock().unwrap() = true;
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        assert_eq!(
+            pass(&s, &mut state, &e).unwrap().posted,
+            0,
+            "reason: paused_seat_sent_to"
+        );
+        assert!(rows.delivered.lock().unwrap().is_empty());
+        *rows.paused.lock().unwrap() = false;
+        assert_eq!(pass(&s, &mut state, &e).unwrap().posted, 1);
+        drop(d);
+    }
+
+    /// The loop guard after a reply that came back by the mailbox: the thread looping ⇒ the line
+    /// is said under aibd's name right after the reply.
+    #[test]
+    fn a_looping_reply_by_the_mailbox_pauses_the_seat() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        assert_eq!(pass(&s, &mut state, &e).unwrap().posted, 1);
+        *rows.loops.lock().unwrap() = true;
+        *wire.list.lock().unwrap() = vec![comment(
+            21,
+            "owner-login",
+            "[Duet] q_00000000000000a2 看完了",
+        )];
+        pass(&s, &mut state, &e).unwrap();
+        let got = rows.replies.lock().unwrap().clone();
+        assert_eq!(got.len(), 2, "reason: loop_not_checked_after_mailbox_reply");
+        assert!(got[1].3.starts_with(crate::bot::limits::BY_AIBD) && got[1].3.contains("迴圈"));
+        assert!(got[1].4.starts_with("loop_paused:seat_bot1:"));
         drop(d);
     }
 

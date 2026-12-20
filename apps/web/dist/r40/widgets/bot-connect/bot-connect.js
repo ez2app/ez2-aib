@@ -69,7 +69,9 @@
         + `<span class="bc-st ${on ? 'bad' : 'dim'}">${on ? '開著:不受每小時上限，直到你關掉' : '關著'}</span></label>`
         + '<small class="bc-dim">開著時照樣不會重複送同一封、卡住提醒照常，bot 之間互相回覆會自動暫停那一席。</small>';
       const P = Array.isArray(paused) ? paused : [];
-      if (P.length) h += '<ul class="bc-items">' + P.map((p) => `<li><b>${esc(p.seat)}</b><span class="bc-st bad">已暫停(bot 互相回覆)</span>`
+      // the seat's own name where the page knows it (the code alone otherwise, small)
+      const nm = (s) => { try { return typeof window.__seatNameOf === 'function' ? String(window.__seatNameOf(s) || '') : ''; } catch (e) { return ''; } };
+      if (P.length) h += '<ul class="bc-items">' + P.map((p) => `<li><b>${esc(nm(p.seat) || p.seat)}</b>${nm(p.seat) ? ` <small class="bc-dim">${esc(p.seat)}</small>` : ''}<span class="bc-st bad">已暫停(bot 互相回覆)</span>`
         + `<button type="button" class="bc-sm" data-bc="resume" data-bcseat="${esc(p.seat)}"${dis}>${S.busy === 'resume:' + p.seat ? '處理中…' : '繼續'}</button></li>`).join('') + '</ul>';
       return h;
     }

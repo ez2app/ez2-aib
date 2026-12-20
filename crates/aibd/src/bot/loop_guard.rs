@@ -18,6 +18,8 @@ pub const RUN: usize = 8;
 /// Or this many bot turns in a row inside [`BURST_SECS`].
 pub const BURST: usize = 5;
 pub const BURST_SECS: i64 = 120;
+/// How many of a thread's newest posts are read to tell (more than [`RUN`]).
+pub const LOOK_BACK: u32 = 20;
 /// The pause file in aibd's data folder.
 pub const FILE: &str = "bot-paused.json";
 
@@ -66,6 +68,10 @@ pub struct Pause {
 pub struct Paused {
     #[serde(default)]
     pub seats: BTreeMap<String, Pause>,
+    /// When the person last pressed 「繼續」 for a seat, unix seconds: the turns up to then were
+    /// looked at already, so they do not pause it again on the next reply.
+    #[serde(default)]
+    pub resumed: BTreeMap<String, i64>,
     /// The file is there and does not read: every seat counts as paused (R25, fail closed).
     #[serde(skip)]
     pub broken: bool,
@@ -118,12 +124,15 @@ pub fn check(
     turns: &[Turn],
     now: i64,
 ) -> std::io::Result<Option<String>> {
-    if !looping(turns) {
-        return Ok(None);
-    }
     let mut p = Paused::load(data);
     if p.is_paused(seat) {
         // already paused, or the file does not read (everything counts as paused; not rewritten)
+        return Ok(None);
+    }
+    // only what was said after the person's last 「繼續」 for this seat
+    let after = p.resumed.get(seat).copied().unwrap_or(i64::MIN);
+    let fresh: Vec<Turn> = turns.iter().copied().filter(|t| t.at > after).collect();
+    if !looping(&fresh) {
         return Ok(None);
     }
     p.seats.insert(
@@ -139,6 +148,14 @@ pub fn check(
 
 /// The person's 「繼續」: the seat sends again. Whether it was paused.
 pub fn resume(data: &Path, seat: &str) -> std::io::Result<bool> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    resume_at(data, seat, now)
+}
+
+/// [`resume`] at `now` (unix seconds): the turns up to `now` no longer count for this seat.
+pub fn resume_at(data: &Path, seat: &str, now: i64) -> std::io::Result<bool> {
     let mut p = Paused::load(data);
     if p.broken {
         return Err(std::io::Error::other("bot-paused.json does not read"));
@@ -146,6 +163,7 @@ pub fn resume(data: &Path, seat: &str) -> std::io::Result<bool> {
     if p.seats.remove(seat).is_none() {
         return Ok(false);
     }
+    p.resumed.insert(seat.to_owned(), now);
     p.save(data)?;
     Ok(true)
 }
@@ -226,6 +244,43 @@ mod tests {
         assert_eq!(
             check(d.path(), "seat_b", "musebot", "Muse", &fast[..1], 1).unwrap(),
             None
+        );
+    }
+
+    #[test]
+    fn after_the_persons_resume_only_new_turns_count() {
+        let d = tempfile::tempdir().unwrap();
+        let burst = |from: i64| -> Vec<Turn> {
+            (0..BURST as i64)
+                .map(|i| Turn {
+                    from_bot: true,
+                    at: from + i,
+                })
+                .collect()
+        };
+        let old = burst(0);
+        assert!(check(d.path(), "seat_a", "grok", "Grok", &old, 10)
+            .unwrap()
+            .is_some());
+        assert!(resume_at(d.path(), "seat_a", 50).unwrap());
+        // the loop the person already looked at, plus one more bot turn: not paused again
+        let mut more = old.clone();
+        more.push(Turn {
+            from_bot: true,
+            at: 60,
+        });
+        assert_eq!(
+            check(d.path(), "seat_a", "grok", "Grok", &more, 61).unwrap(),
+            None,
+            "reason: old_turns_pause_again_after_resume"
+        );
+        // a new burst after the resume pauses it again
+        more.extend(burst(100));
+        assert!(
+            check(d.path(), "seat_a", "grok", "Grok", &more, 110)
+                .unwrap()
+                .is_some(),
+            "reason: new_loop_after_resume_not_seen"
         );
     }
 
