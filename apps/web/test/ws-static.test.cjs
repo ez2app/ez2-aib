@@ -20,7 +20,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const ws = read('apps/web/dist/ws.js');
 const treeJs = read('apps/web/dist/tree.js');
 const src = (dir) => fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.rs')).map((f) => read(path.join(dir, f))).join('\n');
-const rust = src('crates/aibd/src');
+const rust = src('crates/aibd/src') + '\n' + src('crates/aibd/src/bot'); // 第 6 批:bot 的 act 名字在 bot/ 底下(bot_check、bot_artifacts…)
 let n = 0;
 // 整支的總時限(#907 11-30:雲端兩把頁面刀讓這支不結束,刀步卡到 39 / 60 分鐘才被砍,紀錄裡什麼都沒有)。
 // 看門的是另一條執行緒:主執行緒在等一個不回來的 await 或在無窮迴圈裡都停得掉;停的時候寫出 node 版本與已過幾項。平常整支約 1.5 秒。
@@ -15255,7 +15255,7 @@ lateChecks.push((async () => {
   vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.present = present;', bx);
   ok(bx.present().map((s) => s.seat_id).join() === 'seat_bot,seat_grok,seat_run', 'reason: r40_bot_seat_not_present ' + bx.present().map((s) => s.seat_id).join());
   const fr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
-  ok(fr.includes('.pp [data-openseat^="seat_${id}"]') && ws.includes('<div class="pp">${P.length ? P.map((s) =>') && ws.includes("if (bot && (bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }")
+  ok(fr.includes('.pp [data-openseat^="seat_${id}"]') && ws.includes('<div class="pp">${P.length ? P.map((s) =>') && ws.includes("if (bot && (typeof isBotProv === 'function' ? isBotProv(bot.provider) : bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }")
     && ws.includes("if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r);"), 'reason: r40_bot_seat_tap_not_wired');
   n++; }
 // §6.14 Claude Duet（bot）(r40-bot.js):品牌在 Claude 正下方一列(縮排)、模型「由 bot 決定」、第二大腦那格空著、信箱沒接上寫「信箱還沒接上」;
@@ -15318,7 +15318,10 @@ lateChecks.push((async () => {
 // §6.14 bot 席等候卡(Andy 12-20 16:48):送出就說它是 bot、比較慢;輪播幾十句(同一封信順序固定、相鄰不重複);
 //   階段照那封信的投遞狀態;10 分鐘沒回改照實說;它回了卡就不見;共同對話剛送、串還沒重讀先畫「已寄出」。vm 實跑
 { const a = ws.indexOf('  // §6.14 bot 席等候卡'), b = ws.indexOf('  // 輪播:每秒看一次', a);
-  const bx = { S: { seats: [] }, askLang: () => 'zh-TW', esc: (x) => String(x), seatById: () => null, seatShort: () => 'Duet甲', logo: () => '<i></i>', durS: (ms) => Math.round(ms / 1000) + 's' };
+  // 第 6 批:說法照能力表(botCap);超過 reply_secs 卡上多「測一下」(botCheckBtn)
+  const CAPS = { claudebot: { name: 'Claude Duet（bot）', transport: 'github_mailbox', reply_secs: 600 }, grokapi: { name: 'Grok API（bot）', transport: 'api', reply_secs: 120 } };
+  const bx = { S: { seats: [] }, askLang: () => 'zh-TW', esc: (x) => String(x), seatById: (id) => (id === 'seat_grok' ? { seat_id: id, provider: 'grokapi' } : null), seatShort: () => 'Duet甲', logo: () => '<i></i>', durS: (ms) => Math.round(ms / 1000) + 's',
+    botCap: (p) => CAPS[p] || null, botCheckBtn: (s) => `<button data-botcheck="${s.seat_id}">測一下</button>` };
   vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.W = BOT_WAIT_W; this.row = botWaitRow; this.line = botLine;', bx);
   const L = bx.W['zh-TW'].lines, t0 = Date.parse('2026-12-20T09:00:00Z');
   const seq = Array.from({ length: 120 }, (_, k) => bx.line('q_1', t0, t0 + k * 6000));
@@ -15335,21 +15338,93 @@ lateChecks.push((async () => {
   ok(bx.row('seat_bot', [me('done'), reply], false, t0 + 95000) === null && bx.row('seat_bot', [], false, t0) === null, 'reason: r40_bot_wait_not_gone');
   const old = bx.row('seat_bot', [me('delivered')], false, t0 + 11 * 60000), bad = bx.row('seat_bot', [me('failed')], false, t0 + 1000);
   ok(old.h.includes('已經等了 11 分鐘還沒回覆') && !old.h.includes('data-bwl') && !old.h.includes('class="spn"') && bad.h.includes('這封沒寄出去'), 'reason: r40_bot_wait_stale');
+  { // 第 6 批:API 類說「通常幾秒」、兩段(已送出 → 回覆中);能力表 reply_secs(Grok 120 秒)過了就照實說並多一顆「測一下」;信箱類 10 分鐘內沒有這顆
+    const g = (st, at) => bx.row('seat_grok', [{ message_id: 'q_9', from_seat: 'human:me', created: '2026-12-20T09:00:00Z', calls: [{ seat: 'seat:seat_grok', status: st }] }], false, at);
+    const g1 = g('queued', t0 + 5000), g2 = g('delivered', t0 + 3 * 60000), g3 = g('failed', t0 + 1000);
+    ok(g1.h.includes('是 Grok API（bot），通常幾秒內回覆 ·') && (g1.h.match(/class="bws[ "]/g) || []).length === 2 && g1.h.includes('>已送出 <small>') && g1.h.includes('data-bwms="120000"') && !g1.h.includes('data-botcheck')
+      && g2.h.includes('已經等了 3 分鐘還沒回覆') && g2.h.includes('data-botcheck="seat_grok"') && g3.h.includes('data-botcheck="seat_grok"')
+      && !r2.h.includes('data-botcheck') && old.h.includes('data-botcheck="seat_bot"'), 'reason: r40_bot_wait_by_table ' + g1.h); }
   const fresh = bx.row('seat_bot', [], true, t0 + 20000, t0), gone = bx.row('seat_bot', [], true, t0 + 70000, t0);
   ok(fresh && fresh.t === '\uffffseat_bot' && fresh.h.includes('data-openseat="seat_bot"') && gone === null, 'reason: r40_bot_wait_shared');
   ok(ws.includes("if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; }")
-    && ws.includes("}).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));"), 'reason: r40_bot_wait_wired');
+    && ws.includes("}).flat().concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));"), 'reason: r40_bot_wait_wired');
   n++; }
 // §6.14 bot 席附件(Andy 12-20 16:47):圖走 media、檔走 bot_files(aibd 放進「Bot 附件/<席>/」);送成功才清掉這次送的;長文附件留在框裡、照實說
 { const a = ws.indexOf('  async function sendBot(s, text) {'), b = ws.indexOf('\n  }\n', a) + 4;
   const sent = [], bx = { CT: { att: [{ id: 'md_1' }], fil: [{ id: 'fl_1', name: 'clip.mp4' }], txt: [], note: 'x' }, attMax: () => 8, attOver() {}, botTidOf: async () => 'th_1', botLoad: async () => {}, seatShort: () => 'Duet甲', idem: () => 'k1', FILE_SEND_ERR: {},
-    act: async (t, body) => { sent.push([t, body]); return {}; } };
+    act: async (t, body) => { sent.push([t, body]); return {}; }, botCap: () => ({ name: 'Claude Duet（bot）' }) };
   vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.sendBot = sendBot;', bx);
   lateChecks.push(bx.sendBot({ seat_id: 'seat_bot' }, '看這個').then((msg) => {
     const B = sent[0] && sent[0][1];
     ok(sent.length === 1 && sent[0][0] === 'thread_send' && JSON.stringify(B.media) === '["md_1"]' && JSON.stringify(B.bot_files) === '[{"file":"fl_1","name":"clip.mp4"}]' && JSON.stringify(B.to) === '["seat_bot"]'
       && bx.CT.att.length === 0 && bx.CT.fil.length === 0 && msg.includes('附件 2 個放進「Bot 附件」'), 'reason: r40_bot_attach_send ' + JSON.stringify(sent) + ' ' + msg);
   }));
+  n++; }
+// 第 6 批成品卡(共用核心計畫第 11 節):【成品】…【/成品】一行一份(跟 aibd bot/artifacts.rs 同規則);只有能力表白名單上的 https 網址變按鈕,其他純文字;
+//   預設「在 <app> 打開」+「下載成 html」(信箱類);拉回後才有預覽(沙盒框)、用瀏覽器打開、在 Finder 顯示;按鈕只帶回覆 id 與第幾份,網址由 aibd 重讀。vm 實跑
+{ const a = ws.indexOf('  // 第 6 批「測一下」'), b = ws.indexOf('  async function sendBot(s, text) {', a);
+  const sent = [], said = [], opened = [];
+  const HOSTS = ['claude.ai/artifact/', 'claude.ai/public/artifacts/'];
+  const bx = { S: { seats: [], version: {} }, esc: (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), logo: () => '<i></i>', seatShort: () => 'Duet甲', render() {}, errText: (e) => 'E:' + (e && e.code),
+    say: (m, k) => said.push([m, k || '']), clOs: () => 'macos', botW: () => ({ check: '測一下', checking: '測試中…' }), botLoad: async () => {},
+    seatById: (id) => ({ seat_bot: { seat_id: 'seat_bot', provider: 'claudebot' }, seat_grok: { seat_id: 'seat_grok', provider: 'grokapi' } }[id] || null),
+    botCap: (p) => (p === 'claudebot' ? { app: 'Claude', transport: 'github_mailbox', artifact_hosts: HOSTS } : p === 'grokapi' ? { app: 'Grok', transport: 'api', artifact_hosts: [] } : null), isBotProv: (p) => p === 'claudebot' || p === 'grokapi',
+    hasAct: (t) => ['bot_check', 'bot_artifacts', 'bot_artifact_go'].includes(t),
+    act: async (t, body) => { sent.push([t, body]); if (t === 'bot_artifacts') return { items: [{ post: 'p2', n: 0, name: 'x.html', state: 'ready' }, { post: 'p3', n: 0, state: 'asked' }] }; if (body.how === 'open') return { url: body.n === 9 ? 'https://evil.example/x' : 'https://claude.ai/artifact/abc' }; if (body.how === 'preview') return { src: '/api/v1/bot-art/' + 'a'.repeat(32) }; return { state: 'asked' }; },
+    window: { open: (u, w, f) => { opened.push([u, w, f]); return {}; } } };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.parse = botArtParse; this.strip = botArtStrip; this.okUrl = botArtOk; this.card = botArtCard; this.go = botArtGo; this.load = botArtLoad; this.btn = botCheckBtn; this.checkSay = botCheckSay;', bx);
+  const t = '看這兩份:\n【成品】\n首頁設計 | https://claude.ai/artifact/abc123\nhttps://claude.ai/public/artifacts/def\n外面的 ｜ https://evil.example/x\n不是網址\nhttp://claude.ai/artifact/plain\n【/成品】\n結尾';
+  const L = bx.parse(t);
+  ok(L.length === 3 && L[0].title === '首頁設計' && L[0].url === 'https://claude.ai/artifact/abc123' && L[1].title === '' && L[2].title === '外面的' && bx.strip(t) === '看這兩份:\n\n結尾'
+    && bx.parse('【成品】' + Array.from({ length: 12 }, (_, i) => 'https://claude.ai/artifact/a' + i).join('\n') + '【/成品】').length === 8 && bx.parse('沒有塊 https://claude.ai/artifact/x').length === 0
+    && bx.parse('【成品】https://claude.ai/artifact/open').length === 0 && bx.strip('沒有塊') === '沒有塊', 'reason: r40_bot_art_parse ' + JSON.stringify(L));
+  const bad = ['http://claude.ai/artifact/abc', 'https://claude.ai/artifact/', 'https://claude.ai/chat/abc', 'https://evil.claude.ai/artifact/abc', 'https://claude.ai.evil.example/artifact/abc', 'https://claude.ai@evil.example/artifact/abc',
+    'https://claude.ai:8443/artifact/abc', 'https://claude.ai/artifact/../chat/x', 'https://claude.ai/artifact/%2e%2e/x', 'https://claude.ai/artifact/a"onmouseover=x', 'https://claude.ai/artifact/a b', 'javascript:alert(1)', 'https://claude.ai/artifact/' + 'a'.repeat(300)];
+  ok(bx.okUrl('https://claude.ai/artifact/abc-123_X', HOSTS) && bx.okUrl('https://CLAUDE.ai/public/artifacts/abc', HOSTS) && bad.every((u) => !bx.okUrl(u, HOSTS)) && !bx.okUrl('https://claude.ai/artifact/abc', []) && !bx.okUrl('https://claude.ai/artifact/abc', undefined), 'reason: r40_bot_art_allow_list');
+  lateChecks.push((async () => {
+    await bx.load('seat_bot');
+    const c1 = bx.card('seat_bot', { message_id: 'p1' }, t), c2 = bx.card('seat_bot', { message_id: 'p2' }, '【成品】\n海報 | https://claude.ai/artifact/abc\n【/成品】'), c3 = bx.card('seat_bot', { message_id: 'p3' }, '【成品】https://claude.ai/artifact/abc【/成品】');
+    const cg = bx.card('seat_grok', { message_id: 'p4' }, '【成品】https://claude.ai/artifact/abc【/成品】'), none = bx.card('seat_bot', { message_id: 'p5' }, '沒有成品');
+    ok((c1.match(/data-botart="open"/g) || []).length === 2 && (c1.match(/data-botart="html"/g) || []).length === 2 && c1.includes('>在 Claude 打開<') && c1.includes('<small class="dim">https://evil.example/x</small>') && !c1.includes('data-botart="preview"')
+      && !/href=/.test(c1) && c1.includes('data-bpost="p1" data-bn="1"') && !c1.includes('evil.example/x" data-')
+      && c2.includes('data-botart="preview"') && c2.includes('data-botart="browser"') && c2.includes('>在 Finder 顯示<') && !c2.includes('data-botart="html"') && c3.includes('已請它交 html') && !c3.includes('data-botart="html"')
+      && !cg.includes('data-botart') && none === '', 'reason: r40_bot_art_card ' + c1);
+    // 按鈕:網址由 aibd 回(白名單再查一次才開);預覽只收 /api/v1/bot-art/<32 hex>,畫成 sandbox="" 的框;再按一次收起
+    const el = (how, post, n) => ({ dataset: { botart: how, bseat: 'seat_bot', bpost: post, bn: String(n) } });
+    await bx.go(el('open', 'p1', 0)); await bx.go(el('open', 'p1', 9)); await bx.go(el('html', 'p1', 1)); await bx.go(el('preview', 'p2', 0));
+    const pv = bx.card('seat_bot', { message_id: 'p2' }, '【成品】\n海報 | https://claude.ai/artifact/abc\n【/成品】');
+    await bx.go(el('preview', 'p2', 0));
+    const goes = sent.filter((x) => x[0] === 'bot_artifact_go').map((x) => x[1]);
+    ok(opened.length === 1 && opened[0][0] === 'https://claude.ai/artifact/abc' && opened[0][2] === 'noopener,noreferrer' && JSON.stringify(goes[0]) === '{"seat":"seat_bot","post":"p1","n":0,"how":"open"}'
+      && pv.includes('<iframe class="bartf" sandbox="" referrerpolicy="no-referrer"') && pv.includes('src="/api/v1/bot-art/' + 'a'.repeat(32) + '"') && pv.includes('>收起預覽<') && bx.S.botArtView === null && goes.length === 4
+      && said.some((m) => m[0].includes('已請 @Duet甲 交一份 html')), 'reason: r40_bot_art_press ' + JSON.stringify([opened, goes, said]));
+    ok(bx.btn({ seat_id: 'seat_bot', provider: 'claudebot' }) === '<button type="button" class="k bchk" data-botcheck="seat_bot" >測一下</button>' && bx.btn({ seat_id: 'x', provider: 'claude' }) === ''
+      && bx.checkSay({ ok: false, line: '卡在第 3 段', steps: [{ state: 'pass', title: 'a', say: 'b' }, { state: 'fail', title: '信寄得出去', say: '通行碼過期' }] }) === '卡在第 3 段(信寄得出去:通行碼過期)', 'reason: r40_bot_check_btn');
+  })());
+  ok(ws.includes("const ba = x.closest('[data-botart]'); // 第 6 批成品卡") && ws.includes("const bc = x.closest('[data-botcheck]'); // 第 6 批「測一下」") && ws.includes("try { const r = await act('bot_check', { bot: s0.provider });")
+    && ws.includes("const card = botArtCard(seatId, p, full); // 第 6 批成品卡:接在這句回覆正下方") && ws.includes("if (s && (typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi')) return typeof botCheckBtn === 'function' ? botCheckBtn(s) : '';"), 'reason: r40_bot_art_wired');
+  n++; }
+// 第 6 批(r40-bot.js):開 AI 窗的列、模型字、開不了的原因、左邊頭像都照能力表(parent / name / transport);新的一家(例如掛在 Codex 下的信箱類)不用改頁面
+{ const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-bot.js'), 'utf8');
+  const mkRule = (k) => ({ selectorText: '.sbm.k-' + k + ' i', cssText: '.sbm.k-' + k + ' i { background-image: url("data:' + k + '"); }' });
+  const sheet = { cssRules: [mkRule('claude'), mkRule('grok'), mkRule('codex')] };
+  sheet.insertRule = (css, at) => { sheet.cssRules.splice(at, 0, { selectorText: css.split(' {')[0], cssText: css }); return at; };
+  const bots = [{ id: 'claudebot', parent: 'claude', name: 'Claude Duet（bot）', transport: 'github_mailbox', open: true }, { id: 'grokapi', parent: 'grok', name: 'Grok API（bot）', transport: 'api', open: true },
+    { id: 'musebot', parent: 'codex', name: 'Muse（bot）', transport: 'file_mailbox', open: false, reason: 'not_set' }];
+  const bx = { AIS: { claude: 'Claude', codex: 'Codex', grok: 'Grok' }, MODELS: {}, fd: (a, f) => 'orig:' + f, PK: { f: 'brand' }, choices: () => Object.entries(bx.AIS).map(([k, v]) => [k, v, '']),
+    r40data: { dfltName: () => '預設', _ver: { capabilities: { bots } } }, document: { styleSheets: [sheet] } };
+  bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx);
+  const added = sheet.cssRules.slice(3).map((r) => r.cssText);
+  ok(JSON.stringify(Object.keys(bx.AIS)) === '["claude","claudebot","codex","musebot","grok","grokapi"]' && bx.AIS.musebot === 'Muse（bot）' && bx.MODELS.musebot[0][1] === '由 bot 決定' && bx.r40bot.hint('musebot') === '信箱還沒接上'
+    && JSON.stringify(bx.choices()[3]) === JSON.stringify(['musebot', '└ Muse（bot）', '信箱還沒接上']) && bx.r40bot.isBot('musebot') && bx.r40bot.kind('grokapi').transport === 'api'
+    && added.includes('.sbm.k-grokapi i { background-image: url("data:grok"); }') && added.includes('.sbm.k-musebot i { background-image: url("data:codex"); }') && added.includes('.sbm.k-claudebot i { background-image: url("data:claude"); }'), 'reason: r40_bot_rows_by_table ' + JSON.stringify([Object.keys(bx.AIS), added]));
+  n++; }
+// 第 6 批:是不是 bot、標誌照能力表(parent);舊 aibd 沒有表照舊認 claudebot / grokapi
+{ const a = ws.indexOf('  const BOT_OLD = {'), b = ws.indexOf('  // 不認得的家', a);
+  const run = (bots) => { const bx = { S: { version: { capabilities: bots === undefined ? {} : { bots } } }, PV_KEY: { claude: 'claude', grok: 'grok', codex: 'codex' } }; vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.cap = botCap; this.is = isBotProv; this.pv = pvKey;', bx); return bx; };
+  const old = run(undefined), tb = run([{ id: 'claudebot', parent: 'claude', reply_secs: 300, artifact_hosts: ['claude.ai/artifact/'] }, { id: 'musebot', parent: 'codex', transport: 'email' }]);
+  ok(old.is('claudebot') && old.is('grokapi') && !old.is('claude') && old.pv('grokapi') === 'grok' && old.pv('claudebot') === 'claude' && old.pv('__proto__') === ''
+    && tb.is('musebot') && tb.pv('musebot') === 'codex' && tb.cap('claudebot').reply_secs === 300 && tb.cap('claudebot').app === 'Claude' && tb.is('grokapi') && !tb.is('constructor'), 'reason: r40_bot_by_table');
   n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {

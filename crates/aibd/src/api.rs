@@ -177,6 +177,8 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         DOC => get(crate::docs::read).fallback(nope),
         MEDIA => get(crate::media::read).fallback(nope),
         SLOT_ICON => get(crate::slot_icons::read).fallback(nope),
+        // shared bot core plan §11 (batch 6): a bot's downloaded output, by its preview ticket
+        guard::BOT_ART => get(crate::bot::artifacts::read).fallback(nope),
         SEAT_WATCH => get(crate::seat_watch::list).fallback(nope),
         SEARCH => get(crate::search::search).fallback(nope),
         PREVIEW => get(crate::preview::status).fallback(nope),
