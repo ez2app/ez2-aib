@@ -587,7 +587,7 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
 pub static DUET_MAILBOX: Timer = Timer::resident(
     "duet.mailbox",
     secs(60),
-    "only with <data>/duet-mailbox.json there at start and the duet-mailbox plugin on: post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13); woken early when a line to a bot seat is posted",
+    "only while the duet-mailbox (BOT 串接) plugin is on: send an API bot seat's waiting lines and post its answers (batch 5); with <data>/duet-mailbox.json there, post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13); woken early when a line to a bot seat is posted",
 );
 
 /// Andy 12-20 17:25 「回應太慢了」: while a bot seat's letter posted in the last 10 minutes

@@ -1446,7 +1446,8 @@ impl Rows for LiveRows {
     }
 }
 
-/// With `<data>/duet-mailbox.json` there at start (macOS, Windows, Linux): run [`pass`] every
+/// The bot carriers (macOS, Windows, Linux): an API bot's lines ([`crate::bot::api_pass`]) and,
+/// with `<data>/duet-mailbox.json` there, the mailbox's [`pass`], every
 /// [`crate::timers::DUET_MAILBOX`] period on its own thread, each time only while the built-in
 /// plugin is switched on. Called from inside the server's runtime (its handle carries the bot
 /// seats' replies into their threads). Otherwise false, nothing started.
@@ -1454,11 +1455,9 @@ pub fn start(st: crate::api::AppState) -> bool {
     let Some(data_dir) = crate::bridge_cfg::dir() else {
         return false;
     };
-    // the bot carriers' thread: the mailbox's, and the API bots' (batch 5) when one is set up
-    let api_set = crate::bot::api_pass::any_set(&data_dir);
-    if !data_dir.join(SETTINGS_FILE).is_file() && !api_set {
-        return false;
-    }
+    // the bot carriers' thread, the mailbox's and the API bots' (batch 5): started whether or
+    // not either is set up yet, since the plugin page sets an API bot up while aibd runs; each
+    // pass does nothing while the plugin is off or nothing is set
     let Ok(rt) = tokio::runtime::Handle::try_current() else {
         return false;
     };
@@ -1486,7 +1485,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                     return false;
                 }
                 // the API bots' lines first: sent and answered in this pass (batch 5)
-                if api_set {
+                if crate::bot::api_pass::any_set(&data_dir) {
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));

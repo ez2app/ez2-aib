@@ -20973,11 +20973,11 @@ lateChecks.push((async () => {
   const ST = (ready) => ({ store: 'key_file', shared: { ready, first_missing: ready ? null : { id: 'mailbox', title: '信箱 repo', say: '還沒填信箱 repo 和 PR 號碼' }, items: items(ready) },
     settings: { id: 'duet-mailbox', revision: 3, values: { sync_repo: '', max_chars: 8000, per_min: 6, keep_days: 14, wake_times: '' } },
     tabs: [{ brand: 'claude', title: 'Claude Duet', soon: false, bots: [{ id: 'claudebot', name: 'Claude Duet（bot）', wired: true, via: 'github_mailbox', needs_key: false, letters_out: 3, replies_in: 2, woke: null }] },
-      { brand: 'grok', title: 'Grok', soon: false, bots: [{ id: 'grokapi', name: 'Grok API（bot）', wired: false, via: 'api', needs_key: true, key: 'no_key' }] },
+      { brand: 'grok', title: 'Grok', soon: false, bots: [{ id: 'grokapi', name: 'Grok API（bot）', wired: false, via: 'api', needs_key: true, key: 'no_key', api: { base_url: '', model: '' } }] },
       { brand: 'codex', title: 'Dots', soon: false, bots: [] }, { brand: 'muse', title: 'Muse', soon: true, bots: [] }] });
   const mountWith = (answer) => {
     const sent = [], H = {}, inputs = {};
-    const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: (q) => { const m = /data-bckey="([^"]+)"/.exec(q); return m ? (inputs[m[1]] = inputs[m[1]] || { value: '' }) : null; } };
+    const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: (q) => { const p = /data-bcapi="([^"]+)"\]\[data-bcid="([^"]+)"/.exec(q); if (p) return (inputs[p[2] + ':' + p[1]] = inputs[p[2] + ':' + p[1]] || { value: '' }); const m = /data-bckey="([^"]+)"/.exec(q); return m ? (inputs[m[1]] = inputs[m[1]] || { value: '' }) : null; } };
     const ctx = { lang: 'zh-TW', said: () => '', act: async (type, body) => { sent.push([type, body]); return answer(type, body); } };
     const off = reg.mount(el, ctx);
     const press = (attrs) => H.click({ target: { closest: () => ({ disabled: false, hasAttribute: (a) => a in attrs, getAttribute: (a) => (a in attrs ? attrs[a] : null) }) }, preventDefault() {} });
@@ -20989,11 +20989,15 @@ lateChecks.push((async () => {
     const g = mountWith((t) => (t === 'bot_connect_status' ? ST(false) : null)); await tick(); r.grey = g.el.innerHTML; g.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.greySent = g.sent.map((s) => s[0]);
     let ready = true;
     const a = mountWith((t, b) => t === 'bot_connect_status' ? ST(ready) : t === 'bot_check' ? { bot: b.bot, ok: false, line: '卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo', steps: [{ step: 'settings', title: '設定在不在', state: 'pass', say: '過了' }, { step: 'credentials', title: '金鑰或授權有效', state: 'fail', say: '通行碼沒勾到信箱 repo' }, { step: 'send', title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] }
-      : t === 'bot_key_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
+      : t === 'bot_key_set' || t === 'bot_api_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
     await tick(); r.ok = a.el.innerHTML;
     a.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.check = a.el.innerHTML;
     a.press({ 'data-bctab': 'grok' }); r.grok = a.el.innerHTML;
     a.inputs.grokapi = { value: '  xai-SECRETKEY123456  ' }; a.press({ 'data-bc': 'key', 'data-bcid': 'grokapi' }); await tick(); r.keyed = a.el.innerHTML; r.keyIn = a.inputs.grokapi.value;
+    // 第 5 批:Grok 分頁的網址與模型(兩格都要填;值去頭尾空白)
+    a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiEmpty = a.el.innerHTML;
+    a.inputs['grokapi:base_url'] = { value: ' https://api.example.test/v1 ' }; a.inputs['grokapi:model'] = { value: 'm-1 ' };
+    a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiSaved = a.el.innerHTML;
     a.press({ 'data-bctab': 'muse' }); r.muse = a.el.innerHTML;
     a.type('per_min', '3'); a.type('wake_times', '09:00,14:00'); a.press({ 'data-bc': 'save' }); await tick();
     r.sent = a.sent;
@@ -21015,6 +21019,11 @@ lateChecks.push((async () => {
     && keySent && keySent[1].bot === 'grokapi' && keySent[1].key === 'xai-SECRETKEY123456' && r.keyIn === '' && !r.keyed.includes('SECRETKEY') && r.keyed.includes('金鑰已存')
     && r.muse.includes('Muse 還沒開放'),
   'reason: bot_connect_key_is_sent_once_and_never_drawn');
+  const apiSent = (r.sent || []).filter((s) => s[0] === 'bot_api_set');
+  ok(r.grok.includes('網址與模型:<span class="bc-st dim">還沒設') && r.grok.includes('data-bcapi="base_url"') && r.grok.includes('data-bcapi="model"') && r.grok.includes('改網址要本人確認')
+    && r.apiEmpty.includes('網址和模型都要填') && apiSent.length === 1 && apiSent[0][1].bot === 'grokapi' && apiSent[0][1].base_url === 'https://api.example.test/v1' && apiSent[0][1].model === 'm-1'
+    && r.apiSaved.includes('網址與模型已存') && man.permissions.acts.includes('bot_api_set'),
+  'reason: bot_connect_api_address_and_model ' + JSON.stringify(apiSent));
   ok(setSent && setSent[1].id === 'duet-mailbox' && setSent[1].expected_revision === 3 && JSON.stringify(setSent[1].patch) === JSON.stringify({ per_min: 3, wake_times: '09:00,14:00' }),
   'reason: bot_connect_saves_only_changed_shared_fields ' + JSON.stringify(setSent));
 })());

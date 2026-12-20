@@ -6,6 +6,7 @@
      bot_connect_status {} → {store, shared:{ready, first_missing, items[{id,title,ok,required,say}]}, settings:{revision, values, fields}, tabs[{brand,title,soon,bots[]}]}
      plugin_settings_get / plugin_settings_set {id:'duet-mailbox', expected_revision, patch}(只送改了的格)
      bot_key_set {bot, key}(要本人確認：回 202 由外框的確認窗處理);bot_key_forget {bot};bot_check {bot} → {ok, line, steps[{step,title,state,say}]}
+   bot_api_set {bot, base_url, model}(第 5 批，Andy 12-20「外掛頁加兩格」):API 類 bot(Grok)的網址與模型;只改模型直接存，網址換了要本人確認(金鑰會送到那裡，回 202 由外框的確認窗處理)。
    金鑰：只在送出那一刻從輸入框讀，送完就清掉;不畫回頁面、不放進狀態、不寫進錯誤字。 */
 (function () {
   'use strict';
@@ -17,7 +18,7 @@
   const ERR = {
     bot_key_shape: '這不像 API 金鑰(只能有英數字和 - _ .),沒有存', bot_key_fields: '送出的內容不對，沒有存', bot_takes_no_key: '這家不用 API 金鑰',
     bot_unknown: '沒有這個 bot', plugin_off: '外掛關著', page_only: '只有這台 AIB 的內建頁能改這裡', key_store: '存不進去，沒有改動',
-    store_unreadable: '設定檔讀不到', bad_plugin_setting: '這個值不收', revision_conflict: '設定剛被別處改過，已重讀，請再按一次',
+    store_unreadable: '設定檔讀不到', bot_api_shape: '網址要是 https:// 開頭，模型名稱只能有英數字和 . _ - : /,沒有存', bot_api_fields: '網址和模型都要填，沒有存', bot_api_write: '存不進去，沒有改動', bad_plugin_setting: '這個值不收', revision_conflict: '設定剛被別處改過，已重讀，請再按一次',
   };
   const FIELDS = [
     ['sync_repo', '私人同步 repo(帳號/repo 名稱)', 'text'], ['max_chars', '一封最多幾字(1000–8000)', 'number'], ['per_min', '每席每分鐘最多幾封(1–6)', 'number'],
@@ -27,7 +28,7 @@
   const old = (e) => /unknown_act|HTTP 404|not_wired/.test((e && e.code) || '');
 
   function mount(el, ctx) {
-    const S = { st: null, err: '', tab: 'claude', busy: '', msg: '', check: {}, form: {}, key: {} };
+    const S = { st: null, err: '', tab: 'claude', busy: '', msg: '', check: {}, form: {}, key: {}, api: {} };
     let dead = false;
     const said = (e) => ERR[e && e.code] || ctx.said(e) || '沒有成功';
     const ready = () => !!(S.st && S.st.shared && S.st.shared.ready);
@@ -60,6 +61,14 @@
           + `<div class="bc-two"><input class="bc-in" type="password" autocomplete="off" spellcheck="false" placeholder="貼上 API 金鑰" data-bckey="${esc(b.id)}"${dis}>`
           + `<button type="button" class="bc-sm" data-bc="key" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'key:' + b.id ? '存入中…' : '存金鑰'}</button>`
           + (b.key && b.key !== 'no_key' ? `<button type="button" class="bc-link" data-bc="forget" data-bcid="${esc(b.id)}"${dis}>刪掉金鑰</button>` : '') + '</div>';
+      }
+      if (b.via === 'api') {
+        const a = b.api || {}, f = S.api[b.id] || {};
+        const val = (k) => (k in f ? f[k] : a[k] || '');
+        h += `<p class="bc-line">網址與模型:<span class="bc-st ${a.base_url && a.model ? 'ok' : 'dim'}">${a.base_url && a.model ? '已設好' : '還沒設'}</span><small class="bc-dim">改網址要本人確認，因為金鑰會送到那裡</small></p>`
+          + `<div class="bc-two"><label class="bc-lab">網址<input class="bc-in" type="url" spellcheck="false" placeholder="https://…/v1" data-bcapi="base_url" data-bcid="${esc(b.id)}" value="${esc(val('base_url'))}"${dis}></label>`
+          + `<label class="bc-lab">模型名稱<input class="bc-in" type="text" spellcheck="false" data-bcapi="model" data-bcid="${esc(b.id)}" value="${esc(val('model'))}"${dis}></label>`
+          + `<button type="button" class="bc-sm" data-bc="api" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'api:' + b.id ? '存檔中…' : '存網址與模型'}</button></div>`;
       }
       h += `<button type="button" class="bc-sm" data-bc="check" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'check:' + b.id ? '測試中…' : '測一下'}</button>`;
       const r = S.check[b.id];
@@ -128,6 +137,13 @@
       return run('key:' + bot, async () => { await ctx.act('bot_key_set', { bot, key }); S.msg = '金鑰已存'; await status(); });
     }
 
+    function apiSet(bot) {
+      const pick = (k) => { const i = el.querySelector(`[data-bcapi="${k}"][data-bcid="${bot}"]`); return i ? String(i.value || '').trim() : ''; };
+      const base_url = pick('base_url'), model = pick('model');
+      if (!base_url || !model) { S.msg = '網址和模型都要填'; paint(); return undefined; }
+      return run('api:' + bot, async () => { await ctx.act('bot_api_set', { bot, base_url, model }); delete S.api[bot]; S.msg = '網址與模型已存'; await status(); });
+    }
+
     const click = (e) => {
       const b = e.target.closest && e.target.closest('[data-bc],[data-bctab]'); if (!b || b.disabled) return;
       e.preventDefault();
@@ -135,10 +151,16 @@
       const k = b.getAttribute('data-bc'), bot = b.getAttribute('data-bcid');
       if (k === 'save') saveShared();
       else if (k === 'key' && ready()) keySet(bot);
+      else if (k === 'api' && ready()) apiSet(bot);
       else if (k === 'forget' && ready()) run('forget:' + bot, async () => { await ctx.act('bot_key_forget', { bot }); S.msg = '金鑰已刪掉'; await status(); });
       else if (k === 'check' && ready()) run('check:' + bot, async () => { S.check[bot] = await ctx.act('bot_check', { bot }); });
     };
-    const input = (e) => { const t = e.target; if (t && t.getAttribute && t.getAttribute('data-bcf')) S.form[t.getAttribute('data-bcf')] = t.value; };
+    const input = (e) => {
+      const t = e.target; if (!t || !t.getAttribute) return;
+      if (t.getAttribute('data-bcf')) S.form[t.getAttribute('data-bcf')] = t.value;
+      const k = t.getAttribute('data-bcapi'), id = t.getAttribute('data-bcid');
+      if (k && id) (S.api[id] = S.api[id] || {})[k] = t.value;
+    };
     el.addEventListener('click', click); el.addEventListener('input', input);
     paint(); status();
     return () => { dead = true; el.removeEventListener('click', click); el.removeEventListener('input', input); };
@@ -146,7 +168,7 @@
 
   C.reg({
     id: ID, slot: 'card', title: 'BOT 串接',
-    permissions: { acts: ['bot_connect_status', 'plugin_settings_set', 'bot_key_set', 'bot_key_forget', 'bot_check'] },
+    permissions: { acts: ['bot_connect_status', 'plugin_settings_set', 'bot_key_set', 'bot_key_forget', 'bot_check', 'bot_api_set'] },
     mount,
   });
 })();
