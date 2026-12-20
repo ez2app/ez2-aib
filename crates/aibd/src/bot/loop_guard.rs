@@ -47,11 +47,26 @@ pub fn looping(turns: &[Turn]) -> bool {
         .any(|w| w[0].saturating_sub(w[BURST - 1]) <= BURST_SECS)
 }
 
-/// The line said in the seat's conversation when it is paused.
+/// The pause line (`{name}`: the bot's product name; glossary `ui.bot.loop_paused`).
+pub const PAUSE_ZH: &str = "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。";
+pub const PAUSE_EN: &str = "Bots kept answering each other with no person in between, so {name} is paused. After reading the conversation, press 「繼續」 (Continue) on the BOT 串接 plugin page.";
+pub const PAUSE_JA: &str = "bot 同士が人を挟まずに返信し続けたため、{name} を一時停止しました。会話を確認したら、「BOT 串接」プラグインのページで「繼續」(続ける)を押してください。";
+pub const PAUSE_KO: &str = "bot끼리 사람 없이 계속 서로 답해서 {name}을(를) 일시 정지했습니다. 대화를 확인한 뒤 「BOT 串接」 플러그인 페이지에서 「繼續」(계속)를 누르세요.";
+
+/// The line said in the seat's conversation when it is paused (zh-TW).
 pub fn pause_line(name: &str) -> String {
-    format!(
-        "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。"
-    )
+    pause_line_in("zh-TW", name)
+}
+
+/// The pause line in the page's language (`lang`: `en`, `ja`, `ko`; anything else zh-TW).
+pub fn pause_line_in(lang: &str, name: &str) -> String {
+    let w = match lang {
+        "en" => PAUSE_EN,
+        "ja" => PAUSE_JA,
+        "ko" => PAUSE_KO,
+        _ => PAUSE_ZH,
+    };
+    w.replace("{name}", name)
 }
 
 /// One paused seat.
@@ -282,6 +297,24 @@ mod tests {
                 .is_some(),
             "reason: new_loop_after_resume_not_seen"
         );
+    }
+
+    #[test]
+    fn the_pause_line_is_in_four_languages() {
+        assert!(pause_line("Grok").contains("已先暫停 Grok"));
+        assert!(
+            pause_line_in("en", "Grok").contains("so Grok is paused"),
+            "reason: en"
+        );
+        assert!(
+            pause_line_in("ja", "Grok").contains("Grok を一時停止"),
+            "reason: ja"
+        );
+        assert!(
+            pause_line_in("ko", "Grok").contains("Grok을(를) 일시 정지"),
+            "reason: ko"
+        );
+        assert_eq!(pause_line_in("xx", "Grok"), pause_line("Grok"));
     }
 
     #[test]

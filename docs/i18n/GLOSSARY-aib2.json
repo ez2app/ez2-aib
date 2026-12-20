@@ -15354,6 +15354,17 @@
       "scope_note": "aibd 排程喚醒 bot 席的固定句(計畫 §8,第 7 批);{time} 喚醒時間 HH:MM,{n} 還沒回的訊息數"
     },
     {
+      "key": "ui.bot.loop_paused",
+      "zh-TW": "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。",
+      "en": "Bots kept answering each other with no person in between, so {name} is paused. After reading the conversation, press 「繼續」 (Continue) on the BOT 串接 plugin page.",
+      "ja": "bot 同士が人を挟まずに返信し続けたため、{name} を一時停止しました。会話を確認したら、「BOT 串接」プラグインのページで「繼續」(続ける)を押してください。",
+      "ko": "bot끼리 사람 없이 계속 서로 답해서 {name}을(를) 일시 정지했습니다. 대화를 확인한 뒤 「BOT 串接」 플러그인 페이지에서 「繼續」(계속)를 누르세요.",
+      "source": "batch6-9-integration",
+      "date": "2026-12-20",
+      "status": "pending_andy",
+      "scope_note": "迴圈防護暫停 bot 席時在對話裡說的話(第 9 批 loop_guard,整合線接上三條回信路徑);{name} bot 的產品名;前面加「(aibd 代回)」"
+    },
+    {
       "key": "ui.msg.hold.seat_input_closed",
       "zh-TW": "收件的 AI 已經關了，信送不進去",
       "en": "The receiving AI was closed; the letter could not be given to it",

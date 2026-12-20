@@ -1476,6 +1476,7 @@ impl Rows for LiveRows {
         crate::bot::loop_guard::check(&data, seat, &bot, name, &turns, now)
             .ok()
             .flatten()
+            .map(|_| crate::bot::loop_guard::pause_line_in(&crate::alarm::lang_of(&self.st), name))
     }
 
     fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
