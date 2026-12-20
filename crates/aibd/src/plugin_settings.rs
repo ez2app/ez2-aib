@@ -136,14 +136,38 @@ impl Field {
 }
 
 /// The stuck alert (b58db 12-16, widgets/stuck-alert): after how many quiet minutes a working
-/// seat is said stuck.
+/// seat is said stuck; and (batch 7, plan §13, Andy 12-20) whether aibd then sends the owner's
+/// own reminder ([`crate::seat_remind`]), its words, and how many times for one stuck spell.
 pub const STUCK_ALERT: &str = "stuck-alert";
-const STUCK_ALERT_FIELDS: &[Field] = &[Field {
-    key: "minutes",
-    kind: Kind::Int { min: 5, max: 240 },
-    default: "20",
-    owner_when: OwnerWhen::Never,
-}];
+const STUCK_ALERT_FIELDS: &[Field] = &[
+    Field {
+        key: "minutes",
+        kind: Kind::Int { min: 5, max: 240 },
+        default: "20",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: crate::seat_remind::AUTO,
+        kind: Kind::Bool,
+        default: "false",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: crate::seat_remind::TEXT,
+        kind: Kind::Str { max_len: STR_MAX },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: crate::seat_remind::TIMES,
+        kind: Kind::Int {
+            min: 1,
+            max: crate::seat_remind::TIMES_MAX,
+        },
+        default: "1",
+        owner_when: OwnerWhen::Never,
+    },
+];
 
 /// The host cards (39ac5 widgets/aib-host; 9ad07 SPEC-hostbar-look-9ad07-1217, Andy approved
 /// 12-17): how a card looks and which readings it shows. Display only: the low-disk limits
@@ -494,8 +518,15 @@ pub async fn set_act(st: AppState, body: Value) -> Response {
         Err(r) => return refused(r),
     };
     let data = crate::registry::data_of(&st);
+    let changed = id.clone();
     match tokio::task::spawn_blocking(move || set(&data, &id, table, expected, &patch)).await {
-        Ok(Ok(Ok(v))) => Json(v).into_response(),
+        Ok(Ok(Ok(v))) => {
+            // batch 7: the stuck reminder and the wake times start their pass when set
+            if changed == STUCK_ALERT || changed == BOT_CONNECT {
+                crate::seat_remind::ensure_started(st);
+            }
+            Json(v).into_response()
+        }
         Ok(Ok(Err(r))) => refused(r),
         Ok(Err(e)) => store_error(&e),
         Err(_) => refuse(500, "internal", "internal error"),
@@ -791,15 +822,24 @@ mod tests {
     /// An act names a plugin with a table, only the fields it has, a non-empty patch.
     #[test]
     fn an_act_names_a_plugin_with_settings_and_its_fields_only() {
-        // the stuck alert's one field (b58db 12-16)
+        // the stuck alert's threshold (b58db 12-16) and the reminder's three (batch 7, plan §13)
         let t = table_of(STUCK_ALERT).unwrap();
-        assert_eq!(t.len(), 1);
+        assert_eq!(t.len(), 4);
         assert_eq!(
             t[0].shown(),
             json!({"key": "minutes", "type": "int", "min": 5, "max": 240, "default": 20}),
             "reason: stuck_alert_table"
         );
-        assert!(t[0].owner_when == OwnerWhen::Never);
+        assert_eq!(
+            t[1..].iter().map(Field::shown).collect::<Vec<_>>(),
+            vec![
+                json!({"key": "auto_remind", "type": "bool", "default": false}),
+                json!({"key": "remind_text", "type": "string", "max_len": STR_MAX, "default": ""}),
+                json!({"key": "remind_times", "type": "int", "min": 1, "max": 5, "default": 1}),
+            ],
+            "reason: reminder_fields"
+        );
+        assert!(t.iter().all(|f| f.owner_when == OwnerWhen::Never));
         // 9ad07 12-16: while a preview runs dry the read runs, the write does not
         assert!(
             !crate::dryrun::refused_unlisted(Some(GET), true),

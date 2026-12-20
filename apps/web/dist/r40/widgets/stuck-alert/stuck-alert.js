@@ -3,7 +3,8 @@
      開不起來(start_failed)、撞到額度上限(limit_at)── 一有就亮，不等門檻;
      N 分鐘沒有輸出(這一輪還在做，最後輸入 / 輸出到現在 ≥ 門檻)── 在等收據、拿著或排第一個等測試機的不算卡住，角標寫在等什麼;
      等別席回覆 N 分鐘(狀態列 reply,寫的時間到現在 ≥ 門檻)。
-   門檻內什麼都不畫;每個亮的角標都有原因字。分鐘數用外框的 ctx.minute,不自己開計時器;只改字，樣子沒變外框不碰 DOM。 */
+   門檻內什麼都不畫;每個亮的角標都有原因字。分鐘數用外框的 ctx.minute,不自己開計時器;只改字，樣子沒變外框不碰 DOM。
+   第 7 批(計畫 §13,12/20):auto_remind / remind_text / remind_times 是 aibd 的自動提醒設定，由 aibd 每分鐘照同樣規則判斷、送出(seat_remind.rs);這頁只畫角標，不送字。 */
 (function () {
   'use strict';
   const T = (v) => { const n = Date.parse(v || ''); return Number.isFinite(n) ? n : 0; };
@@ -75,7 +76,7 @@
     const off2 = ctx.minute(run);
     return () => { off1(); off2(); };
   }
-  const plug = { id: 'stuck-alert', title: '卡住提醒', slot: 'seat-badge', per: 'seat', permissions: { data: ['seat.watch@1', 'hosts@1'], acts: [] }, settings: { minutes: { type: 'int', min: 5, max: 240, default: DEF } }, mount, _t: { judge, hostWait, mins } };
+  const plug = { id: 'stuck-alert', title: '卡住提醒', slot: 'seat-badge', per: 'seat', permissions: { data: ['seat.watch@1', 'hosts@1'], acts: [] }, settings: { minutes: { type: 'int', min: 5, max: 240, default: DEF }, auto_remind: { type: 'bool', default: false }, remind_text: { type: 'string', max_len: 256, default: '' }, remind_times: { type: 'int', min: 1, max: 5, default: 1 } }, mount, _t: { judge, hostWait, mins } };
   if (window.r40badge) window.r40badge.reg(plug);
   window.__r40Stuck = plug;
 })();

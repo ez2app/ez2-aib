@@ -1485,6 +1485,120 @@ pub(crate) async fn system_post(
 /// The sender of aibd's own notices in a thread.
 pub const SYSTEM_KEY: &str = "system:aibd";
 
+/// A post from aibd itself in `thread_id` that calls one bot seat (batch 7: the stuck reminder
+/// and the scheduled wake, shared bot core plan §13, §8): the post (marked `auto`, answering
+/// `reply_to` when given) and one line to `seat:<seat>`, queued as any line to a bot, so it goes
+/// out by the bot's own way within the shared per-minute limit; the bot's answer comes back
+/// under `reply_to` (else this post). The line carries `auto` too, so it starts no stuck spell
+/// of its own. `false` = not written.
+pub(crate) async fn system_post_to_seat(
+    st: &AppState,
+    thread_id: &str,
+    reply_to: Option<&str>,
+    text: &str,
+    auto: &str,
+    seat: &str,
+) -> bool {
+    let (Ok(post_id), Ok(line_id)) = (crate::sessions::new_id("q_"), crate::sessions::new_id("q_"))
+    else {
+        return false;
+    };
+    let mode = st.store.seat_meta(seat).ok().flatten().and_then(|m| m.mode);
+    let call = SeatCall {
+        thread_id,
+        reply_to,
+        text,
+        auto,
+        seat,
+        mode,
+    };
+    let (post, line) = call.rows(
+        post_id,
+        line_id,
+        &crate::sessions::now_rfc3339(),
+        now_unix(),
+    );
+    let db = st.messages.clone();
+    let wrote = blocking(move || db.post_insert(post, vec![line])).await;
+    if matches!(wrote, Some(Inserted::New)) {
+        crate::bot::queue::kick();
+        true
+    } else {
+        false
+    }
+}
+
+/// What [`system_post_to_seat`] writes.
+pub(crate) struct SeatCall<'a> {
+    pub thread_id: &'a str,
+    pub reply_to: Option<&'a str>,
+    pub text: &'a str,
+    pub auto: &'a str,
+    pub seat: &'a str,
+    pub mode: Option<String>,
+}
+
+impl SeatCall<'_> {
+    /// The post and the seat's line, by their ids, written at `now` (`at` its unix second).
+    pub(crate) fn rows(
+        &self,
+        post_id: String,
+        line_id: String,
+        now: &str,
+        at: i64,
+    ) -> (MessageRow, MessageRow) {
+        let to = format!("seat:{}", self.seat);
+        let item_of = |id: &str, status: &str| {
+            let mut item = aib_dmq::norm::v2_defaults();
+            for (k, v) in [
+                ("id", json!(id)),
+                ("status", json!(status)),
+                ("talk_kind", json!("say")),
+                ("sender_seat", json!(SYSTEM_KEY)),
+                ("sender_kind", json!("system")),
+                ("thread", json!(self.thread_id)),
+                ("sent_at", json!(at)),
+                ("auto", json!(self.auto)),
+            ] {
+                item.insert(k.into(), v);
+            }
+            item
+        };
+        let mut post_item = item_of(&post_id, "delivered");
+        post_item.insert("to".into(), json!([to]));
+        if let Some(r) = self.reply_to {
+            post_item.insert("reply_to".into(), json!(r));
+        }
+        let mut line_item = item_of(&line_id, "queued");
+        // the bot's answer goes under the post it did not answer, else under this one
+        line_item.insert("post_id".into(), json!(self.reply_to.unwrap_or(&post_id)));
+        line_item.insert("mode".into(), json!(self.mode));
+        line_item.insert("delivery".into(), json!("pending"));
+        let sha = digest(self.text);
+        let row = |id: String, to_key: String, item: Map<String, Value>| MessageRow {
+            message_id: id,
+            thread_id: self.thread_id.to_owned(),
+            from_key: SYSTEM_KEY.into(),
+            to_key,
+            created: now.to_owned(),
+            created_unix: at,
+            updated: now.to_owned(),
+            rev: 1,
+            item,
+            body: Some(self.text.to_owned()),
+            body_sha256: sha.clone(),
+            len: i64::try_from(self.text.len()).unwrap_or(i64::MAX),
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        (
+            row(post_id, self.thread_id.to_owned(), post_item),
+            row(line_id, to, line_item),
+        )
+    }
+}
+
 /// The post as its sender reads it; `not_woken` names the called seats it did not wake.
 async fn answer_post(
     st: &AppState,

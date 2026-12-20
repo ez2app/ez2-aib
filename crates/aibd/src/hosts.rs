@@ -230,17 +230,13 @@ pub async fn list(Extension(c): Extension<Caller>) -> Response {
     }
     // one round at a time: a request that comes during a round waits here for its answer
     let mut last = LAST.lock().await;
-    if let Some((at, v)) = last.as_ref() {
-        if at.elapsed() < CACHE {
-            let mut v = v.clone();
-            v["age_s"] = json!(at.elapsed().as_secs());
-            return Json(v).into_response();
-        }
+    if let Some(v) = kept(last.as_ref()) {
+        return Json(v).into_response();
     }
     let now = crate::sessions::now_rfc3339();
     let v = match tokio::task::spawn_blocking(probe).await {
         Ok(Some(views)) => body(&views, &now),
-        Ok(None) => json!({"source": "none", "asof": now, "free": 0, "hosts": []}),
+        Ok(None) => none_answer(&now),
         Err(_) => json!({"source": "aib-lease", "asof": now, "free": 0, "hosts": [],
                          "why": "probe failed"}),
     };
@@ -248,6 +244,35 @@ pub async fn list(Extension(c): Extension<Caller>) -> Response {
     let mut v = v;
     v["age_s"] = json!(0);
     Json(v).into_response()
+}
+
+/// The answer kept, while it is younger than [`CACHE`], with its age.
+fn kept(last: Option<&(Instant, Value)>) -> Option<Value> {
+    let (at, v) = last.filter(|(at, _)| at.elapsed() < CACHE)?;
+    let mut v = v.clone();
+    v["age_s"] = json!(at.elapsed().as_secs());
+    Some(v)
+}
+
+fn none_answer(now: &str) -> Value {
+    json!({"source": "none", "asof": now, "free": 0, "hosts": []})
+}
+
+/// The same answer from a thread of aibd's own (batch 7's stuck reminder asks whether a seat
+/// holds or waits for a test machine): the kept one, else one round, kept for the page too.
+/// Call it off the async runtime.
+pub fn answer_blocking() -> Value {
+    let mut last = LAST.blocking_lock();
+    if let Some(v) = kept(last.as_ref()) {
+        return v;
+    }
+    let now = crate::sessions::now_rfc3339();
+    let v = match probe() {
+        Some(views) => body(&views, &now),
+        None => none_answer(&now),
+    };
+    *last = Some((Instant::now(), v.clone()));
+    v
 }
 
 #[cfg(test)]
