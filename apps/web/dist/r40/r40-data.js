@@ -788,9 +788,9 @@
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
         const body0 = () => Object.assign({ provider: a.brand, mode: md, persona_uid: a.u, idem_key: ik }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {});
-        // §6.14 bot 席(r40-bot.js):只開一般權限、不帶模型與第二大腦(bot 自己決定)
+        // §6.14 bot 席(r40-bot.js):只開一般權限、不帶模型;第二大腦照帶,選了「可寫回」(值尾 #w)就加 brain_write
         const bot = !!(window.r40bot && window.r40bot.isBot(a.brand));
-        const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; delete b.brain; } return b; };
+        const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };
         const newAsk = a.seat === 'new' && md === 'dgrs' && window.r40owner, ik = S.open.find((x) => x.k === k).ik || 'r40-' + a.u + '-' + Date.now().toString(36) + i;
         const came = (v) => ({ seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say });
         const start = () => { // 停著的完全權限席走 rsAsk,別的照舊

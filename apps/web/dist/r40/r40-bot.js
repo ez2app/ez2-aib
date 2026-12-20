@@ -1,5 +1,5 @@
 // §6.14 Claude Duet（bot）:開 AI 窗的「AI 品牌」在 Claude 下面多一列(縮排),它是 Duet 席透過 GitHub 信箱(內建外掛「Duet 信箱」)講話的 bot 席。
-// 這一席在這台電腦沒有程式在跑:AI 模型寫「由 bot 決定」、不設第二大腦(它自己記);專案、角色寫進開席信。
+// 這一席在這台電腦沒有程式在跑:AI 模型寫「由 bot 決定」;第二大腦可綁(只讀,或打開「可寫回」);專案、角色、大腦寫進開席信。
 // 信箱還沒接上(外掛關著、沒設定、沒有通行碼)⇒ 那一列旁邊寫「信箱還沒接上」,aibd 也不會開(mailbox_off)。
 // 席位格寫上次醒來(最近一次收到它的回覆)。下次什麼時候醒是 bot 那邊排的,aibd 不知道,照實寫「由 bot 排」。
 // shell.js 是產生器的產出檔,不改它:這裡包住它的 choices(品牌選單那一份加縮排與原因)與 fd(設定格);r40-data.js 在 shell.js 載好後載這一支。
@@ -43,7 +43,12 @@
     // eslint-disable-next-line no-global-assign
     fd = function (a, f) {
       if (!a || a.brand !== B) return fd0(a, f);
-      if (f === 'brain') return '<span class="fd" aria-hidden="true"></span>';
+      // 第二大腦:跟別席同一格、同一個選單;bot 席每個大腦分「只讀」與「可寫回」兩列(值帶 #w = 可寫回,開席送 brain_write)
+      if (f === 'brain') {
+        const uid = String(a.brain || '').replace(/#w$/, ''), w = /#w$/.test(String(a.brain || ''));
+        const nm = uid ? (typeof brain === 'function' ? brain(uid) : uid) + (w ? '(可寫回)' : '(只讀)') : '先不指定';
+        return `<button class="fd" data-pick="brain" data-u="${esc(a.u)}" data-v="${esc(a.brain || '')}" aria-haspopup="dialog" title="第二大腦:${esc(nm)}"><em>第二大腦</em><b>${esc(nm)}</b></button>`;
+      }
       if (f === 'seat' && a.seat !== 'new') {
         const full = (window.R40_FULL || {})[a.seat] || a.seat;
         const w = esc(woke(full) + ' · 下次由 bot 排');
@@ -58,7 +63,19 @@
     // eslint-disable-next-line no-global-assign
     choices = function () {
       const L = c0();
-      if (typeof PK !== 'object' || !PK || PK.f !== 'brand' || !Array.isArray(L)) return L;
+      if (typeof PK !== 'object' || !PK || !Array.isArray(L)) return L;
+      if (PK.f === 'brain') {
+        const a = typeof who === 'function' ? who(PK.u) : null;
+        if (!a || a.brand !== B) return L;
+        const out = [];
+        for (const x of L) {
+          if (!Array.isArray(x) || x[0] === '' || /#w$/.test(String(x[0]))) { if (Array.isArray(x) && x[0] === '') out.push(x); continue; }
+          out.push([x[0], x[1], '只讀:它看得到,寫不回']);
+          out.push([x[0] + '#w', x[1], '可寫回:它的要點會寫進這個大腦']);
+        }
+        return out;
+      }
+      if (PK.f !== 'brand') return L;
       return L.map((x) => (Array.isArray(x) && x[0] === B ? [x[0], label(x[0], x[1]), hint(x[0]) || x[2] || ''].concat(x.slice(3)) : x));
     };
   }

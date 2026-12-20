@@ -15268,11 +15268,18 @@ lateChecks.push((async () => {
   ok(JSON.stringify(Object.keys(on.AIS)) === '["claude","claudebot","codex","grok"]' && on.r40bot.label('claudebot', on.AIS.claudebot) === '└ Claude Duet（bot）' && on.r40bot.label('codex', 'Codex') === 'Codex'
     && on.MODELS.claudebot[0][1] === '由 bot 決定' && on.r40data.dfltName('claudebot') === '由 bot 決定' && on.r40data.dfltName('claude') === '預設'
     && on.r40bot.hint('claudebot') === '' && off.r40bot.hint('claudebot') === '信箱還沒接上' && old.r40bot.hint('claudebot') === '這台的 AIB 還不能開' && on.r40bot.hint('claude') === ''
-    && on.fd(a, 'brain') === '<span class="fd" aria-hidden="true"></span>' && on.fd({ brand: 'claude', seat: 'new' }, 'brain') === 'orig:brain' && on.fd(a, 'model') === 'orig:model'
+    && on.fd(a, 'brain').includes('<b>先不指定</b>') && on.fd(Object.assign({}, a, { brain: 'brn_1#w' }), 'brain').includes('brn_1(可寫回)') && on.fd(Object.assign({}, a, { brain: 'brn_1' }), 'brain').includes('brn_1(只讀)')
+    && on.fd({ brand: 'claude', seat: 'new' }, 'brain') === 'orig:brain' && on.fd(a, 'model') === 'orig:model'
     && on.fd(b, 'seat').includes('還沒醒來 · 下次由 bot 排')
     && JSON.stringify(off.choices()) === JSON.stringify([['claude', 'Claude', ''], ['claudebot', '└ Claude Duet（bot）', '信箱還沒接上'], ['grok', 'Grok', '這台還沒登入']])
     && JSON.stringify(on.choices()[1]) === JSON.stringify(['claudebot', '└ Claude Duet（bot）', '']), 'reason: r40_bot_row');
-  ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; delete b.brain; } return b; };")
+  { // 第二大腦:bot 席每個大腦兩列(只讀 / 可寫回 = 值尾 #w);別家的席照原來的選單
+    const bb = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', PK: { f: 'brain', u: 'p1' }, who: (u) => ({ brand: u === 'p1' ? 'claudebot' : 'claude' }),
+      choices: () => [['', '先不指定', ''], ['brn_1', '大腦一', '常用']], r40data: { dfltName: () => '' } };
+    bb.window = bb; vm.createContext(bb); vm.runInContext(src, bb);
+    const botL = bb.choices(); bb.PK = { f: 'brain', u: 'p2' }; const cliL = bb.choices();
+    ok(JSON.stringify(botL.map((x) => x[0])) === '["","brn_1","brn_1#w"]' && /只讀/.test(botL[1][2]) && /可寫回/.test(botL[2][2]) && cliL.length === 2, 'reason: r40_bot_brain_two_rows ' + JSON.stringify(botL)); }
+  ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };")
     && sh.includes('function choices(){') && sh.includes('function fd(a,f){') && /^const AIS=\{claude:'Claude',/m.test(sh), 'reason: r40_bot_wired');
   n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段

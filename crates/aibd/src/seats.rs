@@ -2620,6 +2620,10 @@ struct PageOpen {
     /// N-ws-open-bind: a `brn_` uid from `GET /api/v1/brains` (never a folder or route key).
     #[serde(default)]
     brain: Option<String>,
+    /// §6.14 2: a Claude Duet (bot) seat may write key points back to `brain` (the owner chose
+    /// 「可寫回」; off unless sent). Refused for any other brand.
+    #[serde(default)]
+    brain_write: bool,
     /// N-ws-open-bind: a role uid; a role is kept on a tree item's assignment, not on a seat
     /// (11-14 ruling), so without an item it is taken and not stored.
     #[serde(default)]
@@ -4309,12 +4313,31 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         Ok(Err(why)) => return unavailable(&why),
         Err(_) => return internal(),
     };
+    // the second brain: a uid the brains list gives, kept as its route like any seat's
+    let bot_brain = match req.brain.as_deref() {
+        None => None,
+        Some(uid) => match crate::registry::brain_route(&crate::registry::data_of(&st), uid) {
+            Ok(route) => Some(route),
+            Err(_) => {
+                return Refusal("brain", "brain must be a uid GET /api/v1/brains lists")
+                    .into_response()
+            }
+        },
+    };
+    if req.brain_write && bot_brain.is_none() {
+        return Refusal(
+            "brain_write",
+            "brain_write needs a second brain bound; no seat was made",
+        )
+        .into_response();
+    }
     let idem = IdemKey {
         scope: OPEN_SCOPE.into(),
         key: req.idem_key.clone(),
         request: serde_json::json!({
             "persona_uid": req.persona_uid, "provider": req.provider, "mode": req.mode,
-            "project_uid": req.project_uid, "role": req.role,
+            "project_uid": req.project_uid, "role": req.role, "brain": req.brain,
+            "brain_write": req.brain_write,
         })
         .to_string(),
     };
@@ -4343,7 +4366,8 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         },
         _ => return internal(),
     };
-    let meta = bot_meta(&seat_id, &cwd, project.clone(), &card.uid, &now);
+    let mut meta = bot_meta(&seat_id, &cwd, project.clone(), &card.uid, &now);
+    meta.brain_route = bot_brain.clone();
     let mut payload = serde_json::json!({
         "seat_id": seat_id,
         "persona_uid": &card.uid,
@@ -4392,13 +4416,49 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         }
         Err(_) => return internal(),
     }
+    // §6.14 2: 「可寫回」 is kept as the seat's own permission row (chat and 第二大腦 on), the
+    // row a work seat's note is checked against; without it the bot seat writes nothing
+    if req.brain_write {
+        let (db, id) = (st.messages.clone(), seat_id.clone());
+        let by = format!("page:{}", idem.key);
+        let s = aib_store::PermState {
+            tpl_uid: "bot.brain_write".into(),
+            tpl_rev: 1,
+            base: "safe".into(),
+            items_json: crate::perm_tpl::Items::from_keys(&["chat", "brain"]).json(),
+        };
+        let kept =
+            tokio::task::spawn_blocking(move || db.seat_perm_open(&id, &s, &by, &now_rfc3339()))
+                .await;
+        if !matches!(kept, Ok(Ok(aib_store::PermWrite::Done(_)))) {
+            archive_unstarted(&st, &seat_id, "perm_open_fail", "aibd:perm_open_failed").await;
+            return internal();
+        }
+    }
     // the opening letter: the seat code, persona, project and role go in it (names only)
-    let text = crate::duet_mailbox::opening_text(
+    let mut text = crate::duet_mailbox::opening_text(
         &seat_id,
         &card.name,
         project.as_deref(),
         req.role.as_deref(),
     );
+    if let Some(route) = bot_brain.as_deref() {
+        let (d, r) = (crate::registry::data_of(&st), route.to_owned());
+        let line = tokio::task::spawn_blocking(move || crate::duet_mailbox::freshness_for(&d, &r))
+            .await
+            .ok()
+            .flatten();
+        if let Some(line) = line {
+            text.push_str(&format!("\n{line}"));
+        }
+        if req.brain_write {
+            text.push_str(&format!(
+                "\n要寫回第二大腦:在回覆裡用「{}」與「{}」夾住要點(第一行可寫「標題:…」),aibd 會寫進這個大腦。",
+                crate::duet_mailbox::BRAIN_OPEN,
+                crate::duet_mailbox::BRAIN_CLOSE
+            ));
+        }
+    }
     let (d, sid) = (data, seat_id.clone());
     let sent =
         tokio::task::spawn_blocking(move || crate::duet_mailbox::send_opening(&d, &sid, &text))

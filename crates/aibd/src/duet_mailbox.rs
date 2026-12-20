@@ -207,6 +207,16 @@ pub trait Rows {
     /// was posted.
     fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
         -> bool;
+    /// The second-brain line every letter to `seat` carries ([`freshness_line`]); none when it
+    /// is bound to no brain.
+    fn brain_line(&self, _seat: &str) -> Option<String> {
+        None
+    }
+    /// Keep a reply's [`BRAIN_OPEN`] block in `seat`'s second brain, the way a work seat's own
+    /// note is kept; the file's name, or why not.
+    fn note(&self, _seat: &str, _title: Option<&str>, _text: &str) -> Result<String, String> {
+        Err("brain_not_bound".into())
+    }
 }
 
 impl State {
@@ -545,7 +555,11 @@ fn send_rows(
             if state.posted.contains_key(&w.id) || !aib_dmq::evidence::is_item_id(&w.id) {
                 continue;
             }
-            let body = comment_body(&w.id, "aib 對話", &w.text);
+            let text = match rows.brain_line(&seat) {
+                Some(line) => format!("{line}\n\n{}", w.text),
+                None => w.text.clone(),
+            };
+            let body = comment_body(&w.id, "aib 對話", &text);
             let number = post(s, env, token, &body)?;
             state.posted.insert(w.id.clone(), number);
             state.rows.insert(
@@ -632,13 +646,16 @@ fn read_in(
             let back = match (&r.thread, env.rows) {
                 // an opening letter: its reply says the seat is there; nothing goes to a thread
                 (None, _) => true,
-                (Some(t), Some(rows)) => rows.reply(
-                    &r.seat,
-                    t,
-                    r.post_id.as_deref(),
-                    text,
-                    &format!("duet:{id}"),
-                ),
+                (Some(t), Some(rows)) => {
+                    let shown = brain_kept(rows, &r.seat, text);
+                    rows.reply(
+                        &r.seat,
+                        t,
+                        r.post_id.as_deref(),
+                        &shown,
+                        &format!("duet:{id}"),
+                    )
+                }
                 (Some(_), None) => false,
             };
             if back {
@@ -771,10 +788,176 @@ pub fn bots_row(not_ready: Option<&str>, woke: &BTreeMap<String, i64>) -> Value 
     serde_json::json!([row])
 }
 
+/// Where a [Duet] reply's key points for its seat's second brain start and end (§6.14 3+1:
+/// written through the letter, read from Google Drive).
+pub const BRAIN_OPEN: &str = "【第二大腦】";
+pub const BRAIN_CLOSE: &str = "【/第二大腦】";
+/// The title line a block may start with.
+const TITLE_LINE: [&str; 2] = ["標題:", "標題："];
+
+/// A reply split in two: what the conversation shows (every block taken out) and the first
+/// block's optional title and text. The block is data from the mailbox: nothing in it names a
+/// place; aibd names the file and keeps it in the seat's own brain.
+pub fn split_brain(text: &str) -> (String, Option<(Option<String>, String)>) {
+    let mut shown = String::new();
+    let mut first = None;
+    let mut rest = text;
+    while let Some(a) = rest.find(BRAIN_OPEN) {
+        let after = &rest[a + BRAIN_OPEN.len()..];
+        let Some(b) = after.find(BRAIN_CLOSE) else {
+            break;
+        };
+        shown.push_str(&rest[..a]);
+        if first.is_none() {
+            let inner = after[..b].trim_matches(|c: char| c == '\n' || c == '\r' || c == ' ');
+            let (title, body) = match inner.split_once('\n') {
+                Some((head, body))
+                    if TITLE_LINE.iter().any(|t| head.trim_start().starts_with(t)) =>
+                {
+                    let t = TITLE_LINE
+                        .iter()
+                        .find_map(|t| head.trim_start().strip_prefix(t))
+                        .unwrap_or("")
+                        .trim();
+                    ((!t.is_empty()).then(|| t.to_owned()), body.trim())
+                }
+                _ => (None, inner),
+            };
+            first = Some((title, body.to_owned()));
+        }
+        rest = &after[b + BRAIN_CLOSE.len()..];
+    }
+    shown.push_str(rest);
+    (shown.trim().to_owned(), first)
+}
+
+/// The reply as the conversation shows it: a block kept in the seat's brain becomes one line
+/// saying where, or why it was not.
+fn brain_kept(rows: &dyn Rows, seat: &str, text: &str) -> String {
+    let (shown, block) = split_brain(text);
+    let Some((title, body)) = block else {
+        return text.to_owned();
+    };
+    let title = title.map(|t| {
+        t.chars()
+            .take(crate::brain_note::TITLE_MAX)
+            .collect::<String>()
+    });
+    let line = match rows.note(seat, title.as_deref(), &body) {
+        Ok(file) => format!("(已寫進第二大腦:{file})"),
+        Err(why) => format!("(要點沒寫進第二大腦:{})", note_why(&why)),
+    };
+    if shown.is_empty() {
+        line
+    } else {
+        format!("{shown}\n\n{line}")
+    }
+}
+
+/// Why a block was not kept, in the owner's words.
+fn note_why(code: &str) -> String {
+    match code {
+        "brain_not_bound" => "這一席沒有綁第二大腦".into(),
+        "item_off" => "這一席沒有打開「更新第二大腦」".into(),
+        "note_quota" => "這一小時寫太多則了".into(),
+        "note_text_empty" => "要點是空的".into(),
+        "note_text_long" | "note_too_long" => "要點超過 16 KB".into(),
+        other => crate::brain_note::message_of(other).to_owned(),
+    }
+}
+
+/// The line a letter to a bot seat bound to a brain carries, so the bot can tell whether its
+/// Google Drive copy of the brain is behind: its uid, its folder's name as on disk, how many
+/// notes (`.md`) and bytes, the newest note, and a fingerprint (the first 8 hex of SHA-256 over
+/// each note's path and size, sorted; times are left out, a synced copy changes them).
+pub fn freshness_line(uid: &str, folder: &Path) -> String {
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut files: Vec<(String, u64, std::time::SystemTime)> = Vec::new();
+    walk_md(folder, "", 0, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let bytes: u64 = files.iter().map(|f| f.1).sum();
+    let newest = files
+        .iter()
+        .max_by_key(|f| f.2)
+        .map_or_else(|| "-".to_owned(), |f| f.0.clone());
+    let list: String = files
+        .iter()
+        .map(|f| format!("{}\t{}\n", f.0, f.1))
+        .collect();
+    let print: String = crate::brain_note::sha_hex(list.as_bytes())
+        .chars()
+        .take(8)
+        .collect();
+    format!(
+        "第二大腦:{uid} · 資料夾「{name}」· 筆記 {} 則 · 共 {bytes} 位元組 · 最新 {newest} · 指紋 {print}",
+        files.len()
+    )
+}
+
+/// The most notes and folders deep a freshness count reads.
+const WALK_MAX: usize = 20_000;
+const DEPTH_MAX: usize = 8;
+
+/// The `.md` files under `dir` (relative path with `/`, size, modified time): no hidden entry,
+/// no link followed, at most [`WALK_MAX`].
+fn walk_md(
+    dir: &Path,
+    rel: &str,
+    depth: usize,
+    out: &mut Vec<(String, u64, std::time::SystemTime)>,
+) {
+    if depth > DEPTH_MAX || out.len() >= WALK_MAX {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+            continue;
+        };
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if m.file_type().is_dir() {
+            walk_md(&e.path(), &path, depth + 1, out);
+        } else if m.file_type().is_file() && name.to_ascii_lowercase().ends_with(".md") {
+            out.push((path, m.len(), m.modified().unwrap_or(std::time::UNIX_EPOCH)));
+            if out.len() >= WALK_MAX {
+                return;
+            }
+        }
+    }
+}
+
 /// When each bot seat last answered (its `[Duet]` reply), as the state file keeps it; empty when
 /// there is none or it is not read.
 pub fn woke_now(data_dir: &Path) -> BTreeMap<String, i64> {
     State::load(data_dir).map(|s| s.woke).unwrap_or_default()
+}
+
+/// [`freshness_line`] for the brain `route` (its uid as the registry lists it), read from the
+/// library this aibd writes notes in; none when the brain is not found there.
+pub fn freshness_for(data: &Path, route: &str) -> Option<String> {
+    let root = crate::brain_note::library().ok()?;
+    let rel = crate::registry::brain_folder(&root, route).ok()?;
+    let folder = rel.split('/').fold(root, |p, piece| p.join(piece));
+    let uid = crate::registry::brain_uids_for_route(data, route)
+        .ok()
+        .and_then(|u| u.into_iter().next())
+        .unwrap_or_else(|| route.to_owned());
+    Some(freshness_line(&uid, &folder))
 }
 
 /// The opening letter of a bot seat (§6.14 一起開啟): posted now as `[aibd] 開席 <id>`; its
@@ -918,6 +1101,58 @@ impl Rows for LiveRows {
             None,
         ));
         r.status().is_success()
+    }
+
+    fn brain_line(&self, seat: &str) -> Option<String> {
+        let meta = self.st.store.seat_meta(seat).ok().flatten()?;
+        let route = meta.brain_route.filter(|r| !r.is_empty())?;
+        freshness_for(&crate::registry::data_of(&self.st), &route)
+    }
+
+    fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
+        let meta = self
+            .st
+            .store
+            .seat_meta(seat)
+            .ok()
+            .flatten()
+            .filter(|m| is_bot(&m.provider))
+            .ok_or("unauthorized")?;
+        let route = meta
+            .brain_route
+            .clone()
+            .filter(|r| !r.is_empty())
+            .ok_or("brain_not_bound")?;
+        // §6.14 2: only when the owner opened it with 「可寫回」 (its permission row holds the
+        // brain item, the same check a work seat's note passes)
+        if !self
+            .rt
+            .block_on(crate::perm_apply::holds(&self.st, seat, "safe", "brain"))
+        {
+            return Err("item_off".into());
+        }
+        let text = crate::brain_note::clean_text(text)?;
+        let title = crate::brain_note::clean_title(title)?;
+        let r = self.rt.block_on(crate::brain_note::keep_note(
+            &self.st,
+            seat,
+            meta.persona_uid.clone(),
+            "bot",
+            route,
+            title,
+            text,
+        ));
+        let ok = r.status().is_success();
+        let b = self
+            .rt
+            .block_on(axum::body::to_bytes(r.into_body(), 64 * 1024))
+            .unwrap_or_default();
+        let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
+        if ok {
+            Ok(v["file"].as_str().unwrap_or("").to_owned())
+        } else {
+            Err(v["error"]["code"].as_str().unwrap_or("internal").to_owned())
+        }
     }
 }
 
@@ -1227,6 +1462,115 @@ mod tests {
             "reason: woke_not_kept"
         );
         drop(d);
+    }
+
+    /// §6.14 3+1: a reply's second-brain block is kept through the seat's brain and taken out
+    /// of what the conversation shows; a second block is dropped; no block, the reply as is.
+    #[test]
+    fn a_replys_second_brain_block_is_kept_and_not_shown() {
+        let (shown, b) = split_brain("看完了。\n【第二大腦】\n標題:採購流程\n- 要點一\n- 要點二\n【/第二大腦】\n就這樣。【第二大腦】別的【/第二大腦】");
+        assert_eq!(shown, "看完了。\n\n就這樣。");
+        assert_eq!(
+            b,
+            Some((Some("採購流程".to_owned()), "- 要點一\n- 要點二".to_owned()))
+        );
+        let (shown, b) = split_brain("沒有要點");
+        assert_eq!((shown.as_str(), b), ("沒有要點", None));
+        let (shown, b) = split_brain("【第二大腦】只有開頭");
+        assert_eq!(
+            (shown.as_str(), b),
+            ("【第二大腦】只有開頭", None),
+            "reason: unclosed_taken"
+        );
+
+        struct Keep(
+            Mutex<Vec<(String, Option<String>, String)>>,
+            Result<String, String>,
+        );
+        impl Rows for Keep {
+            fn seats(&self) -> Vec<String> {
+                Vec::new()
+            }
+            fn waiting(&self, _: &str) -> Vec<Waiting> {
+                Vec::new()
+            }
+            fn delivered(&self, _: &str) {}
+            fn reply(&self, _: &str, _: &str, _: Option<&str>, _: &str, _: &str) -> bool {
+                true
+            }
+            fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((seat.into(), title.map(str::to_owned), text.into()));
+                self.1.clone()
+            }
+        }
+        let k = Keep(
+            Mutex::new(Vec::new()),
+            Ok("20261220-081500-bot01-abc123.md".into()),
+        );
+        let out = brain_kept(&k, "seat_bot1", "好的\n【第二大腦】\n要點\n【/第二大腦】");
+        assert_eq!(
+            out,
+            "好的\n\n(已寫進第二大腦:20261220-081500-bot01-abc123.md)"
+        );
+        assert_eq!(
+            k.0.lock().unwrap()[0],
+            ("seat_bot1".into(), None, "要點".into())
+        );
+        let off = Keep(Mutex::new(Vec::new()), Err("item_off".into()));
+        let out = brain_kept(&off, "seat_bot1", "【第二大腦】要點【/第二大腦】");
+        assert_eq!(out, "(要點沒寫進第二大腦:這一席沒有打開「更新第二大腦」)");
+        assert_eq!(brain_kept(&off, "seat_bot1", "平常的話"), "平常的話");
+        // a seat with no brain: the default says so
+        let none = FakeRows::default();
+        assert!(brain_kept(&none, "s", "【第二大腦】x【/第二大腦】").contains("沒有綁第二大腦"));
+    }
+
+    /// The freshness line: notes and bytes counted, newest named, a fingerprint over paths and
+    /// sizes only (times left out), no hidden file or link read.
+    #[test]
+    fn the_freshness_line_counts_notes_and_fingerprints_paths_and_sizes() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("我的大腦");
+        std::fs::create_dir_all(b.join("AIB-notes/2026-12")).unwrap();
+        std::fs::create_dir_all(b.join(".obsidian")).unwrap();
+        std::fs::write(b.join("a.md"), "12345").unwrap();
+        std::fs::write(b.join("AIB-notes/2026-12/n1.md"), "abc").unwrap();
+        std::fs::write(b.join(".obsidian/x.md"), "hidden").unwrap();
+        std::fs::write(b.join("pic.png"), "png").unwrap();
+        let one = freshness_line("brn_1", &b);
+        assert!(
+            one.starts_with("第二大腦:brn_1 · 資料夾「我的大腦」· 筆記 2 則 · 共 8 位元組 · 最新 "),
+            "{one}"
+        );
+        assert!(
+            one.contains("指紋 ") && one.rsplit("指紋 ").next().unwrap().len() == 8,
+            "{one}"
+        );
+        // the same files touched again: the same fingerprint
+        std::fs::write(b.join("a.md"), "54321").unwrap();
+        let again = freshness_line("brn_1", &b);
+        assert_eq!(
+            one.rsplit("指紋 ").next(),
+            again.rsplit("指紋 ").next(),
+            "reason: time_in_print"
+        );
+        std::fs::write(b.join("AIB-notes/2026-12/n2.md"), "x").unwrap();
+        let more = freshness_line("brn_1", &b);
+        assert!(
+            more.contains("筆記 3 則") && more.rsplit("指紋 ").next() != one.rsplit("指紋 ").next(),
+            "{more}"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.path(), b.join("loop")).unwrap();
+            assert!(
+                freshness_line("brn_1", &b).contains("筆記 3 則"),
+                "reason: link_followed"
+            );
+        }
     }
 
     #[test]
