@@ -254,7 +254,7 @@ pub fn pass(st: &AppState, now: i64) -> bool {
 }
 
 /// The page's language for the fixed words (the person's `lang` preference; else zh-TW).
-fn lang_of(st: &AppState) -> String {
+pub(crate) fn lang_of(st: &AppState) -> String {
     let data = crate::registry::data_of(st);
     crate::page_prefs::get(&data, crate::page_prefs::LANG)
         .ok()
