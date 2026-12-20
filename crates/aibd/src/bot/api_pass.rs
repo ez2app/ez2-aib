@@ -158,7 +158,7 @@ pub fn pass(
 
 /// The letter for one waiting line: the seat's second-brain line first, its pictures and files,
 /// and the turns before it in the conversation.
-fn letter_of(rows: &dyn Rows, seat: &str, w: &Waiting) -> Letter {
+pub fn letter_of(rows: &dyn Rows, seat: &str, w: &Waiting) -> Letter {
     let text = match rows.brain_line(seat) {
         Some(line) => format!("{line}\n\n{}", w.text),
         None => w.text.clone(),
@@ -199,6 +199,7 @@ pub fn not_ready_for(data_dir: &Path, provider: &str) -> Option<&'static str> {
     match caps::via_of(provider) {
         Some(Via::Api) => not_ready(data_dir, provider),
         Some(Via::GithubMailbox) => crate::duet_mailbox::not_ready(data_dir),
+        Some(Via::CodexDesktop) => crate::bot::codex_pass::not_ready(data_dir, provider),
         _ => Some("not_carried"),
     }
 }
@@ -213,6 +214,10 @@ pub fn fill_rows(rows: &mut serde_json::Value, data_dir: Option<&Path>) {
         let Some(id) = row["id"].as_str().map(str::to_owned) else {
             continue;
         };
+        if caps::via_of(&id) == Some(Via::CodexDesktop) {
+            crate::bot::codex_pass::fill_row(row, data_dir);
+            continue;
+        }
         if caps::via_of(&id) != Some(Via::Api) {
             continue;
         }

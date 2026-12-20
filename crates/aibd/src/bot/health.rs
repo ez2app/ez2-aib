@@ -84,7 +84,8 @@ pub fn say(reason: &str) -> &'static str {
         "no_reply" => "對方讀了，還在等回覆",
         "reply_late" => "對方讀了很久都沒回",
         "state_unreadable" => "信箱的狀態檔讀不懂",
-        _ => "沒過（原因不明）",
+        // the Codex desktop transport's own words (batch 8)
+        other => super::transport_codex::say(other),
     }
 }
 
@@ -316,11 +317,15 @@ pub fn of_bot(
     match cap.via {
         crate::bot::Via::GithubMailbox => duet(data_dir, wire, now),
         crate::bot::Via::Api => api(store, cap, data_dir, &super::transport_api::system_wire()),
-        crate::bot::Via::CodexDesktop => chain(
+        crate::bot::Via::CodexDesktop if !crate::bot::is_bot(cap.id) => chain(
             Outcome::Fail("not_wired"),
             || Outcome::NotRun,
             || [Outcome::NotRun; 3],
         ),
+        crate::bot::Via::CodexDesktop => match crate::bot::of(cap.id) {
+            Some(c) => super::codex_pass::health(c, data_dir, now),
+            None => Health::untried(),
+        },
     }
 }
 
@@ -557,6 +562,12 @@ mod tests {
         );
         let dots = crate::bot::of("codexbot").unwrap();
         let h = of_bot(dots, d.path(), &s, &NoWire, 0);
-        assert_eq!(h.steps[0].why.as_deref(), Some("not_wired"));
+        // not wired yet: said so; wired (batch 6 turns the row on): its settings come first
+        let want = if crate::bot::is_bot("codexbot") {
+            "codex_not_set"
+        } else {
+            "not_wired"
+        };
+        assert_eq!(h.steps[0].why.as_deref(), Some(want));
     }
 }
