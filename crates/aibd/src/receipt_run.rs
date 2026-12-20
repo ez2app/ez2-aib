@@ -281,6 +281,15 @@ pub fn seat_in_flight(seat_id: &str) -> bool {
     load().iter().any(|r| r.seat_id == seat_id && in_flight(r))
 }
 
+/// [`seat_in_flight`], `None` when the list is there and does not read (it counts as none above).
+pub fn seat_in_flight_read(seat_id: &str) -> Option<bool> {
+    Some(
+        on_disk()?
+            .iter()
+            .any(|r| r.seat_id == seat_id && in_flight(r)),
+    )
+}
+
 /// The entry that keeps an [`Ask`]'s run id while the runner is asked.
 pub fn reserved(ask: &Ask, at: &str) -> Run {
     Run {
@@ -737,6 +746,28 @@ fn read(run_id: &str) -> Result<(Run, bool), &'static str> {
     }
 }
 
+/// The runs of `seat_id` still under way, by id.
+pub fn under_way_of(runs: &[Run], seat_id: &str) -> Vec<String> {
+    runs.iter()
+        .filter(|r| in_flight(r) && r.seat_id == seat_id)
+        .map(|r| r.run_id.clone())
+        .collect()
+}
+
+/// Every run of `seat_id` still under way withdrawn and cancelled at its runner: the account
+/// its seat ran on was disabled and the seat stopped (afb95 REVIEW-acct-disable-r1-3q §1: a
+/// receipt stopped half way never counts as green). Blocking (file). The run ids withdrawn.
+pub fn withdraw_seat(st: &AppState, seat_id: &str) -> Vec<String> {
+    let ids = under_way_of(&load(), seat_id);
+    ids.iter()
+        .filter_map(|id| {
+            let run = withdraw(id).ok()?;
+            tell(st, "seat.receipt_withdrawn", &run);
+            Some(run.run_id)
+        })
+        .collect()
+}
+
 fn withdraw(run_id: &str) -> Result<Run, &'static str> {
     let mut why = "no_such_run";
     let done = change(run_id, |r, at| match withdrawn(r, at) {
@@ -765,6 +796,10 @@ fn reported(run_id: &str, by: impl FnOnce(&mut Run, &str) -> bool) -> Option<Run
 fn tell(st: &AppState, kind: &str, run: &Run) {
     // FLOW 2.4.6: a cell of the flow may wait for this receipt
     crate::dev_flow_receipt::seen(run);
+    // r46 ④: a red or lost receipt wakes its seat; a green one clears its alarms
+    if kind == "seat.receipt_done" {
+        crate::alarm::receipt_ended(&st.messages, run, crate::alarm::now_secs());
+    }
     record(
         st,
         kind,
@@ -1484,6 +1519,43 @@ mod tests {
             );
             assert_eq!(r.state, state);
         }
+    }
+
+    /// afb95 REVIEW-acct-disable-r1-3q §1: the seat stopped for its disabled account has its
+    /// runs under way withdrawn (never green); its ended runs and another seat's stay.
+    #[test]
+    fn a_seat_stopped_for_its_disabled_account_has_its_runs_under_way_withdrawn() {
+        let mine = |state: &str, id: &str| Run {
+            run_id: id.into(),
+            ..run(state)
+        };
+        let other = Run {
+            run_id: "o1".into(),
+            seat_id: "seat_other".into(),
+            ..run(RUNNING)
+        };
+        let runs = [
+            mine(RUNNING, "r1"),
+            mine(WAITING_OWNER, "r2"),
+            mine(ASKING, "r3"),
+            mine(DONE, "d1"),
+            mine(RED, "d2"),
+            other,
+        ];
+        assert_eq!(
+            under_way_of(&runs, SEAT),
+            ["r1", "r2", "r3"],
+            "reason: run_under_way_not_withdrawn"
+        );
+        assert!(under_way_of(&runs, "seat_none").is_empty());
+        let src = include_str!("receipt_run.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let w = &code[code.find("pub fn withdraw_seat(").unwrap()..];
+        let w = &w[..w.find("\n}\n").unwrap()];
+        assert!(
+            w.contains("under_way_of(&load(), seat_id)") && w.contains("withdraw(id).ok()?"),
+            "reason: run_under_way_not_withdrawn"
+        );
     }
 
     #[test]

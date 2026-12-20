@@ -1,0 +1,563 @@
+/* r40 外框:產品這邊加的(r40b 原稿沒有)。「還沒接上」的格子與那一行提示 */
+.r40-todo{color:inherit;opacity:.55;cursor:help}
+.r40-todo-say{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:9999;padding:8px 14px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+
+/* 9ad07 12-15:r40b 的預覽工具列(.bar)產品不用,原本留給它的 54px 讓給畫面(往下延伸) */
+:root{--bar:0px}
+/* 開席失敗(9ad07 12-15 急件):那一位的小點變紅 */
+html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
+[data-r="bad"]{--c:var(--red,#ee8078);color:var(--red,#ee8078)}
+/* 9ad07 12-17 N4:還沒停乾淨(結束了但 holds_slot 還佔著)= 警示色,不用灰;點和字都是,深 / 淺各一組(字對底 ≥ 4.5) */
+[data-st][data-r="warn"]{--k:#f0a04a;--c:#f0a04a;color:#f0a04a}:root[data-theme=light] [data-st][data-r="warn"]{--k:#9a5b00;--c:#9a5b00;color:#9a5b00}
+.nt.bad b:before{background:var(--red,#ee8078)}
+
+/* b58db 12-15 左下「佈景」的重點色(R40_TODO theme.more;r40-look.js 寫 <html data-accent>,外框與對話框都載這支 css)
+   換 --gold 與 39ac5 的金色那一組(--gold2 / --gold3 / --gold-soft / --gold-pale / --gold-line / --gold-ink)、--goldbg / --ink;
+   藍 / 綠的這一組照金色那組跟 --gold 的關係配(色相跟著換,飽和度照比例,亮度照金色那組在 --gold 上下的位置),金色佈景的值不動。
+   39ac5 dd2e56014 把頁籤漸層、膠囊底、箭頭、hover 底、淺色深字也做成變數(--gold-hi / -lo / -deep / -hov / -cap / -arrow / -tx),
+   藍 / 綠照同一條規則配(算回現有 --gold2 / --gold3 / --gold-pale / --gold-line 一字不差)。
+   淺色底:39ac5 淺色沒另給那一組(照深色那份),藍 / 綠也一樣;淺色的深字 --gold-tx 換深藍 / 深綠 */
+:root[data-accent=blue]{--gold:#4da6ff;--gold2:#8ac2ff;--gold3:#3596e7;--gold-soft:#9ac1e8;--gold-pale:#97c9fe;--gold-line:#21415b;--goldbg:#101b26;--ink:#031221;--gold-ink:#031221;--gold-hi:#6cb3ff;--gold-lo:#3a9cf8;--gold-deep:#01182d;--gold-hov:#132435;--gold-cap:#0a1218;--gold-arrow:#64b1ff}
+:root[data-accent=green]{--gold:#58c78b;--gold2:#8edeb5;--gold3:#4bab72;--gold-soft:#99caaf;--gold-pale:#9dddbb;--gold-line:#294233;--goldbg:#131c17;--ink:#09160f;--gold-ink:#09160f;--gold-hi:#70d5a0;--gold-lo:#4bbd7e;--gold-deep:#0a1d12;--gold-hov:#18261f;--gold-cap:#0c120e;--gold-arrow:#68d39a}
+:root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff;--gold-tx:#1a56a8}
+:root[data-theme=light][data-accent=green]{--gold:#23935a;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff;--gold-tx:#146c3f}
+/* r44(Andy 12-17 20:0x「很多底色沒做好」,淺色 + 藍;001c4 讀 CSS:淺色主題從沒重定 --gold-cap / -hov / -deep / -line,膠囊底一律是深色那份):
+   淺色下三種重點色各一組淺底:膠囊底 cap、滑過 hov、線 line 換淺色,膠囊上的字(--gold-soft / -pale,滑過 --gold2)換深色,選中漸層上的字 deep 換更深。
+   對比(WCAG,≥ 4.5:1)ws-static r44_light_accent_contrast 逐對算:cap↔soft / pale、hov↔gold2 / pale、hi / lo↔deep、gold↔deep;深色主題的值不動 */
+:root[data-theme=light]{--gold-cap:#fbf3dc;--gold-hov:#f3e2b0;--gold-line:#d8c27f;--gold-deep:#2e2100;--gold-soft:#5e4600;--gold-pale:#5e4600;--gold2:#3f2f00}
+:root[data-theme=light][data-accent=blue]{--gold-cap:#eaf3fe;--gold-hov:#d2e6fc;--gold-line:#a7c8ee;--gold-deep:#00101f;--gold-soft:#17497f;--gold-pale:#17497f;--gold2:#0d355f}
+:root[data-theme=light][data-accent=green]{--gold-cap:#e8f6ee;--gold-hov:#cdeedb;--gold-line:#9dd1b2;--gold-deep:#031a0d;--gold-soft:#165c35;--gold-pale:#165c35;--gold2:#0e4527}
+/* 選中分頁上的數字圓章:底 deep(深)、字原本 --gold2,淺色下兩個都深 ⇒ 字改用 cap(淺) */
+:root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}
+/* 小工具面板(.cbpal 加小工具、.cbghost 拖曳中的那顆;r40-widgets.css 原本寫死深色):底改用 --gold-cap,淺色跟著換;小膠囊與提示字的顏色淺色另給(深色照原值) */
+:root[data-theme=light]{--cb-chip:var(--gold-hov);--cb-chip-line:var(--gold-line);--cb-chip-on:var(--gold-cap);--cb-hint:var(--gold-soft)}
+
+/* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
+.lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}
+
+/* b58db 12-15 左下「主機」整頁:上面主機列(照 r40b 的格),下面 Ez2 主機那一盒(r40/ez2.html 跑 ws.js,框裡自己捲,本人驗證卡貼框底) */
+.lbfull.r40ezon .pb{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.lbfull.r40ezon .r40hb{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-content:start;gap:0 12px;flex:none;max-height:40%;overflow:auto}
+.lbfull.r40ezon .r40hb .demo{grid-column:1/-1}
+.lbfull .r40ezf{flex:1;min-height:280px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.lbfull.r40ezon .r40hezw{display:none}
+html[data-part=ez2],html[data-part=ez2] body{height:auto;min-height:100%;overflow:auto;margin:0}
+html[data-part=ez2] #app{padding:12px 14px}
+html[data-part=ez2] .r40ez{max-width:none;margin:0}
+
+/* b58db 12-15 頭像左下「算力來源」小標(r40-src.js;9ad07 SPEC-host-plugin-seat-source A):跟右下品牌小標同大小、對稱。
+   鑰匙 = API Key、循環箭頭 = 訂閱;綠 = 正常、金 = 快用完 / 暫用下一組、紅 = 到上限。左欄 .sav 14px(同 .sbm),對話框 .gz-av 17px(同 .gz-bm) */
+.r40src{position:absolute;left:-5px;bottom:-4px;width:14px;height:14px;border-radius:50%;background:#0c0d10;box-shadow:0 0 0 1.5px var(--panel);display:grid;place-items:center;color:#3fcf8e;cursor:pointer;pointer-events:auto;z-index:1}
+.r40src[hidden]{display:none}
+.r40src svg,.gz-av .r40src svg,.sav .r40src svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:inherit}
+.r40src.st-warn{background:#f0b429;color:#231a05}
+.r40src.st-lim{background:#e5484d;color:#fff}
+.r40src:hover{box-shadow:0 0 0 1.5px var(--panel),0 0 0 3px var(--gold)}
+.gz-av .r40src{width:17px;height:17px;box-shadow:0 0 0 2px var(--panel)}
+.gz-av .r40src svg{width:11px;height:11px}
+.gz-av .r40src:hover{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--gold)}
+.r40srcm{max-width:430px}
+/* 頭像右上角的外掛角標(widgets/r40-badge.js,插槽 seat-badge;規格 r5 §2.3):14 × 14,最多兩個;點它就是點頭像(它在頭像裡面)。
+   info = 在等(不算卡住)、warn = 等別席回覆太久、alert = 開不起來 / 撞上限 / 太久沒有輸出 */
+.r40bdg{position:absolute;right:-5px;top:-4px;display:flex;gap:2px;z-index:1;pointer-events:auto}
+.r40bdg[hidden]{display:none}
+.r40bdg i{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font:700 9px/1 system-ui,sans-serif;font-style:normal;box-shadow:0 0 0 1.5px var(--panel);background:#3b4250;color:#e6e8eb}
+.r40bdg i.lv-warn{background:#f0b429;color:#231a05}
+.r40bdg i.lv-alert{background:#e5484d;color:#fff}
+.gz-av .r40bdg i{box-shadow:0 0 0 2px var(--panel)}
+/* C30:「AI 在做什麼」那排 — 角標掛在按鈕上，對齊頭像格的右上角(頭像格寬 = --d) */
+.rmb{position:relative}
+.rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}
+.r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
+.r40srco b{font-weight:600}
+.r40srco small{grid-column:1;color:var(--dim)}
+.r40srco small.warn{color:var(--gold)}:root[data-theme=light] .r40srco small.warn{color:var(--gold-tx,#8a6300)}
+.r40srco small.lim{color:var(--red)}
+.r40srco em{grid-row:1/span 2;grid-column:2;font-style:normal;font-size:12px;color:var(--dim)}
+.r40srco.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);background:var(--goldbg)}
+.r40srco:disabled{opacity:.6;cursor:default}
+.r40srcm .bad{color:#b3362d}
+/* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
+.cd .pjt{display:block;margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--gold)}
+.cd .pjt.why{color:#f0b429}
+:root[data-theme=light] .cd .pjt{color:var(--gold-tx)}
+:root[data-theme=light] .cd .pjt.why{color:#a35b00}
+.pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}
+/* 緊急停用確認窗的兩個勾選(r40-acct dzDraw):一列一個、沒勾的圈看得到、不能勾的變淡 */
+.sys[data-r40dzdlg] .ck{display:flex;gap:10px;align-items:center;margin:8px 0;cursor:pointer}
+.sys[data-r40dzdlg] .ck input[type=checkbox]:not(:checked){border-color:#8a8478}
+.sys[data-r40dzdlg] .ck:has(input:disabled){opacity:.45;cursor:default}
+.sys[data-r40dzdlg] ul{margin:6px 0 10px;padding-left:18px}
+/* 設定頁下半(r40-set.js):做完 / 沒做成的一句、降級前的白話說明 */
+.r40setm{margin-top:10px;font-size:13px;color:#3fcf8e}
+.r40setm.bad{color:#ff8a8a}
+.r40setw{margin-top:8px}
+.r40nan{align-items:center}
+.r40nan input{width:64px;height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit}
+.r40aqrun{color:#3fcf8e}
+.sys .s.red{color:var(--red,#ff7b72);border-color:currentColor}
+.r40aqend{max-width:520px;margin:18vh auto;padding:0 24px;color:var(--text,#e6e8eb);font:15px/1.6 system-ui,sans-serif}
+.r40aqend h1{font-size:22px;margin:0 0 10px}
+/* 設定頁的預覽清單(r40-set.js) */
+.r40pvs{display:grid;gap:10px;margin-top:10px}
+.r40pv{border:1px solid var(--line2);border-radius:10px;padding:10px 12px}
+.r40pv.run{border-color:color-mix(in srgb,#3fcf8e 55%,var(--line2))}
+.r40pv1{display:flex;align-items:center;gap:8px}
+.r40pv1 .r40pvsw{margin:0 0 0 auto;align-items:center;gap:6px}
+.r40pvsts{display:flex;gap:6px;margin-top:6px;font-size:12px}
+.r40pvst{padding:1px 8px;border-radius:10px;border:1px solid var(--line2);color:var(--dim,#8a8f98)}
+.r40pvst.dn{color:#3fcf8e;border-color:currentColor}
+.r40pvst.nw{color:var(--gold);border-color:currentColor}
+.r40pvwarn{margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #f0b429;font-size:13px}
+.r40pvf input{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;min-width:0;flex:1}
+/* 39ac5 12-16:設定頁「打開舊畫面」是連結,長得跟旁邊的按鈕一樣(不要藍字底線) */
+.oldset a.s{color:inherit;text-decoration:none;cursor:pointer}
+.oldset a.s:hover{text-decoration:none}
+/* 左下「外掛」面板:第一方外掛的設定格(r40-plug.js) */
+.r40ps{display:grid;gap:6px;margin-top:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px}
+.r40psf{display:grid;gap:4px;font-size:13px}
+.r40psf input[type=number],.r40psf input[type=text],.r40psf select{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;max-width:120px}
+.r40psb{display:flex;gap:8px}
+/* 三區清單(39ac5 12-16,r40-split S33):卡片直接寫最近開過(等寬字)、每區自己的 ‹ 1 / 2 ›、專案卡的圖釘;捲軸位置固定,欄數不會因為捲軸出現又變回去 */
+.cd .lo{margin-top:3px;color:var(--dim);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pj .lo{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.zpg{justify-content:flex-end;margin:8px 0 0}.zpg span{min-width:52px;text-align:center;color:var(--dim);font-size:13px}
+.ppin[aria-pressed=true]{color:var(--gold)}
+[data-keep=ai],[data-keep=proj]{scrollbar-gutter:stable}
+/* 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定畫面要在全部上面。原本 15,左欄面板 #lbp 30、面板開著時底排 .lbb 31、整頁 .lbfull 45、左上字牌的卡 60 都會浮在鎖定上面 */
+.lockov{z-index:70}
+/* 「AI 在做什麼」自訂格子(39ac5 12-16;r40-slots.js、chat-room40 C32;色由 r40-slotpal.js 算,--cc 底 / --ct 字 / --cl 虛線框) */
+.rm .rmc[tabindex]{position:relative}
+.rm .rmc[draggable=true]{cursor:grab}
+.rm .rmc:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.rm .rmcu{border:1.5px dashed var(--cl);background:var(--cc);padding-right:30px;min-width:96px}
+.rm.z-s .rmcu{padding-right:26px} /* Andy 12-17:小尺寸時 chat.css 的 .rm.z-s .rmc 把右邊留白蓋回 8px,格名和數字壓到 ⠿ 上、點不到 */
+.rm .rmcu h4{color:var(--ct)}
+.rm .rmcu h4:before{display:none}
+.rm .rmcu .rmi:empty{min-height:var(--d);min-width:36px}
+.rm .rmcu .rmh{position:absolute;z-index:1;top:5px;right:6px;width:16px;height:18px;font-size:12px;letter-spacing:-1px;line-height:18px;color:var(--ct);opacity:.75;cursor:grab}
+.rm .rmcu .rmh:hover{opacity:1}
+.rm .rmic{width:16px;height:16px;flex:none}
+.rm .rmic[data-bad]{display:inline-grid;place-items:center;border:1px dashed var(--ct);border-radius:4px;font-size:11px;line-height:1;color:var(--ct)}
+.rm .rmst{font-size:10.5px;font-weight:500;border:1px solid var(--cl);border-radius:6px;padding:0 4px;color:var(--ct)}
+/* r44(Andy 12-17 20:2x「!」只露一半):格子那一排 .rms 是 overflow-x:auto,上、右只留 2px,角標往外 7px 被切掉 ⇒ 那一排上、右多留 9px,用負 margin 抵掉,版面不動 */
+.rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}
+.rm .rmbang{position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;background:#f0b429;color:#1b1608;font:700 11px/16px system-ui,sans-serif;text-align:center}
+.rm .rmsh{opacity:.38}
+.rm .rmsh .rmo{border-style:dashed!important}
+.rm .rmsh small{font-family:system-ui,sans-serif;font-weight:500}
+.rm .rmadd2{flex:none;align-self:stretch;min-width:96px;border:1.5px dashed var(--line)!important;border-radius:12px;padding:0 12px!important;color:var(--text);opacity:.8;font-size:12.5px}
+.rm .rmadd2:hover{opacity:1}
+.rm .rmadd2[data-slotadd=unsupported],.rm .rmadd2[data-slotadd=full]{opacity:.45;cursor:not-allowed}
+.rm .rmc.drop-l{box-shadow:-3px 0 0 var(--gold)}
+.rm .rmc.drop-r{box-shadow:3px 0 0 var(--gold)}
+.rm .rmc.drop-in{outline:2px solid var(--gold);outline-offset:2px}
+.rm .rmb.rmflash{animation:rmflash 1.2s ease 2}
+@keyframes rmflash{50%{box-shadow:0 0 0 3px var(--gold)}}
+@media (prefers-reduced-motion:reduce){.rm .rmb.rmflash{animation:none;box-shadow:0 0 0 3px var(--gold)}}
+.rmmenu{position:fixed;z-index:80;min-width:200px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#16181d);color:var(--text);box-shadow:0 10px 28px rgba(0,0,0,.4)}
+.rmmenu .rmmh{padding:4px 10px 6px;font-size:12px;opacity:.7}
+.rmmenu button{display:block;width:100%;padding:7px 10px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.rmmenu button:hover:not(:disabled),.rmmenu button:focus-visible{background:color-mix(in srgb,var(--gold) 20%,transparent);outline:none}
+.rmmenu button:disabled{opacity:.5;cursor:default}
+.rmdlg{width:min(440px,calc(100vw - 24px));padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel,#16181d);color:var(--text);font-size:13px}
+.rmdlg::backdrop{background:rgba(0,0,0,.45)}
+.rmdlg h3{margin:0 0 12px;font-size:15px}
+.rmdlg fieldset{border:0;margin:0;padding:0;min-width:0}
+.rmdlg .rdf{display:block;margin:12px 0}
+.rmdlg .rdf>span:first-child,.rmdlg legend{display:block;margin-bottom:6px;padding:0;font-size:12px;opacity:.75}
+.rmdlg .rdin{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:color-mix(in srgb,var(--text) 4%,transparent)}
+.rmdlg .rdin input{flex:1;min-width:0;padding:8px 0;border:0;background:none;color:inherit;font:inherit;outline:none}
+.rmdlg .rdin:focus-within{border-color:var(--gold)}
+.rmdlg output{font-size:12px;opacity:.7;font-variant-numeric:tabular-nums}
+.rmdlg .rdic{display:flex;flex-wrap:wrap;gap:6px}
+.rmdlg .rdic button{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;cursor:pointer}
+.rmdlg .rdic img{width:20px;height:20px}
+.rmdlg .rdic button[aria-pressed=true],.rmdlg .rdpal button[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:2px}
+.rmdlg .rdup{margin-top:8px;padding:5px 10px;border:1px dashed var(--line);border-radius:8px;background:none;color:inherit;font-size:12px;opacity:.55}
+.rmdlg .rdpal{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.rmdlg .rdpal button{height:34px;border:1.5px dashed var(--cl);border-radius:8px;background:var(--cc);color:var(--ct);font:inherit;font-size:12px;cursor:pointer}
+.rmdlg .rdcus{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:12px}
+.rmdlg .rdcus input{width:40px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+.rmdlg .rdwarn{margin:6px 0 0;color:#f0883e;font-size:12px}
+.rmdlg .rdwarn:empty,.rmdlg .rdmsg:empty{display:none}
+.rmdlg .rdmsg{margin:6px 0 0;color:var(--red,#ff6257)}
+.rmdlg .rdck{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+.rmdlg .rdt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 6px;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:12px}
+.rmdlg .rdt span{opacity:.75}
+.rmdlg .rdbt{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.rmdlg .rdbt button,.rmdlg .rdt button{padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer}
+.rmdlg .rdbt .rdok{background:var(--gold);border-color:var(--gold);color:var(--gold-deep,#231a05);font-weight:700}
+.rmdlg .rdbt .rddel{margin-right:auto;color:var(--red,#ff6257);border-color:color-mix(in srgb,var(--red,#ff6257) 50%,transparent)}
+.rmdlg button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+/* 共同對話最上面「看更早的對話」(39ac5 12-16,r40-chat C31):往前讀一段 */
+.gz-older{display:flex;justify-content:center;margin:10px 0 6px}
+.gz-older button{border:1px solid var(--line,#3a3d44);background:none;color:var(--dim,#9aa0a6);border-radius:30px;padding:6px 16px;font-size:13.5px;cursor:pointer}
+.gz-older button:hover:not(:disabled){color:inherit;border-color:var(--gold,#e8b83a)}
+.gz-older button:disabled{opacity:.6;cursor:default}
+/* 頭像小卡(39ac5 12-16,ws.js avcShow):兩行,浮在頭像上方,不蓋訊息內文;r40 對話框裡舊的一條式 .tip 不用 */
+.avcard{position:fixed;z-index:60;max-width:320px;padding:7px 11px;border-radius:10px;border:1px solid var(--gold,#e8b83a);background:#0c0d10;color:var(--text,#e8e6e1);box-shadow:0 6px 18px rgba(0,0,0,.45);pointer-events:none;line-height:1.45}
+.avcard[hidden]{display:none}
+.avcard .avc1{display:flex;align-items:baseline;gap:8px;white-space:nowrap}.avcard .avc1 b{font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis}.avcard .avc1 span{font-size:12.5px;color:var(--gold2,#f6d778)}
+.avcard .avc2{display:flex;gap:8px;font-size:11.5px;color:var(--dim,#9aa0a6)}.avcard .avc2 code{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dim,#9aa0a6);opacity:.85}
+:root[data-theme=light] .avcard{background:#fff;color:#1a1a1a;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e8b83a);outline-offset:2px}
+/* aeb5c 12-16 共用檢查燈(r40-lamp.js):只有 r40-lamp-pass 是綠;跳過 / 還沒跑 / 讀不到 / 不是這一版 / 作者說通過 一律灰，字和符號照畫 */
+.r40-lamp{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;white-space:nowrap;color:var(--dim,#9a9a9a)}
+.r40-lamp i{font-style:normal}
+.r40-lamp-pass{color:var(--green,#58c78b)}
+.r40-lamp-fail{color:var(--red,#ee8078)}
+.r40-lamp-skipped,.r40-lamp-stale,.r40-lamp-claimed{color:var(--dim,#9a9a9a);text-decoration:underline dotted}
+/* 技能「有新版 / 新技能,待核」與核准窗的檔案清單(b58db 12-16,技能「甲」) */
+#lbp .it .r40skc { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: #e8b64c; }
+#lbp .it .r40skc.new { color: #9ec7ff; }
+#lbp .it .r40skc .s { padding: 2px 8px; font-size: 12px; }
+.sys .r40okl { margin: 8px 0; padding-left: 18px; max-height: 40vh; overflow: auto; }
+.sys .r40okl b { font-weight: 600; }
+/* 遇事不決的小窗(r40-chat-data.js cnOpen;對話框裡) */
+.r40cn{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:rgba(0,0,0,.55)}
+.r40cnf{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:20px 22px;border-radius:14px;background:var(--panel,#15171c);color:var(--text,#e9e6dc);border:1px solid var(--gold-line,#3a3220);box-shadow:0 18px 48px rgba(0,0,0,.5)}
+.r40cnf h3{margin:0;font-size:17px;color:var(--gold,#e8b93c)}
+.r40cnh{margin:0;font-size:13px;opacity:.8;line-height:1.5}
+.r40cnl{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.r40cnf textarea,.r40cnf select{font:inherit;font-weight:400;color:inherit;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:8px 10px}
+.r40cnf textarea{resize:vertical;min-height:64px}
+.r40cnpi{display:flex;gap:8px}.r40cnpi select{flex:1;min-width:0}
+.r40cnm{margin:0;padding:8px 10px;border:1px solid rgba(255,255,255,.12);border-radius:8px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+.r40cnm legend{font-weight:600;padding:0 4px}.r40cnm label{display:flex;align-items:center;gap:6px;min-height:28px}.r40cnm small{opacity:.6;font-family:ui-monospace,Menlo,monospace}
+.r40cnmsg{margin:0;min-height:1.2em;font-size:13px}.r40cnmsg.bad{color:#ff8a8a}
+.r40cnb{display:flex;justify-content:flex-end;gap:10px}
+.r40cnb button{font:inherit;font-weight:700;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer}
+.r40cnb [data-r40cngo]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406);border-color:transparent}
+.r40cnb button:disabled{opacity:.5;cursor:default}
+/* AI 貼的圖放大時固定的那一條(afb95 M4;chat-group40 C33):不能點、不擋圖 */
+.gz-lbw{position:fixed;top:14px;left:50%;transform:translateX(-50%);margin:0;padding:6px 14px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font-size:13px;font-weight:600;pointer-events:none;z-index:1}
+.r40cnadv summary{cursor:pointer;font-size:13px;font-weight:600}.r40cnadv[open] summary{margin-bottom:8px}
+/* 結論之後的選擇(r40-chat-data __r40Review;chat-group40 C34) */
+.r40rv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:13px}
+.r40rv button{font:inherit;font-weight:700;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--gold,#e8b93c);background:transparent;color:inherit;cursor:pointer}
+.r40rv button[data-r40rv="you_ok"]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406)}
+.r40rv button:disabled{opacity:.5;cursor:default}.r40rv.done span{opacity:.8}
+/* 「你決定:…」那一則(council_kind review)= 系統的一行小字,不是泡泡(chat-group40 C35) */
+.gz-d.gz-rvl span{font-size:12px;opacity:.75;font-weight:400}
+/* 39ac5 12-16(Andy 急件 A):左欄「停著的 AI · N 位」與再啟動的窗(r40-stop.js) */
+/* Andy 12-17「停著的 x 位，要非常明顯」:整條深紅底白字(白字對比 5:1 以上)、數字放大成白底紅字的圓、外圈紅光;滑過不退成面板色 */
+.r40stop{display:flex;align-items:center;gap:12px;margin:8px 0;padding:11px 12px;border:2px solid var(--red);border-radius:12px;background:#c62828;color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 35%,transparent),0 4px 14px color-mix(in srgb,var(--red) 45%,transparent)}
+.wr.r40stop:hover,.wr.r40stop:focus-visible{background:#e53935;color:#fff}
+.r40stop b{color:#fff;font-size:15px;font-weight:800}.r40stop small{display:block;color:#fff;font-weight:600;opacity:.95}
+.r40stop-n{flex:none;min-width:32px;height:32px;padding:0 8px;border-radius:16px;background:#fff;color:#c62828;font:800 17px/32px sans-serif;text-align:center}
+.rail .r40stop{justify-content:center;padding:8px 0}
+.box.r40stopw{max-width:min(640px,calc(100vw - 32px));text-align:left}.r40stopl{list-style:none;margin:12px 0;padding:0;max-height:min(60vh,520px);overflow:auto}
+.r40stopl li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}.r40stopl li:last-child{border-bottom:0}
+.r40stopl .bad{color:var(--red)}.r40stopl .ok,.r40stopw .ok{color:var(--green,#3fb950)}
+/* S37 39ac5 12-16:席全停時「還沒有開 AI」頁的停著卡 */
+.r40stopbig{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;width:100%;max-width:420px;margin:4px 0 14px;padding:14px 16px;border:1px solid var(--bad,#d9534f);border-radius:12px;background:color-mix(in srgb,var(--bad,#d9534f) 8%,transparent);color:inherit;font:inherit;cursor:pointer}
+.r40stopbig b{font-size:1.05em}
+.r40stopbig span{opacity:.8;font-size:.9em}
+.r40stopbig:hover,.r40stopbig:focus-visible{background:color-mix(in srgb,var(--bad,#d9534f) 14%,transparent)}
+/* S39 39ac5 12-16:AI 頁側欄「這位的席位」;開不起來時那一段自己寫的第一行錯誤 */
+.r40seats{margin-top:14px}
+.r40seats h4{margin:0 0 6px;font-size:13px;font-weight:600;opacity:.85}
+.r40seats .r40stopl{max-height:none}
+.r40stoperr{display:block;margin-top:3px;padding:4px 6px;border-radius:6px;background:rgba(0,0,0,.35);color:#fff;font-size:11.5px;white-space:pre-wrap;word-break:break-all}
+.r40stopl li>button{flex:none;white-space:nowrap}
+/* b58db 12-16(9ad07 甲):按指紋前的簽核單全文(r40-consent.js);右側一欄,不蓋住系統指紋視窗的中間 */
+#r40cs[hidden]{display:none}
+/* 頁面自己的指紋確認(.pmsys,z 3)或任何對話窗(.ov)開著時,整欄連那一顆都收掉(39ac5 q_bd9161604a83d463、9ad07 定;.pmsys 不動) */
+body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
+/* z-index 6(aeb5c M1):高過 #chat(5),低過頂列 .head(7,裡面的選單跟著)、.side(8)、選單、#over 的對話窗(20)與所有跳出來的;對話窗、選單一律蓋在這一欄上面 */
+.r40cs-note{margin:6px 0;color:var(--dim);font-size:13.5px}
+.r40cs{position:fixed;top:12px;right:12px;bottom:12px;width:min(460px,calc(100vw - 24px));overflow:auto;z-index:6;background:var(--panel);color:var(--text);border:2px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 8px 32px rgba(0,0,0,.45)}
+.r40cs.small{left:12px;right:auto;top:auto;width:auto;padding:0;border:0;background:none;box-shadow:none;overflow:visible}
+.r40cs-pill{min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--gold);background:var(--panel);color:var(--text);font-weight:700}
+.r40cs-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}.r40cs-hd h3{margin:0;font-size:17px}
+.r40cs-hint{margin:8px 0 12px;font-size:13.5px;color:var(--dim)}
+.r40cs-one{border-top:1px solid var(--line);padding:12px 0}.r40cs-one h4{margin:0 0 6px;font-size:14px;overflow-wrap:anywhere}
+.r40cs-sha{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin:4px 0;padding:8px 10px;border-radius:10px;background:var(--panel2)}
+.r40cs-sha b{font:700 20px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.06em;color:var(--text)}
+.r40cs-shaf{margin:2px 0 8px;font-size:12px;overflow-wrap:anywhere}.r40cs-shaf code{font:12px ui-monospace,Menlo,monospace}
+.r40cs dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:6px 10px}.r40cs dt{color:var(--dim);font-size:13px}.r40cs dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.r40cs dd ul{margin:0;padding-left:18px}.r40cs-hosts{list-style:none;padding:0!important}
+.r40cs-ok{color:var(--green,#3fb950)}.r40cs-lint{color:var(--red,#e5534b)}
+.r40cs-bad{margin:6px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--red,#e5534b);color:var(--red,#e5534b);font-weight:700}
+.r40cs-pre{margin:6px 0 0;max-height:min(50vh,480px);overflow:auto;padding:8px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font:12.5px/1.5 ui-monospace,Menlo,monospace;white-space:pre;tab-size:4}
+.r40cs details summary{cursor:pointer;min-height:32px;color:var(--gold-tx,var(--text));font-weight:600}
+.r40cs-tag{display:inline-block;margin-right:6px;padding:0 8px;border-radius:9px;border:1px solid var(--line2);font:600 12px/20px sans-serif;color:var(--dim);vertical-align:2px}
+.r40cs-acked{margin-top:6px;color:var(--dim);font-size:13px}.r40cs-acked ul{margin:2px 0 0;padding-left:18px}.r40cs-acked p{margin:2px 0 0}
+.r40cs dd>ul.r40cs-lint{margin-top:4px;padding-left:18px}.r40cs dd>p.r40cs-lint{margin:2px 0 0;font-size:13px}
+.r40cs-hid{background:var(--red,#e5534b);color:#fff;border-radius:3px;padding:0 2px;font-size:.85em}
+@media (max-width:520px){.r40cs dl{grid-template-columns:1fr;gap:2px}.r40cs dt{margin-top:6px}}
+
+/* r41 每一席一個固定顏色(9ad07 12-16;Andy 截圖:深底上名字只差一點點)。12 色:色相每 30° 一個、亮度一深一淺交錯;深色底一套、淺色底一套。
+   名字字色對 --bg / --panel / --panel2 / --card(四種佈景)都 ≥ 4.5:1、任兩色 CIEDE2000 ≥ 15:ws-static r41_seat_color_contrast 照這裡的值算,不是看的。
+   第幾色由 r40-chat-data.js 的 r40color 依 seat_id 頭五碼的固定雜湊決定(永遠不變);名字、頭像環、泡泡左邊 3px 線、收起的一行、「AI 在做什麼」的五碼都用同一色 */
+:root{--sc0:#fe707a;--sc1:#ffc1a2;--sc2:#d79700;--sc3:#ded90c;--sc4:#5cc02f;--sc5:#02f4bb;--sc6:#04bbc0;--sc7:#92ddff;--sc8:#68a5ff;--sc9:#cecafe;--sc10:#d775f4;--sc11:#feb9db}
+:root[data-theme=light]{--sc0:#77001e;--sc1:#9e4500;--sc2:#523702;--sc3:#6a6705;--sc4:#1a4901;--sc5:#057558;--sc6:#034648;--sc7:#066d8e;--sc8:#013980;--sc9:#6443cc;--sc10:#600176;--sc11:#ac1377}
+.gz-n,.gz .gz-n,.gz-o>b[data-st]{color:var(--c)}
+.gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}
+.rm .rmb small.sc{color:var(--c)}
+/* 認同(9ad07 r41;b58db 12-17):回文底下那顆按過 = 金色;表情那一排的「認同 N」跟表情分開、排最前面 */
+.gz-h .gz-ag.on{color:var(--gold-tx,var(--gold));border-color:var(--gold)}.gz-h .gz-ag[disabled]{opacity:.45;cursor:default}
+.gz .gz-e button.gz-rx.gz-agc{font-weight:600}
+/* AI 登入帳號接力(r42;b58db 12-17):額度行與設額度框佔整列(不要擠進名字那一欄);可拖的列顯示抓手游標 */
+.lb9 .it .capl{grid-column:1/-1;color:var(--dim);font-size:12px;line-height:18px}.lb9 .it .capl.bad b{color:var(--red)}
+.lb9 .it .capin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.lb9 .it .capin label{display:flex;align-items:center;gap:6px;flex:1 1 100%}.lb9 .it .capin .field{width:110px;flex:0 0 auto}.lb9 .it .capin .field.nm{width:auto;flex:1 1 160px;min-width:0}.lb9 .it .capin .pick{flex:1 1 160px;min-width:0}.lb9 .it .capin .edwhy{flex:1 1 100%;color:var(--red);font-size:12.5px;line-height:18px}.lb9 .it .capin .edhint{flex:1 1 100%;color:var(--dim);font-size:12px;line-height:18px}
+.lb9 .it.ord[draggable=true]{cursor:grab}
+/* 席位「數據與設定」的 Token 消耗曲線動畫(b58db 12-17,Andy「我要很豐富的超炫動畫、但要能節能」;r40-split S35f 加的元素)
+   豐富:畫線、面積升起、沿線流光、尖峰光環、最新一小時的點呼吸。節能:只在 .tkc.go(這次開窗曲線第一次出現)跑一次,
+   流光 3 輪、光環 3 圈、呼吸 4 次就停;滑過曲線才再跑;只動 opacity / transform / stroke-dashoffset;不開計時器;減少動態全關 */
+.tkc .tg0{stop-color:var(--tc);stop-opacity:.5}.tkc .tg1{stop-color:var(--tc);stop-opacity:0}
+.tkc .ta{fill:url(#tkg);opacity:1;transform-box:fill-box;transform-origin:50% 100%}
+.tkc .tl2{filter:drop-shadow(0 0 3px var(--tc))}
+.tkc .tl3{fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:.06 .94;stroke-dashoffset:1;opacity:0}
+.tkc .tpk,.tkc .tnow{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--tc);box-shadow:0 0 8px var(--tc);pointer-events:none}
+.tkc .tnow{margin-left:-8px}
+.tkc .tpk::after{content:'';position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--tc);opacity:0}
+.tkc.go .tl2{animation:tkDraw 1.2s cubic-bezier(.3,.7,.2,1) backwards}
+.tkc.go .ta{animation:tkRise .9s .15s cubic-bezier(.3,.7,.2,1) backwards}
+.tkc.go .tl3{animation:tkFlow 2.4s 1.1s linear 3}
+.tkc:hover .tl3{animation:tkFlow 2.4s linear infinite}
+.tkc.go .tpk{animation:tkPop .5s 1.1s cubic-bezier(.2,1.6,.4,1) backwards}
+.tkc.go .tpk::after{animation:tkRing 1.6s 1.3s ease-out 3}
+.tkc:hover .tpk::after{animation:tkRing 1.6s ease-out infinite}
+.tkc.go .tnow{animation:tkPop .5s 1.2s cubic-bezier(.2,1.6,.4,1) backwards,tkBreath 2s 1.7s ease-in-out 4}
+@keyframes tkDraw{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+@keyframes tkRise{from{transform:scaleY(0);opacity:0}}
+@keyframes tkFlow{0%{stroke-dashoffset:1;opacity:0}10%{opacity:.9}90%{opacity:.9}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes tkPop{from{transform:scale(0);opacity:0}}
+@keyframes tkRing{from{transform:scale(.4);opacity:.9}to{transform:scale(1.8);opacity:0}}
+@keyframes tkBreath{50%{box-shadow:0 0 16px 4px var(--tc)}}
+@media (prefers-reduced-motion:reduce){.tkc .tl2,.tkc .ta,.tkc .tl3,.tkc .tpk,.tkc .tnow,.tkc .tpk::after{animation:none!important}}
+
+/* 席位設定窗「更多」(b58db 12-17,Andy「按鈕太複雜了」):開發用的鈕收在這裡 */
+.box.sp .spmore{display:contents}.box.sp .spmore>summary{list-style:none;cursor:pointer}.box.sp .spmore>summary::-webkit-details-marker{display:none}.box.sp .spmore>summary::after{content:' ▸'}.box.sp .spmore[open]>summary::after{content:' ▾'}.box.sp .spmore>.spa{flex-basis:100%;margin-top:0}
+/* 「AI 在做什麼」閒置格標題後的「· 排隊 n」(aeb5c REVIEW-r42n3 M:另放一格，不併進格名)*/
+.rm .rmc h4 .rmq{font-style:normal;font-weight:400;opacity:.8}
+/* r44 自動放 AI(39ac5;Andy 12-17 18:1x):依格名與描述自動放進來的頭像,角落標小「自」 */
+.rm .rmb:has(.rmauto){position:relative}
+.rmauto{position:absolute;top:-2px;right:calc(50% - 24px);min-width:14px;height:14px;padding:0 2px;border-radius:7px;background:var(--gold,#e8b83a);color:var(--gold-cap,#14110a);font:700 9px/14px system-ui,sans-serif;text-align:center;pointer-events:none}
+/* r44 自訂格:不在家的影子頭像下寫它現在的運作狀態(跟狀態格同一套字),前面的點跟那一格同色(Andy 12-17 19:0x) */
+.rmsh small.rmstx{display:inline-flex;align-items:center;gap:4px}.rmsh small.rmstx:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--kc);flex:none}
+/* r44 問答小卡(r40-qa-btn.js,b58db 12-17):截圖 / 檔案 / 連結都畫成一張社群小卡;同寬、在卡內換行，不撐開浮板 */
+.qacv{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.qac{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line2);border-left:3px solid var(--gold);border-radius:8px;min-width:0}
+.qac .qai{flex:none;width:28px;text-align:center;font-size:18px;line-height:28px}
+.qac .qat{flex:none;width:96px;max-height:96px;object-fit:cover;border-radius:6px}
+.qac .qacb{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.qac .qacb>b,.qac .qacb>a,.qac .qacb>code,.qac .qacb>span{overflow-wrap:anywhere;word-break:break-word}
+.qac .qacb small{opacity:.75}
+/* r45 N2(aeb5c VERIFY-r44 f-06 / f-09):成品卡「複製路徑」等小鈕在對話泡泡裡沒有樣式 ⇒ 瀏覽器預設的淺灰底配淺字(深色讀不到);改用佈景的底、字、線
+   r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」、預覽層的「關閉」漏了同一條,一起套 */
+.artvs .s,.artlay header .s,
+.qac .qacb .s{align-self:flex-start;margin-top:3px;font:inherit;font-size:12px;line-height:1.5;padding:2px 10px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}
+.qac .qacb .s:hover,.qac .qacb .s:focus-visible,.artvs .s:hover,.artvs .s:focus-visible,.artlay header .s:hover,.artlay header .s:focus-visible{border-color:var(--gold)}
+.qac.qa-link .qach{color:var(--gold)}
+/* r45 N1(aeb5c VERIFY-r44 f-04):連結卡的網址原本是瀏覽器預設藍 rgb(0,0,238),深色浮板上讀不到 ⇒ 深色用重點色、淺色用重點色的深字(--gold-tx);網域那行淺色也用深字 */
+.qac .qacb>a{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
+:root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}
+/* r44 AI 的成品小卡(r40-arts.js,b58db 12-17,Andy 20:0x):泡泡內文下方;角落「📎 n 個成品」;預覽層(看大圖 / md / html 沙盒) */
+.arts{margin-top:8px}
+.arts .artsh{font-size:12px;opacity:.8;margin-bottom:2px}
+.artn{margin-left:6px;padding:0 6px;border:1px solid var(--gold);border-radius:999px;font-size:11.5px;color:var(--gold);cursor:pointer;white-space:nowrap}
+.artvs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.artvs .s{max-width:100%;overflow-wrap:anywhere;text-align:left}
+/* 「讀檔」那一列的「看這張圖」:放在同一列右邊;點開的內容照舊在下面整行 */
+.wkpv{flex-wrap:nowrap;align-items:flex-start;margin-top:0}
+.wkpv>.wkb{flex:1;min-width:0}
+.wkpv>.s{flex:none;margin-top:5px}
+.artnote{display:block;margin-top:4px}
+.artlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62)}
+.artlay .artbox{display:flex;flex-direction:column;width:min(92vw,1100px);height:min(88vh,860px);border:1px solid var(--gold);border-radius:12px;background:#15130f;overflow:hidden}
+.artlay header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line2)}
+.artlay .artbody{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:10px}
+.artlay .artbody img{max-width:100%;height:auto}
+.artlay .artbody iframe{width:100%;height:100%;border:0;background:#fff}
+.artlay .artmd{white-space:pre-wrap;word-break:break-word;width:100%;margin:0}
+/* r44 左欄收合(r40-stop.js / r40-split S36b,b58db 12-17,Andy「停著的 AI 與共同對話要能收合」):▾ 收合、✕ 先不提醒、收起只剩一行 */
+.r40shw,.r40stopw2{position:relative}
+.r40shw>.wr,.r40stopw2>.wr{padding-right:54px}
+.r40shw>.r40fold,.r40stopw2>.r40fold{position:absolute;top:50%;right:8px;transform:translateY(-50%)}
+.r40stopw2>.r40fold{right:30px}
+.r40stopw2>.r40quiet{position:absolute;top:50%;right:6px;transform:translateY(-50%)}
+.r40fold,.r40quiet{width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;opacity:.7;cursor:pointer;line-height:22px;text-align:center}
+.r40fold:hover,.r40quiet:hover,.r40fold:focus-visible,.r40quiet:focus-visible{opacity:1;background:rgba(255,255,255,.08)}
+.r40slim{display:flex;align-items:center;gap:4px;min-height:28px}
+.r40slim>.wr{flex:1;display:flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px}
+.r40slim>.wr b{font-size:12.5px}
+.r40slim>.wr small{opacity:.75}
+.r40stopb{display:flex;gap:6px;flex:none}
+.r40foldold{display:block;padding:2px 10px}
+/* r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17,草圖 VIEW-cli-parity 第二版):輸入框上方的 /model 選單、指令結果那一行淡字 */
+.cmdpop{position:fixed;z-index:58;max-height:50vh;overflow:auto;padding:8px;border:2px solid var(--gold);border-radius:12px;background:#1b170f;box-shadow:0 10px 28px rgba(0,0,0,.45)}
+.cmdpop .cmdh{display:flex;align-items:baseline;gap:10px;padding:2px 6px 6px}
+.cmdpop .cmdh b{color:var(--gold)}
+.cmdpop .cmdh small{opacity:.7;font-size:12px}
+.cmdpop .cmdnote{padding:4px 8px;color:#e8a0a0;font-size:13px}
+.cmdpop .cmdr{display:flex;align-items:baseline;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer}
+.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}
+/* 只亮一列(9ad07 預覽 8,FACTS 第 1 點):hover 不自己上色;滑鼠移動由 r40-cmd hover() 把光棒(.on)移過去,Enter 送的就是亮的那一列 */
+.cmdpop .cmdr.on{background:var(--cm3)}
+.cmdpop .cmdr i{font-style:normal;font-size:12px;opacity:.65}
+.cmdpop .cmdcur{margin-left:auto;font-size:12px;color:#5fbf7a}
+.cmdpop .cmdoff{margin-left:auto;font-size:12px;color:#d9a05b}
+.ev.cmdline{margin:8px 0;text-align:center;font-size:12.5px;opacity:.72}
+.ev.cmdline.warn{color:#d9a05b;opacity:.9}
+/* r46 這裡不能用的指令(9ad07 (d)):對話那一行與斜線選單灰列後面的去處鈕;選單那一列字變淡、不能選(鈕照常亮,能點) */
+.cmdgo{margin-left:8px;padding:1px 10px;font:inherit;font-size:12px;line-height:1.6;color:var(--gold);background:none;border:1px solid var(--gold);border-radius:999px;cursor:pointer}
+.cmdgo:hover,.cmdgo:focus-visible{background:var(--gold);color:var(--bg)}
+:root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}
+:root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300);border-color:var(--gold-tx,#8a6300)}:root[data-theme=light] .cmdgo:hover,:root[data-theme=light] .cmdgo:focus-visible{background:var(--gold-tx,#8a6300);color:#fff}
+.slpop .slr.off{cursor:default;opacity:1}
+.slpop .slr.off:hover{background:none}
+.slpop .slr.off>b{opacity:.65}
+/* r46 附件上限小窗(9ad07 (e)):body 底下一層、置中;底色 / 字 / 線照變數,深 / 淺 / 奶油都讀得到 */
+.atldlg{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+.atlbox{max-width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:14px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.atlbox>b{display:block;font-size:16px;margin-bottom:6px}
+.atlbox>p{margin:6px 0;font-size:13px;line-height:1.5}
+.atlbox .atlset{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
+.atlbox .atlset input{width:64px;height:32px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit;color-scheme:dark}:root[data-theme=light] .atlbox .atlset input{color-scheme:light}
+.atlbox .atlmsg.bad{color:var(--red)}
+.atlbox .atlbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+/* r45 撞上限自動換帳號的倒數卡(r40-relay.js;外框右下，擺在輸入框 / 停止鈕上面，不蓋它們) */
+#rlc{position:fixed;right:18px;bottom:66px;z-index:13;width:min(360px,calc(100vw - 24px))}
+#rlc[hidden]{display:none}
+.rlc{border:1px solid var(--gold);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);padding:12px 14px;font-size:14px;line-height:1.5}
+.rlc.bad{border-color:var(--red)}
+.rlc .rlw{margin:0 0 2px;font-size:12px;color:var(--dim)}
+.rlc .rlt{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.rlc .rls{display:block;margin-top:2px;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+.rlc .rlb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.rlc button{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);font-size:13.5px;cursor:pointer}
+.rlc button:hover{border-color:var(--gold)}
+.rlc button.rlnow{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
+.rlc .rlnote{margin:8px 0 0;font-size:12.5px;color:var(--dim)}
+.rlc .rll{list-style:none;margin:10px 0 0;padding:0;max-height:40vh;overflow:auto;display:grid;gap:8px}
+.rlc .rll li{border-top:1px solid var(--line);padding-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
+.rlc .rll li b{font-size:13.5px;grid-column:1}
+.rlc .rll li>span:not(.rlb){grid-column:1;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
+.rlc .rll .rlb{grid-column:2;grid-row:1/3;margin-top:0;gap:6px;flex-wrap:nowrap}
+.rlc .rll button{min-height:30px;padding:3px 10px;font-size:12.5px}
+.rlc .rll button.rlnow{background:var(--panel2);color:var(--gold);font-weight:600}
+/* r46「傳訊息給 @席」那一列(ws.js sndAt):平常只到 @席;滑到才多出人格與「標誌 + 模型」那顆鈕。列高展開前後一樣:多出來的都不高過一行字 */
+.wk.snd{cursor:pointer}
+.snd .sndl{display:flex;align-items:center;min-width:0;white-space:pre;overflow:hidden}
+.snd .sndl>span{color:inherit;white-space:pre}.snd .sndto>span{color:inherit}
+.snd .sndto{display:inline-flex;align-items:center;min-width:0;border-radius:6px}
+.snd .sndto>u{flex:none;text-decoration:underline dotted var(--dim);text-underline-offset:3px}
+.snd .sndto:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.snd .sndm{display:inline-flex;align-items:center;gap:8px;min-width:0;padding-left:8px;color:var(--text)}
+.snd .sndm>i{font-style:normal;color:var(--dim)}.snd .sndm>b{font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.snd .sndm>em{flex:none;font-style:normal;font-size:11px;line-height:1.4;color:var(--dim);border:1px solid var(--line2);border-radius:99px;padding:0 7px}
+.snd .sndgo{flex:none;display:inline-flex;align-items:center;gap:6px;height:20px;margin:-2px 0;padding:0 8px 0 3px;border:1px solid transparent;border-radius:99px;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer}
+.snd .sndgo .lg{width:16px;height:16px;cursor:inherit}.snd .sndgo span{color:inherit}
+.snd .sndgo:hover,.snd .sndgo:focus-visible{border-color:var(--gold);color:var(--gold);outline:0}
+.snd .sndx{flex:none;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.snd .sndx .wkst{color:var(--gold2)}
+.snd .sndx:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
+/* r46 整艙停發(r40-halt.js):外框上方正中一條，頂列下面;鎖屏(.lockov)與窗(.ov)在它上面 */
+#hlt{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#hlt>*{pointer-events:auto}
+#hlt[hidden]{display:none}
+.hltc{border:1px solid var(--red);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);padding:12px 16px;font-size:14px;line-height:1.5}
+.hltc.ok{border-color:var(--gold);text-align:center}
+.hltr{display:flex;align-items:center;gap:16px}
+.hltr+.hltr{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.hltt{flex:1;min-width:0;overflow-wrap:anywhere}
+.hltt b{font-size:15px}.hltt small{margin-left:8px;color:var(--dim)}
+.hltt span{display:block;margin-top:2px;color:var(--dim);font-size:13px}.hltt span.bad{color:var(--red)}
+.hltr button{flex:none;min-height:40px;padding:8px 20px;border-radius:10px;border:1px solid var(--gold);background:var(--gold);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer}
+.hltr button:disabled{opacity:.6;cursor:default}
+.hltc:not(.ok){display:flex;align-items:center;gap:10px}.hltl{flex:1;min-width:0}.hltf{flex:none;min-height:40px;padding:4px 8px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;cursor:pointer}.hltf:hover{color:var(--text)}
+.hltp{display:block;margin:0 auto;min-height:36px;padding:6px 16px;border-radius:18px;border:1px solid var(--red);background:var(--panel);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+@media(max-width:640px){.hltc:not(.ok){display:block}.hltf{display:block;margin-left:auto;min-height:32px}}
+.ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
+.ev.rlline button{margin-left:6px;font-size:12px}
+/* r47 AI 互傳「全不設限」(r40-raise.js;b58db 12-19):AIB 標誌右邊的標記 + 提醒卡。.hl 是標誌和標記的那一格 */
+.hl{display:flex;align-items:center;gap:20px;justify-self:start}.hl>.brandt.brandt{flex:none;width:max-content}
+.tlk{display:flex;flex:none;align-items:center;gap:10px;height:34px;box-sizing:border-box;padding:0 5px 0 14px;border:1px solid var(--gold);border-radius:17px;background:var(--panel);font-size:13px;white-space:nowrap}
+.tlk[hidden]{display:none}
+.tlk b{color:var(--gold);font-weight:700}:root[data-theme=light] .tlk b{color:var(--gold-tx)}.tlk i{font-style:normal}.tlk small{color:var(--dim);font-size:13px}
+.tlk button{height:24px;padding:0 12px;border:0;border-radius:12px;background:var(--gold);color:var(--gold-ink);font-size:13px;font-weight:700;cursor:pointer}.tlk button:disabled{opacity:.6;cursor:default}
+.tlk button:focus-visible,#tlkb button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.tlk .tlkn{display:none}
+/* 放不下一級一級退(shell topFit 量了才退,不看視窗寬:語言、分頁數差很多):1 不寫開多久 → 2 不寫「AI 互傳:」→(收外掛分頁)→ 3 收成一顆 → 4 掛到頂列下面,「回到標準」永遠按得到 */
+.tlk[data-s] small,.tlk[data-s="2"] i,.tlk[data-s="3"] i,.tlk[data-s="4"] i{display:none}
+.tlk[data-s="3"]{padding:0;border:0;background:none}.tlk[data-s="3"] b,.tlk[data-s="3"] .tlkb{display:none}.tlk[data-s="3"] .tlkn{display:block;height:30px;border-radius:15px}
+.tlk[data-s="4"]{position:absolute;top:calc(100% + 8px);left:20px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.hl:has(.tlk:not([hidden]):not([data-s="4"]))~.hr{white-space:nowrap}
+@media(max-width:640px){.tlk{padding:0;border:0;background:none}.tlk small,.tlk b,.tlk .tlkb{display:none}.tlk .tlkn{display:block;height:30px;border-radius:15px}.hl:has(.tlk:not([hidden])){gap:12px}.hl:has(.tlk:not([hidden]))~.hr .dev{display:none}}
+#tlkb{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#tlkb>*{pointer-events:auto}
+#tlkb[hidden]{display:none}
+.hltc.tlkc{border-color:var(--gold)}.hltp.tlkp{border-color:var(--gold)}
+.tlka{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.tlka button.tlkg,.tlka button.tlks{min-height:36px;padding:6px 16px;border-radius:10px;border:1px solid var(--gold);font-size:14px;font-weight:700;cursor:pointer}
+.tlka .tlkg{background:var(--gold);color:var(--gold-ink)}.tlka .tlks{background:none;color:var(--text)}.tlka button:disabled{opacity:.6;cursor:default}
+/* r47 暫時提權(r40-lift.js;b58db 12-19):放權限的卡,每一顆長一樣,沒有哪一顆像「照建議」 */
+.lft .lfl{font-size:14px;line-height:1.6}.lft .lfw{white-space:pre-wrap;overflow-wrap:anywhere}.lft .dw{font-size:13px;line-height:1.6}.lft .dq{overflow-wrap:anywhere}
+.lft .dopt{gap:10px}.lft .chip{min-height:36px;padding:6px 16px}.lft .chip:focus-visible,.lftop button:focus-visible,.lfm:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.lft .lfk{align-items:center;font-size:13px}.lft .lfk span{color:var(--dim)}
+.lfm{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lftop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0;padding:8px 14px;border:1px solid var(--gold);border-radius:10px;background:var(--panel);color:var(--text);font-size:14px}
+.lftop>b,.lftop>.lfm{font-weight:700;min-width:0;overflow-wrap:anywhere}.lftop>span{color:var(--dim);font-size:13px}.lftop .askst{flex-basis:100%;font-size:13px}
+.lftop .chip{min-height:32px;padding:4px 14px;border:1px solid var(--gold);border-radius:16px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer}.lftop .chip:disabled{opacity:.55;cursor:default}
+.lft.lfred,.lftop.lfred{border-color:var(--red);background:var(--panel)}
+.lfz{padding:8px 2px;color:var(--dim);font-size:13px}.lfz ul{margin:8px 0 0;padding-left:18px}.lfz li{margin:4px 0;overflow-wrap:anywhere}
+/* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */
+:root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}
+:root[data-ground] .avcard{background:var(--panel);color:var(--cardtx)}
+:root[data-ground][data-theme=light] .dev{color:var(--dim)}
+/* 佈景面板:色點、編輯區 */
+.lkdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+.lked{margin:10px 0 4px;padding:12px;border:1px solid var(--gold-line);border-radius:12px;background:var(--panel2)}
+.lked .lkr{display:flex;align-items:center;gap:8px;margin-bottom:8px}.lked .lkr>span{width:40px;flex:none;color:var(--dim);font-size:13px}
+.lked input[type=text]{flex:1;min-width:0;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+.lked input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.lked .lkb{display:flex;gap:8px;flex-wrap:wrap}.lked .dim{margin:4px 0 8px;font-size:12.5px}
+/* 編輯區的「存起來 / 取消 / 刪掉」:這一頁沒有這兩種鈕的樣式,會剩瀏覽器預設的白底(深色上看不到字) */
+.lked .lkb :is(.go,.k).sm2{font:inherit;font-size:13px;line-height:20px;padding:5px 13px;border-radius:30px;border:1px solid var(--line2);background:none;color:var(--text);cursor:pointer}
+.lked .lkb .k.sm2:hover{border-color:var(--gold);color:var(--gold)}
+.lked .lkb .go.sm2{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
+/* r45 F4(9ad07 r44 VERIFY、照 Andy 選的 VIEW-light-accent):淺色裡還留著的深底 / 黑框 ⇒ 淺底、深字、重點色的細框。
+   只動 9ad07 點名的四樣:「共同對話」「數據與設定」、「小 中 大」、工具列按鈕外框、上下兩顆拉把;字走 --gold-soft(淺色 × 三種重點色對 --gold-cap 都 ≥ 4.5,r44_light_accent_contrast) */
+:root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);color:var(--gold-soft);box-shadow:none}
+:root[data-theme=light] .frh .pbt:hover{background:var(--gold-hov)}
+:root[data-theme=light] .rm .rmz.seg,:root[data-theme=light] .frh .seg{border-color:var(--gold-line)}
+:root[data-theme=light] .rm .rmz.seg button:not([aria-pressed=true]),:root[data-theme=light] .frh .seg button:not([aria-pressed=true]){background:var(--gold-cap);color:var(--gold-soft)}
+:root[data-theme=light] .bt.tab{border-color:var(--gold-line)}
+:root[data-theme=light] .frh .pull,:root[data-theme=light] .frb .pull{border-color:var(--gold-line);background:linear-gradient(var(--gold-cap),var(--gold-hov));box-shadow:none}
+:root[data-theme=light] .pull:before{opacity:.3}
+/* r45 P2(9ad07 VERIFY r45pv1 w-20):我們自己畫的確認窗(.ov > .sys)跟著佈景走：底、字、按鈕照底色 / 重點色;
+   只有仿系統的指紋窗(shell.js sys(),aria-labelledby="st")照系統的樣子不動 */
+.sys:not([aria-labelledby=st]){background:var(--panel);color:var(--text);border:1px solid var(--gold-line,var(--line))}
+.sys:not([aria-labelledby=st]) small{color:var(--dim)}
+.sys:not([aria-labelledby=st]) .s{background:var(--panel2);border-color:var(--line2,var(--line));color:var(--text)}
+.sys:not([aria-labelledby=st]) .s.g{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.sys:not([aria-labelledby=st]) .s.red{background:var(--panel2);color:var(--red,#ff7b72);border-color:currentColor}
+/* r45 預覽 3(aeb5c VERIFY-r45-pv2 k=light;9ad07:「同類的一起翻」):淺色裡還寫死深色的地方 ⇒ 跟 F4 的上下拉把同一套(淺底、重點色細框、不要黑影)。深色一個字都不動
+   直立拉把(.sdv i);重點色淺底膠囊的黑框(頂列分頁、鎖、語言、左欄分頁、下緣鎖 / 語言、格子列、小工具面板);深底彈窗(指令、量表、作品) */
+:root[data-theme=light] .sdv i{border-color:var(--gold-line);background:linear-gradient(90deg,var(--gold-cap),var(--gold-hov));box-shadow:none}
+:root[data-theme=light] .sdv i:after{opacity:.3}
+:root[data-theme=light] .sdv:focus-visible i{box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 45%,transparent)}
+:root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,:root[data-theme=light] .lgb,:root[data-theme=light] .tbs,:root[data-theme=light] .frb .lkp,:root[data-theme=light] .frb .lgp,:root[data-theme=light] .gs,:root[data-theme=light] .send>.hb,:root[data-theme=light] .cbpal{border-color:var(--gold-line)}
+:root[data-theme=light] .cmdpop{background:var(--panel);color:var(--text)}
+:root[data-theme=light] .cmdpop{--cm3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}
+:root[data-theme=light] .cmdpop .cmdnote{color:#b3362d}
+:root[data-theme=light] .cmdpop .cmdcur{color:#18794a}
+:root[data-theme=light] .cmdpop .cmdoff{color:var(--dim)}
+:root[data-theme=light] .gp{background:var(--panel);color:var(--text)}
+:root[data-theme=light] .gp footer{border-top-color:var(--line)}
+:root[data-theme=light] .gr{stroke:var(--line)}
+:root[data-theme=light] .artlay .artbox{background:var(--panel)}
+/* 確認窗不超出畫面(Andy 12-18:開預覽窗內容一長就超出、按鈕點不到):所有 .ov 裡的 .sys 限高、內容自己捲 */
+.ov>.sys{max-height:calc(100vh - 36px - var(--bar,0px));max-height:calc(100dvh - 36px - var(--bar,0px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* 開預覽:標題、指紋在上;「在開發」橫框置中、限高自己捲;五條提醒可捲;按鈕永遠在最下面看得到 */
+.sys[data-r40pvdlg]{max-width:min(640px,100%);display:flex;flex-direction:column}
+.sys[data-r40pvdlg]>h2,.sys[data-r40pvdlg]>p,.sys[data-r40pvdlg]>.acts{flex:none}
+.sys[data-r40pvdlg] .r40pvwh{flex:0 1 auto;min-height:3.2em;max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;width:100%;margin:10px auto;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
+.sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sys[data-r40pvdlg]>.acts{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+/* r46 每帳號模型清單(b58db 12-18):模型挑選窗裡這個帳號不能用的列(shell.js S58 標 off、S59 點了不選) */
+.pop .tile.off{opacity:.5;cursor:default}
+/* r47(aeb5c 12-19 走查):設定頁的數字格沒寫底色,深色是白底淡黃字;外框沒指定捲軸顏色,深色會是一條白的 */
+#r40set input[type=number]{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:4px 8px}
+:root{scrollbar-color:var(--dim) transparent}

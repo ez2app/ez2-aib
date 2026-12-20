@@ -61,8 +61,8 @@ pub(crate) enum No {
     NewUnsafe(String),
     /// `new` has work of its own.
     OtherWork,
-    /// `new` is in the middle of a merge.
-    HalfMerged,
+    /// `new` is in the middle of a merge; which check said so ([`Half`]).
+    HalfMerged(Half),
     /// Tracked files of `new` with changes not committed.
     Dirty(Vec<String>),
     /// Files of `new` git does not track, where the work would be written.
@@ -75,14 +75,55 @@ pub(crate) enum No {
     Git(String),
 }
 
+/// Which check found `new` in the middle of a merge (r46, 9ad07 12-18: a red on pro13's git
+/// 2.39.5 that said only `merge_left_half`). The page's code stays `merge_left_half`; this word
+/// goes beside it and into aibd's log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Half {
+    /// before anything: a `MERGE_HEAD` is there ([`ready`])
+    MergeHead,
+    /// a `MERGE_HEAD` that is not this carry's own merge ([`half`])
+    NotOurs,
+    /// this carry's own merge, but `new` holds more than it put there ([`abort`])
+    MoreThanMerged,
+    /// `merge --abort` itself failed
+    AbortFailed,
+    /// the merge failed and `new` is not as it was (an index lock, HEAD moved, files changed)
+    NotAsItWas,
+    /// r46 (9ad07 on ef765dabb): another git holds `new`'s index (its `index.lock`) where
+    /// [`drop_merge_marks`] would take an empty half merge back: the marks may be that git's
+    IndexLocked,
+}
+
+impl Half {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Half::MergeHead => "merge_head",
+            Half::NotOurs => "not_ours",
+            Half::MoreThanMerged => "more_than_merged",
+            Half::AbortFailed => "abort_failed",
+            Half::NotAsItWas => "not_as_it_was",
+            Half::IndexLocked => "index_locked",
+        }
+    }
+}
+
 impl No {
+    /// [`Half`]'s word when this is [`No::HalfMerged`].
+    pub(crate) fn half(&self) -> Option<&'static str> {
+        match self {
+            No::HalfMerged(h) => Some(h.word()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn code(&self) -> &'static str {
         match self {
             No::Same => "same_folder",
             No::OldUnread(_) => "old_folder_unread",
             No::NewUnsafe(_) => "new_folder_unsafe",
             No::OtherWork => "folder_has_other_work",
-            No::HalfMerged => "merge_left_half",
+            No::HalfMerged(_) => "merge_left_half",
             No::Dirty(_) => "new_folder_dirty",
             No::InWay(_) => "would_overwrite",
             No::Settings(_) => "settings_touched",
@@ -162,7 +203,7 @@ fn half(new: &Path, main: &str) -> Result<bool, No> {
     }
     let read = |f| wt::plain_read(&dot, f, 4096).unwrap_or_default();
     let ours = read("MERGE_HEAD").trim() == main && read("MERGE_MSG").starts_with(&words(main));
-    ours.then_some(true).ok_or(No::HalfMerged)
+    ours.then_some(true).ok_or(No::HalfMerged(Half::NotOurs))
 }
 
 /// What a folder window of the system leaves in a folder it was opened in (18992 N2).
@@ -318,7 +359,7 @@ fn take(locks: &[Lock]) -> Vec<MutexGuard<'_, ()>> {
 pub(crate) fn ready(new: &Path, hooks: &Path) -> Result<(), No> {
     read_plain(new).map_err(No::NewUnsafe)?;
     if std::fs::symlink_metadata(new.join(".git").join("MERGE_HEAD")).is_ok() {
-        return Err(No::HalfMerged);
+        return Err(No::HalfMerged(Half::MergeHead));
     }
     let on_branch = asks(new, hooks, &["symbolic-ref", "-q", "HEAD"])?;
     let begun = on_branch && head_of(new, hooks).is_ok();
@@ -434,19 +475,106 @@ fn take_back(two: &Two<'_>) -> Result<(), No> {
 /// 18992 M2 on 22b11e414). Only an empty folder is ever in that merge, so all of it is `main`'s.
 fn abort(two: &Two<'_>, main: &str) -> Result<(), No> {
     let (new, hooks) = (two.new, two.hooks);
+    // what the files are is read again first: one only touched is not changed
+    let _ = git_code(new, hooks, &["update-index", "-q", "--refresh"]);
+    let Looked {
+        files_clean,
+        as_put,
+        untracked,
+    } = looked(two, main)?;
+    if !untracked && files_clean && !as_put && empty_half(new, hooks)? {
+        return drop_merge_marks(two, main);
+    }
+    if !as_put || untracked {
+        return Err(No::HalfMerged(Half::MoreThanMerged));
+    }
+    let args = ["merge", "--abort"];
+    git(new, hooks, &args).map_err(|_| No::HalfMerged(Half::AbortFailed))?;
+    Ok(())
+}
+
+/// What [`abort`] reads of `new` against the merge of `main`.
+struct Looked {
+    /// no tracked file differs from the index
+    files_clean: bool,
+    /// the index is `main`'s and the files clean: the merge put it all there
+    as_put: bool,
+    /// a file nobody added is there (not [`trail`])
+    untracked: bool,
+}
+
+fn looked(two: &Two<'_>, main: &str) -> Result<Looked, No> {
+    let (new, hooks) = (two.new, two.hooks);
     let index = ["diff-index", "--cached", "--quiet", "--no-ext-diff", main];
     let not_inside = crate::seat_worktree::NOT_INSIDE;
     let files = ["diff-files", "--quiet", "--no-ext-diff", not_inside];
     let others = ["ls-files", "-z", "--others", "--exclude-standard"];
-    // what the files are is read again first: one only touched is not changed
-    let _ = git_code(new, hooks, &["update-index", "-q", "--refresh"]);
-    let as_put = asks(new, hooks, &index)? && asks(new, hooks, &files)?;
+    let files_clean = asks(new, hooks, &files)?;
+    let as_put = asks(new, hooks, &index)? && files_clean;
     let more = says(new, hooks, &others)?;
-    if !as_put || lines(&more).iter().any(|n| !trail(n)) {
-        return Err(No::HalfMerged);
+    let untracked = lines(&more).iter().any(|n| !trail(n));
+    Ok(Looked {
+        files_clean,
+        as_put,
+        untracked,
+    })
+}
+
+/// r46 (9ad07 q_27d488e9, 001c4 RCPT-carry-746-001c4-pro13): git 2.39.5, what older Macs get from
+/// Apple, stopped by an index lock as it begins [`carry`]'s merge, leaves `MERGE_HEAD`, `MERGE_MSG`
+/// and `ORIG_HEAD` and nothing merged: HEAD where it was (`ORIG_HEAD`) and the index HEAD's. The
+/// caller has seen the merge is ours ([`half`]) and the files clean, nothing new beside them.
+fn empty_half(new: &Path, hooks: &Path) -> Result<bool, No> {
+    let orig = wt::plain_read(&new.join(".git"), "ORIG_HEAD", 4096).unwrap_or_default();
+    let head = head_of(new, hooks)?;
+    if orig.trim() != head {
+        return Ok(false);
     }
-    let args = ["merge", "--abort"];
-    git(new, hooks, &args).map_err(|_| No::HalfMerged)?;
+    asks(
+        new,
+        hooks,
+        &["diff-index", "--cached", "--quiet", "--no-ext-diff", "HEAD"],
+    )
+}
+
+/// [`empty_half`]'s merge taken back: what `merge --abort` does there, with nothing to put back,
+/// is take away the merge's own marks, by hand (git 2.39.5's own abort is what the stop broke).
+///
+/// 9ad07 on ef765dabb: the marks must still be ours when they go.
+/// - Everything [`abort`] saw is looked at again right before: the merge is ours ([`half`]),
+///   nothing changed or added, HEAD where it was and the index HEAD's ([`empty_half`]). Anything
+///   else now: `not_as_it_was`, nothing taken.
+/// - Another git at work in the folder (its `index.lock`, a person's own `git merge` just
+///   begun): `index_locked`, nothing taken. Looked at last, nearest the removal. Left open on
+///   purpose (9ad07 12-18): a git that takes the lock in the few microseconds between that look
+///   and the removal; no git command runs in between, and aibd cannot take git's own lock for it
+///   (the stop being undone may have left one).
+/// - `MERGE_HEAD` goes first: git itself says "a merge is under way" by `MERGE_HEAD` alone
+///   (status, commit, `merge --abort`; `commit` reads `MERGE_MSG` only beside a `MERGE_HEAD`). A
+///   stop after it leaves a folder git reads as no merge, the other two only stale words the next
+///   merge writes over; the other order could leave a merge with its words gone.
+fn drop_merge_marks(two: &Two<'_>, main: &str) -> Result<(), No> {
+    let new = two.new;
+    let again = looked(two, main)?;
+    let still = matches!(half(new, main), Ok(true))
+        && again.files_clean
+        && !again.as_put
+        && !again.untracked
+        && empty_half(new, two.hooks)?;
+    if !still {
+        return Err(No::HalfMerged(Half::NotAsItWas));
+    }
+    if std::fs::symlink_metadata(new.join(".git").join("index.lock")).is_ok() {
+        return Err(No::HalfMerged(Half::IndexLocked));
+    }
+    for f in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"] {
+        match std::fs::remove_file(new.join(".git").join(f)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(No::HalfMerged(Half::AbortFailed)),
+        }
+    }
+    tracing::info!("dev-flow: a carry's own empty merge (old git) taken back");
     Ok(())
 }
 
@@ -503,7 +631,14 @@ fn bring(
         }
         // git stopped as it writes leaves no MERGE_HEAD, and files (afb95 L2): said, not cleared
         let as_it_was = wt::untouched(new, hooks, &seen.was, &paths);
-        return Err(if as_it_was { why } else { No::HalfMerged });
+        if !as_it_was {
+            tracing::info!(
+                code = why.code(),
+                "dev-flow: a carry's merge failed and left the folder changed"
+            );
+        }
+        let left = No::HalfMerged(Half::NotAsItWas);
+        return Err(if as_it_was { why } else { left });
     }
     let now = head_of(new, hooks)?;
     let got = holds(new, hooks, main, &now)?;
@@ -531,6 +666,9 @@ mod tests {
             for f in ["old", "new"] {
                 std::fs::create_dir_all(h.at(f)).expect("folder");
                 h.g(f, &["init", "-q"]);
+                // in the folder, not only on `g`'s own argv: aibd's git on Windows goes by what
+                // the person's git says there (seat_worktree::author_autocrlf)
+                h.g(f, &["config", "core.autocrlf", "false"]);
             }
             h.put("old", &[("a.rs", "one\n")]);
             h.put("old", &[("a.rs", "two\n"), ("src/b.rs", "b\n")]);
@@ -741,9 +879,60 @@ mod tests {
         // never said to be as it was (afb95 L2)
         let lock = || h.write("new", ".git/index.lock", "");
         let no = h.carry(FREE, &lock);
-        assert_eq!(no, Err(No::HalfMerged), "reason: called_unchanged");
+        // a newer git refuses before it begins (not as it was); an old one (2.39.5) leaves its
+        // empty half, and the lock keeps aibd from taking the half back (IndexLocked, 9ad07
+        // 12-18): its marks stay where git left them
+        assert!(
+            matches!(
+                no,
+                Err(No::HalfMerged(Half::NotAsItWas | Half::IndexLocked))
+            ),
+            "reason: called_unchanged {no:?}"
+        );
+        if no == Err(No::HalfMerged(Half::IndexLocked)) {
+            assert!(
+                h.at("new").join(".git/MERGE_HEAD").exists(),
+                "reason: marks_taken_under_a_lock"
+            );
+            // (not written as the code's own list: knife XH8 anchors on that line)
+            for f in ["MERGE_MODE", "MERGE_MSG", "MERGE_HEAD"] {
+                let _ = std::fs::remove_file(h.at("new").join(".git").join(f));
+            }
+        }
         std::fs::remove_file(h.at("new").join(".git/index.lock")).expect("away");
         assert_eq!(h.code(), "carried");
+    }
+
+    // r46: the code stays merge_left_half; which check said it goes beside it
+    #[test]
+    fn a_half_merge_says_which_check_found_it() {
+        let words: Vec<&str> = [
+            Half::MergeHead,
+            Half::NotOurs,
+            Half::MoreThanMerged,
+            Half::AbortFailed,
+            Half::NotAsItWas,
+            Half::IndexLocked,
+        ]
+        .iter()
+        .map(|h| {
+            assert_eq!(
+                No::HalfMerged(*h).code(),
+                "merge_left_half",
+                "reason: code_changed"
+            );
+            No::HalfMerged(*h).half().expect("reason: half_not_said")
+        })
+        .collect();
+        let mut all = words.clone();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(
+            all.len(),
+            words.len(),
+            "reason: two_checks_one_word {words:?}"
+        );
+        assert_eq!(No::OtherWork.half(), None, "reason: half_on_another");
     }
 
     // CAR6 going ahead, a file git ignores where one goes stops it, and one changed
@@ -800,6 +989,102 @@ mod tests {
         assert_eq!(h.code(), "merge_left_half", "reason: a_change_unseen");
         h.g("new", &["checkout", "-q", "--", "a.rs"]);
         assert_eq!(h.code(), "carried", "reason: stays_half");
+        assert_eq!(h.g("new", &["status", "--porcelain"]), "");
+    }
+
+    // r46 (9ad07 q_27d488e9): old git stopped by an index lock leaves its marks and nothing merged;
+    // planted as it leaves them, so this runs on any git. Taken back only when the merge is ours
+    // (MERGE_HEAD, MERGE_MSG), HEAD has not moved and nothing is changed or added.
+    #[test]
+    fn an_empty_half_merge_of_old_git_is_taken_back_only_when_it_is_ours_and_clean() {
+        let h = Here::new();
+        let main = h.head("old");
+        let begun = h.head("new");
+        let from = h.at("old").to_string_lossy().into_owned();
+        h.g("new", &["fetch", "-q", "--no-tags", &from, &main]);
+        let plant = |head: &str, msg: &str, orig: &str| {
+            h.write("new", ".git/MERGE_HEAD", &format!("{head}\n"));
+            h.write("new", ".git/MERGE_MSG", &format!("{msg}\n"));
+            h.write("new", ".git/MERGE_MODE", "no-ff");
+            h.write("new", ".git/ORIG_HEAD", &format!("{orig}\n"));
+        };
+        let ours = words(&main);
+        // another head's merge
+        plant(&begun, &ours, &begun);
+        assert_eq!(h.code(), "merge_left_half", "reason: another_head_taken");
+        // another merge's words
+        plant(&main, "mine", &begun);
+        assert_eq!(h.code(), "merge_left_half", "reason: other_words_taken");
+        // HEAD moved since the merge began
+        plant(&main, &ours, &main);
+        assert_eq!(h.code(), "merge_left_half", "reason: moved_head_taken");
+        // a file put there, then added to the index
+        plant(&main, &ours, &begun);
+        h.write("new", "mine.rs", "mine\n");
+        assert_eq!(h.code(), "merge_left_half", "reason: new_file_taken");
+        // said by the first look itself, not only by the one right before the marks go
+        let first = h.carry(FREE, &|| {}).err().and_then(|n| n.half());
+        assert_eq!(
+            first,
+            Some("more_than_merged"),
+            "reason: first_look_let_it_by"
+        );
+        h.g("new", &["add", "mine.rs"]);
+        assert_eq!(h.code(), "merge_left_half", "reason: added_file_taken");
+        h.g("new", &["rm", "-q", "--cached", "mine.rs"]);
+        std::fs::remove_file(h.at("new").join("mine.rs")).expect("away");
+        // 9ad07 on ef765dabb: another git's index lock beside it: its marks may be what we see
+        h.write("new", ".git/index.lock", "");
+        let no = h
+            .carry(FREE, &|| {})
+            .expect_err("reason: taken_under_a_lock");
+        assert_eq!(no.half(), Some("index_locked"), "reason: lock_not_said");
+        assert!(
+            h.at("new").join(".git/MERGE_HEAD").exists(),
+            "reason: marks_taken_under_a_lock"
+        );
+        std::fs::remove_file(h.at("new").join(".git/index.lock")).expect("away");
+        // ours, unmoved, clean: taken back and carried
+        assert_eq!(h.code(), "carried", "reason: stays_half");
+        assert!(!h.at("new").join(".git/MERGE_HEAD").exists());
+        assert_eq!(h.g("new", &["status", "--porcelain"]), "");
+    }
+
+    // 9ad07 on ef765dabb: the marks are looked at again right before they go, and MERGE_HEAD
+    // goes first, so a stop halfway leaves what git reads as no merge
+    #[test]
+    fn the_empty_half_is_looked_at_again_and_merge_head_goes_first() {
+        let h = Here::new();
+        let main = h.head("old");
+        let begun = h.head("new");
+        let (old, new, hooks) = (h.at("old"), h.at("new"), h.at("hooks"));
+        let two = Two {
+            old: &old,
+            new: &new,
+            hooks: &hooks,
+        };
+        let from = old.to_string_lossy().into_owned();
+        h.g("new", &["fetch", "-q", "--no-tags", &from, &main]);
+        h.write("new", ".git/MERGE_HEAD", &format!("{main}\n"));
+        h.write("new", ".git/MERGE_MSG", &format!("{}\n", words(&main)));
+        h.write("new", ".git/ORIG_HEAD", &format!("{begun}\n"));
+        // something came after the first look: the second one sees it, nothing goes
+        h.write("new", "late.rs", "late\n");
+        let no = drop_merge_marks(&two, &main).expect_err("reason: not_looked_again");
+        assert_eq!(no.half(), Some("not_as_it_was"));
+        assert!(
+            new.join(".git/MERGE_HEAD").exists(),
+            "reason: taken_unlooked"
+        );
+        std::fs::remove_file(new.join("late.rs")).expect("away");
+        // a stop halfway (MERGE_MODE cannot go): MERGE_HEAD is gone already, git sees no merge
+        std::fs::create_dir_all(new.join(".git/MERGE_MODE/x")).expect("a folder");
+        let no = drop_merge_marks(&two, &main).expect_err("reason: mode_went");
+        assert_eq!(no.half(), Some("abort_failed"));
+        assert!(
+            !new.join(".git/MERGE_HEAD").exists(),
+            "reason: merge_head_not_first"
+        );
         assert_eq!(h.g("new", &["status", "--porcelain"]), "");
     }
 

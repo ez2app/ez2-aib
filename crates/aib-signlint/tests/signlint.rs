@@ -494,3 +494,85 @@ codesign -fs - -o runtime "$M"
         lint(&t, "SIGN-test.sh")
     );
 }
+
+/// FP1 / FP2 (001c4 12-16, r40y r1 / r2 had 20 findings, some of them not real): arithmetic
+/// `$((…))` runs no command, so it is not `x=$(…)`; a case label `a|b)` is a pattern, not a
+/// pipeline whose first word is a command. Both spellings of a label and the one-line case.
+#[test]
+fn arithmetic_and_case_labels_are_not_commands() {
+    let t = script(
+        "set -uo pipefail\n\
+         n=0\n\
+         n=$((n+1))\n\
+         md=safe\n\
+         case \"${md}\" in\n\
+         \x20 safe|work) cls=self ;;\n\
+         \x20 ''|*[!0-9]*) cls=x ;;\n\
+         \x20 (host|dgrs) cls=h ;;\n\
+         \x20 *) cls=y ;;\n\
+         esac\n\
+         case \"${md}\" in safe|work) cls=s ;; esac\n\
+         echo \"$n $cls\"\n\
+         n=$(( (n+1) * 2 ))\n",
+    );
+    assert_eq!(
+        of(&t, "S3"),
+        Vec::<usize>::new(),
+        "{:?}",
+        found(&t, "SIGN-test.sh")
+    );
+    assert_eq!(
+        of(&t, "S2"),
+        Vec::<usize>::new(),
+        "{:?}",
+        found(&t, "SIGN-test.sh")
+    );
+}
+
+/// afb95 N1 on 94d2769882: a `)` inside quotes in a case label is part of the label, so the
+/// label is not cut there and what is left of it is not read as a command. (lex masks quoted
+/// text before the label is read: this holds without any quote handling in the label code.)
+#[test]
+fn a_quoted_paren_in_a_case_label_is_part_of_the_label() {
+    let t = script(
+        "set -uo pipefail\n\
+         md=x\n\
+         case \"${md}\" in \"a)b\"|'c)d') cls=q ;; *) cls=r ;; esac\n\
+         case \"${md}\" in\n\
+         \x20 \"e)f\") cls=s ;;\n\
+         esac\n\
+         echo \"$cls\"\n",
+    );
+    assert_eq!(found(&t, "SIGN-test.sh"), vec![]);
+}
+
+/// The other side of FP1 / FP2: what is real is still seen. A `$(…)` inside arithmetic, a
+/// `case "$(…)" in` (r40y r2 line 535), and a command or `x=$(…)` in a case arm after the
+/// label; a pipeline outside any case stays a pipeline.
+#[test]
+fn real_substitutions_and_commands_in_case_arms_are_still_seen() {
+    let t = script(
+        "set -uo pipefail\n\
+         age=$(( $(date +%s) - 3 ))\n\
+         case \"$(back_of x)\" in\n\
+         \x20 a|b) cp a b ;;\n\
+         \x20 c) v=$(cat /etc/x) ;;\n\
+         esac\n\
+         case \"${age}\" in 1|2) cp c d ;; esac\n\
+         cat /etc/y|wc -l\n\
+         x=$((echo hi) )\n\
+         y=$((curl h) | jq .)\n",
+    );
+    assert_eq!(
+        of(&t, "S3"),
+        vec![4, 5, 7, 11, 12],
+        "{:?}",
+        found(&t, "SIGN-test.sh")
+    );
+    assert_eq!(
+        of(&t, "S2"),
+        vec![6, 9, 10],
+        "{:?}",
+        found(&t, "SIGN-test.sh")
+    );
+}

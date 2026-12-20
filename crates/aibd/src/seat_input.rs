@@ -51,10 +51,19 @@ pub const PAGE_ACTS: &[&str] = &[
     KIND,
     crate::contacts_api::CONTACT_SET,
     crate::contacts_api::PREFS_SET,
+    crate::plugin_settings::GET,
+    crate::plugin_settings::SET,
     crate::messages::SEND,
     crate::messages::READ,
     crate::messages::DONE,
+    crate::msg_release::RELEASE,
     STOP,
+    crate::ghost_read::LIST,
+    crate::ghost_act::ASK,
+    crate::ghost_act::REST,
+    crate::ghost_act::REST_ALL,
+    crate::ghost_act::MUTE,
+    crate::ghost_end::END,
     crate::registry::ROLE_ADD,
     crate::registry::PERSONA_ADD,
     crate::registry::BRAIN_ADD,
@@ -79,6 +88,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
     crate::talk_limit::SET,
+    crate::attach_limit::SET,
     crate::rail_cfg::SET,
     crate::rail_cfg::STATUS,
     crate::hotkeys::GET,
@@ -91,12 +101,15 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::web_custom::RESTORE,
     crate::web_preview::ACT,
     crate::talk_limit::STATUS,
+    crate::attach_limit::STATUS,
     crate::owner_method::SET,
     crate::owner_method::STATUS,
     crate::seat_move::MOVE,
     crate::seat_move::UNMOVE,
     crate::media::PUT,
     crate::media::TEXT_PUT,
+    crate::design_put::PUT,
+    crate::slot_icons::PUT,
     crate::screen_capture::KIND,
     crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
@@ -134,10 +147,18 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ORDER,
     crate::account_relay::LOGOUT,
     crate::account_relay::USE,
+    crate::account_relay::DISABLE,
+    crate::seat_skills::LIST,
+    crate::model_seen::MODELS_OF,
+    crate::account_relay::ENABLE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::KEY_CAP,
-    crate::account_relay::SEAT_ORDER,
+    crate::account_relay::PIN,
+    crate::host_plugin::WATCH,
+    crate::host_limits::GET,
+    crate::host_limits::SET,
+    crate::host_clean::PLAN,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
@@ -190,6 +211,16 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_CATS_GET,
     crate::chat_keep::FAV_CATS_SET,
     crate::chat_keep::FAV_PIN_ORDER,
+    crate::chat_keep::SLASH_RECENT_GET,
+    crate::chat_keep::SLASH_RECENT_SET,
+    crate::artifact::LIST,
+    crate::artifact::VIEW,
+    crate::artifact::CARDS,
+    crate::artifact::FILE_VIEW,
+    crate::qa_pairs::LIST,
+    crate::qa_pairs::PIN,
+    crate::qa_pairs::DELETE,
+    crate::account_relay::MOVE_CHOOSE,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -200,6 +231,17 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::perm_apply::APPLY,
     crate::perm_apply::SEAT_LOG,
     crate::perm_apply::REVOKE,
+    crate::perm_switch::KIND,
+    crate::perm_raise_act::ANSWER,
+    crate::perm_raise_act::REFUSE,
+    crate::perm_raise_act::BACK,
+    crate::perm_raise_act::LIST,
+    crate::brain_lib::STATUS,
+    crate::brain_lib::SCAN,
+    crate::brain_lib::SCAN_STATE,
+    crate::brain_lib::SCAN_STOP,
+    crate::brain_lib::USE,
+    crate::brain_lib::CREATE,
     crate::seat_fetch::FETCH,
     crate::send_back::SEND_BACK,
     crate::repo_push::PUSH,
@@ -219,6 +261,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::default_model::KIND,
     crate::seat_model::KIND,
     crate::seat_clear::KIND,
+    crate::seat_brand::KIND,
     crate::seat_next_send::KIND,
     crate::seat_next_send::LIMIT_SET,
     crate::seat_next_send::LIMIT_STATUS,
@@ -254,8 +297,16 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::threads::OPEN,
     crate::threads::SEND,
     crate::threads::READ,
+    crate::threads::REACT,
+    crate::threads_council::ACT,
     crate::nodes::ADD,
     crate::nodes::SET,
+    crate::nav_folders::GET,
+    crate::nav_folders::ADD,
+    crate::nav_folders::SET,
+    crate::nav_folders::DEL,
+    crate::nav_folders::RESTORE,
+    crate::nav_folders::PUT,
     crate::assign::ADD,
     crate::assign::REMOVE,
     crate::dev_flow::CREATE,
@@ -339,6 +390,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::slots::IDEA_ANSWER,
     crate::slots::REVIEW_SEEN,
     crate::seat_send::RESUME,
+    crate::seat_send::PAIR_RESUME,
+    crate::seat_send::GO_ON,
     crate::provider_login::RELOGIN,
     crate::provider_login::RELOGIN_CODE,
     crate::provider_login::RELOGIN_STATE,
@@ -351,12 +404,15 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
+    crate::skills_page::ACCEPT,
     crate::item_icons::APPROVE,
     crate::picks_page::LIST,
     crate::picks_page::RATE,
     crate::picks_page::TAG,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    crate::rules::GET,
+    crate::rules::SET,
     crate::dryrun::STATE,
 ];
 
@@ -535,6 +591,13 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// afb95 REVIEW-turnusage-18e5cac309 M1: the built-in page in this pairing, the one that reads
+/// the accounts' labels, key ends and what each turn spent: not a preview, not a pairing carried
+/// over an update, not a user folder page (one an AI can write). One test for every place.
+pub async fn page_reads_accounts(page: &crate::pairing::PageAccess) -> bool {
+    !page.preview && !page.carried && !held_as_user_page(page).await
+}
+
 /// S107-userhtml (519d0 03:5x §3) and S89-talk-2b L1 (5d33a): a page is held to what a user
 /// folder page may do when its credential was got by one (marked at redeem), or when a user
 /// page serves `/` now — a credential paired on the built-in page sits in the tab's
@@ -586,6 +649,103 @@ pub async fn act(
     r
 }
 
+/// What 問答's list reads of aibd: a seat's name and whether it is archived, whether it runs.
+struct QaLook {
+    store: std::sync::Arc<aib_store::Store>,
+    sessions: std::sync::Arc<crate::sessions::Sessions>,
+}
+
+impl crate::qa_pairs::Look for QaLook {
+    fn seat(&self, seat: &str) -> Option<(String, bool)> {
+        let s = self.store.seat(seat).ok().flatten()?;
+        Some((s.name, s.state == "archived"))
+    }
+    fn live(&self, seat: &str) -> bool {
+        self.sessions.has_live(seat)
+    }
+}
+
+/// What the artifacts read of aibd: a seat's name and whether it is archived; its live session
+/// and the n of that session's last output record.
+struct ArtLook {
+    store: std::sync::Arc<aib_store::Store>,
+    sessions: std::sync::Arc<crate::sessions::Sessions>,
+}
+
+impl crate::artifact::Look for ArtLook {
+    fn seat(&self, seat: &str) -> Option<(String, bool)> {
+        let s = self.store.seat(seat).ok().flatten()?;
+        Some((s.name, s.state == "archived"))
+    }
+    fn session(&self, seat: &str) -> Option<(String, Option<i64>)> {
+        let id = self.sessions.live_session(seat)?;
+        let agg = crate::session_output::aggregate_id(&id);
+        let last = crate::output_seg::kept(&self.store, &id, || {
+            self.store
+                .events_of_before(&agg, i64::MAX, 1)
+                .map(|v| v.first().map(|e| e.sequence))
+        })
+        .ok()
+        .and_then(|k| match k {
+            crate::output_seg::Kept::Segments(dir, told) => Some(crate::output_seg::last_n(
+                &crate::output_seg::segments(&dir, &told, true),
+            )),
+            crate::output_seg::Kept::Events(n) => n,
+        });
+        Some((id, last))
+    }
+}
+
+/// Where the artifacts are read: aibd's data folder, the shared pending folder, the home.
+fn art_places(st: &AppState) -> crate::artifact::Places {
+    crate::artifact::Places {
+        data: crate::registry::data_of(st),
+        pending: crate::docs::root(),
+        home: directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()),
+    }
+}
+
+/// `artifact_post` from `seat` (its own token): kept, then `artifact.posted {seat, id, n}`.
+async fn artifact_post(st: AppState, seat: String, body: Value) -> Response {
+    let places = art_places(&st);
+    let look = ArtLook {
+        store: st.store.clone(),
+        sessions: st.sessions.clone(),
+    };
+    let who = seat.clone();
+    let got =
+        tokio::task::spawn_blocking(move || crate::artifact::post(&places, &who, &body, &look))
+            .await;
+    match got {
+        Ok(Ok((answer, event))) => {
+            if let Some((id, n)) = event {
+                if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                    let ev = NewEvent {
+                        event_id: event_id.clone(),
+                        aggregate_type: "artifact".into(),
+                        aggregate_id: event_id,
+                        sequence: 1,
+                        event_type: crate::artifact::EVENT.into(),
+                        correlation_id: None,
+                        occurred_at: crate::sessions::now_rfc3339(),
+                        // nothing else: no path, no title (afb95 knife art_event_no_content)
+                        payload: json!({"seat": seat, "id": id, "n": n}),
+                    };
+                    let store = st.store.clone();
+                    let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+                }
+            }
+            Json(answer).into_response()
+        }
+        Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
+            StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            word,
+            why,
+        ),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+    }
+}
+
 /// The act's name as it may be logged: one of [`PAGE_ACTS`] (a fixed word), else none.
 pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
     let k = kind.and_then(Value::as_str)?;
@@ -630,6 +790,24 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
             }
+            // 問答: the person's questions and the seats' answers are read and kept from the
+            // built-in page only; a seat's token neither reads nor changes them
+            if crate::qa_pairs::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "questions and answers are read from the built-in page only",
+                );
+            }
+            // the category folders are the person's screen and their names the person's words
+            // (分類夾 r2 §2, 18992 M3): a seat's token neither reads nor sets them
+            if crate::nav_folders::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the category folders are read and set from the built-in page only",
+                );
+            }
             // the sidebar's settings are the person's screen: a seat's token neither reads nor sets them
             if crate::rail_cfg::is_act(&body) {
                 return refuse(
@@ -665,6 +843,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     StatusCode::FORBIDDEN,
                     "page_only",
                     "the message limit is set from the built-in page only",
+                );
+            }
+            // the attachments' number is the person's too (DESIGN-attach8-drafts-18992)
+            if matches!(
+                body.get("type").and_then(Value::as_str),
+                Some(crate::attach_limit::SET | crate::attach_limit::STATUS)
+            ) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the attachments' number is set from the built-in page only",
                 );
             }
             // FLOW 1.1 (做法 r2 L1): a seat creates no AI Dev Flow project in this part; 1.2 adds
@@ -782,6 +971,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             if crate::dev_flow_graph::is_graph_act(&body) {
                 return crate::dev_flow_four::page_only().into_response();
             }
+            // 暫時提權 (DESIGN-perm-four-18992-1219-r4): a seat asks for itself (the seat is the
+            // token's), lowers itself and reads its own; it answers no card, its own neither
+            if crate::perm_raise_act::is_page_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a raise is answered from the built-in page in this pairing only",
+                );
+            }
+            if crate::perm_raise_act::is_seat_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::perm_raise_act::seat_act(st, &seat, body).await;
+            }
             // N-now: by `type` (b4297 05:24 split); anything else stays seat_send's answer
             if matches!(
                 body.get("type").and_then(Value::as_str),
@@ -858,6 +1066,14 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                         "this seat has stopped",
                     );
                 };
+                // 暫時提權: another seat's 1.x letter is not read while this one is raised either
+                if crate::perm_raise_do::holds(&seat).is_some() {
+                    return refuse(
+                        StatusCode::CONFLICT,
+                        "held_until_lowered",
+                        "this seat is raised for a time; its letters are read once it is back",
+                    );
+                }
                 return crate::seat_dm::seat_act(st, &seat, body).await;
             }
             // aibd §3 brain_note (DESIGN-brainnote-08de5-1123): a work seat adds a note to the
@@ -951,6 +1167,53 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     );
                 };
                 return crate::messages::seat_act(st, &seat, body).await;
+            }
+            // DESIGN-keychain-once r1: a Claude key seat's helper asks for its own key; the
+            // seat is the token's, the account the book's (account_relay::key_act)
+            if crate::account_relay::is_key_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::account_relay::key_act(&st, &seat, body).await;
+            }
+            // DESIGN-artifact-post-aibd r1 (afb95 knife art_other_seat_cannot_read): artifacts
+            // are read from the built-in page only; a seat's token posts its own and reads none
+            if crate::artifact::is_page_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page only",
+                );
+            }
+            if crate::artifact::is_post(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                // afb95 (artifact MCP r1): a work or dgrs seat posts; its files are in the shared
+                // pending folder, which a safe seat neither reads nor writes
+                let (store, s) = (st.store.clone(), seat.clone());
+                let mode_may_post = tokio::task::spawn_blocking(move || {
+                    let mode = store.seat_meta(&s).ok().flatten().and_then(|m| m.mode);
+                    crate::seat_pending::mode_may_read(mode.as_deref())
+                })
+                .await
+                .unwrap_or(false);
+                if !mode_may_post {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "mode_not_allowed",
+                        "only a work or dgrs seat posts artifacts",
+                    );
+                }
+                return artifact_post(st, seat, body).await;
             }
             return crate::seat_send::act(st, key, body).await;
         }
@@ -1064,6 +1327,71 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 _ => crate::perm_apply::revoke(st, body, by).await,
             };
         }
+        // r41 perm.switch (9ad07 12-16): a seat's permission switches, the built-in page in this
+        // pairing only; a raise asks the owner, either way the seat restarts into its conversation
+        Some(crate::perm_switch::KIND) => {
+            // afb95 1: the owner's own page only — confirmed, not carried, not a preview token,
+            // not a user folder page
+            if !page.confirmed || page.preview || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's permissions are changed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::perm_switch::act(st, body, by).await;
+        }
+        // 暫時提權 (DESIGN-perm-four-18992-1219-r4 §一): the owner's answer to a seat's ask, or the
+        // owner raising a seat itself; the same page as perm.switch, and the fingerprint
+        Some(
+            crate::perm_raise_act::ANSWER
+            | crate::perm_raise_act::REFUSE
+            | crate::perm_raise_act::BACK
+            | crate::perm_raise_act::LIST,
+        ) => {
+            if !page.confirmed || page.preview || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's permissions are raised from the built-in page in this pairing only",
+                );
+            }
+            // after an update the person must still be able to take a raise back: the page asks
+            // the fingerprint once and goes on (afb95 12-19 L2)
+            if page.carried {
+                return refuse_carried(
+                    "page_only",
+                    "perm_raise",
+                    "a pairing carried over an update answers no raise; confirm it again",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::perm_raise_act::page_act(st, body, by).await;
+        }
+        // r41 #13 aib-brain-lib (afb95 REVIEW-r41-13-brain-lib-plan): where the second-brain
+        // library is, the owner's own page only (as perm.switch); the acts refuse a preview aibd
+        // (preview_no_library_change) and a plugin switched off themselves; a library set or
+        // made is the owner's fingerprint
+        Some(
+            crate::brain_lib::STATUS
+            | crate::brain_lib::SCAN
+            | crate::brain_lib::SCAN_STATE
+            | crate::brain_lib::SCAN_STOP
+            | crate::brain_lib::USE
+            | crate::brain_lib::CREATE,
+        ) => {
+            if !page.confirmed || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the library is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::brain_lib::act(k, st, body, by).await;
+        }
         Some(crate::contacts_api::CONTACT_SET) => {
             // 5d33a L1: a user folder page does not write the person's notes either
             if body.get("note").is_some() && held_as_user_page(&page).await {
@@ -1077,14 +1405,93 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             return crate::contacts_api::contact_set(st, body, me).await;
         }
         Some(crate::contacts_api::PREFS_SET) => {
-            return crate::contacts_api::prefs_set(st, body).await
+            // afb95 REVIEW-batch-1216 2②: every name page_prefs keeps (its NAMES, the pins and
+            // any added later) is the person's: a page an AI can write (a user folder's) or one
+            // carried over an update sets none
+            let page_pref = body
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| crate::page_prefs::NAMES.contains(&n));
+            if page_pref {
+                if page.carried || held_as_user_page(&page).await {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "page_only",
+                        "the page's settings are set from the built-in page in this pairing only",
+                    );
+                }
+                return crate::contacts_api::pins_set(st, body).await;
+            }
+            return crate::contacts_api::prefs_set(st, body).await;
+        }
+        // 9ad07 12-16 plugin_settings (DESIGN-plugin-settings-18992-1216-r1 §4): a plugin's
+        // settings are the person's; read and set from the built-in page in this pairing only
+        Some(crate::plugin_settings::GET | crate::plugin_settings::SET) => {
+            let settings_from_user_page = held_as_user_page(&page).await;
+            if settings_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a plugin's settings are read and set from the built-in page in this pairing only",
+                );
+            }
+            return if kind.as_deref() == Some(crate::plugin_settings::GET) {
+                crate::plugin_settings::get_act(st, body).await
+            } else {
+                crate::plugin_settings::set_act(st, body).await
+            };
         }
         // S89-talk-2a: the message library's three writes
         Some(crate::messages::SEND) => return crate::messages::send(st, page, body).await,
         Some(crate::messages::READ) => return crate::messages::read(st, page, body).await,
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
+        // r46 A1 (afb95 REVIEW-r46-msg-need-wake §5-1): a held letter goes back in the queue on
+        // the person's built-in page in this pairing only
+        Some(crate::msg_release::RELEASE) => {
+            if page.preview || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a held letter is sent again on the built-in page in this pairing only",
+                );
+            }
+            return crate::msg_release::release(st, body).await;
+        }
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // r46 ghost seats (DESIGN-ghost-seats-9ad07-1218 r1 §4, afb95 M3): read only; a page
+        // carried over an update or a user folder page gets the counts and no list
+        Some(crate::ghost_read::LIST) => {
+            let lower = page.carried || held_as_user_page(&page).await;
+            let v = crate::ghost_read::list(&st, lower, crate::ghost::Limits::default()).await;
+            return Json(v).into_response();
+        }
+        // r46 ghost seats' buttons (afb95 REVIEW-ghost-seats decision 1, M1): the built-in page
+        // in this pairing only; a carried or user folder page presses none of them
+        Some(
+            crate::ghost_act::ASK
+            | crate::ghost_act::REST
+            | crate::ghost_act::REST_ALL
+            | crate::ghost_act::MUTE
+            | crate::ghost_end::END,
+        ) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the ghost seats' buttons are pressed on the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match kind.as_deref() {
+                Some(crate::ghost_act::ASK) => crate::ghost_act::ask(st, page, body).await,
+                Some(crate::ghost_act::REST) => crate::ghost_act::rest(st, body, by).await,
+                Some(crate::ghost_act::REST_ALL) => crate::ghost_act::rest_all(st, body, by).await,
+                Some(crate::ghost_act::MUTE) => crate::ghost_act::mute(st, body).await,
+                Some(crate::ghost_end::END) => crate::ghost_end::end(st, body, by).await,
+                _ => refuse(StatusCode::BAD_REQUEST, "not_a_ghost_act", "not a ghost act"),
+            };
+        }
         // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
         // sent history and favourites kept in a file; the built-in page in this pairing only
         Some(
@@ -1098,7 +1505,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::chat_keep::FAV_MOVE
             | crate::chat_keep::FAV_CATS_GET
             | crate::chat_keep::FAV_CATS_SET
-            | crate::chat_keep::FAV_PIN_ORDER,
+            | crate::chat_keep::FAV_PIN_ORDER
+            | crate::chat_keep::SLASH_RECENT_GET
+            | crate::chat_keep::SLASH_RECENT_SET,
         ) => {
             let keep_from_user_page = held_as_user_page(&page).await;
             if keep_from_user_page {
@@ -1127,6 +1536,86 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             {
                 Ok(Ok(v)) => Json(v).into_response(),
                 Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
+        // DESIGN-auto-relay r5 F1 (9ad07 q_e7fcfb32 ②): the person's answer to a move's 30 s
+        // countdown (go now / not this time); the built-in page in this pairing only
+        Some(crate::account_relay::MOVE_CHOOSE) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a move's countdown is answered from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::choose_act(&body);
+        }
+        // DESIGN-artifact-post-aibd r1: the artifacts and file cards, the built-in page in this
+        // pairing only (no `k @ (…)` binding: every_page_act_arm_is_listed reads the pattern
+        // lines that start `Some(` or `crate::`)
+        Some(
+            crate::artifact::LIST
+            | crate::artifact::VIEW
+            | crate::artifact::CARDS
+            | crate::artifact::FILE_VIEW,
+        ) => {
+            let user_page_reads_none = held_as_user_page(&page).await;
+            if user_page_reads_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page in this pairing only",
+                );
+            }
+            let (places, kind) = (
+                art_places(&st),
+                kind.as_deref().unwrap_or_default().to_owned(),
+            );
+            let look = ArtLook {
+                store: st.store.clone(),
+                sessions: st.sessions.clone(),
+            };
+            return match tokio::task::spawn_blocking(move || {
+                crate::artifact::page_act(&places, &kind, &body, &look)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
+        // 問答 (DESIGN-qa-pair-aibd r4): the built-in page in this pairing only
+        Some(crate::qa_pairs::LIST | crate::qa_pairs::PIN | crate::qa_pairs::DELETE) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "questions and answers are read from the built-in page in this pairing only",
+                );
+            }
+            let Some(qa) = st.sessions.qa() else {
+                return refuse(StatusCode::SERVICE_UNAVAILABLE, "qa_off", "not kept here");
+            };
+            let act = kind.clone().unwrap_or_default();
+            let (store, sessions) = (st.store.clone(), st.sessions.clone());
+            return match tokio::task::spawn_blocking(move || {
+                let look = QaLook { store, sessions };
+                qa.act(&act, &body, &look)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::qa_pairs::Refused(code, word, why))) => refuse(
                     StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                     word,
                     why,
@@ -1299,6 +1788,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // H1b: the plugin area. The list is read only; a switch is moved from the built-in
         // page in this pairing only (a page an AI can write must not turn a plugin on or off)
         Some(crate::plugins_page::LIST) => {
+            // a built-in "auto" switch (aib-host) decided once before the list shows it
+            let _ = crate::host_plugin::on(&st).await;
             return crate::plugins_page::list_act().await;
         }
         Some(crate::plugins_page::SET) => {
@@ -1473,6 +1964,83 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::account_relay::use_act(st, body, by).await;
         }
+        // a seat's own 算力來源 (SPEC-host-plugin-seat-source A): whose money it spends, so the
+        // built-in page in this pairing only, then the owner's fingerprint, counted (as acct_use)
+        Some(crate::account_relay::PIN) => {
+            let pin_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if pin_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's own account is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::pin_act(st, body, by).await;
+        }
+        // a seat's own slash commands and skills (DESIGN-seat-skills): the built-in page only,
+        // never a user folder page (a description may name a project's path); read only
+        Some(crate::seat_skills::LIST) => {
+            let skills_to_a_user_page = held_as_user_page(&page).await;
+            if skills_to_a_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's skills are read from the built-in page only",
+                );
+            }
+            return Json(crate::seat_skills::list_body(&body)).into_response();
+        }
+        // one seat's account's models, or a new seat's (r46 DESIGN-model-rows-per-account r2
+        // §4): the built-in page only, read only; the account's label, never its code (afb95
+        // REVIEW-r46-modelrows-acct R1: a label is read as every account label is)
+        Some(crate::model_seen::MODELS_OF) => {
+            let models_to_another_page = !page_reads_accounts(&page).await;
+            if models_to_another_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's models are read from the built-in page only",
+                );
+            }
+            let got = tokio::task::spawn_blocking(move || crate::model_seen::models_of_body(&body))
+                .await
+                .unwrap_or(Err((503, "models_unavailable")));
+            return match got {
+                Ok(v) => Json(v).into_response(),
+                Err((status, code)) => refuse(
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                    code,
+                    "models_of takes exactly one of seat_id or brand",
+                ),
+            };
+        }
+        // an account stopped at once (Andy 12-15 緊急停用): it only lowers, so no fingerprint, but
+        // the built-in page in this pairing only; used again: then the owner's fingerprint too
+        Some(crate::account_relay::DISABLE) => {
+            let disable_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if disable_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is disabled from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::disable_act(st, body, by).await;
+        }
+        Some(crate::account_relay::ENABLE) => {
+            let enable_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if enable_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is used again from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::enable_act(st, body, by).await;
+        }
         // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
         // B): the built-in page in this pairing only, then the owner's fingerprint
         Some(crate::account_relay::LOGOUT) => {
@@ -1508,22 +2076,64 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "an API key budget cap is set from the built-in page in this pairing only",
                 );
             }
-            return crate::account_relay::key_cap_act(st, body).await;
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::key_cap_act(st, body, by).await;
         }
-        // a seat's own account order (IFACE-seat-account-order-08de5-1128 §4): no fingerprint,
-        // but the built-in page in this pairing only, as every account change; a seat has no
-        // page credential, so it cannot set its own
-        Some(crate::account_relay::SEAT_ORDER) => {
-            let order_not_from_this_page = held_as_user_page(&page).await || page.carried;
-            if order_not_from_this_page {
+        // a plugin's heartbeat (AIB plugin spec v1 r2 §3.2): which page looks; only lowers or
+        // raises how often aibd samples, so no fingerprint; the built-in page only
+        Some(crate::host_plugin::WATCH) => {
+            let watch_from_user_page = held_as_user_page(&page).await;
+            if watch_from_user_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
-                    "a seat's account order is set from the built-in page in this pairing only",
+                    "a plugin is watched from the built-in page only",
                 );
             }
-            return crate::account_relay::seat_order_act(st, body).await;
+            let tag = hex(&page.digest[..8]);
+            return crate::host_plugin::watch_act(st, body, tag).await;
         }
+        // 「AIB 主機」's space limit (plugin spec r3 §8): read from the built-in page; set from
+        // the built-in page in this pairing only (it changes which machine aib-lease picks), and
+        // auto_clean with the owner's fingerprint
+        Some(crate::host_limits::GET) => {
+            let limits_from_user_page = held_as_user_page(&page).await;
+            if limits_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is read from the built-in page only",
+                );
+            }
+            return crate::host_limits::get_act().await;
+        }
+        Some(crate::host_limits::SET) => {
+            let limits_not_this_page = held_as_user_page(&page).await || page.carried;
+            if limits_not_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::host_limits::set_act(st, body, by).await;
+        }
+        // 「AIB 主機」's clean plan (plugin spec r4b §8): lists only, deletes nothing; the
+        // built-in page only (where a test machine's build output is, is not for a user page)
+        Some(crate::host_clean::PLAN) => {
+            let plan_from_user_page = held_as_user_page(&page).await;
+            if plan_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host's clean plan is read from the built-in page only",
+                );
+            }
+            return crate::host_clean::plan_act(st, body).await;
+        }
+        // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
+        // a seat's own account is seat_acct_pin, with the owner's fingerprint
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
             return crate::time_saved::page_act(body).await;
@@ -1728,6 +2338,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::talk_limit::set(st, body, by).await
             } else {
                 crate::talk_limit::status().await
+            };
+        }
+        // how many attachments one text carries (DESIGN-attach8-drafts-18992, 9ad07 12-18): the
+        // built-in page in this pairing only, the message limit's gate
+        Some(k @ (crate::attach_limit::SET | crate::attach_limit::STATUS)) => {
+            if !crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the attachments' number is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return if k == crate::attach_limit::SET {
+                crate::attach_limit::set(st, body, by).await
+            } else {
+                crate::attach_limit::status().await
             };
         }
         // 「加一台測試機」(DESIGN-add-test-host-b4297-1121): the built-in page in this pairing
@@ -1994,6 +2621,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let k = kind.as_deref().unwrap_or_default();
             return crate::perf_page::page_act(st, k, body, by).await;
         }
+        // AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13): read by any page of this
+        // pairing; changed from the built-in page in this pairing only (a page an AI can write
+        // must not loosen the rules)
+        Some(crate::rules::GET) => {
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::rules::page_act(st, crate::rules::GET, body, by).await;
+        }
+        Some(crate::rules::SET) => {
+            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;
+            if rules_from_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "rules_built_in_page_only",
+                    "the AI rules are changed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::rules::page_act(st, crate::rules::SET, body, by).await;
+        }
         // 重新登入 (DESIGN-relogin-card r2): the built-in page in this pairing only; starting a
         // round then needs the owner's fingerprint, the code and the state are that pairing's
         Some(
@@ -2032,7 +2678,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::skills_page::VERSIONS
             | crate::skills_page::VERSION_READ
             | crate::skills_page::VERSION_REVERT
-            | crate::skills_page::VERSION_DELETE,
+            | crate::skills_page::VERSION_DELETE
+            | crate::skills_page::ACCEPT,
         ) => {
             let skills_from_user_page = held_as_user_page(&page).await;
             if skills_from_user_page || page.carried {
@@ -2159,6 +2806,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             } else {
                 crate::media::text_put_act(st, body).await
             };
+        }
+        // DESIGN-artifact-post-aibd r2 (b58db 「🎨 進入設計」): the page's own picture copied into
+        // the shared design folder, from the built-in page in this pairing only (a seat token
+        // never reaches this match)
+        Some(crate::design_put::PUT) => {
+            let user_page_saves_none = held_as_user_page(&page).await;
+            if user_page_saves_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a picture is saved for design from the built-in page in this pairing only",
+                );
+            }
+            return crate::design_put::act(st, body).await;
+        }
+        // DESIGN-r40-ai-slots §6 / §9: a slot's own icon is the person's, kept from the built-in
+        // page in this pairing only (a seat token never reaches this match)
+        Some(crate::slot_icons::PUT) => {
+            let user_page_keeps_no_icon = held_as_user_page(&page).await;
+            if user_page_keeps_no_icon || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a slot's icon is kept from the built-in page in this pairing only",
+                );
+            }
+            return crate::slot_icons::put_act(st, body).await;
         }
         // 5b560 12-08 (📸 先出十字框): the system crosshair, from the built-in page in this
         // pairing only (a seat token never reaches this match)
@@ -2319,6 +2993,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::seat_model::KIND) => return crate::seat_model::act(st, page, body).await,
         // 1a93b DESIGN-seat-clear r1: stop the seat and open it on a new conversation that reads its handoff
         Some(crate::seat_clear::KIND) => return crate::seat_clear::act(st, page, body).await,
+        // r43 (b58db q_69a55fc2, 18992 DESIGN-seat-brand-set r1): the seat on another AI brand
+        Some(crate::seat_brand::KIND) => return crate::seat_brand::act(st, page, body).await,
         // 5b560 12-08 浮動訊息: the notice card sends a seat's own next step back to it after 15 s
         Some(crate::seat_next_send::KIND) => return crate::seat_next_send::act(st, page, body).await,
         // Andy 12-08 16:5x: the whole machine's next_auto_limit, from the built-in page in this
@@ -2411,6 +3087,41 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }
         Some(crate::threads::READ) => {
             return crate::threads::read_as(st, crate::threads::page_sender(&page).await, body).await
+        }
+        // r40 表情 (DESIGN-r40-chat-backend §2): the built-in page only (react_as refuses a user page)
+        Some(crate::threads::REACT) => {
+            return crate::threads::react_as(st, crate::threads::page_sender(&page).await, body).await
+        }
+        // r40 遇事不決 (DESIGN-r40-chat-backend §4): a council from a thread, the built-in page only
+        Some(crate::threads_council::ACT) => return crate::threads_council::act(st, page, body).await,
+        // 分類夾 r2 §2 (afb95 L2): the person's folders, from the built-in page only; whether a
+        // user folder page may have them is afb95's to rule, refused until then
+        Some(
+            crate::nav_folders::GET
+            | crate::nav_folders::ADD
+            | crate::nav_folders::SET
+            | crate::nav_folders::DEL
+            | crate::nav_folders::RESTORE
+            | crate::nav_folders::PUT,
+        ) => {
+            let folders_from_user_page = held_as_user_page(&page).await;
+            if folders_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "folder_built_in_page_only",
+                    "the category folders are read and set from the built-in page only",
+                );
+            }
+            // the same ruling as the tree: a pairing carried over an update reads them, writes none
+            let carried_folders = page.carried && kind.as_deref() != Some(crate::nav_folders::GET);
+            if carried_folders {
+                return refuse_carried(
+                    "carried_pair_read_and_safe_only",
+                    "folder_write",
+                    "a pairing carried over an update reads the folders but cannot change them; pair again",
+                );
+            }
+            return crate::nav_folders::act(st, Caller::Page(page), body).await;
         }
         // N-workspace third wave: tree items from the page; the tree is the plan, so a user
         // folder page does not write it (the same rule as the assignments)
@@ -2700,7 +3411,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // N-workspace: the event slots' two writes. The 待人決策 list is Andy's decision ledger,
         // part of the plan like the assignments and the tree (5d33a REVIEW-ws-slots ca4a2458 M2):
         // a user folder page neither answers nor takes off a card
-        Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME)) => {
+        Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME | crate::seat_send::PAIR_RESUME | crate::seat_send::GO_ON)) => {
             let user_page_answers_none = held_as_user_page(&page).await;
             if user_page_answers_none {
                 return refuse(
@@ -2726,6 +3437,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::slots::IDEA_ANSWER => crate::consent_cards::answer(st, page, body).await,
                 crate::slots::REVIEW_SEEN => crate::consent_cards::seen_act(st, page, body).await,
                 crate::seat_send::RESUME => crate::seat_send::resume_act(st, body).await,
+                crate::seat_send::PAIR_RESUME => crate::seat_send::pair_resume_act(st, body).await,
+                crate::seat_send::GO_ON => {
+                    let by = format!("page:{}", hex(&page.digest[..8]));
+                    crate::seat_send::go_on_act(st, body, &by).await
+                }
                 _ => crate::slots::restore(st, body).await,
             };
         }
@@ -2747,16 +3463,33 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "body must be {type, seat_id, text}",
         );
     };
-    // 5b560 12-08: `media: [id …]` (1 to 4) puts the kept pictures into the seat's own folder
-    // and their paths under the words; the built-in page in this pairing only. A picture that
-    // is not there or a copy that fails sends nothing.
+    // 5b560 12-08: `media: [id …]` puts the kept pictures into the seat's own folder and their
+    // paths under the words; the built-in page in this pairing only. A picture that is not there
+    // or a copy that fails sends nothing.
     // SPEC-paste-any-file: `{file, name}` entries too, any file the page streamed to aibd
+    // DESIGN-attach8-drafts-18992: pictures, long texts and files together at most the page's
+    // number (8 by default), counted before any is read: past it is 400 too_many_attachments
+    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {
+        return r;
+    }
     let Ok(media) = crate::attach_file::parse_media(body.get("media")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "media must be 1 to 4 picture ids or {file, name}",
+            "media must be 1 to 12 picture ids or {file, name}",
         );
+    };
+    // DESIGN-sent-count-autofav r1 (afb95 L3): one idem_key is counted once in the sent history
+    let idem_key = match body.get("idem_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(k)) if idem_key_ok(k) => Some(k.clone()),
+        Some(_) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "idem_key must be 1 to 128 printable ASCII characters",
+            )
+        }
     };
     // what the person typed, before any attachment lines: the sent history keeps only this
     let typed = text;
@@ -2824,6 +3557,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     } else {
         text
     };
+    // 問答: the built-in page's own send (the sent history's test below) is the person's
+    // question; its cards are read from the whole text written, attachment lines too
+    let person_asks = !page.carried && !held_as_user_page(&page).await;
+    // 9ad07 q_1c01e82e: the person wrote to this seat, so an earlier 「這次不換」 on it ends
+    if person_asks {
+        let sid = seat_id.to_owned();
+        let _ = tokio::task::spawn_blocking(move || crate::account_relay::person_acted(&sid)).await;
+    }
+    let ask = person_asks.then(|| crate::qa_pairs::Ask {
+        source: crate::qa_pairs::Source::Input,
+        words: typed.to_owned(),
+        full: text.to_owned(),
+    });
     let Typed {
         session_id,
         late,
@@ -2831,7 +3577,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         len,
         digest,
         user_page: _,
-    } = match type_to_seat(&st, &page, seat_id, text).await {
+    } = match type_to_seat_as(&st, &page, seat_id, text, ask).await {
         Ok(t) => t,
         Err(r) => {
             // the files go back to aibd, so the page can send them again
@@ -2868,10 +3614,40 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }),
     };
     // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
-    // adds none); a user folder page's or a carried pairing's does not
-    if !page.carried && !held_as_user_page(&page).await {
-        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
-        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    // adds none); a user folder page's or a carried pairing's does not. Counted only once it
+    // reached the seat (DESIGN-sent-count-autofav r1 §2-3): a late one (202) is not counted.
+    let mut history = None;
+    if !page.carried && !held_as_user_page(&page).await && !late {
+        let (dir, t, to) = (
+            st.contacts.folder().to_path_buf(),
+            typed.to_owned(),
+            seat_id.to_owned(),
+        );
+        history = tokio::task::spawn_blocking(move || {
+            crate::chat_keep::history_add(&dir, &t, &to, idem_key.as_deref())
+        })
+        .await
+        .ok()
+        .flatten();
+    }
+    // afb95 L2: counting by hash off (the key file is wrong) is said once per run, never silent
+    if let Some(why) = history.as_ref().and_then(|h| h.off) {
+        if crate::chat_keep::say_off_once() {
+            if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                let ev = NewEvent {
+                    event_id: event_id.clone(),
+                    aggregate_type: "chat_keep".into(),
+                    aggregate_id: event_id,
+                    sequence: 1,
+                    event_type: crate::chat_keep::EVENT_COUNTING_OFF.into(),
+                    correlation_id: None,
+                    occurred_at: crate::sessions::now_rfc3339(),
+                    payload: json!({ "why": why }),
+                };
+                let store = st.store.clone();
+                let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+            }
+        }
     }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
@@ -2891,9 +3667,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "session_id": session_id,
             "journaled": journaled,
             "delivery": if late { "pending" } else { "written" },
+            // null: not counted (a late one, a secret, a retry, not the built-in page)
+            "history": history.map(|h| json!({"n": h.n, "count": h.count,
+                "auto_fav_added": h.auto_fav_added, "counting_off": h.off})),
         })),
     )
         .into_response()
+}
+
+/// An idem_key as the page makes them: 1–128 printable ASCII characters, no space.
+fn idem_key_ok(k: &str) -> bool {
+    (1..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// N-workspace (519d0 09:2x 「對話框優先」step 4: the seat window's stop button): the act kind
@@ -3066,6 +3850,9 @@ async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Valu
     if crate::seats::restart_overfills(&st, seat_id).await {
         return crate::seats::folder_writers_full();
     }
+    if !crate::perm_raise_do::read_in(&st).await {
+        return refuse(StatusCode::CONFLICT, "restart_refused", "raise_unread");
+    }
     let gate = crate::repos::GateAct::Restart;
     if let Some(r) = crate::repos::dgrs_restart_gate(&st, seat_id, ticket, asker, gate, None).await
     {
@@ -3118,8 +3905,30 @@ pub async fn type_to_seat(
     seat_id: &str,
     text: &str,
 ) -> Result<Typed, Box<Response>> {
+    type_to_seat_as(st, page, seat_id, text, None).await
+}
+
+/// [`type_to_seat`] saying the words are the person's question (`ask`, 問答): only the
+/// built-in page's own send and a pending card the person pressed say so; every other caller
+/// types as anyone else ([`crate::sessions::Sessions::write_input_as`]).
+pub async fn type_to_seat_as(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    seat_id: &str,
+    text: &str,
+    ask: Option<crate::qa_pairs::Ask>,
+) -> Result<Typed, Box<Response>> {
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
+    }
+    // r46 (9ad07 on FACTS-claude-commands-act §5): a command aibd never types (`/heapdump`
+    // writes hundreds of MB onto the seat's HOME desktop); refused before anything is written
+    if let Some(n) = crate::seat_skills::refused_slash(text) {
+        refuse!(
+            StatusCode::BAD_REQUEST,
+            "slash_refused",
+            &format!("/{n} is not typed to a seat from AIB"),
+        );
     }
     let line = match typed_line(text, false) {
         Ok(l) => l,
@@ -3140,6 +3949,27 @@ pub async fn type_to_seat(
     let Some(meta) = meta else {
         refuse!(StatusCode::NOT_FOUND, "seat_not_found", "no such seat");
     };
+    // r46 DESIGN-conversation-reset r5 (the person 12-18: 「要確認之前有交接單，才清」): a clear
+    // typed to a claude seat never reaches the CLI; alone it is aibd's own clear (a fresh
+    // handoff note or nothing), with words after it refused; every answer here comes before
+    // anything is written to the seat
+    if meta.provider == "claude" {
+        match crate::clear_seen::typed_clear(text) {
+            crate::clear_seen::Typed::No => {}
+            crate::clear_seen::Typed::WithWords => refuse!(
+                StatusCode::CONFLICT,
+                "clear_takes_no_words",
+                "the words after /clear are not sent: tell the seat first so they go into its handoff, then type /clear alone",
+            ),
+            crate::clear_seen::Typed::Alone => {
+                // boxed: the clear types aibd's own first line through this fn again (E0733)
+                return Err(Box::new(
+                    Box::pin(crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()))
+                        .await,
+                ));
+            }
+        }
+    }
     let dgrs_on = DGRS_INPUT.load(std::sync::atomic::Ordering::SeqCst);
     // S107-userhtml (519d0 03:5x §3): a credential a user folder page got (marked when it was
     // redeemed), or any credential while a user page serves `/` (one paired on the built-in page
@@ -3183,7 +4013,9 @@ pub async fn type_to_seat(
     let sid = seat_id.to_owned();
     let len = text.len();
     let digest = hex(&Sha256::digest(text.as_bytes()));
-    let written = tokio::task::spawn_blocking(move || sessions.write_input(&sid, &line)).await;
+    let written =
+        tokio::task::spawn_blocking(move || sessions.write_input_as(&sid, &line, ask.as_ref()))
+            .await;
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         // S89-live-4 (0eed7 C): a queued seat is told it waits for a slot, and how many run at once
@@ -3289,9 +4121,10 @@ mod tests {
         // the box's own two checks carry the same codes and the same condition (two older
         // knives are anchored on those lines, so they stay written out; this keeps them equal)
         let src = include_str!("seat_input.rs");
+        // 問答 r44: type_to_seat says "anyone else" and types through type_to_seat_as
         let fnsrc = &src[src
-            .find("pub async fn type_to_seat(")
-            .expect("type_to_seat")..];
+            .find("pub async fn type_to_seat_as(")
+            .expect("type_to_seat_as")..];
         let fnsrc = &fnsrc[..fnsrc.find("\n}\n").expect("end")];
         for (cond, code) in [
             (
@@ -3478,6 +4311,74 @@ mod tests {
         assert!(arm.contains("\"page_only\""));
     }
 
+    /// 分類夾 r2 §2 (18992 M3, afb95 L2; knives F16 F17): a seat's token gets page_only for every
+    /// folder act before any seat act reads it, and the page's arm refuses a user folder page
+    /// before the folders are read or written.
+    #[test]
+    fn the_folder_acts_answer_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let seat_at = src
+            .find("            if crate::nav_folders::is_act(&body) {\n                return refuse(\n                    StatusCode::FORBIDDEN,\n                    \"page_only\",")
+            .expect("reason: a_seat_token_reaches_the_folders");
+        let seat_send = src
+            // split so the knives' anchor on this line stays found exactly once
+            .find(concat!(
+                "            return crate::seat_send::",
+                "act(st, key, body).await;"
+            ))
+            .expect("reason: seat_send_moved");
+        assert!(seat_at < seat_send, "reason: seat_gate_after_seat_send");
+        let at = src
+            .find("            | crate::nav_folders::PUT,\n        ) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").expect("reason: arm_end")];
+        let gate = arm
+            .find(concat!(
+                "let folders_from_user_page = held_as_user_page(&page).await;\n",
+                "            if folders_from_user_page {\n",
+                "                return refuse(\n",
+                "                    StatusCode::FORBIDDEN,\n",
+                "                    \"folder_built_in_page_only\",",
+            ))
+            .expect("reason: a_user_page_reaches_the_folders");
+        let called = arm
+            .find("return crate::nav_folders::act(st, Caller::Page(page), body).await;")
+            .expect("reason: arm_does_not_answer");
+        assert!(gate < called, "reason: answered_before_the_gate");
+    }
+
+    /// AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13): the rules are changed from the
+    /// built-in page in this pairing only; a user folder page or a carried pairing is refused
+    /// before anything is written. Reading them is open to the pairing's pages.
+    #[test]
+    fn the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::rules::SET) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;\n",
+                "            if rules_from_elsewhere {\n",
+                "                return refuse(",
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_changes_the_rules");
+        let written = arm
+            .find("return crate::rules::page_act(st, crate::rules::SET, body, by).await;")
+            .expect("reason: arm_does_not_change");
+        assert!(gate < written, "reason: changed_before_the_gate");
+        assert!(arm.contains("\"rules_built_in_page_only\""));
+        let gat = src
+            .find("        Some(crate::rules::GET) => {")
+            .expect("reason: get_arm_moved");
+        let garm = &src[gat..gat + src[gat..].find("\n        }\n").unwrap()];
+        assert!(
+            garm.contains("crate::rules::page_act(st, crate::rules::GET, body, by)"),
+            "reason: get_arm_writes"
+        );
+    }
+
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and
     /// lets a carried pairing read (it is the one page act that does).
     #[test]
@@ -3612,6 +4513,62 @@ mod tests {
 
     /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and
     /// ordered from the built-in page in this pairing only, before anything is asked or made.
+    /// DESIGN-acct-disable §4: disabling and using again come from the built-in page in this
+    /// pairing only, the gate before the act; using again asks the owner's fingerprint,
+    /// disabling does not (it only lowers).
+    #[test]
+    fn an_account_is_disabled_and_used_again_from_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        for (arm_line, flag, act) in [
+            (
+                "        Some(crate::account_relay::DISABLE) => {",
+                "disable_not_from_this_page",
+                "crate::account_relay::disable_act(st, body, by).await",
+            ),
+            (
+                "        Some(crate::account_relay::ENABLE) => {",
+                "enable_not_from_this_page",
+                "crate::account_relay::enable_act(st, body, by).await",
+            ),
+        ] {
+            let at = src.find(arm_line).expect("reason: arm_moved");
+            let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+            let gate = arm
+                .find(&format!(
+                    "held_as_user_page(&page).await || page.carried;\n            if {flag} {{\n                return refuse("
+                ))
+                .expect("reason: a_user_page_or_a_carried_pairing_disables");
+            let acted = arm.find(act).expect("reason: arm_does_not_act");
+            assert!(gate < acted, "reason: acted_before_the_gate {flag}");
+        }
+        assert!(PAGE_ACTS.contains(&crate::account_relay::DISABLE));
+        assert!(PAGE_ACTS.contains(&crate::account_relay::ENABLE));
+        let relay = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let at = relay.find(name).expect("act");
+            relay[at..at + relay[at..].find("\n}\n").unwrap()].to_owned()
+        };
+        let enable = body("pub async fn enable_act(");
+        let asked = enable
+            .find(concat!(
+                "    if !crate::owner_ok::approved_for(&ticket, &ask) {\n",
+                "        return crate::repos::not_approved();"
+            ))
+            .expect("reason: enabled_without_the_fingerprint");
+        let removed = enable
+            .find("b.disabled.remove(&id)")
+            .expect("reason: enable_does_not_enable");
+        assert!(asked < removed, "reason: enabled_before_the_fingerprint");
+        let parents = concat!(
+            "    if accounts_are_parents() {\n",
+            "        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);"
+        );
+        assert!(
+            body("pub async fn disable_act(").contains(parents) && enable.contains(parents),
+            "reason: a_preview_disables_its_parents"
+        );
+    }
+
     #[test]
     fn accounts_change_from_the_built_in_page_in_this_pairing_only() {
         let src = include_str!("seat_input.rs").replace("\r\n", "\n");

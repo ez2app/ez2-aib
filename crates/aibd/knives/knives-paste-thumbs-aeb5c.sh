@@ -23,7 +23,7 @@ k apps/web/dist/ws.js 'const ATT_OK = /^image\/(png|jpeg|webp|gif)$/,' 'const AT
 # P7 超過 12 MB 也收(紅在 att_size_12mb)
 k apps/web/dist/ws.js 'if (f.size > ATT_BYTES) {' 'if (f.size > ATT_BYTES * 2) {'
 # P8 收到第 5 張(紅在 att_max_4)
-k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, ATT_MAX + 1 - CT.att.length - CT.txt.length - (CT.fil || []).length);'
+k apps/web/dist/ws.js 'const room = Math.max(0, attMax() - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, attMax() + 1 - CT.att.length - CT.txt.length - (CT.fil || []).length);'
 # P9 送出不先看附圖(紅在 att_send_not_gated)
 k apps/web/dist/ws.js '    { const why = attBlock(kind); if (why) { CT.note = why; return render(); } }' ''
 # P10 共同對話帶縮圖照送(圖丟了)(紅在 att_block_not_seat)
@@ -53,4 +53,4 @@ k apps/web/dist/ws.js $'return c === \'too_large\' ?' $'return c === \'too_big\'
 # P22 標註後太大講不清楚(紅在 att_err_annotated_too_large)
 k apps/web/dist/ws.js 'annSay(attErr(e, true), true)' $'annSay(\'存圖失敗:\' + errText(e), true)'
 # P23 長文附件(B42)不算進 4 個(紅在 att_max_counts_text)
-k apps/web/dist/ws.js 'const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, ATT_MAX - CT.att.length);'
+k apps/web/dist/ws.js 'const room = Math.max(0, attMax() - CT.att.length - CT.txt.length - (CT.fil || []).length);' 'const room = Math.max(0, attMax() - CT.att.length);'

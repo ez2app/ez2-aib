@@ -68,6 +68,9 @@ pub struct SpawnSpec {
     pub stdin_piped: bool,
     /// M1 lineage, shared by every session (`None` = off).
     pub lineage: Option<Arc<Lineage>>,
+    /// L1 (DESIGN-resource-budget-001c4-1215 r4 §12.2): the tree starts this low (`None` =
+    /// normal priority). macOS only; Linux starts it at normal priority.
+    pub low: Option<crate::rules::Level>,
     /// Test hook: fail this step after the program started (bb7dc #544).
     /// Always `None` in aibd.
     #[doc(hidden)]
@@ -713,6 +716,12 @@ pub fn start_tree(spec: &SpawnSpec) -> Result<TreeHandle, StartFailedOr> {
         c.current_dir(d);
     }
     imp::new_group(&mut c);
+    #[cfg(target_os = "macos")]
+    if let Some(l) = spec.low {
+        aib_sys::background::low_child(&mut c, l.sys());
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = spec.low;
     // the seat gets stdin / stdout / stderr and nothing else this aibd holds open (5d33a
     // PREREAD-stdioonly L1: a seat is less trusted than a preview); registered before the
     // held hook, whose own pipes are close-on-exec already

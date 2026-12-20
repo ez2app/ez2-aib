@@ -84,12 +84,12 @@ un '        n = 1;' \
    '        n = 0;' \
    past_the_limits_the_oldest_go_and_the_new_one_stays
 # MD17 five pictures go with one text
-un '    if a.is_empty() || a.len() > ATTACH_MAX {' \
-   '    if a.is_empty() || a.len() > ATTACH_MAX + 1 {' \
+un $'    let a = v.as_array().ok_or("media")?;\n    if a.is_empty() || a.len() > ATTACH_MAX {' \
+   $'    let a = v.as_array().ok_or("media")?;\n    if a.is_empty() || a.len() > ATTACH_MAX + 1 {' \
    media_is_one_to_four_of_aibds_names
 # MD18 an empty media list is taken
-un '    if a.is_empty() || a.len() > ATTACH_MAX {' \
-   '    if a.len() > ATTACH_MAX {' \
+un $'    let a = v.as_array().ok_or("media")?;\n    if a.is_empty() || a.len() > ATTACH_MAX {' \
+   $'    let a = v.as_array().ok_or("media")?;\n    if a.len() > ATTACH_MAX {' \
    media_is_one_to_four_of_aibds_names
 # MD19 a seat folder that is a link is written through
 un '            .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)' \

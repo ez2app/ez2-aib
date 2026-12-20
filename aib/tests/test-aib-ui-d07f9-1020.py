@@ -12,6 +12,10 @@ U5 外掛沒裝 ⇒ 印安裝提示 rc 2(不叫任何東西)
 U6 terminal 模式 ⇒ cli.main 印說明 rc 2,不開視窗;room 模式 ⇒ cli.main 走 open_room
 U7 四語字典 11 條都在
 刀(複本):K1 拿掉 --user-data-dir ⇒ U2 紅(會碰使用者平常的 Chrome profile)
+U2 macOS 經 LaunchServices(open -na <App>.app --args …)開視窗、不直接 exec(12-17 r41 換版:直接 exec 的視窗在 aibd 的
+   coalition,停席列成讀不到的候選,6 席回不來);U2b 非 macOS 照舊 Popen;U2c open -na 失敗 ⇒ 退回 open <url>,不 exec
+刀:K2 macOS 改回直接 exec ⇒ U2 紅;K3 open -na 失敗改 exec ⇒ U2c 紅
+U2d macOS、瀏覽器不在 .app 裡 ⇒ 不 exec、走 open <url>(afb95 N1);刀 K4 不在 .app 就 exec ⇒ U2d 紅
 """
 import io
 import json
@@ -92,7 +96,28 @@ class Ui(Box):
 
     def test_u2_app_window(self):
         buf = io.StringIO()
-        rc = self.UI.open_room(out=buf, run=self.fake_run(), popen=self.fake_popen, exists=self.exists_for("Google Chrome", "Brave"), installed=True)
+        with mock.patch.object(self.UI.sys, "platform", "darwin"):
+            rc = self.UI.open_room(out=buf, run=self.fake_run(), popen=self.fake_popen,
+                                   exists=self.exists_for("Google Chrome", "Brave"), installed=True)
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertEqual(self.popens, [], "macOS 不直接 exec 視窗(會留在 aibd 的 coalition,12-17 r41 換版 6 席回不來)")
+        opened = [a for a, _ in self.runs if a[:2] == ["open", "-na"]]
+        self.assertEqual(len(opened), 1, self.runs)
+        self.assertEqual(opened[0][2], "/Applications/Google Chrome.app", "交給 LaunchServices 開 .app")
+        self.assertEqual(opened[0][3], "--args")
+        self.assertIn("--app=" + URL, opened[0])
+        self.assertTrue(any(a.startswith("--user-data-dir=") for a in opened[0]), opened[0])
+        self.assertIn("獨立視窗", buf.getvalue())
+        self.runs.clear()
+        with mock.patch.object(self.UI.sys, "platform", "darwin"):
+            self.UI.open_room(out=io.StringIO(), run=self.fake_run(), popen=self.fake_popen, exists=self.exists_for("Brave"), installed=True)
+        self.assertIn("/Brave Browser.app", [a for a, _ in self.runs if a[:2] == ["open", "-na"]][0][2])
+
+    def test_u2b_app_window_not_macos(self):
+        buf = io.StringIO()
+        with mock.patch.object(self.UI.sys, "platform", "linux"):
+            rc = self.UI.open_room(out=buf, run=self.fake_run(), popen=self.fake_popen,
+                                   exists=self.exists_for("Google Chrome", "Brave"), installed=True)
         self.assertEqual(rc, 0, buf.getvalue())
         argv, kw = self.popens[-1]
         self.assertIn("Google Chrome", argv[0], "Chrome 優先")
@@ -106,8 +131,34 @@ class Ui(Box):
         self.assertIn("獨立視窗", buf.getvalue())
         self.assertFalse(any(a[0][:1] == ["open"] for a, _ in self.runs), "有 app 視窗就不開預設瀏覽器")
         self.popens.clear()
-        self.UI.open_room(out=io.StringIO(), run=self.fake_run(), popen=self.fake_popen, exists=self.exists_for("Brave"), installed=True)
+        with mock.patch.object(self.UI.sys, "platform", "linux"):
+            self.UI.open_room(out=io.StringIO(), run=self.fake_run(), popen=self.fake_popen, exists=self.exists_for("Brave"), installed=True)
         self.assertIn("Brave", self.popens[-1][0][0])
+
+    def test_u2c_launchservices_fails(self):
+        buf = io.StringIO()
+        base = self.fake_run()
+
+        def run(argv, **kw):
+            if argv[:2] == ["open", "-na"]:
+                self.runs.append((argv, kw))
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="")
+            return base(argv, **kw)
+        with mock.patch.object(self.UI.sys, "platform", "darwin"):
+            rc = self.UI.open_room(out=buf, run=run, popen=self.fake_popen, exists=self.exists_for("Google Chrome"), installed=True)
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertEqual(self.popens, [], "open -na 失敗也不改回直接 exec")
+        self.assertTrue(any(a == ["open", URL] for a, _ in self.runs), self.runs)
+
+    def test_u2d_not_in_an_app_bundle(self):
+        buf = io.StringIO()
+        with mock.patch.object(self.UI, "BROWSERS", (("chrome", "chrome-bin/chrome"),)), \
+                mock.patch.object(self.UI.sys, "platform", "darwin"):
+            rc = self.UI.open_room(out=buf, run=self.fake_run(), popen=self.fake_popen, exists=self.exists_for("chrome-bin"), installed=True)
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertEqual(self.popens, [], "afb95 N1:macOS 上不在 .app 裡也不 exec")
+        self.assertFalse(any(a[:2] == ["open", "-na"] for a, _ in self.runs), self.runs)
+        self.assertTrue(any(a == ["open", URL] for a, _ in self.runs), self.runs)
 
     def test_u3_fallback_browser(self):
         buf = io.StringIO()
@@ -192,6 +243,33 @@ class Knife(unittest.TestCase):
         name = Path(__file__).name
         with knife_copy(REPO, "src/cockpit/aib_ui.py", '"--user-data-dir=" + str(profile), ', "", tests=(name,)) as root:
             r = run_guarded([sys.executable, str(root / "tests" / name), "Ui.test_u2_app_window"], cwd=str(root), max_procs=40, timeout=300)
+        self.assertIsNone(r.tripped, "刀測自己失控了:%s(峰值 %d)" % (r.tripped, r.peak))
+        self.assertNotEqual(r.returncode, 0, "刀沒砍出紅\n" + r.stdout + r.stderr)
+
+    def test_k2_exec_on_macos(self):
+        name = Path(__file__).name
+        with knife_copy(REPO, "src/cockpit/aib_ui.py", '        if sys.platform == "darwin":  # macOS 一律經 LaunchServices,任何情形都不 exec\n',
+                        '        if False:\n',
+                        tests=(name,)) as root:
+            r = run_guarded([sys.executable, str(root / "tests" / name), "Ui.test_u2_app_window"], cwd=str(root), max_procs=40, timeout=300)
+        self.assertIsNone(r.tripped, "刀測自己失控了:%s(峰值 %d)" % (r.tripped, r.peak))
+        self.assertNotEqual(r.returncode, 0, "刀沒砍出紅\n" + r.stdout + r.stderr)
+
+    def test_k3_exec_when_launchservices_fails(self):
+        name = Path(__file__).name
+        with knife_copy(REPO, "src/cockpit/aib_ui.py", '                    if r.returncode == 0:\n                        return "app", name\n',
+                        '                    if r.returncode == 0:\n                        return "app", name\n                    popen([binary] + args)\n                    return "app", name\n',
+                        tests=(name,)) as root:
+            r = run_guarded([sys.executable, str(root / "tests" / name), "Ui.test_u2c_launchservices_fails"], cwd=str(root), max_procs=40, timeout=300)
+        self.assertIsNone(r.tripped, "刀測自己失控了:%s(峰值 %d)" % (r.tripped, r.peak))
+        self.assertNotEqual(r.returncode, 0, "刀沒砍出紅\n" + r.stdout + r.stderr)
+
+    def test_k4_exec_outside_a_bundle_on_macos(self):
+        name = Path(__file__).name
+        with knife_copy(REPO, "src/cockpit/aib_ui.py", '            if bundle:\n',
+                        '            if not bundle:\n                popen([binary] + args)\n                return "app", name\n            if bundle:\n',
+                        tests=(name,)) as root:
+            r = run_guarded([sys.executable, str(root / "tests" / name), "Ui.test_u2d_not_in_an_app_bundle"], cwd=str(root), max_procs=40, timeout=300)
         self.assertIsNone(r.tripped, "刀測自己失控了:%s(峰值 %d)" % (r.tripped, r.peak))
         self.assertNotEqual(r.returncode, 0, "刀沒砍出紅\n" + r.stdout + r.stderr)
 

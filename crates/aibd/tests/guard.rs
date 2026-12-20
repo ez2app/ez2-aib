@@ -262,7 +262,11 @@ async fn authenticated_events_cursor_works() {
         .unwrap();
     let (s, j, _) = send(a, r).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(j, serde_json::json!({"events": [], "next_cursor": 0}));
+    // b58db R1 (9d77a3da7e): every events read says `latest_cursor`
+    assert_eq!(
+        j,
+        serde_json::json!({"events": [], "latest_cursor": 0, "next_cursor": 0})
+    );
 }
 
 #[tokio::test]
@@ -406,4 +410,93 @@ async fn aibds_own_origin_passes_everywhere_other_origins_do_not() {
         StatusCode::OK,
         "reason: no_origin_refused"
     );
+}
+
+/// b58db R1 (DESIGN-page-perf-backend): every events read says `latest_cursor`; `types=` keeps
+/// those types and a short filtered read goes on from the latest; `tail=1` is the last few with
+/// `next_cursor` the latest; a bad `types` or a cursor with `tail` is refused, never read as all.
+#[tokio::test]
+async fn events_say_the_latest_and_keep_types_and_tail() {
+    let (a, d) = app(&[]);
+    let s = aib_store::Store::open(&d.path().join("db.sqlite")).unwrap();
+    let ev = |agg: &str, seq: i64, t: &str, id: &str| aib_store::NewEvent {
+        event_id: id.into(),
+        aggregate_type: "seat".into(),
+        aggregate_id: agg.into(),
+        sequence: seq,
+        event_type: t.into(),
+        correlation_id: None,
+        occurred_at: "2026-12-15T00:00:00Z".into(),
+        payload: serde_json::json!({}),
+    };
+    // whatever the app wrote at its start is before `base`
+    let base = s.latest_seq().unwrap();
+    s.append(vec![ev("sa", 1, "seat.created", "r1")]).unwrap();
+    s.append(vec![ev("sb", 1, "seat.rejoin_failed", "r2")])
+        .unwrap();
+    s.append(vec![ev("sa", 2, "seat.created", "r3")]).unwrap();
+    s.append(vec![ev("sb", 2, "seat.receipt_done", "r4")])
+        .unwrap();
+    s.append(vec![ev("sa", 3, "seat.created", "r5")]).unwrap();
+    let latest = s.latest_seq().unwrap();
+    let get = |q: &str| {
+        let r = req(&format!("/api/v1/events{q}"))
+            .header("authorization", format!("Bearer {TOKEN}"))
+            .body(Body::empty())
+            .unwrap();
+        send(a.clone(), r)
+    };
+    let ids = |j: &serde_json::Value| -> Vec<String> {
+        j["events"]
+            .as_array()
+            .unwrap_or_else(|| panic!("reason: no_events {j}"))
+            .iter()
+            .map(|e| e["event_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // the plain read as before, the latest said
+    let (c, j, _) = get(&format!("?cursor={base}&limit=2")).await;
+    assert_eq!(c, StatusCode::OK, "{j}");
+    assert_eq!(ids(&j), ["r1", "r2"]);
+    assert_eq!(j["latest_cursor"], latest, "reason: latest_not_said {j}");
+    assert!(
+        j["next_cursor"].as_i64().unwrap() < latest,
+        "reason: plain_next_moved {j}"
+    );
+    assert!(j.get("filter_applied").is_none());
+    // types: those only; a short read goes on from the latest
+    let (c, j, _) = get(&format!(
+        "?cursor={base}&types=seat.rejoin_failed,seat.receipt_done"
+    ))
+    .await;
+    assert_eq!(c, StatusCode::OK, "{j}");
+    assert_eq!(ids(&j), ["r2", "r4"], "reason: types_not_kept {j}");
+    assert_eq!(
+        j["next_cursor"], latest,
+        "reason: short_read_not_to_latest {j}"
+    );
+    assert_eq!(j["filter_applied"], true);
+    // a full page of them goes on from its last
+    let (_, j, _) = get(&format!("?cursor={base}&types=seat.created&limit=2")).await;
+    assert_eq!(ids(&j), ["r1", "r3"]);
+    let r3 = j["events"][1]["global_seq"].clone();
+    assert_eq!(j["next_cursor"], r3, "reason: full_read_skipped {j}");
+    // tail: the last ones, oldest first, next the latest
+    let (c, j, _) = get("?tail=1&limit=2&types=seat.created").await;
+    assert_eq!(c, StatusCode::OK, "{j}");
+    assert_eq!(ids(&j), ["r3", "r5"], "reason: tail_not_last {j}");
+    assert_eq!(j["next_cursor"], latest);
+    let (_, j, _) = get("?tail=1&limit=1").await;
+    assert_eq!(ids(&j), ["r5"], "reason: tail_untyped {j}");
+    // refused, never read as every type
+    for q in [
+        "?types=",
+        "?types=Seat.Created",
+        "?types=seat.created,,x",
+        "?tail=1&cursor=2",
+        "?tail=2",
+    ] {
+        let (c, j, _) = get(q).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST, "reason: bad_query_read {q} {j}");
+    }
 }

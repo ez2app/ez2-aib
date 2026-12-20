@@ -172,8 +172,9 @@ pub fn start_refusal(sessions: &Path, seat: &str, argv: &[String]) -> Option<Str
         private: sessions,
         deny,
         hooks: crate::seats::own_gate_hooks(exe_s, data_s),
-        key_helper: crate::account_relay::key_helper_for(seat)
-            .and_then(|id| crate::account_relay::helper_command(exe?, &id)),
+        key_helper: crate::account_relay::key_helper_for(seat).and_then(|id| {
+            crate::account_relay::helper_command(exe?, &id, &crate::plugins_page::home_now()?)
+        }),
     };
     refusal(row, argv, &own)
 }

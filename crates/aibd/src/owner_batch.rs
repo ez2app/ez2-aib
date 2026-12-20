@@ -51,10 +51,12 @@ impl Group {
 }
 
 /// The operations whose approval is kept as the key's signature of their own ticket.
-pub const SIGNED: [&str; 3] = [
+pub const SIGNED: [&str; 5] = [
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
     crate::drive_switch::OP,
+    crate::talk_limit::OP,
+    crate::perm_raise_do::OP,
 ];
 
 /// The group of an operation, or why it is not batched (`signed_alone` / `not_batchable`).
@@ -480,6 +482,7 @@ pub async fn open(st: AppState, page: crate::pairing::PageAccess, body: Value) -
             (
                 StatusCode::ACCEPTED,
                 Json(serde_json::json!({"done": false, "ticket": t,
+                    "expires_at": crate::owner_ok::expires_at(&t, None),
                     "code": crate::owner_ok::pair_code(&t), "batch_sha": sha, "group": group.code(),
                     "max": MAX_ITEMS, "merged": merged_at,
                     "items": kept_at.iter().zip(lines).map(|(i, w)| serde_json::json!({"i": i, "words": w})).collect::<Vec<_>>()})),
@@ -635,6 +638,11 @@ mod tests {
             "reason: signed_batched"
         );
         assert_eq!(group_of(crate::drive_switch::OP), Err("signed_alone"));
+        assert_eq!(
+            group_of(crate::talk_limit::OP),
+            Err("signed_alone"),
+            "reason: unlimited_batched"
+        );
         assert_eq!(group_of(crate::gh_token::OP), Err("not_batchable"));
         assert_eq!(group_of(crate::repos::OP_REGISTER), Ok(Group::Move));
         assert_eq!(check(&[]), Err(BatchError::Empty));

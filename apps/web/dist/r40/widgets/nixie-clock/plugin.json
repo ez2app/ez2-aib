@@ -1,0 +1,10 @@
+{
+ "id": "nixie-clock",
+ "title": "燈管時鐘",
+ "kind": "widget",
+ "version": "0.1.0",
+ "compute_tier": null,
+ "entry": "r40-widgets.js#nixie-clock",
+ "first_party": true,
+ "note": "照搬艦長室的真空管時鐘(HH:MM:SS,本機時間)"
+}

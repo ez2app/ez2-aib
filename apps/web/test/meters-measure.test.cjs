@@ -4,6 +4,7 @@
 // 用法:node apps/web/test/meters-measure.test.cjs [dist 夾]。找不到瀏覽器 ⇒ 結束碼 2(沒量不算通過);AIB_PAGE_BROWSER = 執行檔路徑。
 // 只用 node 內建模組;伺服器只綁 127.0.0.1、埠由系統挑;整支只開一個瀏覽器(用完即丟的設定夾),用瀏覽器自己的關閉。
 'use strict';
+if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI !== 'true') { console.error('這支會開無頭瀏覽器,只在測試機或 CI 跑:測試機上加 AIB_TEST_MACHINE=1 再跑。沒量不算通過。'); process.exit(2); } // 9ad07 ISSUES 241(12-17):在本人那台跑,瀏覽器落在 aibd 的 coalition 裡,換版時席會回不來。這是提示,不是防線(afb95 附錄 11):同一個使用者的 AI 設了旗標照樣能跑;換版真正擋的是 b3w;旗標只放行測試,不放行權限
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
 const DIST = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist'));
 const LANGS = ['zh-TW', 'en', 'ja', 'ko'], WIDTHS = [220, 249, 290, 301, 380, 800];
@@ -24,7 +25,7 @@ const SITES = { a: [
   ['test.first.example', 'first.example', true, { ...full, mem_used: null, mem_cap: null }],
   ['gone.first.example', 'first.example', undefined, null]],
 b: [['flat.example', undefined, undefined, full], ['flat2.example', undefined, undefined, { ...full, cpu_used: null, cpu_cap: null }]] };
-const ROWS = SITES.a.length + SITES.b.length;
+const ROWS = SITES.a.length + SITES.b.length, PAGE = '/r40/ez2.html';
 const now = new Date().toISOString(), seat = { seat_id: 'seat_0abcd0', code: '0abcd', provider: 'claude', display: 'AI', name: 'n0', mode: 'safe', model: 'opus', state: 'open' };
 const GET = { '/api/v1/pair/status': { state: 'confirmed' }, '/api/v1/seats': { seats: [seat] }, '/api/v1/sessions': { sessions: [{ id: 's_0', session_id: 's_0', seat_id: seat.seat_id, state: 'running', started_at: now }] },
   '/api/v1/version': { version: '0.2.0-measure', capabilities: { acts: ['ez2_host_add', 'ez2_host_list', 'ez2_host_run', 'ez2_host_remove'], providers: [{ id: 'claude', open: true, modes: ['safe'], models: [{ id: 'opus', label: 'opus', default: true }] }] } },
@@ -40,7 +41,7 @@ function act(b) {
 // 在頁面裡跑(整段轉成字串)
 async function measure(LANG, WIDTHS, ROWS) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => [...document.querySelectorAll(s)], out = [], R = (e) => e.getBoundingClientRect(), rows = () => q('.ezli[data-ez="site"]');
-  for (let i = 0; i < 100 && !q('[data-ftab]').length; i++) await wait(100);
+  for (let i = 0; i < 100 && !q('[data-ftab]').length && !rows().length; i++) await wait(100);
   for (const t of q('[data-ftab]').map((e) => e.dataset.ftab)) { if (q('[data-ez="tab"]').length) break; const e = document.querySelector(`[data-ftab="${t}"]`); if (e) e.click(); await wait(400); }
   for (let i = 0; i < 200 && (rows().length < ROWS || !q('.ezm i').length); i++) await wait(100);
   const css = new CSSStyleSheet(); document.adoptedStyleSheets = [css];
@@ -80,12 +81,13 @@ async function close(ch, prof, gone) {
     if (p === '/__m.js') return S(`(${measure})(${JSON.stringify(lang)},${JSON.stringify(WIDTHS)},${ROWS}).catch((e)=>({err:String(e&&e.stack||e)})).then((r)=>fetch('/__result',{method:'POST',body:JSON.stringify(r)})).then(()=>location.reload())`);
     if (p === '/') p = '/index.html';
     const f = path.join(DIST, path.normalize(p)); if (!f.startsWith(DIST + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { rs.writeHead(404); return rs.end(); }
-    let b = fs.readFileSync(f); const tag = '<script src="ws.js" defer></script>'; if (p === '/index.html') b = String(b).replace(tag, '<script src="/__pre.js"></script>' + tag + '<script src="/__m.js" defer></script>');
+    // b58db 12-17:舊首頁 39ac5 12-15 起是新版面,網站清單(ezHtml)不在那裡了;現在只畫在 r40 主機頁的 Ez2 那一盒(r40/ez2.html,同一支 ws.js 的 R40_EZ)⇒ 量那一頁
+    let b = fs.readFileSync(f); const tag = '<script src="../ws.js"></script>'; if (p === PAGE) b = String(b).replace(tag, '<script src="/__pre.js"></script>' + tag + '<script src="/__m.js" defer></script>');
     rs.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); rs.end(b);
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   const all = [], bad = [], prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-meters-'));
-  const first = new Promise((ok) => { got = ok; }), ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--use-mock-keychain', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}/`], { stdio: 'ignore', windowsHide: true });
+  const first = new Promise((ok) => { got = ok; }), ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--use-mock-keychain', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}${PAGE}`], { stdio: 'ignore', windowsHide: true });
   const gone = new Promise((ok) => ch.on('exit', ok)); ch.on('error', (e) => got({ err: e.message }));
   let res = first;
   for (let i = 0; i < LANGS.length; i++) {

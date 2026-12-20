@@ -51,6 +51,9 @@ pub trait Brand: Send + 'static {
     fn lines(&mut self, raw: &str) -> Vec<String>;
     /// What is left to say once the turn's output closed without a `result` line.
     fn finish(&mut self) -> Vec<String>;
+    /// The account the turn's program was started on (r46 afb95 M1), for a brand that reads a
+    /// model refusal in its own output.
+    fn opened_on(&mut self, _by: Option<String>) {}
     /// What goes on the turn's stdin for [`PromptBy::Stdin`]: the prompt itself, unless the
     /// program reads a line of its own shape (agy: one `{"event":"user",…}` JSON line).
     fn stdin_text(&self, prompt: &str) -> String {
@@ -610,8 +613,9 @@ fn run_turn(
         return Err(format!("{} turn not started: {why}", brand.name()));
     }
     if let Some(ref w) = work {
-        let user_home =
-            crate::workspace::seat_login_home().unwrap_or_else(|| PathBuf::from("/tmp"));
+        // what the sandbox closes is in the home: not known, no turn
+        let user_home = crate::work_folder::home()
+            .map_err(|e| format!("{} turn not started: {e}", brand.name()))?;
         match w {
             TurnWork::Grok {
                 state_dir,
@@ -720,12 +724,17 @@ fn run_turn(
         .find(|(k, _)| k == "AIB_SEAT_ID")
         .map(|(_, v)| v.clone());
     let err_seat_bg = err_seat.clone();
+    // r46 afb95 M1: what the program refuses is its account's, the account it was started on
+    let err_by = err_seat
+        .as_deref()
+        .and_then(crate::account_relay::seat_account_id);
+    brand.opened_on(err_by.clone());
     std::thread::spawn(move || {
         let mut br = BufReader::new(stderr);
         let mut line = String::new();
         while br.read_line(&mut line).unwrap_or(0) > 0 {
-            if let Some(id) = crate::model_seen::parse_unavailable_model(&line) {
-                crate::model_seen::mark_unavailable(err_brand, &id);
+            if let Some((id, why)) = crate::model_seen::parse_unavailable(&line) {
+                crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
             crate::account_relay::saw_rate_limit(err_seat_bg.as_deref(), err_brand, &line);
             if let Some(w) = ew.as_mut() {
@@ -755,8 +764,10 @@ fn run_turn(
             if let Some(tool) = tool_unlisted(tools, used, &line) {
                 break Msg::Unlisted(tool);
             }
-            if line.contains("session.error") || line.contains("\"error\"") {
-                crate::account_relay::saw_rate_limit(err_seat.as_deref(), err_brand, &line);
+            // only an error the program itself sent as one, never a tool's output or a reply
+            // that quotes one (9ad07 pv22b 2)
+            if let Some(said) = formal_error(&line) {
+                crate::account_relay::saw_rate_limit(err_seat.as_deref(), err_brand, &said);
             }
             let size = line.len();
             if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {
@@ -1041,9 +1052,54 @@ pub fn spawn_with_work(
     }))
 }
 
+/// The words of an error the brand's program itself sent as one (9ad07 pv22b 2): grok's
+/// `{"type":"error","message"}`, copilot's `{"type":"session.error","data":{"message"}}`. Any other
+/// line (a tool's output, a reply or a search result that quotes an error, a 429 in a file) is
+/// never read for a limit.
+pub fn formal_error(line: &str) -> Option<String> {
+    let t = line.trim();
+    if !t.starts_with('{') {
+        return None;
+    }
+    let v: Value = serde_json::from_str(t).ok()?;
+    let msg = match v.get("type").and_then(Value::as_str)? {
+        "error" => v.get("message"),
+        "session.error" => v.pointer("/data/message"),
+        _ => None,
+    }?;
+    msg.as_str().map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 9ad07 pv22b 2: a grep or a tool's output with "error" and "rate limit / 429" in it is
+    /// not a limit; the program's own error is.
+    #[test]
+    fn only_the_programs_own_error_is_read_for_a_limit() {
+        let grep =
+            r#"crates/aibd/src/x.rs:12:    "error": "HTTP 429 Too Many Requests rate limit""#;
+        assert_eq!(formal_error(grep), None, "reason: grep_output_read");
+        let tool = r#"{"type":"tool_result","content":"{\"error\":\"rate limit 429\"}"}"#;
+        assert_eq!(formal_error(tool), None, "reason: tool_output_read");
+        let text = r#"{"type":"text","data":"session.error: \"error\" rate_limit 429"}"#;
+        assert_eq!(formal_error(text), None, "reason: reply_text_read");
+        let grok = r#"{"type":"error","message":"HTTP 429 Too Many Requests"}"#;
+        assert_eq!(
+            formal_error(grok).as_deref(),
+            Some("HTTP 429 Too Many Requests"),
+            "reason: grok_error_not_read"
+        );
+        let copilot = r#"{"type":"session.error","data":{"message":"rate limit reached"}}"#;
+        assert_eq!(
+            formal_error(copilot).as_deref(),
+            Some("rate limit reached"),
+            "reason: copilot_error_not_read"
+        );
+        // what the old rule took: a line with "error" in quotes
+        assert!(grep.contains("\"error\"") && crate::account_relay::is_rate_limit_line(grep));
+    }
 
     #[test]
     fn extracts_user_text_and_prepends_persona_only_on_first_turn() {

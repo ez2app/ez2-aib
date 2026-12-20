@@ -1,3 +1,6 @@
+// ctl.rs's MCP tool table is one json! of 43 tools since thread_react (001c4 12-15: release build
+// rc=101, "recursion limit reached while expanding json_internal!" at 128)
+#![recursion_limit = "256"]
 mod ctl;
 use aibd::{config::Config, platform, server};
 use std::process::ExitCode;
@@ -137,7 +140,10 @@ fn main() -> ExitCode {
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
         // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)
-        ["acct-key", id] => return aibd::account_relay::key_main(id),
+        ["acct-key", id] => return aibd::account_relay::key_main(id, None),
+        ["acct-key", id, home] => {
+            return aibd::account_relay::key_main(id, Some(std::path::Path::new(home)))
+        }
         // S89-talk-1: the MCP server a seat's provider starts (hidden, not in USAGE)
         ["mcp"] | ["mcp", "--data-dir", _] => {
             return match ctl::mcp_run(args.get(2).copied()) {
@@ -336,6 +342,8 @@ async fn run() -> ExitCode {
     // N-web-dmbridge: the switches live in <data>/bridge.json (a preview's environment is
     // cleared); the mirror only with "dm_mirror": true there
     aibd::bridge_cfg::set_dir(&cfg.data_dir);
+    // AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13): <data>/rules.json, read fresh
+    aibd::rules::set_dir(&cfg.data_dir);
     aibd::folders::prepare(&cfg.data_dir);
     // afb95 H (5b560 VERIFY 12-09): aibd itself must not hold Screen Recording; said once here
     let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);

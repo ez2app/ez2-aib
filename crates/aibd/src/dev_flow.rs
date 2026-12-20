@@ -754,7 +754,10 @@ fn row_of(p: &NewProject) -> ProjectRow {
 fn list_answer(on: bool, opened: Opened) -> Answer {
     let db = gate(on, opened)?;
     let rows = db.projects().map_err(read_failed)?;
-    Ok(json!({ "projects": rows.iter().map(project_json).collect::<Vec<_>>() }))
+    // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): the default 「共同對話」 is not listed
+    let (_, hidden) = db.chat_hidden().map_err(read_failed)?;
+    let rows = rows.iter().filter(|p| !hidden.contains(&p.id));
+    Ok(json!({ "projects": rows.map(project_json).collect::<Vec<_>>() }))
 }
 
 fn project_answer(on: bool, opened: Opened, id: &str) -> Answer {

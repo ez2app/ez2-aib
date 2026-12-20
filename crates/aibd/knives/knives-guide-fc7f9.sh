@@ -68,8 +68,8 @@ k '    guidePaintSoon(); // 新用戶指引路線層' '    void 0; // 新用戶�
 k 'if (!S.gInit || prevN !== nextN) { S.gInit = true; guideLoad(true).then(() => renderSoft()).catch(() => {}); }' 'if (false) guideLoad();'
 # GD28 面板沒套暗格
 k '${S.add ? guideDim(addHtml()) : '\'''\''}' '${S.add ? addHtml() : '\'''\''}'
-# GD29 配對頁沒有步驟清單
-k '${guidePreHtml()}${pairHtml()}' '${pairHtml()}'
+# GD29 配對頁又放回六步清單(9ad07 12-15 A3 起配對頁不放;np_login_checklist、guide_placed_in_existing_screens)
+k '${esc(uiW('\''inbox'\''))}</a></div>${pairHtml()}' '${esc(uiW('\''inbox'\''))}</a></div>${guidePreHtml()}${pairHtml()}'
 # GD30 不該畫時路線層留著(只是沒更新)
 k 'if (!R || !R.to) { if (old) old.remove(); return; }' 'if (!R || !R.to) { return; }'
 # GD31 走完且不是專案二剛亮仍建路線層

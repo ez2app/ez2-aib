@@ -20,7 +20,7 @@
 //!   kept for that count only). What is typed starts with aibd's own line `[定時:<name> <time>]`.
 //! - `seat_tick_list` gives each entry's last round and when the next is due; three rounds in
 //!   a row that did not go in are one `seat.tick_stuck`, then one every three more.
-//! - A sentence goes in between turns only (`write_input_between_turns`): a seat in a turn, busy,
+//! - A sentence goes in between turns only (`write_letter`): a seat in a turn, busy,
 //!   queued or starting gets it on a later pass; a seat that is not running, takes no input or
 //!   is gone is skipped for that period (one `seat.tick_skipped`).
 //! - It types like the page does: only to a seat whose mode takes input (safe, or dgrs with
@@ -710,7 +710,7 @@ pub fn outcome_of(e: InputError) -> Outcome {
         }
         // a preview swap is under way: the sentence waits like a busy seat (its own arm, so the
         // line above stays the knives-seat-tick.sh KT anchor)
-        InputError::Swapping => Outcome::Later,
+        InputError::Swapping | InputError::Shut | InputError::Held => Outcome::Later,
         e @ (InputError::NoSession | InputError::NoInput | InputError::Closed) => {
             Outcome::Skipped(e.code())
         }
@@ -860,7 +860,7 @@ fn send(st: &AppState, t: &Tick, body: &Result<String, &'static str>, c: &Check)
     if let Some(o) = recorded(t, st.sessions.in_turn(&t.seat_id)) {
         return o;
     }
-    match st.sessions.write_input_between_turns(&t.seat_id, &line) {
+    match st.sessions.write_letter(&t.seat_id, &line) {
         Ok(_) => Outcome::Sent,
         Err(e) => outcome_of(e),
     }
@@ -1582,7 +1582,7 @@ mod tests {
         let ask = body
             .find("if let Some(o) = recorded(t, st.sessions.in_turn(&t.seat_id)) {")
             .expect("reason: send_does_not_ask_recorded");
-        let typed = body.find("write_input_between_turns").unwrap();
+        let typed = body.find("write_letter").unwrap();
         assert!(ask < typed, "reason: typed_before_recorded");
     }
 

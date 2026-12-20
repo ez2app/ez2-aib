@@ -39,6 +39,11 @@ pub const FLOWS: &str = "/api/v1/flows";
 pub const VERSION: &str = "/api/v1/version";
 /// The persona cards a seat can be opened with (N-workspace wave 3, the page's add-a-seat).
 pub const PERSONAS: &str = "/api/v1/personas";
+/// 9ad07 12-16 C: the requests waiting for the owner's finger, each with its whole sheet
+/// (the owner's page only: [`crate::consent_pending`]).
+pub const CONSENT_PENDING: &str = "/api/v1/consent/pending";
+/// Every project: the cards and the AI Dev Flow projects (9ad07 12-16 A).
+pub const PROJECTS: &str = "/api/v1/projects";
 /// N-ws-open-bind: the roles and second brains a page picks when it adds a seat.
 pub const ROLES: &str = "/api/v1/roles";
 pub const BRAINS: &str = "/api/v1/brains";
@@ -142,6 +147,8 @@ pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
 pub const HOSTS: &str = "/api/v1/hosts";
+/// AIB plugin spec v1 r2 §3.2: a plugin's data stream, read by the built-in page only.
+pub const PLUGIN_DATA: &str = "/api/v1/plugins/{id}/data/{stream}";
 /// N-workspace 第四波 (SPEC §15): one node's tokens, per seat per hour (the board's own count).
 pub const NODE_USAGE: &str = "/api/v1/nodes/{id}/usage";
 /// §23 上預覽 (a9136 N-pv-up): an item's tree with each 支點's light.
@@ -149,6 +156,12 @@ pub const NODE_PREVIEW_TREE: &str = "/api/v1/nodes/{id}/preview-tree";
 /// The same tree in 043dd's page shape (`?node=<id>`).
 pub const PREVIEW_UP: &str = "/api/v1/preview_up";
 pub const DOC: &str = "/api/v1/doc";
+/// The stuck-alert plugin's facts of each working seat (COUNCIL-r40-chat-next6 2).
+pub const SEAT_WATCH: &str = "/api/v1/seat-watch";
+/// A picture on a post, read back by the built-in page (afb95 TABLE-chat-access-afb95-1216 §5).
+pub const MEDIA: &str = "/api/v1/media/{id}";
+/// A custom slot's own icon, read back by the built-in page (DESIGN-r40-ai-slots §9).
+pub const SLOT_ICON: &str = "/api/v1/slot-icons/{id}";
 /// §18 search (a9136 IFACE-search-a9136-1118).
 pub const SEARCH: &str = "/api/v1/search";
 /// §20 / §20b 預覽清單 (a9136 DESIGN-preview-a9136-1118; Andy 23:2x 不能寫死一個).
@@ -172,6 +185,9 @@ pub const SLOTS: &str = "/api/v1/slots";
 pub const USAGE: &str = "/api/v1/usage";
 pub const SEAT: &str = "/api/v1/seats/{id}";
 pub const SEAT_SESSIONS: &str = "/api/v1/seats/{id}/sessions";
+/// b58db r42 (Token 曲線): a seat's turn usage summed by hour, the last 168 hours (the built-in
+/// page in this pairing only, as a session's turn usage; [`crate::turn_usage::hourly`]).
+pub const SEAT_USAGE: &str = "/api/v1/seats/{id}/usage";
 /// N-web-worktree r3: the reviewer reads the author seat's tree (tree_read).
 pub const SEAT_TREE: &str = "/api/v1/seats/{id}/tree";
 pub const SEAT_TREE_LOG: &str = "/api/v1/seats/{id}/tree/log";
@@ -229,6 +245,8 @@ pub const ROUTES: &[&str] = &[
     FLOWS,
     VERSION,
     PERSONAS,
+    CONSENT_PENDING,
+    PROJECTS,
     ROLES,
     BRAINS,
     BRAIN_CANDIDATES,
@@ -280,10 +298,14 @@ pub const ROUTES: &[&str] = &[
     NODES_PLAN,
     NODE,
     HOSTS,
+    PLUGIN_DATA,
     NODE_USAGE,
     NODE_PREVIEW_TREE,
     PREVIEW_UP,
     DOC,
+    MEDIA,
+    SLOT_ICON,
+    SEAT_WATCH,
     SEARCH,
     PREVIEW,
     PREVIEW_SWAP,
@@ -297,6 +319,7 @@ pub const ROUTES: &[&str] = &[
     USAGE,
     SEAT,
     SEAT_SESSIONS,
+    SEAT_USAGE,
     SEAT_TREE,
     SEAT_TREE_LOG,
     SEAT_TREE_DIFF,

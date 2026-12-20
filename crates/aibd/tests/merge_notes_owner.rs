@@ -8,7 +8,7 @@
 //! for f163c REVIEW-macts: the owner window's words (M1), a plan gone stale (L1), a run that
 //! stops midway put back (L2), the switch a seat had before kept by undo (L3), a plan run
 //! once (N1).
-//! One test in this binary: it sets AIBD_BRAIN_ROOT for the daemon in this process.
+//! One test in this binary: it sets HOME (the library is its Ez2/Vault) for the daemon in this process.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -97,6 +97,21 @@ async fn preview(d: &Daemon, page: &str) -> (String, Value, Value) {
     )
 }
 
+/// The library at `<dir>/home/Ez2/Vault`, found as this aibd's default: HOME is set to that
+/// home (r41, Andy 12-16: the library is ~/Ez2/Vault; no environment variable names it), with
+/// the login files the harness looks for so it keeps this HOME.
+fn library_home(dir: &std::path::Path) -> std::path::PathBuf {
+    let home = dir.join("home");
+    for (d, f) in [(".claude", ".credentials.json"), (".codex", "auth.json")] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+        std::fs::write(home.join(d).join(f), "{}").unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::remove_var("CODEX_HOME");
+    home.join("Ez2").join("Vault")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run() {
     let n = Arc::new(AtomicUsize::new(0));
@@ -104,7 +119,7 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     aibd::owner_ok::set_presence(Arc::new(Yes(n.clone(), said.clone())), Arc::new(Gate));
 
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
-    let lib = dir.path().join("library");
+    let lib = library_home(dir.path());
     let one = lib.join("Brains").join("one");
     let two = lib.join("Brains").join("two");
     std::fs::create_dir_all(&one).unwrap();
@@ -121,7 +136,6 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
         .to_string(),
     )
     .unwrap();
-    std::env::set_var("AIBD_BRAIN_ROOT", &lib);
 
     let mut d = Daemon::start(dir.path()).await;
     let page = d.page(true).await;

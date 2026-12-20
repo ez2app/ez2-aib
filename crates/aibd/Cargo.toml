@@ -58,6 +58,9 @@ argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "z
 # compiler may not remove (f163c / c2f0b REVIEW-rusqlite-apikey L1). Already in the lock (argon2, aib-cloud-host).
 zeroize = "1.9.2"
 subtle = "2.6.1"
+# plugin_sig (18992 DESIGN-plugin-sig r0, afb95 REVIEW d63022d6): a plugin bundle's ed25519 signature,
+# verify_strict only. Already in the lock (aib-cloud-host), same version and features.
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["fast", "zeroize"] }
 # network: this computer's interface addresses for host_addr::own_addresses (hostmode r4 §2,
 # sandboxnet r6 §15.1; 3e53b 11-23). No new crate: Windows' `windows` gains IpHelper / WinSock.
 sysinfo = { version = "0.40.1", default-features = false, features = ["system", "disk", "network"] }
@@ -93,7 +96,7 @@ tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 
 [target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", features = ["signal", "process", "user", "fs", "dir"] }
+nix = { version = "0.31.3", features = ["signal", "process", "user", "fs", "dir", "resource"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # consent_run.rs: the owner-approval agent run by aibd (PLAN-consent-frontdoor r9): the 1.x queue,
@@ -103,4 +106,4 @@ aib-consent = { path = "../aib-consent" }
 # prove the stale-errno bug. aibd itself lists through aib-sys. Do not drop it
 # as unused without removing that knife (043dd G1 N1).
 libproc = "0.15.0"
-nix = { version = "0.31.3", features = ["signal", "process", "event", "user", "fs", "dir"] }
+nix = { version = "0.31.3", features = ["signal", "process", "event", "user", "fs", "dir", "resource"] }

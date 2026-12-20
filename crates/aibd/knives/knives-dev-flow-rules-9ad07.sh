@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 2.1, the rulebooks (流程規章; FLOW 2.1 做法 r2, 18992 r1 L1-L4 N1, aeb5c r2 L1-L2):
 # what may be sent (crates/aibd/src/dev_flow_rulebook.rs), who may send it and what the AI reads
 # (crates/aibd/src/dev_flow_api.rs, crates/aibd/src/dev_flow_steps.rs), and the versions kept

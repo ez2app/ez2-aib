@@ -716,6 +716,10 @@ fn stopped() -> MutexGuard<'static, HashSet<String>> {
 
 /// aibd's [`Gone`]: [`gone_by`] with this aibd's tokens and the sessions that ended in this run.
 fn seat_gone(store: &Store, db: &FlowDb, seat: &str, task: &str) -> bool {
+    // 暫時提權: its token is revoked, and its program may still work in the same folder
+    if crate::perm_raise_do::shut(seat) {
+        return false;
+    }
     let live = |s: &str| crate::seat_token::tokens().live(s);
     gone_by(store, db, &live, stopped().contains(seat), seat, task)
 }
@@ -2413,6 +2417,22 @@ mod tests {
         keeper: Arc<Keeper>,
         q: Arc<Queue>,
         _dir: tempfile::TempDir,
+    }
+
+    /// PR38: a seat shut because its higher program may still run keeps its work: that program may
+    /// be writing in the same folder.
+    #[test]
+    fn a_shut_seat_keeps_its_work() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = crate::dev_flow::open_at(&dir.path().join(aib_store::flow::FLOW_FILE))
+            .expect("flow open");
+        let store = Store::open(&dir.path().join("aibd.sqlite")).expect("store");
+        let seat = "seat_shut_queue";
+        assert!(seat_gone(&store, &db, seat, "dfi_a"), "reason: never_gone");
+        crate::perm_raise_do::shut_for_test(seat, true);
+        let gone = seat_gone(&store, &db, seat, "dfi_a");
+        crate::perm_raise_do::shut_for_test(seat, false);
+        assert!(!gone, "reason: its_work_given_away");
     }
 
     fn key(k: &str) -> ReqKey {

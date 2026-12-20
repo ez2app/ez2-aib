@@ -197,9 +197,12 @@ pub fn display_cmd(argv: &[String]) -> String {
 }
 
 /// 1.x `_clean_summary`: tabs and line breaks become spaces, characters the person
-/// cannot see are dropped, the ends trimmed, and a line longer than [`SUMMARY_MAX`]
-/// cut to `SUMMARY_MAX - 1` code points plus `…`. (A summary is the seat's own words,
-/// shown as such; the command itself is refused, never cleaned.)
+/// cannot see are dropped, the ends trimmed. Never cut (afb95 N5, 9ad07 12-16: the finger
+/// window shows the whole summary or nothing; 1.x cut a line over [`SUMMARY_MAX`] to
+/// `SUMMARY_MAX - 1` code points plus `…`, so the owner could press having read half): one
+/// over [`SUMMARY_MAX`] is refused by the caller ([`crate::prepare`], `summary_too_long`).
+/// (A summary is the seat's own words, shown as such; the command itself is refused, never
+/// cleaned.)
 pub fn clean_summary(text: &str) -> String {
     let kept: String = text
         .chars()
@@ -213,19 +216,12 @@ pub fn clean_summary(text: &str) -> String {
         .filter(|c| !aib_approve::text::is_bad_char(*c))
         .collect();
     // after the filter the only white space left is U+0020 (every other one is Cc / Zs / Zl / Zp)
-    let t = kept.trim_matches(' ');
-    if t.chars().count() <= SUMMARY_MAX {
-        t.to_string()
-    } else {
-        let mut s: String = t.chars().take(SUMMARY_MAX - 1).collect();
-        s.push('…');
-        s
-    }
+    kept.trim_matches(' ').to_string()
 }
 
 /// Python `Path.expanduser`: `~` and `~/…` from `home`, `~user/…` from the user database.
 /// `None` where Python raises (no such user).
-pub(crate) fn expand_user(p: &str, home: &Path) -> Option<PathBuf> {
+pub fn expand_user(p: &str, home: &Path) -> Option<PathBuf> {
     let Some(rest) = p.strip_prefix('~') else {
         return Some(PathBuf::from(p));
     };
@@ -729,10 +725,9 @@ mod tests {
         );
         assert_eq!(clean_summary("  \t x \r\n"), "x");
         assert_eq!(clean_summary(""), "");
+        // afb95 N5: never cut; a long one is refused where it is asked (prepare)
         let long = "字".repeat(SUMMARY_MAX + 5);
-        let got = clean_summary(&long);
-        assert_eq!(got.chars().count(), SUMMARY_MAX);
-        assert!(got.ends_with('…'));
+        assert_eq!(clean_summary(&long), long, "reason: summary_cut");
         assert_eq!(
             clean_summary(&"字".repeat(SUMMARY_MAX)).chars().count(),
             SUMMARY_MAX

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 6.2.1-6.2.4, 小事 in the fast lane, 一鍵退回 with the whole thing kept first, the
 # usage limit and 等你 (乙段 6.2 做法 r2; afb95 r1/r2, aeb5c r1/r2, 18992 r1/r2):
 # crates/aibd/src/dev_flow_four.rs, crates/aibd/src/dev_flow_rollback.rs, the hooks of

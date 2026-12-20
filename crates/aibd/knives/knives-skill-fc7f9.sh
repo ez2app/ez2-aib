@@ -55,7 +55,9 @@ k '<span class="sknote">改動不會自動推上共用倉</span>' '<span class="
 # SK21 409 沒有說白話
 k '(e && e.status === 409 ? '\''別人剛改過這份技能' '(e && e.status === 0 ? '\''別人剛改過這份技能'
 # SK22 驗證卡沒寫所有 AI 都會照做
-k '['\''內文 sha256 前 8'\'', h8, true], ['\'''\'', a8 && P.sha8 && a8 !== P.sha8 ? '\''⚠️ 跟頁面上的 '\'' + P.sha8 + '\'' 不一樣,按取消'\'' : '\''所有 AI 都會照這份指令做'\'']]]' '['\''內文 sha256 前 8'\'', h8, true]]]'
+# 001c4 12-15 重錨:卡上那句改成「啟用時」+ skTruth(9ad07 12-15 決定不再寫「所有 AI 都會照做」,ws-static 11707)
+# 原句「所有 AI 都會照這份指令做」在 12-15 拿掉了(ws-static 11707 反擋);這把改成保護說明句 skTruth:驗證卡要照實說明啟用後的效果(9ad07 12-15 定)
+k " : '啟用時' + skTruth(true, b.name)]]]; }," " : '']]]; },"
 # SK23 編輯框不是等寬字
 kc '.skform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;' '.skform textarea{'
 # SK24 說明沒包引號(f163c L1:冒號 / [ / * / # 開頭會弄壞 frontmatter)

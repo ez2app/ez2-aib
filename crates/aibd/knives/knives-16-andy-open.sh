@@ -96,6 +96,6 @@ gl 'let words = crate::workspace::gives_words(&c).await;' \
    'let words = { let _ = &c; true };' \
    only_a_built_in_page_paired_now_answers_or_reads_a_decision_in_words
 # RS3 slot_restore skips the page checks
-gs 'Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME)) => {' \
-   'Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME)) => {' \
+gs 'Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::RESTORE | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME | crate::seat_send::PAIR_RESUME | crate::seat_send::GO_ON)) => {' \
+   'Some(t @ (crate::slots::ANSWER | crate::slots::DISMISS | crate::slots::PIN | crate::slots::IDEA_ANSWER | crate::slots::REVIEW_SEEN | crate::seat_send::RESUME | crate::seat_send::PAIR_RESUME | crate::seat_send::GO_ON)) => {' \
    only_a_built_in_page_paired_now_answers_or_reads_a_decision_in_words

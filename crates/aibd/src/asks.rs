@@ -512,7 +512,14 @@ pub async fn answer(
         crate::slots::taken().give_back(&card);
         return bad(answers);
     };
-    let typed = match crate::seat_input::type_to_seat(&st, &page, seat, &line).await {
+    // 問答 (r6 §2.6): a card the person pressed on the built-in page is a question too
+    let person_asks = !page.carried && !crate::seat_input::held_as_user_page(&page).await;
+    let ask = person_asks.then(|| crate::qa_pairs::Ask {
+        source: crate::qa_pairs::Source::Card,
+        words: line.clone(),
+        full: line.clone(),
+    });
+    let typed = match crate::seat_input::type_to_seat_as(&st, &page, seat, &line, ask).await {
         Ok(t) => t,
         Err(r) => {
             crate::slots::taken().give_back(&card);

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 3.2.3 回頭看 (FLOW 3.2.3 做法 r4; aeb5c r3 L1, r4; 18992 r2 N1): the fifth cell's
 # sheet (crates/aibd/src/dev_flow_lookback.rs), the claim held by letters not closed
 # (crates/aibd/src/dev_flow_steps.rs), the close at a rev (crates/aibd/src/messages.rs), the act's

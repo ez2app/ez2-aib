@@ -31,7 +31,7 @@ k '        if cs.verify(&p, &requirement).is_err() {' '        let _ = std::proc
 # RL8b a build is taken as able to roll back without its signature
 k '        if cs.verify(&p, &requirement).is_err() {' '        if cs.verify(&p, &requirement).is_err() && false { // knife' a_kept_build_is_checked_and_read_never_run
 # RL9 a preview something runs in is listed
-k '            .or_else(|| in_use(procs, &p).then_some("in_use"));' '            .or_else(|| (in_use(procs, &p) && false).then_some("in_use")); // knife' a_preview_is_listed_only_off_the_list_and_idle
+k $'            .or_else(|| in_use(procs, &p).then_some("in_use"))\n            .or_else(|| match rel {' $'            .or_else(|| (in_use(procs, &p) && false).then_some("in_use"))\n            .or_else(|| match rel {' a_preview_is_listed_only_off_the_list_and_idle
 # RL9b a preview on the list is listed
 k '                    .filter(|(_, n, _)| live.iter().any(|l| l == n))' '                    .filter(|(_, n, _)| live.iter().any(|l| l == n) && false) // knife' a_preview_is_listed_only_off_the_list_and_idle
 # RL9c the list's retired mark is read the other way
@@ -45,7 +45,7 @@ k '    let by_time = items.iter().filter(|i| i.2.is_some()).max_by_key(|i| i.2);
 # RL12b the newest by name is not kept
 k '        .max_by(|a, b| digits(&a.1).cmp(&digits(&b.1)).then_with(|| a.1.cmp(&b.1)));' '        .max_by(|a, b| digits(&a.1).cmp(&digits(&b.1)).then_with(|| a.1.cmp(&b.1))).filter(|_| false); // knife' the_newest_by_name_and_by_time_are_both_kept
 # rule 5 a pairing log is old after an hour, not a day
-k '        86_400' '        RECENT_SECS // knife' a_previews_old_pairing_logs_are_listed
+k '        Rel::PreviewLog => 86_400,' '        Rel::PreviewLog => RECENT_SECS, // knife' a_previews_old_pairing_logs_are_listed
 # RL15 the move takes the processes of the scan, not of the move
 k '        let (cands, skips) = scan_rule(rule, roots, procs, now);' '        let (cands, skips) = scan_rule(rule, roots, procs.map(|_| &[][..]), now); // knife' a_build_that_runs_by_the_move_is_not_moved
 # N1 any `aibd.<x>` is taken for a kept build (aibd.sqlite among them)

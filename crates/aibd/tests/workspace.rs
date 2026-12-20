@@ -137,11 +137,12 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
             } else {
                 serde_json::json!(["safe"])
             }}),
-            // 08de5 11-25: grok opens safe/work seats; this test's policy lists no grok program
+            // 08de5 11-25: grok opens safe seats; this test's policy lists no grok program;
+            // 001c4 12-14 (pv21): its work seat on macOS only, as codex's
             serde_json::json!({"id": "grok", "open": false, "modes": aib_seatopen::pipe_modes("grok")}),
-            // 08de5 11-25: copilot opens safe/work seats; this test's policy lists no copilot program
+            // 08de5 11-25: copilot opens safe seats; this test's policy lists no copilot program
             serde_json::json!({"id": "copilot", "open": false, "modes": aib_seatopen::pipe_modes("copilot")}),
-            // B4 (Andy 11-28): agy opens safe/work seats; this test's policy lists no agy program
+            // B4 (Andy 11-28): agy opens safe seats; this test's policy lists no agy program
             serde_json::json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy")}),
         ],
         "reason: brands_not_aib2_only {}",
@@ -151,6 +152,11 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("/api/v1/tree")));
+    // r46: the page takes a typed /clear as aibd's own clear only where this is said
+    assert_eq!(
+        r.json["capabilities"]["typed_clear"], true,
+        "reason: typed_clear_not_said"
+    );
 
     // the persona cards a seat can be opened with: uid and name, no path, no hash (043dd);
     // §7-4 adds the uid of its usual second brain (null here: no seat opened with one)
@@ -163,7 +169,14 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
         assert_eq!(
             keys,
             // `builtin` (08de5 11-26): true only for the one persona of a machine with no cards
-            ["builtin", "display_name", "uid", "usual_brain"],
+            // `last_open_at` (15f4807ae1, pick-recent): the newest start of any of its seats
+            [
+                "builtin",
+                "display_name",
+                "last_open_at",
+                "uid",
+                "usual_brain"
+            ],
             "reason: persona_says_more {p}"
         );
         assert!(p["usual_brain"].is_null(), "{p}");

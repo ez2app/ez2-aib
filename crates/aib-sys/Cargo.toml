@@ -78,6 +78,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_StationsAndDesktops", # AP26 W-5: aibd's own desktop
     "Win32_System_SystemInformation", # sysdir: GetSystemDirectoryW for host_ssh (3e53b DEEP2 T1)
     "Win32_System_Threading",
+    "Win32_System_Time", # localclock: SystemTimeToTzSpecificLocalTimeEx, the local time an owner's window says (afb95 perm-raise M2)
     "Win32_System_WindowsProgramming", # bootclock: QueryInterruptTime, a boot clock that counts sleep (FLOW 1.1 做法 r2 M3)
     "Win32_UI_Input_KeyboardAndMouse", # AP26 W-5 SetFocus (SendInput: test code only, source guard)
     "Win32_UI_WindowsAndMessaging", # AP26 W-5 passphrase window, WDA_EXCLUDEFROMCAPTURE

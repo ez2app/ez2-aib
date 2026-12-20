@@ -21,6 +21,7 @@ fn stubborn(i: usize, dir: &std::path::Path) -> aibd::platform::tree::TreeHandle
         env_clear: false,
         session_id: format!("s-cap-{i}"),
         watch_forks: true,
+        low: None,
         discard_output: true,
         stdin_piped: false,
         lineage: None,

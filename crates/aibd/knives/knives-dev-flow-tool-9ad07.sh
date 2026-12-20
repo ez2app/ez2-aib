@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 2.4.5 A, the tool a seat works the flow with (做法 r2; afb95, 18992, aeb5c r2):
 # crates/aibd/src/dev_flow_tool.rs (the tool), dev_flow_read.rs (which seats, what one reads), and
 # where they are asked (seats.rs, dev_flow_split.rs, dev_flow_council.rs, dev_flow_api.rs,

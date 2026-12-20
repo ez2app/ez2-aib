@@ -18,8 +18,8 @@ k apps/web/dist/ws.js "<small>\${esc(bndW('was'))}:\${esc(c.was)}</small>" ""
 k apps/web/dist/ws.js "\${esc(bndW('now'))}:\${esc(c.now)}" "\${esc(bndW('now'))}:\${c.now}"
 # SP5 confirmed again and not started (red on bnd_renew_not_started)
 k apps/web/dist/ws.js "C.busy = false; return bndGo(seat); } catch (e) {" "C.busy = false; } catch (e) {"
-# SP6 a tool is named by its code (red on bnd_tools_in_code)
-k apps/web/dist/ws.js "|| bndW('other')))].join('、');" "|| String(t)))].join('、');"
+# SP6 a tool is named by its code (red on r45_tool_words_one_table first, then bnd_tools_in_code; b58db 12-17 re-anchored: the words moved into TOOL_W; again for the raw-name groups, afb95 toolwords1 L2)
+k apps/web/dist/ws.js "const r = toolPlain(t), v = toolVerb(String(t));" "const r = toolPlain(t), v = String(t);"
 # SP7 a record that cannot be trusted says nothing (red on bnd_untrusted_not_said)
 k apps/web/dist/ws.js "if (!rows.length) return \`<div class=\"bndc\">\${esc(bndOf('c', 'none'))}</div>\`;" "if (!rows.length) return '';"
 # SP8 a fingerprint is offered where the host said no (red on bnd_finger_where_it_does_not_help)

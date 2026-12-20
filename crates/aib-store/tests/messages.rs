@@ -446,6 +446,37 @@ fn posts_in_one_second_keep_the_order_written() {
     assert_eq!(ids(first2), want[..2]);
 }
 
+/// `after=` (DESIGN-page-perf-backend): only what was written after a post of the thread, in
+/// the order written, at most a page and `more` when newer ones remain; another thread's posts
+/// and this thread's delivery rows are never in it.
+#[test]
+fn the_posts_after_one_are_only_the_newer_ones_in_the_order_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = MessageDb::open(&dir.path().join("messages.sqlite")).unwrap();
+    let (t, u) = ("t_00000000000000ee", "t_00000000000000ef");
+    for (n, thread) in [(9, t), (3, t), (0x21, u), (7, t), (1, t)] {
+        let mut p = row(n, thread);
+        p.to_key = thread.into();
+        p.created_unix = 5_000;
+        db.post_insert(p, vec![]).unwrap();
+    }
+    // a delivery row of t, written last: not a post
+    let mut d = row(0x31, t);
+    d.to_key = "seat:a".into();
+    db.post_insert(d, vec![]).unwrap();
+    let ids = |v: Vec<MessageRow>| v.into_iter().map(|r| r.message_id).collect::<Vec<_>>();
+    let q = |n: u32| format!("q_{n:016x}");
+    let at = |n: u32| db.position(&q(n)).unwrap().unwrap();
+    let (newer, more) = db.posts_after(t, at(3), 10).unwrap();
+    assert_eq!(ids(newer), vec![q(7), q(1)], "reason: after_wrong");
+    assert!(!more);
+    let (one, more) = db.posts_after(t, at(9), 1).unwrap();
+    assert_eq!(ids(one), vec![q(3)], "reason: after_not_oldest_first");
+    assert!(more, "reason: more_after_lost");
+    let (none, more) = db.posts_after(t, at(1), 10).unwrap();
+    assert!(none.is_empty() && !more, "reason: after_last_not_empty");
+}
+
 /// §17-1: a thread's kind is one of five, given once (a second one does not change it); the
 /// list by kind and the counts per kind (none = "") see it, and an unknown kind is refused.
 #[test]

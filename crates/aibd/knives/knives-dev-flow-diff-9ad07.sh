@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 2.4.5 B (做法 r12b D; afb95 r12a M1 L4 L5 N, 18992 r12a M2): what a seat that reviews
 # a task sees of the work: crates/aibd/src/seat_diff.rs (git), dev_flow_diff.rs (the act) and
 # dev_flow_now.rs (who may).
@@ -30,7 +29,7 @@ ks "if hidden(c) && c != '\\r' {" "if hidden(c) && c == '\\x01' {" \
 ks '    "--ignore-submodules=none",' '    // knife' \
    a_submodule_moved_is_listed_whatever_gitmodules_says
 # RDK5 settings are listed among the rest
-ks 'all.sort_by_key(File::first);' '{ let _ = File::first; all.reverse(); }' \
+ks 'all.sort_by_key(File::first);' 'let _ = File::first; all.reverse();' \
    the_list_has_what_matters_first_and_every_file
 # RDK6 what is over the bound is not said
 ks 'return Ok((Out { bytes, cut: true }, 0));' 'return Ok((Out { bytes, cut: false }, 0));' \
@@ -69,7 +68,7 @@ ks '    more || unseen(c)' '    (more && c.is_ascii()) || unseen(c)' what_is_dra
 kp() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_diff.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_diff::tests::; }
 # RDK27 (afb95 L3) a page is as long as its names are
-kp 'if used > 0 && used + more > ROWS {' 'if i % 500 == 0 && used > 0 && (more > 0 || ROWS > 0) {' \
+kp 'if used > 0 && used + more > ROWS {' 'if i % 500 == 0 && used > 0 && ROWS > 0 {' \
    every_page_of_a_list_fits_and_none_is_left_out
 # RDK28 a long name is given whole
 kp 'json!({ "n": i + 1, "name": shown(&f.name),' 'json!({ "n": i + 1, "name": f.name.repeat(9),' \
@@ -180,7 +179,7 @@ kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
    'CODE if rd(first_claim(&self.db, &other.id))?.is_none() && seat.is_empty() => continue,' \
    two_tasks_let_go_of_do_not_hold_each_other
 # RDK46 and as the call sees it
-kj '            CODE => !self.let_go(id)?,' '            CODE => { let _ = id; true },' \
+kj '            CODE => !self.let_go(id)?,' '                CODE => !(self.let_go(id)? && false),' \
    two_tasks_let_go_of_do_not_hold_each_other
 
 # RDK46b (afb95 0701e3ec3 L1) an amended work is counted from a claim the move let go of
@@ -230,7 +229,7 @@ kc '    if !there.is_empty() {' '    if there.len() > 9 {' a_file_in_the_way_is_
 # RDK56 a file changed is merged over
 kc '    if !changed.is_empty() {' '    if changed.len() > 9 {' a_file_in_the_way_is_never_written_over
 # RDK57 any merge left half is taken back
-kc 'ours.then_some(true).ok_or(No::HalfMerged)' 'Some(ours || true).ok_or(No::HalfMerged)' \
+kc 'ours.then_some(true).ok_or(No::HalfMerged(Half::NotOurs))' 'Some(ours || true).ok_or(No::HalfMerged(Half::NotOurs))' \
    its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58 the first name of the changed files loses its beginning
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
@@ -238,8 +237,8 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
    '    let name = |l: &str| l.get(4..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
    -- cargo test -p aibd --locked --lib dev_flow_carry::tests::
 # RDK58b (afb95 L1, 18992 M2 on 22b11e414) work put there after the stop goes away with the merge
-kc '    if !as_put || lines(&more).iter().any(|n| !trail(n)) {' \
-   '    if !as_put && lines(&more).len() > 99 {' its_own_merge_left_half_is_taken_back_and_no_other
+kc '    if !as_put || untracked {' \
+   '    if !as_put || (untracked && !untracked) {' its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58c (afb95 L2) a merge git never began is said to have changed nothing, unlooked at
 kc 'Err(if as_it_was { why }' 'Err(if as_it_was || !why.code().is_empty() { why }' \
    it_is_asked_again_before_it_is_merged

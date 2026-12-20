@@ -13,7 +13,7 @@ kf ws.js '() => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true)'
 # F2 在跑時沒全收(最新一段照開)
 kf ws.js "    if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }" "    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }"
 # F3 新一段進來,原本最新那段沒收回
-kf ws.js "    if (was[scope] && was[scope] !== newest) delete O[was[scope]];" ""
+kf ws.js "if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (S.tlFree) foldKeep(O, was[scope]); else { } }"
 # F4 點開的舊段不記(只看是不是最新)
 kf ws.js "r.key === newest ? O[r.key] !== false : O[r.key] === true" "r.key === newest"
 # F5 席窗沒接收合(還是直接畫)
@@ -42,6 +42,6 @@ kf ws.js "(lgBgReady() ? String(h).replace(" "(true ? String(h).replace("
 # F16 背景沒有照 <img> 的留白與置中(頭像變大、偏)
 kf ws.css "background-origin:content-box;background-clip:content-box}" "}"
 # F17 收起的卡把全文塞進預覽那一行(不截 120 字;aeb5c REVIEW-seatfold-cc6ac6aebb N1)
-kf ws.js ".trim().slice(0, 120))}</span>\`}<span class=\"msg-tm\">" ".trim())}</span>\`}<span class=\"msg-tm\">"
+kf ws.js ".trim().slice(0, 120))}</span>\`}\${AR ?" ".trim())}</span>\`}\${AR ?"
 # F18 收起的卡也畫複製與 ☆(合 main 後;收起的卡只該畫一行)
 kf ws.js "open ? \`\${copyBtn(ok, tx)}" "true ? \`\${copyBtn(ok, tx)}"

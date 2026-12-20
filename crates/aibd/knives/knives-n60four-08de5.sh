@@ -65,9 +65,9 @@ cw '            Some("turn/completed") => {' \
 cw '        if v.get("id").is_some() {' \
    '        if v.get("id").is_some() && false { // knife' \
    a_codex_answer_is_shown_as_every_other_brands
-# N4CX4 what is made of a line is not kept
-so '            self.keep(&mut st, stream, l.as_bytes(), false);' \
-   '            let _ = l; // knife' \
+# N4CX4 what is made of a line is not kept (001c4 12-15 re-anchored: 18e5cac309 / b58db pass the line's turn `t`; the knife uses `t` too so it still builds under -D warnings)
+so '            let _ = self.keep(&mut st, stream, l.as_bytes(), false, t);' \
+   '            let _ = (l, t); // knife' \
    what_more_makes_of_a_stdout_line_is_kept_right_after_it
 # N4CX5 a codex seat's output is started without the lines made for the page
 sc '            let more = pipe.as_ref().is_some_and(|p| p.codex.is_some()).then(|| {' \

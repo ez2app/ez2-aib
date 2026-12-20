@@ -106,6 +106,15 @@ impl Items {
             .collect()
     }
 
+    /// The items on in both.
+    pub fn both(&self, other: &Items) -> Items {
+        let mut out = *self;
+        for (a, b) in out.0.iter_mut().zip(other.0) {
+            *a = *a && b;
+        }
+        out
+    }
+
     /// The normal form kept and hashed: every item in [`ITEMS`] order.
     pub fn json(&self) -> String {
         let mut m = String::from("{");
@@ -210,9 +219,14 @@ pub fn not_enforceable(base: &str, items: &Items) -> Vec<String> {
         .collect()
 }
 
-/// A template's name: control characters out, trimmed, 1–20 characters, not one of
-/// [`RESERVED`] (case kept apart for the codes).
+/// A template's name: trimmed, 1–20 characters (code points), not one of [`RESERVED`] (case
+/// kept apart for the codes); a name with any character a window would drop or hide
+/// ([`aib_approve::text::is_bad_char`]: controls, bidi and zero-width marks, other spaces) is
+/// refused whole, never cleaned (afb95 REVIEW-r41-page S2: the name is shown in later windows).
 pub fn clean_name(s: &str) -> Option<String> {
+    if s.chars().any(aib_approve::text::is_bad_char) {
+        return None;
+    }
     let n = crate::registry::clean(s, 20)?;
     (!RESERVED.iter().any(|r| r.eq_ignore_ascii_case(&n))).then_some(n)
 }
@@ -686,6 +700,31 @@ mod tests {
         assert_eq!(clean_name("WORK"), None);
         assert_eq!(clean_name(" 寫稿 "), Some("寫稿".into()));
         assert_eq!(clean_name(&"字".repeat(21)), None);
+        assert_eq!(clean_name(&"字".repeat(20)), Some("字".repeat(20)));
+        // S2: counted in code points as the page's Array.from: 20 emoji fit, 21 do not
+        assert_eq!(
+            clean_name(&"😀".repeat(20)),
+            Some("😀".repeat(20)),
+            "reason: twenty_refused"
+        );
+        assert_eq!(
+            clean_name(&"😀".repeat(21)),
+            None,
+            "reason: twenty_one_taken"
+        );
+        // a joined emoji's joiner and variation selector are hidden characters: refused first
+        assert_eq!(clean_name("👩\u{200d}💻"), None, "reason: zwj_taken");
+        assert_eq!(clean_name("❤\u{fe0f}"), None, "reason: fe0f_taken");
+        // S2: a character the window drops or hides refuses the name whole
+        for bad in [
+            "寫\u{202e}稿",
+            "寫\u{200b}稿",
+            "寫\u{7}稿",
+            "寫\u{3000}稿",
+            "寫稿\n",
+        ] {
+            assert_eq!(clean_name(bad), None, "reason: bad_char_name_taken {bad:?}");
+        }
         let line = window_line(
             "寫稿",
             "work",

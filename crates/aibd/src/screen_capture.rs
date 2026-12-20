@@ -497,6 +497,8 @@ pub fn press(
         Outcome::Png(b) => {
             let (w, h) = aib_sys::capture::png_size(&b).ok_or("internal")?;
             let (id, mime) = crate::media::put(media, &b, Some("image/png"))?;
+            // the person's own picture: design_put takes it (afb95 DESIGN-artifact-post r2 N1)
+            crate::media::mark_page(&id);
             Ok(Kept::Picture {
                 id,
                 mime,

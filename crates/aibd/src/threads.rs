@@ -42,6 +42,33 @@ pub const READ: &str = "thread_read";
 /// A seat's own list of the threads it is a member of (`thread_list {node?, limit?}`), so its
 /// `aibd mcp` can show it where it may post (third wave 3).
 pub const LIST: &str = "thread_list";
+/// r40 表情 (DESIGN-r40-chat-backend-18992-1215 §2): put or take back an emoji on a post.
+pub const REACT: &str = "thread_react";
+/// The emoji a post takes, the r40b page's menu, compared as whole strings (afb95 §2 N3: ❤️ is
+/// U+2764 U+FE0F, never normalized first).
+pub const REACT_EMOJI: [&str; 8] = [
+    "\u{1F44D}",
+    "\u{2764}\u{FE0F}",
+    "\u{1F602}",
+    "\u{1F62E}",
+    "\u{1F622}",
+    "\u{1F64F}",
+    "\u{1F389}",
+    "\u{1F914}",
+];
+/// 「認同」 (b58db r41, Andy 02:4x): a reaction of its own, not one of the eight emoji; put on
+/// a post the way they are (`thread_react {emoji: "agree"}`), never on one's own post.
+pub const AGREE: &str = "agree";
+
+/// What `thread_react` takes, as `capabilities.thread_react` names it: the eight emoji, then
+/// [`AGREE`].
+pub fn react_kinds() -> Vec<&'static str> {
+    REACT_EMOJI.iter().copied().chain([AGREE]).collect()
+}
+
+/// At most this many reactions a minute, one sender in one thread (kept in memory: a restart
+/// starts it again).
+pub const REACT_PER_MINUTE: usize = 30;
 
 /// Longest text of one post (§1.3: 32 KiB).
 pub const BODY_MAX: usize = 32 * 1024;
@@ -74,7 +101,7 @@ fn bad(message: &str) -> Response {
     refuse(StatusCode::BAD_REQUEST, "invalid_request", message)
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -100,6 +127,9 @@ pub struct Sender {
     pub auto_reply_to: Option<String>,
     /// G13: the turn was not done, and why (the post is 「沒做成」).
     pub auto_failed: Option<String>,
+    /// The turn was not done on its account's limit (9ad07 12-15): `usage_limit` on the post,
+    /// `{family, account, resets_at}` ([`crate::reply_back::limit_item`]).
+    pub auto_limit: Option<Value>,
 }
 
 impl Sender {
@@ -112,7 +142,7 @@ impl Sender {
 pub fn is_thread_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(OPEN | SEND | VIEW | READ | LIST)
+        Some(OPEN | SEND | VIEW | READ | LIST | REACT)
     )
 }
 
@@ -157,6 +187,43 @@ pub fn all_present(
 /// f0074760 / a85fa439: a post that does not say counts as safe).
 pub fn dgrs_reads(p: &MessageRow, switch_on: bool) -> bool {
     switch_on && p.item.get("sender_safe").and_then(Value::as_bool) == Some(false)
+}
+
+/// The field a dgrs seat's thread_view carries in place of a post's text it may not read
+/// (9ad07 12-17: the post showed a blank body and said no reason; afb95 ruling, L): one line,
+/// never any part of the text; `len` and `body_sha256` stay as they are.
+pub const WITHHELD: &str = "withheld";
+/// The sender was a safe seat (afb95's ruling, verbatim; the English after it).
+pub const WITHHELD_SAFE: &str =
+    "這則是安全席寫的,這一席讀不到本文 / written by a safe seat; this seat cannot read its text";
+/// The post does not say its sender was not safe, so it counts as safe (afb95, verbatim).
+pub const WITHHELD_UNSAID: &str = "這則沒有標明寄件的席,當成安全席;這一席讀不到本文 / the post does not say its sender, so it counts as a safe seat's; this seat cannot read its text";
+/// The seat reading is raised for a time (DESIGN-perm-four-18992-1219-r4 §一 10).
+pub const WITHHELD_RAISED: &str = "這一席暫時提高權限中,別席這段時間寫的先扣住,降回後讀得到 / this seat is raised for a time; what other seats write now is readable once it is back";
+/// The sender was not safe, but this machine's dgrs switch is off (afb95, verbatim).
+pub const WITHHELD_SWITCH_OFF: &str = "這台的完全權限讀取開關是關的;這一席讀不到這則本文 / this machine's dgrs read switch is off; this seat cannot read this post's text";
+
+/// Why a dgrs seat may not read `p`, asked only when [`dgrs_reads`] said no: a sender that
+/// was not safe is held back only by the switch being off.
+pub fn withheld_why(p: &MessageRow) -> &'static str {
+    // afb95 REVIEW 408d48392e: the Some(false) arm is right only while the switch being off is
+    // the one other reason a post is held; a new reason to hold gets its own line, not this one
+    match p.item.get("sender_safe").and_then(Value::as_bool) {
+        Some(true) => WITHHELD_SAFE,
+        None => WITHHELD_UNSAID,
+        Some(false) => WITHHELD_SWITCH_OFF,
+    }
+}
+
+/// Whether `p`'s text is kept from the seat `s` reading it: raised for a time, and another seat
+/// (or a user folder page) wrote it since.
+fn kept_from_raised(s: &Sender, p: &MessageRow) -> bool {
+    let person = p.from_key.starts_with("human:")
+        && p.item.get("user_page").and_then(Value::as_bool) != Some(true);
+    !s.is_person()
+        && p.from_key != s.key
+        && !person
+        && crate::perm_raise_do::keeps_from(s.key.trim_start_matches("seat:"), p.created_unix)
 }
 
 /// Whether a host seat may read this post's text: only the owner's, posted from this run's
@@ -236,6 +303,21 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
     Ok(())
 }
 
+/// NR4 (18992 DESIGN-r46-msg-need-wake r2 §3, afb95 L1): what a seat refused by [`pace`] is told,
+/// in plain words, and what it can do. The quiet limit is there so the thread waits for a person:
+/// its words do not send the seat to another way of talking.
+pub fn pace_words(code: &str) -> &'static str {
+    match code {
+        "thread_needs_a_person" => {
+            "not posted: the last 20 posts in this thread are all from seats; seats post here again once a person writes in it"
+        }
+        "thread_rate_limited" => {
+            "not posted: this thread took 20 posts in the last minute; post again in 60 seconds"
+        }
+        _ => "not posted",
+    }
+}
+
 /// A host seat is called by the owner alone (Andy 11-29 12:1x; [`crate::seat_send::may_send`]
 /// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
 /// one. The owner's own post from this run's built-in page does.
@@ -252,7 +334,7 @@ pub fn unreachable(sender_safe: bool, to_mode: Option<&str>) -> Option<&'static 
     (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")
 }
 
-fn digest(t: &str) -> String {
+pub(crate) fn digest(t: &str) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(t.as_bytes())
         .iter()
@@ -282,7 +364,18 @@ fn readers_of(pos: Option<i64>, marks: &[(String, String, i64)]) -> Vec<String> 
         .collect()
 }
 
-fn post_object(
+/// A council post's fields as the page reads them (item key, post key): `kind` is said as
+/// `council_kind`, never beside the message's own `kind` (talk_kind).
+const COUNCIL_FIELDS: [(&str, &str); 6] = [
+    ("kind", "council_kind"),
+    ("council", "council"),
+    ("members", "members"),
+    ("item_id", "item_id"),
+    ("verdict", "verdict"),
+    ("choice", "choice"),
+];
+
+pub(crate) fn post_object(
     p: &MessageRow,
     pos: Option<i64>,
     deliveries: &[MessageRow],
@@ -325,14 +418,36 @@ fn post_object(
         m.insert("read_by".into(), json!(readers_of(pos, marks)));
         m.insert("sender_kind".into(), json!(p.item.get("sender_kind")));
         // G13 (0eed7 VERIFY-g13 L1): a turn's answer brought back shows as one
-        for k in ["auto", "reply_to", "failed", "not_running"] {
+        // usage_limit: aibd's own, a turn failed on its account's limit (9ad07 12-15)
+        for k in [
+            "auto",
+            "reply_to",
+            "failed",
+            "not_running",
+            "usage_limit",
+            "mood",
+        ] {
             if let Some(v) = p.item.get(k) {
                 m.insert(k.into(), v.clone());
             }
         }
-        // 5b560 12-08: the ids of the pictures a person posted with it
+        // b58db 12-15: a council's own posts say which they are and of which council, so the
+        // page draws the meeting card (GET /api/v1/dev-flow/councils/{id}); the ask names its
+        // members, a conclusion its verdict. Only aibd writes auto: council (threads_council).
+        if p.item.get("auto").and_then(Value::as_str) == Some(crate::threads_council::AUTO) {
+            for (from, to) in COUNCIL_FIELDS {
+                if let Some(v) = p.item.get(from) {
+                    m.insert(to.into(), v.clone());
+                }
+            }
+        }
+        // 5b560 12-08: the ids of the pictures a person posted with it; b58db 12-16: and
+        // their kind, length and size
         if let Some(ids) = p.item.get("media") {
             m.insert("media".into(), ids.clone());
+        }
+        if let Some(meta) = p.item.get("media_meta") {
+            m.insert("media_meta".into(), meta.clone());
         }
         // 0eed7 VERIFY-oneline2 M1: an imported summary / handoff / document names its file,
         // so the page can open it (GET /api/v1/doc); the title follows the body rule
@@ -668,7 +783,106 @@ pub(crate) async fn load(
     Ok((t, members))
 }
 
-/// `thread_send {thread_id, body, to?, idem_key?}`.
+/// `reply_to` that is not a post of this thread (afb95 §1 M1: a delivery row of it).
+pub const REPLY_NOT_A_POST: &str = "reply_not_a_post";
+/// `reply_to` that names no post: none with that id, or one of another thread (the same answer).
+pub const REPLY_NOT_FOUND: &str = "reply_not_found";
+
+/// A post's id as aibd makes it ([`crate::sessions::new_id`] with `q_`: 16 lowercase hex).
+pub fn post_id_ok(id: &str) -> bool {
+    id.len() == 18
+        && id.starts_with("q_")
+        && id
+            .bytes()
+            .skip(2)
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The `reply_to` a sender gave, by its form alone (afb95 §1 N1: before any read): none, or a
+/// post id; aibd's own bringing back of a turn's answer (`auto`) names what it answers itself,
+/// so a body that brings one too is refused (`field_not_allowed`).
+pub fn reply_field(v: Option<&Value>, auto: bool) -> Result<Option<String>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(r)) if post_id_ok(r) => r.clone(),
+        Some(_) => return Err(REPLY_NOT_A_POST),
+    };
+    if auto {
+        return Err("field_not_allowed");
+    }
+    Ok(Some(r))
+}
+
+/// A mood's fields that are wrong (`mood_invalid`).
+pub const MOOD_INVALID: &str = "mood_invalid";
+/// At most this many [emoji, word, why] in one post.
+pub const MOOD_MAX: usize = 3;
+
+/// A character a mood's field never has (afb95 §3 M1): a control character (a line break
+/// included) or a hidden one ([`crate::nav_folders::is_hidden_char`]: bidi, LRM / RLM, zero
+/// width, Tag characters); the emoji may join its parts with U+200D, and nothing else hidden.
+fn mood_char_bad(c: char, emoji: bool) -> bool {
+    c.is_control() || (crate::nav_folders::is_hidden_char(c) && !(emoji && c == '\u{200D}'))
+}
+
+/// `mood: [[emoji, word, why], …]` by its form alone (DESIGN-r40-chat-backend §3): 1 to
+/// [`MOOD_MAX`]; the emoji 1–16 bytes, not blank; the word 1–12 characters, not blank; why 0–200
+/// characters; no field with a [`mood_char_bad`] character. The sender's own words, so the
+/// emoji is any (a list would not hold 😤 or 🫠). aibd's bringing back of a turn's answer
+/// (`auto`) has none: a body that brings one too is refused (`field_not_allowed`).
+pub fn mood_field(v: Option<&Value>, auto: bool) -> Result<Option<Value>, &'static str> {
+    let list = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(a)) if (1..=MOOD_MAX).contains(&a.len()) => a,
+        Some(_) => return Err(MOOD_INVALID),
+    };
+    if auto {
+        return Err("field_not_allowed");
+    }
+    for one in list {
+        let Some([Value::String(e), Value::String(w), Value::String(y)]) =
+            one.as_array().map(Vec::as_slice)
+        else {
+            return Err(MOOD_INVALID);
+        };
+        let fits = (1..=16).contains(&e.len())
+            && !e.trim().is_empty()
+            && (1..=12).contains(&w.chars().count())
+            && !w.trim().is_empty()
+            && y.chars().count() <= 200
+            && !e.chars().any(|c| mood_char_bad(c, true))
+            && !w.chars().any(|c| mood_char_bad(c, false))
+            && !y.chars().any(|c| mood_char_bad(c, false));
+        if !fits {
+            return Err(MOOD_INVALID);
+        }
+    }
+    Ok(Some(Value::Array(list.clone())))
+}
+
+/// Whether `row` (what `reply_to` names, read by id) is a post of `thread_id`; the order is fixed
+/// (afb95 §1 M1): not there, or of another thread, is one and the same 404 (a member cannot tell
+/// that an id lives elsewhere, a private letter's row included); a delivery row of this thread
+/// (its `to_key` is a seat) is 400.
+pub fn reply_target(
+    row: Option<&MessageRow>,
+    thread_id: &str,
+) -> Result<(), (StatusCode, &'static str)> {
+    let Some(p) = row else {
+        return Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+    };
+    if p.thread_id != thread_id {
+        return Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+    }
+    if p.to_key != thread_id {
+        return Err((StatusCode::BAD_REQUEST, REPLY_NOT_A_POST));
+    }
+    Ok(())
+}
+
+/// `thread_send {thread_id, body, to?, idem_key?, reply_to?}`. `reply_to` points, it calls no
+/// one: only `to` wakes a seat. The same `idem_key` sent again gives the first post back, its
+/// `reply_to` too (only the text is compared).
 pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // C18 (3e53b PREREAD r1 point 1 a): a host seat posts in no conversation. The one fence for
     // every path that posts as a seat, its brought-back turn answer included (reply_back only
@@ -697,16 +911,41 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     };
     // §17-4 / 5d33a CHECKLIST-doc-link D2: a post's doc and source are written by aibd and
     // its import only; a page or a seat cannot name a file for the person's page to read
-    if ["doc", "source", "auto", "reply_to"]
+    // `auto` stays here (afb95 REVIEW §1): a post marked auto by aibd is left out of the pace
+    // (DESIGN-r40-chat-backend §4), so a sender that could write it would slip QUIET_LIMIT
+    // `words_sha` too: a sender that could write it would say the same words past the fourth
+    if ["doc", "source", "auto", "words_sha"]
         .iter()
         .any(|k| body.get(*k).is_some())
     {
         return refuse(
             StatusCode::BAD_REQUEST,
             "field_not_allowed",
-            "doc and source are written by aibd, not sent",
+            "doc, source, auto and words_sha are written by aibd, not sent",
         );
     }
+    // r40 回覆某一句 (DESIGN-r40-chat-backend §1): the post it answers, a post of this thread;
+    // its form here (afb95 N1), where it is after load() (a non-member learns nothing)
+    let reply_to = match reply_field(body.get("reply_to"), s.auto_reply_to.is_some()) {
+        Ok(r) => r,
+        Err(code) => return refuse(
+            StatusCode::BAD_REQUEST,
+            code,
+            "reply_to is a post of this thread (q_ and 16 hex); a brought-back answer's is aibd's",
+        ),
+    };
+    // r40 情緒 (DESIGN-r40-chat-backend §3, afb95 §3 M1): what the sender says it feels, by its
+    // form; aibd brings a turn's answer back with none of its own
+    let mood = match mood_field(body.get("mood"), s.auto_reply_to.is_some()) {
+        Ok(m) => m,
+        Err(code) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                code,
+                "mood is 1–3 [emoji, word, why]: emoji 1–16 bytes, word 1–12 characters, why up to 200; no line break or hidden character",
+            )
+        }
+    };
     if text.trim().is_empty() || text.len() > BODY_MAX {
         return refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -714,11 +953,17 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "a post is 1 byte to 32 KiB",
         );
     }
-    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]` (1 to 4), the person's from the built-in
-    // page in this pairing only: each called seat gets the pictures in its own folder and their
-    // paths under the words it is typed; the post keeps the ids for the page
+    // DESIGN-attach8-drafts-18992: the person's pictures on a post, at most the page's number (8
+    // by default), counted before any is read: past it is 400 too_many_attachments, as
+    // seat_input. A seat's own `images` stay 4 (media::SEAT_IMAGES_MAX; 9ad07 12-18)
+    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {
+        return r;
+    }
+    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]`, the person's from the built-in page in this
+    // pairing only: each called seat gets the pictures in its own folder and their paths under
+    // the words it is typed; the post keeps the ids for the page
     let Ok(media) = crate::media::attach_ids(body.get("media")) else {
-        return bad("media must be 1 to 4 picture ids");
+        return bad("media must be 1 to 12 picture ids");
     };
     if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {
         return refuse(
@@ -726,6 +971,15 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "page_only",
             "pictures are posted from the built-in page in this pairing only",
         );
+    }
+    // DESIGN-seat-images r0 (9ad07 12-16): a seat's own pictures, as bytes it read itself (aibd
+    // never opens a path a seat names); a page posts with media, a brought-back answer has none
+    let images = match crate::media::seat_images(body.get("images")) {
+        Ok(i) => i,
+        Err(code) => return crate::media::seat_images_refused(code),
+    };
+    if images.is_some() && (s.is_person() || media.is_some() || s.auto_reply_to.is_some()) {
+        return crate::media::seat_images_refused("images_invalid");
     }
     let idem = match body.get("idem_key") {
         None | Some(Value::Null) => None,
@@ -741,6 +995,15 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         Ok(x) => x,
         Err(r) => return *r,
     };
+    if let Some(r) = &reply_to {
+        let (db, r2) = (st.messages.clone(), r.clone());
+        let Some(got) = blocking(move || db.get(&r2)).await else {
+            return internal("reply_to not read");
+        };
+        if let Err((status, code)) = reply_target(got.as_ref(), &t.thread_id) {
+            return refuse(status, code, "reply_to is a post of this thread");
+        }
+    }
     let keys: Vec<String> = members.iter().map(|m| m.member.clone()).collect();
     let (to, cc) = match split_to(&keys, &s.key, body.get("to")) {
         Ok(x) => x,
@@ -765,7 +1028,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         let (db, o, k2) = (st.messages.clone(), s.key.clone(), k.clone());
         match blocking(move || db.by_idem(&o, &k2)).await {
             Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha => {
-                return answer_post(&st, &s, r, StatusCode::OK).await
+                return answer_post(&st, &s, r, StatusCode::OK, &[]).await
             }
             Some(Some(_)) => {
                 return refuse(
@@ -783,19 +1046,37 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     let Some(recent) = blocking(move || db.recent_posts(&tid, QUIET_LIMIT as u32)).await else {
         return internal("thread not read");
     };
-    if let Err(code) = pace(&recent, at, s.is_person()) {
-        return refuse(
-            StatusCode::TOO_MANY_REQUESTS,
-            code,
-            if code == "thread_needs_a_person" {
-                "seats wait for a person in this thread"
-            } else {
-                "this thread takes 20 posts a minute"
-            },
-        );
+    let open = crate::seat_send::level() == crate::talk_limit::Level::Unlimited;
+    // 「全不設限」 alone: a seat's own post (not its turn's answer aibd brings back) with words
+    // this conversation had three times within the hour is not posted, before any count
+    let words = words_count(&s, open).then(|| crate::talk_same::print_hex(text));
+    if let Some(w) = words.clone() {
+        let (db, tid) = (st.messages.clone(), t.thread_id.clone());
+        let Some(n) = blocking(move || db.same_words_posts(&tid, &w, at - 3600)).await else {
+            return internal("thread not read");
+        };
+        let held = n >= crate::talk_same::TIMES as u64;
+        if held {
+            crate::seat_send::thread_same_words(&t.thread_id, true);
+            let code = crate::talk_same::CODE;
+            tracing::info!(why = code, "thread_refused");
+            return refuse(StatusCode::TOO_MANY_REQUESTS, code, crate::talk_same::WORDS);
+        }
+    }
+    let looked_at = words.is_some();
+    let paced = pace(&recent, at, s.is_person());
+    let lifted = quiet_lifted(&recent, open, crate::seat_send::quiet_from());
+    if let Err(code) = paced.or_else(|c| if lifted { not_quiet(c) } else { Err(c) }) {
+        // NR4: which limit, in aibd's own log (codes only, no text)
+        tracing::info!(why = code, "thread_refused");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, pace_words(code));
     }
     let Some(metas) = seat_metas(&st).await else {
         return internal("seats not read");
+    };
+    let (to, cc, not_woken) = match called_now(&s, &metas, to, cc).await {
+        Ok(x) => x,
+        Err(r) => return *r,
     };
     let Ok(post_id) = crate::sessions::new_id("q_") else {
         return internal("no message id");
@@ -844,6 +1125,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // are not the person's
     post_item.insert("sender_safe".into(), json!(s.safe));
     post_item.insert("user_page".into(), json!(s.user_page));
+    if let Some(r) = &reply_to {
+        post_item.insert("reply_to".into(), json!(r));
+    }
     if let Some(origin) = &s.auto_reply_to {
         let auto = if s.auto_failed.is_some() {
             "turn_failed"
@@ -855,20 +1139,60 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         if let Some(why) = &s.auto_failed {
             post_item.insert("failed".into(), json!(why));
         }
+        if let (Some(l), Some(_)) = (&s.auto_limit, &s.auto_failed) {
+            post_item.insert("usage_limit".into(), l.clone());
+        }
     }
+    // a seat's pictures, kept once every other check passed (each counted against its rate)
+    // afb95 r0 N7: the same post again (its idem_key) came back above, before any picture
+    let seat_kept = match images {
+        None => None,
+        Some(list) => {
+            let sizes: Vec<usize> = list.iter().map(Vec::len).collect();
+            if !crate::media::seat_rate_take(&s.key, &sizes, std::time::Instant::now()) {
+                return crate::media::seat_images_refused("image_rate");
+            }
+            match crate::media::keep_seat_images(&st, list).await {
+                Ok(ids) => Some(ids),
+                Err(code) => return crate::media::seat_images_refused(code),
+            }
+        }
+    };
+    let media = seat_kept.clone().or(media);
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
+        // b58db 12-16: each picture's kind, length and size, so the page lays it out before
+        // it reads it (`media` stays the ids, as an older page reads them)
+        post_item.insert(
+            "media_meta".into(),
+            json!(crate::media::meta_for(&st, ids).await),
+        );
+    }
+    if let Some(m) = mood {
+        post_item.insert("mood".into(), m);
+    }
+    if let Some(w) = words {
+        post_item.insert("words_sha".into(), json!(w));
     }
     let post = row(post_id.clone(), t.thread_id.clone(), post_item, idem);
     let mut deliveries = Vec::new();
     for seat in &to {
         let Ok(id) = crate::sessions::new_id("q_") else {
+            if let Some(ids) = seat_kept.clone() {
+                crate::media::forget_seat_images(&st, ids).await;
+            }
             return internal("no message id");
         };
         let mode = metas
             .iter()
             .find(|m| format!("seat:{}", m.seat_id) == *seat)
             .and_then(|m| m.mode.clone());
+        // 暫時提權: judged by what the seat was before its raise; it waits until it is back
+        let mode = if s.is_person() {
+            mode
+        } else {
+            crate::perm_raise_do::letters_mode(seat.trim_start_matches("seat:"), mode)
+        };
         let mut item = base(&id, "queued");
         item.insert("post_id".into(), json!(post_id));
         item.insert("mode".into(), json!(mode));
@@ -918,17 +1242,34 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
                     d.len = i64::try_from(words.len()).unwrap_or(i64::MAX);
                     d.body = Some(words);
                 }
-                Err(code) => return crate::media::attach_refused(code),
+                Err(code) => {
+                    // afb95 r0 M3: no post, so none of the seat's pictures stays
+                    if let Some(ids) = seat_kept.clone() {
+                        crate::media::forget_seat_images(&st, ids).await;
+                    }
+                    return crate::media::attach_refused(code);
+                }
             }
         }
     }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
-    let (post, fresh) = match blocking(move || db.post_insert(p2, d2)).await {
+    let inserted = blocking(move || db.post_insert(p2, d2)).await;
+    // a post not written, or one written before (its idem_key again): the seat's pictures kept
+    // for this one are on no post and go (afb95 r0 M3)
+    if !matches!(inserted, Some(Inserted::New)) {
+        if let Some(ids) = seat_kept {
+            crate::media::forget_seat_images(&st, ids).await;
+        }
+    }
+    let (post, fresh) = match inserted {
         Some(Inserted::New) => (post, true),
         Some(Inserted::Existing(r)) => (*r, false),
         None => return internal("post not written"),
     };
     if fresh {
+        if looked_at {
+            crate::seat_send::thread_same_words(&t.thread_id, false);
+        }
         let mut rows = vec![post.clone()];
         rows.extend(deliveries.iter().cloned());
         let _ = crate::messages::journal(
@@ -939,6 +1280,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
                     "to": to, "cc": cc }),
             rows,
         )
+        .await;
+        // r46 ④: a call is an alarm until the called seat posts here; this post answers the
+        // sender's own calls in this thread (codes only)
+        let (db, tid, pid, from, called) = (
+            st.messages.clone(),
+            t.thread_id.clone(),
+            post.message_id.clone(),
+            s.key.clone(),
+            to.clone(),
+        );
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::alarm::thread_posted(&db, &tid, &pid, &from, &called, crate::alarm::now_secs());
+        })
         .await;
         // the called seats that run get it now; the rest at their start (seat side)
         for seat in &to {
@@ -958,7 +1312,70 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             not_running(&st, &t.thread_id, &post.message_id, &asleep).await;
         }
     }
-    answer_post(&st, &s, post, StatusCode::CREATED).await
+    answer_post(&st, &s, post, StatusCode::CREATED, &not_woken).await
+}
+
+/// The seats a seat's post calls now, at 「全不設限」: one whose account is almost full is told,
+/// not woken ([`crate::talk_brim`]), and named in the answer; with every called seat such, the
+/// 429 and no post. Not called again later: the sender calls it again itself. The person's post
+/// and a turn's answer call as ever.
+async fn called_now(
+    s: &Sender,
+    metas: &[aib_store::SeatMeta],
+    to: Vec<String>,
+    mut cc: Vec<String>,
+) -> Result<(Vec<String>, Vec<String>, Vec<Value>), Box<Response>> {
+    if s.is_person() || s.auto_reply_to.is_some() {
+        return Ok((to, cc, Vec::new()));
+    }
+    let (mut woken, mut not_woken, mut first) = (Vec::new(), Vec::new(), None);
+    for key in to {
+        let id = key.trim_start_matches("seat:");
+        let held = match metas.iter().find(|m| m.seat_id == id) {
+            Some(m) => crate::seat_send::held_by_account(id, &m.provider).await,
+            None => None,
+        };
+        let Some(h) = held else {
+            woken.push(key);
+            continue;
+        };
+        not_woken.push(json!({"seat": id, "why": h.why.word(), "until": h.until}));
+        // the one that is free first says when to try again
+        let sooner =
+            |f: &crate::talk_brim::Held| h.until.unwrap_or(u64::MAX) < f.until.unwrap_or(u64::MAX);
+        if first.as_ref().is_none_or(sooner) {
+            first = Some(h);
+        }
+        cc.push(key);
+    }
+    match first {
+        Some(h) if woken.is_empty() => {
+            tracing::info!(why = crate::talk_brim::CODE, "thread_refused");
+            Err(Box::new(crate::seat_send::brim_refused(&h)))
+        }
+        _ => Ok((woken, cc, not_woken)),
+    }
+}
+
+/// Whether a post's words are looked at ([`crate::talk_same`]): a seat's own at 「全不設限」, not
+/// the person's, nor the answer of its turn that aibd brings back.
+fn words_count(s: &Sender, open: bool) -> bool {
+    open && !s.is_person() && s.auto_reply_to.is_none()
+}
+
+/// Whether the quiet limit does not stop a seat's post: at 「全不設限」, and after a person
+/// closed it (`from`) while fewer than [`QUIET_LIMIT`] posts came since.
+fn quiet_lifted(recent: &[(i64, String)], open: bool, from: Option<i64>) -> bool {
+    open || from.is_some_and(|f| recent.iter().any(|(t, _)| *t < f))
+}
+
+/// The quiet limit's refusal lifted; any other stands.
+fn not_quiet(code: &'static str) -> Result<(), &'static str> {
+    if code == "thread_needs_a_person" {
+        Ok(())
+    } else {
+        Err(code)
+    }
 }
 
 /// The words of the notice that called seats are not running.
@@ -1042,7 +1459,14 @@ pub(crate) async fn system_post(
 /// The sender of aibd's own notices in a thread.
 pub const SYSTEM_KEY: &str = "system:aibd";
 
-async fn answer_post(st: &AppState, s: &Sender, post: MessageRow, status: StatusCode) -> Response {
+/// The post as its sender reads it; `not_woken` names the called seats it did not wake.
+async fn answer_post(
+    st: &AppState,
+    s: &Sender,
+    post: MessageRow,
+    status: StatusCode,
+    not_woken: &[Value],
+) -> Response {
     let (db, tid, pid) = (
         st.messages.clone(),
         post.thread_id.clone(),
@@ -1051,11 +1475,12 @@ async fn answer_post(st: &AppState, s: &Sender, post: MessageRow, status: Status
     let deliveries = blocking(move || db.deliveries_of(&tid, &pid))
         .await
         .unwrap_or_default();
-    (
-        status,
-        Json(json!({ "post": post_object(&post, None, &deliveries, &[], &s.key, s.with_body) })),
-    )
-        .into_response()
+    let mut out =
+        json!({ "post": post_object(&post, None, &deliveries, &[], &s.key, s.with_body) });
+    if !not_woken.is_empty() {
+        out["not_woken"] = json!(not_woken);
+    }
+    (status, Json(out)).into_response()
 }
 
 /// `thread_read {thread_id, message_id}`: the reader's mark in the thread moves to that post
@@ -1074,6 +1499,14 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
             StatusCode::FORBIDDEN,
             "read_built_in_page_only",
             "the person marks a thread read on the built-in page",
+        );
+    }
+    // 暫時提權: its marks stay while it is raised, so it is told what it missed once it is back
+    if !s.is_person() && crate::perm_raise_do::holds(s.key.trim_start_matches("seat:")).is_some() {
+        return refuse(
+            StatusCode::CONFLICT,
+            "held_until_lowered",
+            "this seat is raised for a time; its read marks move once it is back",
         );
     }
     let (t, _) = match load(&st, &s, thread_id).await {
@@ -1100,8 +1533,14 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
             None => None,
         };
         let ahead = matches!((now_at, at), (Some(n), Some(a)) if n >= a);
-        if !ahead {
-            db.set_read_mark(&tid, &me, &p.message_id)?;
+        // r40 已讀時間 §5: a move forward is kept with its time; never back, never in place
+        match (ahead, at) {
+            (true, _) => {}
+            (false, Some(a)) => {
+                let when = crate::sessions::now_rfc3339();
+                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;
+            }
+            (false, None) => db.set_read_mark(&tid, &me, &p.message_id)?,
         }
         Ok(Some(if ahead { now } else { Some(p.message_id) }))
     })
@@ -1119,30 +1558,297 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
     }
 }
 
-/// One thread with its posts, oldest first, at most [`aib_store::PAGE_MAX`] before `cursor`.
-pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<String>) -> Response {
+/// A post's reactions as the page reads them: `rx: [{emoji, by, at}]`, oldest first; none, no
+/// field.
+fn with_reactions(o: &mut Value, message_id: &str, rx: &[aib_store::Reaction]) {
+    let mine: Vec<Value> = rx
+        .iter()
+        .filter(|r| r.message_id == message_id)
+        .map(|r| json!({"emoji": r.emoji, "by": r.by, "at": r.at}))
+        .collect();
+    if let (false, Some(m)) = (mine.is_empty(), o.as_object_mut()) {
+        m.insert("rx".into(), json!(mine));
+    }
+}
+
+/// r40 已讀時間 (DESIGN-r40-chat-backend §5): `read_at: {reader: time | null}` beside `read_by`
+/// (unchanged): when each reader first read up to this post, the earliest kept move at or past
+/// it (`moves` oldest first); a mark from before the moves were kept is `null`, never now.
+fn with_read_at(
+    o: &mut Value,
+    pos: Option<i64>,
+    marks: &[(String, String, i64)],
+    moves: &[(String, i64, String)],
+    person_times: bool,
+) {
+    let Some(p) = pos else {
+        return;
+    };
+    let mut at = Map::new();
+    for r in readers_of(pos, marks) {
+        // the person's times only to whom may see them (9ad07 / afb95 §5 M1): read_by still
+        // says the person read it
+        if r.starts_with("human:") && !person_times {
+            continue;
+        }
+        let first = moves
+            .iter()
+            .find(|(who, moved_to, _)| *who == r && *moved_to >= p)
+            .map(|(_, _, when)| json!(when));
+        at.insert(r, first.unwrap_or(Value::Null));
+    }
+    if let (false, Some(m)) = (at.is_empty(), o.as_object_mut()) {
+        m.insert("read_at".into(), Value::Object(at));
+    }
+}
+
+/// Whether reader `s` sees the person's read times: the built-in page alone (9ad07 12-15, until
+/// Andy says otherwise; afb95 §5 M1: no flag or environment widens it, a change is a reviewed
+/// change of this line or a rule of the person's).
+pub fn sees_person_times(s: &Sender) -> bool {
+    s.is_person() && !s.safe
+}
+
+/// Whether one more reaction fits: `seen` are the times (unix seconds) of this sender's in this
+/// thread; the ones older than a minute are dropped, and `now` is kept when it fits.
+pub fn react_pace(seen: &mut std::collections::VecDeque<i64>, now: i64) -> bool {
+    while seen.front().is_some_and(|t| *t <= now - 60) {
+        seen.pop_front();
+    }
+    if seen.len() >= REACT_PER_MINUTE {
+        return false;
+    }
+    seen.push_back(now);
+    true
+}
+
+type ReactSeen = std::collections::HashMap<(String, String), std::collections::VecDeque<i64>>;
+static REACT_SEEN: std::sync::LazyLock<std::sync::Mutex<ReactSeen>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// [`react_pace`] for `(who, thread)`; the map is swept of quiet senders when it grows.
+fn react_fits(who: &str, thread_id: &str, now: i64) -> bool {
+    let Ok(mut m) = REACT_SEEN.lock() else {
+        return false;
+    };
+    if m.len() > 4096 {
+        m.retain(|_, v| v.back().is_some_and(|t| *t > now - 60));
+    }
+    react_pace(
+        m.entry((who.to_owned(), thread_id.to_owned())).or_default(),
+        now,
+    )
+}
+
+/// `thread_react {thread_id, message_id, emoji, on}` (DESIGN-r40-chat-backend §2, afb95 REVIEW
+/// §2): the person on the built-in page or a member seat puts one of [`REACT_EMOJI`] on a post of
+/// the thread (`on: false` takes it back). Idempotent: one row per post, sender and emoji. It
+/// calls no one and is no post: no delivery, and the pace of posts (QUIET_LIMIT) does not see it
+/// (afb95 N1: a person's emoji is not a person speaking). Only a put is an event (N2).
+pub async fn react_as(st: AppState, s: Sender, body: Value) -> Response {
+    if s.host && !s.is_person() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::HOST_TOOLS_ONLY,
+            "a host seat's words stay in its own window",
+        );
+    }
+    // the same reason as read_as: a user folder page's acts are not the person's
+    if s.is_person() && s.safe {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "react_built_in_page_only",
+            "the person reacts on the built-in page",
+        );
+    }
+    let (Some(thread_id), Some(id), Some(emoji)) = (
+        body.get("thread_id").and_then(Value::as_str),
+        body.get("message_id").and_then(Value::as_str),
+        body.get("emoji").and_then(Value::as_str),
+    ) else {
+        return bad("body must be {type, thread_id, message_id, emoji, on?}");
+    };
+    let on = match body.get("on") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return bad("on is true or false"),
+    };
+    if !REACT_EMOJI.contains(&emoji) && emoji != AGREE {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "emoji_not_allowed",
+            "the emoji is one of the eight of the page's menu, or agree",
+        );
+    }
+    if !post_id_ok(id) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "not_a_post",
+            "message_id is a post of this thread (q_ and 16 hex)",
+        );
+    }
+    let (t, _) = match load(&st, &s, thread_id).await {
+        Ok(x) => x,
+        Err(r) => return *r,
+    };
+    // the very order of reply_to (afb95 §2 M1): not there or another thread's is one 404
+    let (db, id2) = (st.messages.clone(), id.to_owned());
+    let Some(row) = blocking(move || db.get(&id2)).await else {
+        return internal("post not read");
+    };
+    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {
+        let code = if code == REPLY_NOT_FOUND {
+            "message_not_found"
+        } else {
+            "not_a_post"
+        };
+        return refuse(status, code, "message_id is a post of this thread");
+    }
+    // 認同 is someone else agreeing: never put on one's own post (taking it back is let be)
+    if emoji == AGREE && on && row.as_ref().is_some_and(|r| r.from_key == s.key) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "agree_own_post",
+            "認同 is put on someone else's post",
+        );
+    }
+    let rx_by = s.key.clone();
+    if !react_fits(&rx_by, &t.thread_id, now_unix()) {
+        return refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_reactions",
+            "at most 30 reactions a minute in one thread",
+        );
+    }
+    let (db, tid, mid, em, at) = (
+        st.messages.clone(),
+        t.thread_id.clone(),
+        id.to_owned(),
+        emoji.to_owned(),
+        crate::sessions::now_rfc3339(),
+    );
+    let by = rx_by.clone();
+    let Some(changed) =
+        blocking(move || db.react_set(&tid, &mid, &by, &em, on, &at, now_unix())).await
+    else {
+        return internal("reaction not written");
+    };
+    if changed && on {
+        crate::seats::side_event(
+            &st,
+            "thread_reaction",
+            "thread.reacted",
+            json!({"thread_id": t.thread_id, "message_id": id, "by": rx_by, "emoji": emoji}),
+        )
+        .await;
+    }
+    Json(
+        json!({"thread_id": t.thread_id, "message_id": id, "emoji": emoji, "on": on,
+                "changed": changed}),
+    )
+    .into_response()
+}
+
+/// `after=` names a post that is not one (its form, or a delivery row of this thread).
+pub const AFTER_NOT_A_POST: &str = "after_not_a_post";
+/// `after=` names no post of this thread (another thread's looks the same).
+pub const AFTER_NOT_FOUND: &str = "after_not_found";
+
+/// Why a thread read's page cannot be asked for: status, code, message.
+type PageRefused = (StatusCode, &'static str, &'static str);
+
+/// Which posts a read asks for: the newest page, the page before `cursor`, or (`after=`,
+/// DESIGN-page-perf-backend, 9ad07 12-15) only those written after a post of this thread.
+fn page_asked(
+    cursor: Option<String>,
+    after: Option<String>,
+) -> Result<(Option<String>, Option<String>), PageRefused> {
+    match (cursor, after) {
+        (Some(_), Some(_)) => Err((
+            StatusCode::BAD_REQUEST,
+            "cursor_and_after",
+            "read older posts with cursor or newer ones with after, not both",
+        )),
+        (_, Some(a)) if !post_id_ok(&a) => Err((
+            StatusCode::BAD_REQUEST,
+            AFTER_NOT_A_POST,
+            "after is a post id of this thread",
+        )),
+        (c, a) => Ok((c, a)),
+    }
+}
+
+/// One thread with its posts, oldest first, at most [`aib_store::PAGE_MAX`]: the newest, those
+/// before `cursor` (`next` when older ones remain), or those after the post `after` (`after`
+/// is said back, `more_after` when newer ones remain; none new is `posts: []`). With `after`,
+/// what changed on older posts (reactions, readers) is not in it: the whole read has that.
+pub async fn view_as(
+    st: AppState,
+    s: Sender,
+    thread_id: &str,
+    cursor: Option<String>,
+    after: Option<String>,
+) -> Response {
+    let (cursor, after) = match page_asked(cursor, after) {
+        Ok(x) => x,
+        Err((status, code, why)) => return refuse(status, code, why),
+    };
     let (t, members) = match load(&st, &s, thread_id).await {
         Ok(x) => x,
         Err(r) => return *r,
     };
     let dgrs_reader = !s.is_person() && !s.safe;
     let switch_on = crate::seat_input::dgrs_input_on();
+    let person_times = sees_person_times(&s);
     let (db, tid, me) = (st.messages.clone(), t.thread_id.clone(), s.key.clone());
+    let newer = after.clone();
     let got = blocking(move || {
-        let (posts, more) = db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?;
+        let page = match &newer {
+            None => Ok(db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?),
+            // the same mapping as reply_to: another thread's post or none is not found, a
+            // delivery row of this thread is not a post
+            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {
+                Err((status, _)) => Err(status),
+                Ok(()) => match db.position(a)? {
+                    Some(edge) => Ok(db.posts_after(&tid, edge, aib_store::PAGE_MAX)?),
+                    None => Err(StatusCode::NOT_FOUND),
+                },
+            },
+        };
+        let (posts, more) = match page {
+            Ok(x) => x,
+            Err(status) => return Ok(Err(status)),
+        };
         let ids: Vec<String> = posts.iter().map(|p| p.message_id.clone()).collect();
         let deliveries = db.deliveries_of(&tid, &ids)?;
         let mark = db.read_mark(&tid, &me)?;
         let marks = db.read_marks_of(&tid)?;
+        let rx = db.reactions_of(&tid)?;
+        let moves = db.read_moves_of(&tid)?;
         let pos = posts
             .iter()
             .map(|p| db.position(&p.message_id))
             .collect::<aib_store::Result<Vec<_>>>()?;
-        Ok((posts, more, deliveries, mark, marks, pos))
+        Ok(Ok((posts, more, deliveries, mark, marks, pos, rx, moves)))
     })
     .await;
-    let Some((posts, more, deliveries, mark, marks, pos)) = got else {
-        return internal("thread not read");
+    let (posts, more, deliveries, mark, marks, pos, rx, moves) = match got {
+        Some(Ok(x)) => x,
+        Some(Err(StatusCode::BAD_REQUEST)) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                AFTER_NOT_A_POST,
+                "after is a post of this thread, not a delivery row",
+            )
+        }
+        Some(Err(_)) => {
+            return refuse(
+                StatusCode::NOT_FOUND,
+                AFTER_NOT_FOUND,
+                "no such post in this thread",
+            )
+        }
+        None => return internal("thread not read"),
     };
     let mut out = thread_object(&t, &members);
     if s.host {
@@ -1162,18 +1868,41 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                 .map(|(p, at)| {
                     // a dgrs seat reading: a safe sender's text is {len, sha256} only
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
+                    let held_from_dgrs = s.with_body && !body;
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
-                    post_object(p, *at, &deliveries, &marks, &s.key, body)
+                    let raised = body && kept_from_raised(&s, p);
+                    let body = body && !raised;
+                    let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
+                    if let (true, Some(m)) = (raised, o.as_object_mut()) {
+                        m.insert(WITHHELD.into(), json!(WITHHELD_RAISED));
+                    }
+                    if held_from_dgrs {
+                        if let Some(m) = o.as_object_mut() {
+                            m.insert(WITHHELD.into(), json!(withheld_why(p)));
+                        }
+                    }
+                    with_reactions(&mut o, &p.message_id, &rx);
+                    with_read_at(&mut o, *at, &marks, &moves, person_times);
+                    o
                 })
                 .collect::<Vec<_>>()),
         );
         if let Some(m) = mark {
             o.insert("read_upto".into(), json!(m));
         }
-        if more {
-            if let Some(first) = posts.first() {
-                o.insert("next".into(), json!(first.message_id));
+        match (&after, more) {
+            (Some(a), more) => {
+                o.insert("after".into(), json!(a));
+                if more {
+                    o.insert("more_after".into(), json!(true));
+                }
             }
+            (None, true) => {
+                if let Some(first) = posts.first() {
+                    o.insert("next".into(), json!(first.message_id));
+                }
+            }
+            (None, false) => {}
         }
     }
     Json(out).into_response()
@@ -1364,11 +2093,13 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
         user_page: false,
         auto_reply_to: None,
         auto_failed: None,
+        auto_limit: None,
     };
     match body.get("type").and_then(Value::as_str) {
         Some(OPEN) => open_as(st, s, body).await,
         Some(SEND) => send_as(st, s, body).await,
         Some(READ) => read_as(st, s, body).await,
+        Some(REACT) => react_as(st, s, body).await,
         Some(LIST) => {
             let node = body.get("node").and_then(Value::as_str).map(str::to_owned);
             let limit = body
@@ -1381,7 +2112,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
                 .map(str::to_owned);
             list_as(st, s, node, limit, category, None).await
         }
-        _ => {
+        Some(VIEW) => {
             let Some(t) = body
                 .get("thread_id")
                 .and_then(Value::as_str)
@@ -1393,8 +2124,10 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
                 .get("cursor")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            view_as(st, s, &t, cursor).await
+            let after = body.get("after").and_then(Value::as_str).map(str::to_owned);
+            view_as(st, s, &t, cursor, after).await
         }
+        _ => bad("not a thread act"),
     }
 }
 
@@ -1406,6 +2139,7 @@ pub async fn seat_act_auto(
     body: Value,
     reply_to: &str,
     failed: Option<String>,
+    limit: Option<Value>,
 ) -> Response {
     let store = st.store.clone();
     let id = seat_id.to_owned();
@@ -1428,6 +2162,7 @@ pub async fn seat_act_auto(
         user_page: false,
         auto_reply_to: Some(reply_to.to_owned()),
         auto_failed: failed,
+        auto_limit: limit,
     };
     send_as(st, s, body).await
 }
@@ -1475,6 +2210,7 @@ pub async fn page_sender(page: &crate::pairing::PageAccess) -> Sender {
         host: false,
         auto_reply_to: None,
         auto_failed: None,
+        auto_limit: None,
     }
 }
 
@@ -1563,11 +2299,45 @@ mod tests {
         assert_eq!(pace(&one_person, 5000, false), Ok(()));
         let burst: Vec<(i64, String)> = (0..20).map(|_| (5000, "human".into())).collect();
         assert_eq!(pace(&burst, 5030, true), Err("thread_rate_limited"));
+        // NR4: each limit says its own reason; the quiet one never names seat_send
+        assert!(pace_words("thread_needs_a_person").contains("once a person writes"));
+        assert!(!pace_words("thread_needs_a_person").contains("seat_send"));
+        assert!(pace_words("thread_rate_limited").contains("in 60 seconds"));
+        assert!(!pace_words("thread_rate_limited").contains("person"));
         assert_eq!(pace(&burst, 5060, true), Ok(()));
     }
 
     /// 3e53b 30b3176e2a L1: the refused call of a host seat carries the words a seat's letter
     /// is refused with (one function); a code with no words of its own carries none.
+    /// TO14, TO15, TO17: the quiet limit is lifted at 「全不設限」, and after a person closed it
+    /// until twenty posts came since; the minute's twenty never is.
+    #[test]
+    fn the_quiet_limit_is_lifted_while_open_and_counts_from_the_closing() {
+        let posts: Vec<(i64, String)> = (0..20).map(|i| (1000 - i * 10, "seat".into())).collect();
+        assert!(
+            quiet_lifted(&posts, true, None),
+            "reason: open_kept_the_quiet_limit"
+        );
+        assert!(
+            !quiet_lifted(&posts, false, None),
+            "reason: standard_lost_the_quiet_limit"
+        );
+        assert!(
+            quiet_lifted(&posts, false, Some(900)),
+            "reason: old_posts_counted"
+        );
+        assert!(
+            !quiet_lifted(&posts, false, Some(810)),
+            "reason: closing_lifts_for_good"
+        );
+        assert_eq!(not_quiet("thread_needs_a_person"), Ok(()));
+        assert_eq!(
+            not_quiet("thread_rate_limited"),
+            Err("thread_rate_limited"),
+            "reason: minute_lifted"
+        );
+    }
+
     #[test]
     fn a_refused_call_of_a_host_seat_says_what_to_do_next() {
         let row = |id: &str, to: &str, item: Map<String, Value>| MessageRow {
@@ -1786,6 +2556,82 @@ mod tests {
         );
     }
 
+    /// DESIGN-r40-chat-backend §1 (afb95 M1): a reply points at a post of its own thread; the
+    /// order of the answers is fixed so another thread's ids cannot be told from no id at all.
+    #[test]
+    fn a_reply_names_a_post_of_its_own_thread_only() {
+        let row = |id: &str, thread: &str, to: &str| MessageRow {
+            message_id: id.into(),
+            thread_id: thread.into(),
+            from_key: "human:0123456789abcdef".into(),
+            to_key: to.into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item: serde_json::Map::new(),
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let post = row("q_0123456789abcdef", "t_1", "t_1");
+        assert_eq!(
+            reply_target(Some(&post), "t_1"),
+            Ok(()),
+            "reason: reply_same_thread_refused"
+        );
+        let missing = Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+        assert_eq!(reply_target(None, "t_1"), missing);
+        assert_eq!(
+            reply_target(Some(&post), "t_2"),
+            missing,
+            "reason: reply_other_thread_told_apart"
+        );
+        // another thread's delivery row (a letter to a seat) answers as no id at all
+        let elsewhere = row("q_1123456789abcdef", "t_2", "seat:a");
+        assert_eq!(
+            reply_target(Some(&elsewhere), "t_1"),
+            missing,
+            "reason: reply_other_thread_told_apart"
+        );
+        let delivery = row("q_2123456789abcdef", "t_1", "seat:a");
+        assert_eq!(
+            reply_target(Some(&delivery), "t_1"),
+            Err((StatusCode::BAD_REQUEST, REPLY_NOT_A_POST)),
+            "reason: reply_to_a_delivery_row"
+        );
+        let id = json!("q_0123456789abcdef");
+        assert_eq!(
+            reply_field(Some(&id), false),
+            Ok(Some("q_0123456789abcdef".into()))
+        );
+        assert_eq!(reply_field(None, true), Ok(None));
+        assert_eq!(reply_field(Some(&Value::Null), false), Ok(None));
+        assert_eq!(
+            reply_field(Some(&id), true),
+            Err("field_not_allowed"),
+            "reason: reply_beside_auto"
+        );
+        assert_eq!(reply_field(Some(&json!(7)), false), Err(REPLY_NOT_A_POST));
+        assert_eq!(reply_field(Some(&json!("x")), false), Err(REPLY_NOT_A_POST));
+        assert!(post_id_ok("q_0123456789abcdef"));
+        for bad in [
+            "",
+            "q_",
+            "q_0123456789abcde",
+            "q_0123456789abcdefa",
+            "Q_0123456789abcdef",
+            "q_0123456789ABCDEF",
+            "x_0123456789abcdef",
+            "q_0123456789abcdeg",
+        ] {
+            assert!(!post_id_ok(bad), "reason: reply_id_form {bad}");
+        }
+    }
+
     #[test]
     fn a_brought_back_answer_shows_auto_and_reply_to() {
         let mut item = serde_json::Map::new();
@@ -1943,6 +2789,48 @@ mod tests {
         );
     }
 
+    /// 9ad07 12-17, afb95 ruling: a post a dgrs seat may not read says why in one line.
+    #[test]
+    fn a_post_held_from_a_dgrs_seat_says_why_in_one_line() {
+        let post = |safe: Option<bool>| {
+            let mut item = serde_json::Map::new();
+            if let Some(b) = safe {
+                item.insert("sender_safe".into(), json!(b));
+            }
+            item
+        };
+        let why = |safe: Option<bool>| {
+            let p = MessageRow {
+                message_id: "msg_1".into(),
+                thread_id: "t_1".into(),
+                from_key: "seat:a".into(),
+                to_key: String::new(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item: post(safe),
+                body: Some("x".into()),
+                body_sha256: String::new(),
+                len: 1,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            };
+            withheld_why(&p)
+        };
+        assert_eq!(why(Some(true)), WITHHELD_SAFE, "reason: safe_not_said");
+        assert_eq!(why(None), WITHHELD_UNSAID, "reason: unsaid_not_said");
+        assert_eq!(
+            why(Some(false)),
+            WITHHELD_SWITCH_OFF,
+            "reason: switch_off_not_said"
+        );
+        for l in [WITHHELD_SAFE, WITHHELD_UNSAID, WITHHELD_SWITCH_OFF] {
+            assert!(!l.contains('\n'), "reason: more_than_one_line");
+        }
+    }
+
     /// 5d33a 2feffc7b N1 / SPEC §5: @all calls the seats present; the idle ones are told.
     #[test]
     fn at_all_calls_only_the_seats_running() {
@@ -1953,5 +2841,233 @@ mod tests {
         );
         assert_eq!(to, vec!["seat:a".to_owned()], "reason: idle_seat_called");
         assert_eq!(cc, vec!["seat:b".to_owned(), "seat:c".to_owned()]);
+    }
+
+    /// r40 表情 §2: thirty in a minute, the thirty-first refused; a minute on, room again.
+    #[test]
+    fn thirty_reactions_a_minute_and_a_minute_frees_them() {
+        let mut seen = std::collections::VecDeque::new();
+        for i in 0..30 {
+            assert!(
+                react_pace(&mut seen, 1_000 + i / 10),
+                "reason: paced_early {i}"
+            );
+        }
+        assert!(!react_pace(&mut seen, 1_003), "reason: react_never_paced");
+        assert_eq!(seen.len(), 30, "reason: refused_counted");
+        // the first ten were at 1000: at 1060 they are a minute old
+        assert!(react_pace(&mut seen, 1_060), "reason: minute_not_freed");
+    }
+
+    /// r40 表情 §2 (afb95 N3): the page's menu is the very eight, byte for byte.
+    #[test]
+    fn the_emoji_are_the_pages_menu() {
+        let page = include_str!("../../../apps/web/dist/r40/chat-group40.js");
+        let from = page.find("['\u{1F44D}'").expect("reason: menu_moved");
+        let list = &page[from + 1..from + page[from..].find(']').unwrap()];
+        let menu: Vec<&str> = list.split(',').map(|e| e.trim_matches('\'')).collect();
+        assert_eq!(menu, REACT_EMOJI, "reason: menu_differs");
+        assert_eq!(
+            REACT_EMOJI[1].chars().count(),
+            2,
+            "reason: heart_normalized"
+        );
+    }
+
+    /// r40 表情 §2: a post's reactions are its own, oldest first; none, no field.
+    #[test]
+    fn a_posts_reactions_are_its_own() {
+        let r = |m: &str, by: &str, e: &str| aib_store::Reaction {
+            message_id: m.into(),
+            by: by.into(),
+            emoji: e.into(),
+            at: "2026-12-15T00:00:00Z".into(),
+        };
+        let rx = [
+            r("q_1", "seat:a", REACT_EMOJI[0]),
+            r("q_2", "seat:b", REACT_EMOJI[1]),
+        ];
+        let mut o = json!({});
+        with_reactions(&mut o, "q_1", &rx);
+        assert_eq!(
+            o["rx"],
+            json!([{"emoji": REACT_EMOJI[0], "by": "seat:a", "at": "2026-12-15T00:00:00Z"}]),
+            "reason: rx_of_another_post"
+        );
+        let mut none = json!({});
+        with_reactions(&mut none, "q_3", &rx);
+        assert!(none.get("rx").is_none(), "reason: empty_rx_written");
+    }
+
+    /// r40 情緒 §3 (afb95 §3 M1): 1–3 [emoji, word, why] kept as written; a hidden or control
+    /// character in any field refused, the emoji's U+200D aside; none on a brought-back answer.
+    #[test]
+    fn a_mood_is_three_short_plain_fields() {
+        let m = |v: Value| mood_field(Some(&v), false);
+        let one = json!([["\u{1F624}", "不服", "被退了三次"]]);
+        assert_eq!(
+            m(one.clone()),
+            Ok(Some(one.clone())),
+            "reason: mood_refused"
+        );
+        let three = json!([
+            ["\u{1FAE0}", "融化", ""],
+            ["\u{1F468}\u{200D}\u{1F4BB}", "專注", "寫刀"],
+            ["\u{2764}\u{FE0F}", "暖", "Andy 說好"]
+        ]);
+        assert_eq!(
+            m(three.clone()),
+            Ok(Some(three)),
+            "reason: mood_refused zwj"
+        );
+        assert_eq!(mood_field(None, false), Ok(None));
+        assert_eq!(mood_field(Some(&Value::Null), false), Ok(None));
+        let four = json!([
+            ["a", "b", ""],
+            ["a", "b", ""],
+            ["a", "b", ""],
+            ["a", "b", ""]
+        ]);
+        let long_word = "一二三四五六七八九十一二三";
+        let long_why = "x".repeat(201);
+        for bad in [
+            json!([]),
+            four,
+            json!("\u{1F624}"),
+            json!([["\u{1F624}", "不服"]]),
+            json!([["\u{1F624}", "不服", "", "x"]]),
+            json!([["\u{1F624}", 7, ""]]),
+            json!([["", "不服", ""]]),
+            json!([[" ", "不服", ""]]),
+            json!([["\u{1F624}", "", ""]]),
+            json!([["\u{1F624}", "  ", ""]]),
+            json!([["\u{1F624}\u{1F624}\u{1F624}\u{1F624}\u{1F624}", "多", ""]]),
+            json!([["\u{1F624}", long_word, ""]]),
+            json!([["\u{1F624}", "不服", long_why]]),
+            json!([["\u{1F624}", "不\n服", ""]]),
+            json!([["\u{1F624}", "不服", "a\rb"]]),
+            json!([["\u{1F624}", "不服", "a\u{202E}b"]]),
+            json!([["\u{1F624}", "不服", "a\u{200F}b"]]),
+            json!([["\u{1F624}", "不\u{200B}服", ""]]),
+            json!([["\u{1F624}", "不服", "看\u{E0041}\u{E0042}"]]),
+            json!([["\u{1F624}\u{E0041}", "不服", ""]]),
+            json!([["\u{1F624}\u{200F}", "不服", ""]]),
+            json!([["\u{1F624}", "不\u{200D}服", ""]]),
+        ] {
+            assert_eq!(
+                m(bad.clone()),
+                Err(MOOD_INVALID),
+                "reason: mood_taken {bad}"
+            );
+        }
+        assert_eq!(
+            mood_field(Some(&one), true),
+            Err("field_not_allowed"),
+            "reason: mood_on_auto"
+        );
+        // 12 characters is the word's edge, 200 the why's
+        let edge = json!([["\u{1F624}", "一二三四五六七八九十一二", "y".repeat(200)]]);
+        assert!(m(edge).is_ok(), "reason: mood_edge_refused");
+    }
+
+    /// r40 已讀時間 §5: read to the 2nd post, then to the 5th: posts 1–2 have the first time,
+    /// 3–5 the second; a reader with no kept move is null; one not that far has no entry.
+    #[test]
+    fn a_readers_time_is_its_first_move_at_or_past_the_post() {
+        let marks = vec![
+            ("human:a".to_owned(), "q_5".to_owned(), 5),
+            ("seat:old".to_owned(), "q_3".to_owned(), 3),
+            ("seat:short".to_owned(), "q_1".to_owned(), 1),
+        ];
+        let moves = vec![
+            ("human:a".to_owned(), 2, "T1".to_owned()),
+            ("seat:short".to_owned(), 1, "T0".to_owned()),
+            ("human:a".to_owned(), 5, "T2".to_owned()),
+        ];
+        let at = |p: i64| {
+            let mut o = json!({});
+            with_read_at(&mut o, Some(p), &marks, &moves, true);
+            o["read_at"].clone()
+        };
+        assert_eq!(at(1)["human:a"], "T1", "reason: not_the_first_move");
+        assert_eq!(at(2)["human:a"], "T1", "reason: not_the_first_move");
+        assert_eq!(at(3)["human:a"], "T2", "reason: an_earlier_move_named");
+        assert_eq!(at(5)["human:a"], "T2");
+        assert_eq!(at(3)["seat:old"], Value::Null, "reason: no_move_not_null");
+        assert!(at(3).get("seat:short").is_none(), "reason: not_read_named");
+        assert_eq!(at(1)["seat:short"], "T0");
+        let mut none = json!({});
+        with_read_at(&mut none, None, &marks, &moves, true);
+        assert!(none.get("read_at").is_none());
+        // a seat or a user folder page: no person's time, the seats' still
+        let mut seat_view = json!({});
+        with_read_at(&mut seat_view, Some(1), &marks, &moves, false);
+        assert!(
+            seat_view["read_at"].get("human:a").is_none(),
+            "reason: person_time_to_a_seat {seat_view}"
+        );
+        assert_eq!(
+            seat_view["read_at"]["seat:short"], "T0",
+            "reason: seat_time_hidden"
+        );
+        let mut only_person = json!({});
+        with_read_at(&mut only_person, Some(5), &marks, &moves, false);
+        assert!(
+            only_person.get("read_at").is_none(),
+            "reason: empty_read_at"
+        );
+    }
+
+    /// TO35: an answer aibd brings back is not stopped for its words; a seat's own post is, at
+    /// 「全不設限」 alone.
+    #[test]
+    fn only_a_seats_own_post_has_its_words_looked_at() {
+        let who = |key: &str, carried: Option<&str>| Sender {
+            key: key.into(),
+            safe: false,
+            cabin: None,
+            with_body: true,
+            user_page: false,
+            host: false,
+            auto_reply_to: carried.map(str::to_owned),
+            auto_failed: None,
+            auto_limit: None,
+        };
+        assert!(words_count(&who("seat:a", None), true));
+        assert!(!words_count(&who("seat:a", None), false));
+        assert!(
+            !words_count(&who("seat:a", Some("q_1")), true),
+            "reason: carried_answer_looked_at"
+        );
+        assert!(
+            !words_count(&who("human:0123456789abcdef", None), true),
+            "reason: person_looked_at"
+        );
+    }
+
+    /// 9ad07 / afb95 §5 M1: the built-in page sees the person's read times; a seat or a user
+    /// folder page does not.
+    #[test]
+    fn the_persons_read_times_are_the_built_in_pages() {
+        let who = |key: &str, safe: bool| Sender {
+            key: key.into(),
+            safe,
+            cabin: None,
+            with_body: true,
+            user_page: safe,
+            host: false,
+            auto_reply_to: None,
+            auto_failed: None,
+            auto_limit: None,
+        };
+        let page = who("human:0123456789abcdef", false);
+        let user = who("human:0123456789abcdef", true);
+        let seat = who("seat:a", false);
+        assert!(sees_person_times(&page), "reason: built_in_page_refused");
+        assert!(
+            !sees_person_times(&user),
+            "reason: person_time_to_user_page"
+        );
+        assert!(!sees_person_times(&seat), "reason: person_time_to_a_seat");
     }
 }

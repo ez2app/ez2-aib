@@ -507,9 +507,6 @@ mod tests {
                     "perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(Listen=>1,LocalAddr=>\"127.0.0.1\")?0:1)'",
                 ),
             ] {
-                if why == "launchctl" && !g.run(&[], bash, "wo rk", sh) {
-                    continue;
-                }
                 assert!(g.run(&[], bash, "wo rk", sh), "the check itself: {why}");
                 assert!(
                     !g.run(&boxed, bash, "wo rk", sh),

@@ -435,6 +435,12 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     Json(json!({"file": file, "text": text})).into_response()
 }
 
+/// `pending_write`'s answer: the name, and the whole path (9ad07 12-15 ⑪: `seat_handoff` takes
+/// the whole path, and a seat had to guess the home folder), its length and sum.
+pub fn written(root: &Path, file: &str, bytes: usize, sha: &str) -> Value {
+    json!({"file": file, "path": root.join(file).to_str(), "bytes": bytes, "sha256": sha})
+}
+
 /// `pending_write`: the seat's code is its own (aibd's seat id), never from the body.
 async fn write_act(
     st: AppState,
@@ -455,6 +461,7 @@ async fn write_act(
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
+    let answer_root = root.clone();
     let (f, c, t) = (file.clone(), code.clone(), text.clone());
     let got = tokio::task::spawn_blocking(move || write(&root, &c, &f, &t, secs)).await;
     let earlier = match got {
@@ -495,13 +502,47 @@ async fn write_act(
         });
     let store = st.store.clone();
     let _ = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
-    Json(json!({"file": file, "bytes": text.len(), "sha256": sha})).into_response()
+    Json(written(&answer_root, &file, text.len(), &sha)).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// 9ad07 12-15 ⑪: the answer gives the whole path, the one `seat_handoff` takes as the
+    /// seat's own handoff.
+    #[test]
+    fn a_write_answers_the_whole_path_seat_handoff_takes() {
+        let root = std::env::temp_dir().join("pending");
+        let a = written(&root, "HANDOFF-abcde-x.md", 3, "f00");
+        let path = a["path"].as_str().unwrap();
+        assert_eq!(
+            Path::new(path),
+            root.join("HANDOFF-abcde-x.md"),
+            "reason: no_whole_path {a}"
+        );
+        assert_eq!(a["file"], "HANDOFF-abcde-x.md");
+        assert_eq!(
+            (a["bytes"].as_u64(), a["sha256"].as_str()),
+            (Some(3), Some("f00"))
+        );
+        assert!(
+            crate::seat_clear::path_ours(path, "abcde", Some(&root), ""),
+            "reason: handoff_refuses_path {path}"
+        );
+        // the act answers with it
+        let src = include_str!("seat_pending.rs");
+        assert_eq!(
+            src.matches(concat!(
+                "    Json(written(",
+                "&answer_root, &file, text.len(), &sha)).into_response()"
+            ))
+            .count(),
+            1,
+            "reason: act_without_path"
+        );
+    }
 
     /// PR1 / PR3: a listed kind only, the secret kinds refused, mail masked in a RELAY-.
     #[test]

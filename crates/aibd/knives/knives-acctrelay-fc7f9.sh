@@ -21,16 +21,16 @@ k 'fingerAct('\''acct_add'\'', body, undefined, () => { delete body.key; return 
 k '    kin.value = '\'''\''; // 框裡不留' '    // 框裡不留'
 # AR4 舊 aibd 也去呼叫 acct_list
 k 'if (!arHas('\''acct_list'\'')) return;' 'if (false) return;'
-# AR5 第 1 組(原本的登入)出刪除鈕
-k 'if (!a.first && arHas('\''acct_remove'\'')) m.push(' 'if (arHas('\''acct_remove'\'')) m.push('
-# AR6 沒有 acct_remove 也出刪除鈕
-k 'if (!a.first && arHas('\''acct_remove'\'')) m.push(' 'if (!a.first) m.push('
+# AR5 第 1 組(原本的登入)出刪除鈕(001c4 12-15 重錨:18949e63e0 把刪除鈕從 ⌄ 選單搬到常開的那一行)
+k '${!a.first && arHas('\''acct_remove'\'') ? ' '${arHas('\''acct_remove'\'') ? '
+# AR6 沒有 acct_remove 也出刪除鈕(001c4 12-15 重錨,同 AR5)
+k '${!a.first && arHas('\''acct_remove'\'') ? ' '${!a.first ? '
 # AR7 沒有 acct_order 也出排序鈕
 k 'const canMove = arHas('\''acct_order'\'') && L.length > 1;' 'const canMove = L.length > 1;'
 # AR8 刪除一按就送
 k 'const del = A.del === key ?' 'const del = true ?'
-# AR9 全部到上限沒說最快幾點恢復
-k 'const full = P && P.all_full ?' 'const full = false ?'
+# AR9 全部到上限沒說最快幾點恢復(001c4 12-15 重錨:c88de4d8ce 在前面加了 all_disabled 分支;只拿掉 all_full 這一支)
+k ': P && P.all_full ? `<div class="arfull">全部帳號都到上限' ': false ? `<div class="arfull">全部帳號都到上限'
 # AR10 沒提醒服務條款
 k '請確認 ${esc(nm)} 的服務條款是否允許多帳號;AIB 不替你判斷。' ''
 # AR11 存了順序草稿沒清
@@ -56,7 +56,8 @@ k 'const relog = a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''pro
 # AR21 有席在用沒說白話
 k '  const AR_ERR = { in_use:' '  const AR_ERR = { in_usex:'
 # AR23 接替紀錄的名稱當 HTML
-k '換到「${esc(P.last_relay.to_label || '\'''\'')}」' '換到「${P.last_relay.to_label || '\'''\''}」'
+# (r42 b58db 12-17:「換到」那一段改走 arLb 讀 to_label_kind,錨點跟著;咬的還是名稱當 HTML)
+k '換到「${esc(arLb({ label: P.last_relay.to_label, label_kind: P.last_relay.to_label_kind }) || '\'''\'')}」' '換到「${arLb({ label: P.last_relay.to_label, label_kind: P.last_relay.to_label_kind }) || '\'''\''}」'
 # AR24 送完 arPend 沒清
 k '    finally { delete body.key; S.arPend = null; S.ar.busy = false;' '    finally { delete body.key; S.ar.busy = false;'
 # AR22 帳號列不能拖

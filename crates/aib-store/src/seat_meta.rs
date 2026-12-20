@@ -33,6 +33,26 @@ pub struct SeatMeta {
     pub cabin: Option<String>,
 }
 
+/// The part of a seat's row a brand switch reads and writes ([`Store::set_brand`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrandRow {
+    pub provider: String,
+    pub model: Option<String>,
+    pub pinned: bool,
+    pub resume_id: Option<String>,
+}
+
+impl BrandRow {
+    pub fn of(m: &SeatMeta) -> BrandRow {
+        BrandRow {
+            provider: m.provider.clone(),
+            model: m.model.clone(),
+            pinned: m.model_pinned,
+            resume_id: m.resume_id.clone(),
+        }
+    }
+}
+
 /// What [`Store::fill_resume_id`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResumeFill {
@@ -45,6 +65,12 @@ pub enum ResumeFill {
     /// The seat has no revive data: nothing written.
     NoMeta,
 }
+
+/// Each persona and the newest start of a session of its seats that had a process.
+const LAST_OPEN: &str = "SELECT m.persona_uid, MAX(x.started_at) FROM seat_meta m
+     JOIN sessions x ON x.seat_id = m.seat_id
+     WHERE m.persona_uid IS NOT NULL AND x.pid > 0
+     GROUP BY m.persona_uid";
 
 const COLS: &str = "seat_id, provider, role, cwd, model, model_pinned, resume_id, \
                     project_uid, persona_uid, brain_route, updated_at, mode, axis_id, cabin";
@@ -191,6 +217,20 @@ impl Store {
         event_id: &str,
         occurred_at: &str,
     ) -> Result<bool> {
+        let said = serde_json::json!({ "model": model });
+        self.set_model_said(seat_id, model, said, event_id, occurred_at)
+    }
+
+    /// [`Store::set_model`] with the `seat.model_set` event's payload given (a live switch says
+    /// `{seat, from, to, by, restart: false}`, DESIGN-model-live r1).
+    pub fn set_model_said(
+        &self,
+        seat_id: &str,
+        model: &str,
+        said: serde_json::Value,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
         if model.is_empty() {
             return Err(StoreError::Invalid("an empty model is not a value"));
         }
@@ -220,7 +260,170 @@ impl Store {
                     event_type: "seat.model_set".into(),
                     correlation_id: None,
                     occurred_at,
-                    payload: serde_json::json!({ "model": model }),
+                    payload: said,
+                },
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// A live switch that did not take puts back exactly what the seat had (r45 pv8, aeb5c
+    /// 12-18: a seat on its brand's default stays on it, unpinned): `model` (`None`: the
+    /// default) and `pinned` as they were. One `seat.model_set` event with `said` in the same
+    /// transaction. Whether the seat is there.
+    pub fn restore_model_said(
+        &self,
+        seat_id: &str,
+        model: Option<&str>,
+        pinned: bool,
+        said: serde_json::Value,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
+        if model == Some("") {
+            return Err(StoreError::Invalid("an empty model is not a value"));
+        }
+        let (seat_id, model) = (seat_id.to_string(), model.map(str::to_string));
+        let (event_id, occurred_at) = (event_id.to_string(), occurred_at.to_string());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE seat_meta SET model = ?2, model_pinned = ?3, updated_at = ?4 WHERE seat_id = ?1",
+                params![seat_id, model, pinned, occurred_at],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![seat_id],
+                |r| r.get(0),
+            )?;
+            insert_event(
+                &tx,
+                &NewEvent {
+                    event_id,
+                    aggregate_type: "seat".into(),
+                    aggregate_id: seat_id.clone(),
+                    sequence: last + 1,
+                    event_type: "seat.model_set".into(),
+                    correlation_id: None,
+                    occurred_at,
+                    payload: said,
+                },
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// r41 perm.switch (9ad07 12-16): the seat runs in `mode` from its next start, only when it
+    /// is in `expected` now (another change meanwhile: `Ok(false)`, nothing written). One
+    /// `seat.mode_set {from, to}` event in the same transaction.
+    pub fn set_mode(
+        &self,
+        seat_id: &str,
+        mode: &str,
+        expected: &str,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
+        if mode.is_empty() || expected.is_empty() {
+            return Err(StoreError::Invalid("an empty mode is not a value"));
+        }
+        let (seat_id, mode, expected) =
+            (seat_id.to_string(), mode.to_string(), expected.to_string());
+        let (event_id, occurred_at) = (event_id.to_string(), occurred_at.to_string());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE seat_meta SET mode = ?2, updated_at = ?4 WHERE seat_id = ?1 AND mode = ?3",
+                params![seat_id, mode, expected, occurred_at],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![seat_id],
+                |r| r.get(0),
+            )?;
+            insert_event(
+                &tx,
+                &NewEvent {
+                    event_id,
+                    aggregate_type: "seat".into(),
+                    aggregate_id: seat_id.clone(),
+                    sequence: last + 1,
+                    event_type: "seat.mode_set".into(),
+                    correlation_id: None,
+                    occurred_at,
+                    payload: serde_json::json!({ "from": expected, "to": mode }),
+                },
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
+    /// r43 seat_brand_set (18992 DESIGN-seat-brand-set r1, afb95 L4): the seat's brand, model,
+    /// its pin and the kept conversation, written only from `from` exactly as read (another
+    /// change meanwhile: `Ok(false)`, nothing written). Going back writes `to` → `from` the
+    /// same way, so it can only reach the row as it was. One `seat.brand_set {from, to, back}`
+    /// event (brands only, no model or id) in the same transaction.
+    pub fn set_brand(
+        &self,
+        seat_id: &str,
+        from: &BrandRow,
+        to: &BrandRow,
+        back: bool,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
+        if to.provider.is_empty() || from.provider.is_empty() {
+            return Err(StoreError::Invalid("an empty brand is not a value"));
+        }
+        let (seat_id, from, to) = (seat_id.to_string(), from.clone(), to.clone());
+        let (event_id, occurred_at) = (event_id.to_string(), occurred_at.to_string());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE seat_meta SET provider = ?2, model = ?3, model_pinned = ?4, resume_id = ?5, \
+                 updated_at = ?6 WHERE seat_id = ?1 AND provider = ?7 AND model IS ?8 \
+                 AND model_pinned = ?9 AND resume_id IS ?10",
+                params![
+                    seat_id,
+                    to.provider,
+                    to.model,
+                    to.pinned,
+                    to.resume_id,
+                    occurred_at,
+                    from.provider,
+                    from.model,
+                    from.pinned,
+                    from.resume_id
+                ],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![seat_id],
+                |r| r.get(0),
+            )?;
+            insert_event(
+                &tx,
+                &NewEvent {
+                    event_id,
+                    aggregate_type: "seat".into(),
+                    aggregate_id: seat_id.clone(),
+                    sequence: last + 1,
+                    event_type: "seat.brand_set".into(),
+                    correlation_id: None,
+                    occurred_at,
+                    payload: serde_json::json!({ "from": from.provider, "to": to.provider, "back": back }),
                 },
             )?;
             tx.commit()?;
@@ -379,6 +582,18 @@ impl Store {
              ORDER BY s.created_at, s.seat_id"
         ))?;
         let rows = st.query_map([], meta_of)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// When each persona last began work (9ad07 DESIGN-r40-pick-recent §資料, Andy 12-16 「最近開過」):
+    /// the newest `started_at` of a session that started (a process, `pid` > 0: not one still
+    /// queued nor one that failed to spawn) of any of its seats; a persona none of whose seats
+    /// ever started is not listed. `started_at` is aibd's UTC RFC 3339, so the newest is the
+    /// greatest.
+    pub fn persona_last_open(&self) -> Result<std::collections::BTreeMap<String, String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(LAST_OPEN)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

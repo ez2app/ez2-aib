@@ -48,6 +48,9 @@ pub enum Skip {
     /// Nor is a seat whose record or mode is not read, or whose mode aibd does not know: what
     /// cannot be told from a host seat waits as one (3e53b 11-29 L1).
     ModeUnknownWaits,
+    /// Another start holds the seat now ([`hold`]: a restart, a clear, a relay or a permission
+    /// switch, which starts it itself): aibd's own start leaves it to that one.
+    Held,
 }
 
 impl Skip {
@@ -65,6 +68,7 @@ impl Skip {
             Skip::Folder => "folder_refused",
             Skip::HostWaits => "host_seat_waits_for_owner",
             Skip::ModeUnknownWaits => "seat_mode_unknown_waits",
+            Skip::Held => "seat_held_by_another_start",
         }
     }
 }
@@ -331,22 +335,23 @@ pub fn plan(meta: &SeatMeta, dgrs_on: bool) -> Result<String, Skip> {
 ///   would give one conversation two writers or hand a seat the person's talk (5d33a
 ///   63e75bff M1).
 ///
-/// `dir` is claude's folder for the seat's cwd ([`aib_seatopen::claude_project_dir`]).
-/// Blocking (reads the folder).
+/// `dirs` are claude's folders for the seat's cwd ([`aib_seatopen::claude_project_dir`]), one
+/// for each folder its claude may read (aibd's own, each account's): a file in any of them is
+/// a conversation claude has. Blocking (reads the folders).
 pub fn conversation(
     kept: Option<&str>,
-    dir: Option<&std::path::Path>,
+    dirs: &[&std::path::Path],
     own_folder: bool,
     new_id: impl FnOnce() -> Option<String>,
 ) -> Option<(String, bool)> {
-    let has = |id: &str| dir.is_some_and(|d| d.join(format!("{id}.jsonl")).is_file());
+    let has = |id: &str| dirs.iter().any(|d| d.join(format!("{id}.jsonl")).is_file());
     if let Some(id) = kept.filter(|s| !s.is_empty()) {
         return Some((id.to_owned(), has(id)));
     }
-    let newest = dir
+    let newest = dirs
+        .iter()
         .filter(|_| own_folder)
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .into_iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
         .flatten()
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -462,7 +467,12 @@ pub async fn after_start(st: AppState) -> usize {
             Ok(()) => match waits_for_owner(meta.as_ref()) {
                 Some(why) => Err(why),
                 // asked once more when the record is read again (a waiting change rewrites it)
-                None => rejoin_with(&st, &seat, meta, None, true).await,
+                // held while it starts (afb95 r41 M2): a permission switch's stop and
+                // write never fall between its read and its start (M2b: read under the hold)
+                None => match hold(&seat.seat_id) {
+                    Some(_held) => own_start_held(&st, &seat).await,
+                    None => Err(Skip::Held),
+                },
             },
             Err(why) => Err(why),
         };
@@ -556,6 +566,17 @@ pub async fn restart(
     let Some(_held) = hold(seat_id) else {
         return Err(NotRestarted::Running);
     };
+    restart_held(st, seat_id, by).await
+}
+
+/// [`restart`] for a caller that holds the seat already ([`hold`]): perm_switch holds it from
+/// the stop through the mode it writes to this start (afb95 r41 M2), so no other start comes
+/// in between with the mode as it was.
+pub async fn restart_held(
+    st: &AppState,
+    seat_id: &str,
+    by: serde_json::Value,
+) -> Result<String, NotRestarted> {
     let session_id = restart_once(st, seat_id).await?;
     // AI Dev Flow (甲段其餘 §B): the person called it back; a task waiting for that gets the note
     crate::dev_flow_resume::called_back(st, seat_id).await;
@@ -620,6 +641,13 @@ pub async fn start_fresh(
         .map_err(NotRestarted::Skip)
 }
 
+/// 用量上限 §2A (afb95 2A): a stopped seat started again in the conversation it keeps, as a
+/// restart starts it, for account_relay moving it to the next account. The caller holds the
+/// seat ([`hold`]); no `seat.restarted` (account_relay writes its own `account.relay`).
+pub async fn rejoin_held(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> {
+    restart_once(st, seat_id).await
+}
+
 async fn restart_once(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> {
     let runs =
         st.sessions.list().iter().any(|s| {
@@ -655,6 +683,25 @@ pub fn waits_for_owner(meta: Option<&SeatMeta>) -> Option<Skip> {
         Some(Some("safe" | "work" | "dgrs")) => None,
         _ => Some(Skip::ModeUnknownWaits),
     }
+}
+
+/// aibd's own start of one seat, under its hold (afb95 r41 M2b): the list [`after_start`] read
+/// before the hold may be older than a start or a switch that ended since. A seat that runs now
+/// is left to the start that ran it, and the record is read again here, so the seat starts at
+/// its mode as it is now, never at the list's copy.
+async fn own_start_held(st: &AppState, seat: &Seat) -> Result<String, Skip> {
+    let runs_now = st.sessions.list().iter().any(|s| {
+        s.seat_id.as_deref() == Some(seat.seat_id.as_str())
+            && matches!(s.state, "running" | "pending")
+    });
+    if runs_now {
+        return Err(Skip::Held);
+    }
+    let (store, id) = (st.store.clone(), seat.seat_id.clone());
+    let Ok(Ok(meta)) = tokio::task::spawn_blocking(move || store.seat_meta(&id)).await else {
+        return Err(Skip::ModeUnknownWaits);
+    };
+    rejoin_with(st, seat, meta, None, true).await
 }
 
 async fn rejoin(st: &AppState, seat: &Seat, meta: Option<SeatMeta>) -> Result<String, Skip> {
@@ -698,6 +745,37 @@ async fn rejoin_with(
     if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {
         return Err(why);
     }
+    // afb95 R2 (ii): a raise that waited past its time is dropped; one that had raised the mode
+    // puts it back (the lowest when that does not match), and the seat starts at the mode as it
+    // is then, read again
+    let meta = match crate::perm_apply::stale_raise_dropped(st, &seat.seat_id).await {
+        Ok(false) => meta,
+        Ok(true) => {
+            let (store, id) = (st.store.clone(), seat.seat_id.clone());
+            tokio::task::spawn_blocking(move || store.seat_meta(&id))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .ok_or(Skip::Refused("perm_expired"))?
+        }
+        Err(why) => return Err(Skip::Refused(why)),
+    };
+    // 暫時提權: a raise that is over is written down before the mode is read; a seat whose
+    // higher program may still run is not started
+    let meta = match crate::perm_raise_do::at_start(st, &seat.seat_id).await {
+        Ok(false) => meta,
+        Ok(true) => {
+            let (store, id) = (st.store.clone(), seat.seat_id.clone());
+            tokio::task::spawn_blocking(move || store.seat_meta(&id))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .ok_or(Skip::Refused("raise_unread"))?
+        }
+        Err(why) => return Err(Skip::Refused(why)),
+    };
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived
@@ -732,10 +810,11 @@ async fn rejoin_with(
     if !folder_ok {
         return Err(Skip::Folder);
     }
-    let home = crate::seats::home_dir(|k| std::env::var(k).ok());
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| home.map(|h| h.join(".claude")));
+    // 重開時補核工作資料夾 (afb95 12-19): a work seat is started in a folder aibd made only,
+    // whatever mode it was opened in
+    crate::work_folder::of_seat(st, &seat.seat_id, &mode, None)
+        .await
+        .map_err(Skip::Refused)?;
     let (kept, cwd) = (meta.resume_id.clone(), meta.cwd.clone());
     let own = crate::seats::seat_home(st.sessions.private_dir(), &seat.seat_id);
     let picked = if let Some(id) = fresh.clone() {
@@ -750,8 +829,16 @@ async fn rejoin_with(
             let canon =
                 |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             let own_folder = canon(std::path::Path::new(&cwd)) == canon(&own);
-            let dir = config.map(|c| claude_dir_for(&c, &cwd));
-            conversation(kept.as_deref(), dir.as_deref(), own_folder, || {
+            // Andy 12-16 (safe seats exited 1 "Session ID … is already in use"): every folder
+            // the seat's claude may read, aibd's own and each account's, as start_session looks
+            // in; a seat on an account keeps its turns in that account's folder only, and
+            // aibd's own has none of them (start_session then carries or flips as it must)
+            let dirs: Vec<std::path::PathBuf> = crate::seats::claude_folders()
+                .iter()
+                .map(|c| claude_dir_for(c, &cwd))
+                .collect();
+            let dirs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+            conversation(kept.as_deref(), &dirs, own_folder, || {
                 crate::seats::new_uuid().ok()
             })
         })
@@ -816,6 +903,7 @@ async fn rejoin_with(
         }
         let work_gate = (crate::seats::now_gate_on() && aib_seatopen::in_folder(&mode))
             .then(|| crate::seats::gate_settings(&exe, &data));
+        let plugin_data = std::path::PathBuf::from(&data);
         let (p2, c2) = (private.clone(), conv.clone());
         let cfg = tokio::task::spawn_blocking(move || {
             crate::seats::keep_talk_config(&p2, &c2, &exe, &data)
@@ -832,6 +920,9 @@ async fn rejoin_with(
         if let Some(g) = work_gate.as_deref() {
             crate::seats::fold_gate_into_work_settings(&mut argv, g);
         }
+        // DESIGN-seat-plugin-skills r1: a restart brings the plugins up to date as an open does
+        let dir = crate::seat_plugins::for_seat(plugin_data).await;
+        crate::seat_plugins::add_flag(&mut argv, dir.as_deref());
     }
     let mut file = None;
     if let Some(path) = card.text_path.clone() {
@@ -900,14 +991,12 @@ pub const START_REASONS: &[&str] = &[
     "grok_safety_flags",
     "grok_user_setup",
     "grok_compat_env",
-    "grok_work_os",
     "copilot_version",
     "copilot_safety_flags",
     "copilot_mcp",
     "copilot_hooks",
     "copilot_home",
     "copilot_pin",
-    "copilot_work_os",
     "agy_version",
     "agy_safety_flags",
     "agy_hooks",
@@ -915,6 +1004,9 @@ pub const START_REASONS: &[&str] = &[
     "agy_plugins",
     "agy_folder",
     "agy_windows",
+    // 001c4 12-14 (pv21): a work seat of these is macOS-only on the measured versions
+    "grok_work_os",
+    "copilot_work_os",
     "agy_work_os",
     "brand_unrecognised",
     // `--version` gave no answer: not the brand's `*_version`, which says it is another one
@@ -952,6 +1044,51 @@ mod tests {
     /// f163c REVIEW-papply M2 (c2f0b P9): every start of an opened seat goes through
     /// rejoin_with — aibd's rejoin, the page's 重開 (and 換模型, which restarts), 清對話 — and
     /// rejoin_with takes the waiting change before it splits by brand.
+    /// afb95 r41 M2 (DNW30): aibd's own start holds each seat while it reads and starts it, and
+    /// leaves one another start holds (a permission switch starts it itself); [`restart`] is
+    /// its hold and [`restart_held`], which the switch calls under its own.
+    #[test]
+    fn aibd_own_start_leaves_a_held_seat_to_its_holder() {
+        let me = include_str!("revive.rs");
+        let body = |name: &str| {
+            let at = me.find(name).unwrap();
+            let end = me[at..].find("\n}\n").unwrap();
+            &me[at..at + end]
+        };
+        let own = body("pub async fn after_start(");
+        let held = own
+            .find("None => match hold(&seat.seat_id) {")
+            .expect("reason: own_start_not_held");
+        let start = own
+            .find("Some(_held) => own_start_held(&st, &seat).await,")
+            .expect("reason: own_start_not_held");
+        assert!(held < start, "reason: own_start_not_held");
+        assert!(
+            own.contains("None => Err(Skip::Held),"),
+            "reason: a_held_seat_started_twice"
+        );
+        assert_eq!(Skip::Held.as_str(), "seat_held_by_another_start");
+        // M2b: under the hold, a seat that runs now is left, and the record is read again
+        let held = body("async fn own_start_held(");
+        let runs = held
+            .find("if runs_now {\n        return Err(Skip::Held);")
+            .expect("reason: a_running_seat_started_again");
+        let read = held
+            .find("tokio::task::spawn_blocking(move || store.seat_meta(&id)).await else {")
+            .expect("reason: started_from_the_list_copy");
+        let start = held
+            .find("rejoin_with(st, seat, meta, None, true).await")
+            .expect("reason: started_from_the_list_copy");
+        assert!(
+            runs < read && read < start,
+            "reason: started_from_the_list_copy"
+        );
+        let restart = body("pub async fn restart(");
+        assert!(restart.contains("let Some(_held) = hold(seat_id) else {"));
+        assert!(restart.contains("restart_held(st, seat_id, by).await"));
+        assert!(body("pub async fn restart_held(").contains("restart_once(st, seat_id).await?"));
+    }
+
     #[test]
     fn every_start_takes_the_waiting_change() {
         let me = include_str!("revive.rs");
@@ -964,7 +1101,7 @@ mod tests {
         assert!(body("pub async fn start_fresh(")
             .contains("rejoin_with(st, &seat, meta, Some(conv), false)"));
         assert!(
-            body("pub async fn after_start(").contains("rejoin_with(&st, &seat, meta, None, true)")
+            body("async fn own_start_held(").contains("rejoin_with(st, seat, meta, None, true)")
         );
         assert!(body("async fn restart_once(").contains("rejoin(st, &seat, meta)"));
         let with = body("async fn rejoin_with(");
@@ -1414,17 +1551,17 @@ mod tests {
         );
         let fresh = || Some("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned());
         assert_eq!(
-            conversation(Some(a), Some(d.path()), true, fresh),
+            conversation(Some(a), &[d.path()], true, fresh),
             Some((a.to_owned(), false)),
             "reason: resume_without_a_file"
         );
         std::fs::write(d.path().join(format!("{a}.jsonl")), "{}").unwrap();
         assert_eq!(
-            conversation(Some(a), Some(d.path()), true, fresh),
+            conversation(Some(a), &[d.path()], true, fresh),
             Some((a.to_owned(), true))
         );
         assert_eq!(
-            conversation(None, Some(d.path()), true, fresh),
+            conversation(None, &[d.path()], true, fresh),
             Some((a.to_owned(), true))
         );
         std::fs::write(d.path().join("notes.jsonl"), "{}").unwrap();
@@ -1437,19 +1574,33 @@ mod tests {
             .set_modified(later)
             .unwrap();
         assert_eq!(
-            conversation(None, Some(d.path()), true, fresh),
+            conversation(None, &[d.path()], true, fresh),
             Some((b.to_owned(), true))
         );
         // a folder given at open (maybe shared, maybe the person's): never someone's talk
         assert_eq!(
-            conversation(None, Some(d.path()), false, fresh),
+            conversation(None, &[d.path()], false, fresh),
             Some(("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned(), false)),
             "reason: took_a_shared_folders_talk"
         );
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(
-            conversation(None, Some(empty.path()), true, fresh),
+            conversation(None, &[empty.path()], true, fresh),
             Some(("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned(), false))
+        );
+        // Andy 12-16: a seat on an account keeps its turns only in that account's folder,
+        // not in aibd's own; looked up there too, it resumes (not "already in use")
+        let acct = tempfile::tempdir().unwrap();
+        std::fs::write(acct.path().join(format!("{b}.jsonl")), "{}").unwrap();
+        assert_eq!(
+            conversation(Some(b), &[empty.path(), acct.path()], false, fresh),
+            Some((b.to_owned(), true)),
+            "reason: account_folder_not_read"
+        );
+        assert_eq!(
+            conversation(None, &[empty.path(), acct.path()], true, fresh),
+            Some((b.to_owned(), true)),
+            "reason: account_folder_newest_not_read"
         );
     }
 
@@ -1520,7 +1671,7 @@ mod tests {
         let found = claude_dir_for(&config, cwd.to_str().unwrap());
         assert_eq!(found, project);
         assert_eq!(
-            conversation(Some(id), Some(&found), true, || None),
+            conversation(Some(id), &[found.as_path()], true, || None),
             Some((id.to_owned(), true))
         );
         assert_eq!(

@@ -305,7 +305,8 @@ fn unix_now() -> i64 {
 /// `seat` started or ended a turn (after [`crate::seat_send::redeliver`]): its open messages
 /// that are due are named in one line, or given up on.
 pub async fn nudge(st: AppState, seat: String) {
-    if st.sessions.in_turn(&seat) {
+    // 暫時提權: what waits for the seat to be back is not what it is reminded of
+    if st.sessions.in_turn(&seat) || crate::perm_raise_do::holds(&seat).is_some() {
         return;
     }
     let (db, key) = (st.messages.clone(), format!("seat:{seat}"));

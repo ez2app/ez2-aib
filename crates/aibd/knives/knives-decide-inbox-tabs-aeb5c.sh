@@ -20,8 +20,8 @@ k apps/web/dist/ws.js "    if (o.n !== n) { o.n = n; o.at" "    if (false) { o.n
 k apps/web/dist/ws.js 'return o.at && Date.now() - o.at < TAB_FL ?' 'return o.at && Date.now() - o.at < 1e12 ?'
 # TB5 「等你決定」 opens an empty list (red on need_tab_misses_a_card)
 k apps/web/dist/ws.js "<div class=\"tpb\">\${n ? L.map((c) =>" "<div class=\"tpb\">\${false ? L.map((c) =>"
-# TB6 「待審訊息」 opens without the mail (red on inbox_tab_list_empty)
-k apps/web/dist/ws.js ": n ? L.map(cinbRowH).join('') + '<button" ": false ? L.map(cinbRowH).join('') + '<button"
+# TB6 「待審訊息」 opens without the mail (red on inbox_tab_list_empty; 001c4 12-15 re-anchored: 54cec9e88e reads L.length and adds restH)
+k apps/web/dist/ws.js ": L.length ? L.map(cinbRowH).join('') + restH + '<button" ": false ? L.map(cinbRowH).join('') + restH + '<button"
 # TB7 the list always opens above, off the top on a short window (red on tab_pop_off_top)
 k apps/web/dist/ws.js "=== 'need' ? 120 : TAB_POP_MIN) || up >= dn;" "=== 'need' ? 120 : TAB_POP_MIN) || true;"
 # TB8 clicking the tab again does not close it (red on tab_click_not_wired)

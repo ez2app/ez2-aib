@@ -15,9 +15,11 @@
 use crate::import_regroup::{card_of, Plan};
 use crate::slots::{actions, Card, NAMES};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
 
 /// Days a failed review stays a card.
 pub const REVIEW_DAYS: i64 = 3;
@@ -73,21 +75,82 @@ fn top_of(p: &Path) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }
 
-/// The files in `dir` named `<prefix>…<suffix>` (one piece, no path) changed at or after
-/// `since`: (name, mtime).
-fn recent(dir: &Path, prefix: &str, suffix: &str, since: i64) -> Vec<(String, i64)> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
+/// The name starts [`recent`] looks for; only these names are kept from a listing.
+const LISTED: [&str; 2] = ["REVIEW-", "HANDOFF-"];
+/// A listing taken while its folder's mtime is younger than this is not kept (9ad07 CPU
+/// design, condition a: a file made in the same tick as the read would be missed).
+const FRESH: Duration = Duration::from_secs(2);
+
+/// One folder's names that start with one of [`LISTED`], as read when the folder's own mtime
+/// was `mtime` (`None`: not to be used again); `reads`: how many times it was read.
+struct Listing {
+    mtime: Option<SystemTime>,
+    names: Arc<Vec<String>>,
+    reads: u64,
+}
+
+fn listings() -> &'static Mutex<HashMap<PathBuf, Listing>> {
+    static L: OnceLock<Mutex<HashMap<PathBuf, Listing>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// `dir`'s names that start with one of [`LISTED`] (one piece, no path), read again only when
+/// the folder's own mtime moved (9ad07 q_00d1ec79, CPU design 1: pending holds ~65k files and
+/// the slots list asked for it twice a request). A file made, removed or renamed in the folder
+/// moves its mtime, so the next list sees it; a listing taken while the folder's mtime is
+/// under [`FRESH`] old at `now` is not kept. Nothing when the folder cannot be read.
+fn names_at(dir: &Path, now: SystemTime) -> Arc<Vec<String>> {
+    let Ok(mtime) = std::fs::metadata(dir).and_then(|m| m.modified()) else {
+        return Arc::new(Vec::new());
     };
-    let mut out: Vec<(String, i64)> = rd
-        .flatten()
-        .filter_map(|e| {
-            let n = e.file_name().into_string().ok()?;
-            if !(n.starts_with(prefix) && n.ends_with(suffix)) || n.contains(['/', '\\']) {
-                return None;
-            }
-            let t = mtime(&e.path())?;
-            (t >= since).then_some((n, t))
+    let mut g = listings().lock().unwrap_or_else(|e| e.into_inner());
+    let reads = match g.get(dir) {
+        Some(l) if l.mtime == Some(mtime) => return l.names.clone(),
+        Some(l) => l.reads,
+        None => 0,
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Arc::new(Vec::new());
+    };
+    let names: Arc<Vec<String>> = Arc::new(
+        rd.flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| LISTED.iter().any(|p| n.starts_with(p)) && !n.contains(['/', '\\']))
+            .collect(),
+    );
+    let keep = now.duration_since(mtime).is_ok_and(|age| age >= FRESH);
+    g.insert(
+        dir.to_path_buf(),
+        Listing {
+            mtime: keep.then_some(mtime),
+            names: names.clone(),
+            reads: reads + 1,
+        },
+    );
+    names
+}
+
+/// The files in `dir` named `<prefix>…<suffix>` (one piece, no path) changed at or after
+/// `since`: (name, mtime). Each is stat'ed every time: a file written again in place moves its
+/// own mtime, not the folder's.
+fn recent(dir: &Path, prefix: &str, suffix: &str, since: i64) -> Vec<(String, i64)> {
+    recent_at(dir, prefix, suffix, since, SystemTime::now())
+}
+
+fn recent_at(
+    dir: &Path,
+    prefix: &str,
+    suffix: &str,
+    since: i64,
+    now: SystemTime,
+) -> Vec<(String, i64)> {
+    debug_assert!(LISTED.contains(&prefix), "a prefix the listing keeps");
+    let mut out: Vec<(String, i64)> = names_at(dir, now)
+        .iter()
+        .filter(|n| n.starts_with(prefix) && n.ends_with(suffix))
+        .filter_map(|n| {
+            let t = mtime(&dir.join(n))?;
+            (t >= since).then(|| (n.clone(), t))
         })
         .collect();
     out.sort();
@@ -581,6 +644,120 @@ mod tests {
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
     }
 
+    fn reads(dir: &Path) -> u64 {
+        listings().lock().unwrap().get(dir).map_or(0, |l| l.reads)
+    }
+
+    fn dir_mtime(dir: &Path) -> SystemTime {
+        std::fs::metadata(dir).unwrap().modified().unwrap()
+    }
+
+    fn set_days_old(p: &Path, days: u64) {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(days * 86_400))
+            .unwrap();
+    }
+
+    /// The listing as it was before the cache: read every time (the reference).
+    fn recent_every_time(dir: &Path, prefix: &str, suffix: &str, since: i64) -> Vec<(String, i64)> {
+        let mut out: Vec<(String, i64)> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().into_string().ok()?;
+                if !(n.starts_with(prefix) && n.ends_with(suffix)) || n.contains(['/', '\\']) {
+                    return None;
+                }
+                let t = mtime(&e.path())?;
+                (t >= since).then_some((n, t))
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// 9ad07 q_00d1ec79, CPU design 1: pending is listed again only when the folder changed;
+    /// the cards read the same as reading it every time; a file written in place, a new one
+    /// and a removed one show at the next list.
+    #[test]
+    fn pending_is_listed_again_only_when_it_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        for n in [
+            "REVIEW-a-7b81e-5d33a-1.md",
+            "REVIEW-old-7b81e-5d33a-2.md",
+            "HANDOFF-x-7b81e.md",
+            "README.md",
+            "REVIEW-b.txt",
+            "RECEIPT-c.out",
+        ] {
+            put(p, n, "x");
+        }
+        std::fs::create_dir(p.join("REVIEW-dir.md")).unwrap();
+        set_days_old(&p.join("REVIEW-old-7b81e-5d33a-2.md"), 10);
+        let since = now() - 3 * 86_400;
+        let later = |p: &Path| dir_mtime(p) + FRESH + Duration::from_secs(1);
+        for (pre, suf) in [("REVIEW-", ".md"), ("HANDOFF-", ".md"), ("REVIEW-", ".txt")] {
+            assert_eq!(
+                recent_at(p, pre, suf, since, later(p)),
+                recent_every_time(p, pre, suf, since),
+                "reason: listing_differs {pre} {suf}"
+            );
+        }
+        let n = reads(p);
+        assert_eq!(n, 1, "reason: unchanged_folder_reread");
+        for _ in 0..3 {
+            recent_at(p, "REVIEW-", ".md", since, later(p));
+        }
+        assert_eq!(reads(p), n, "reason: unchanged_folder_reread");
+        // written again in place: the folder's mtime stays, the file's own is read
+        set_days_old(&p.join("REVIEW-a-7b81e-5d33a-1.md"), 10);
+        assert!(
+            recent_at(p, "REVIEW-", ".md", since, later(p))
+                .iter()
+                .all(|(n, _)| n != "REVIEW-a-7b81e-5d33a-1.md"),
+            "reason: in_place_write_missed"
+        );
+        assert_eq!(reads(p), n, "reason: unchanged_folder_reread");
+        // a new file and a removed one: at the next list
+        let before = dir_mtime(p);
+        put(p, "REVIEW-new-7b81e-5d33a-3.md", "x");
+        std::fs::remove_file(p.join("HANDOFF-x-7b81e.md")).unwrap();
+        assert_ne!(dir_mtime(p), before, "the folder's mtime moves");
+        assert!(
+            recent_at(p, "REVIEW-", ".md", since, later(p))
+                .iter()
+                .any(|(n, _)| n == "REVIEW-new-7b81e-5d33a-3.md"),
+            "reason: new_file_missed"
+        );
+        assert!(
+            recent_at(p, "HANDOFF-", ".md", since, later(p)).is_empty(),
+            "reason: removed_file_kept"
+        );
+        assert_eq!(reads(p), n + 1, "reason: unchanged_folder_reread");
+    }
+
+    /// 9ad07 condition a: a listing taken while the folder's mtime is under 2 s old is not
+    /// kept (a file made in the same tick would be missed); the next list reads it again.
+    #[test]
+    fn a_listing_of_a_folder_changed_under_two_seconds_ago_is_not_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        put(p, "REVIEW-a-7b81e-5d33a-1.md", "x");
+        let young = dir_mtime(p) + Duration::from_secs(1);
+        let since = now() - 86_400;
+        recent_at(p, "REVIEW-", ".md", since, young);
+        recent_at(p, "REVIEW-", ".md", since, young);
+        assert_eq!(reads(p), 2, "reason: young_listing_kept");
+        let old = dir_mtime(p) + FRESH;
+        recent_at(p, "REVIEW-", ".md", since, old);
+        recent_at(p, "REVIEW-", ".md", since, old);
+        assert_eq!(reads(p), 3, "reason: unchanged_folder_reread");
+    }
+
     /// Shapes copied from real files (REVIEW-touchid-7b81e-5d33a-8ec571dc.md,
     /// REVIEW-B1dm-header-5d33a-a6c5e663.md): the author is on the second line.
     #[test]
@@ -766,7 +943,7 @@ mod tests {
             Some(("7ebca".into(), "7ebca-dmready".into()))
         );
         assert_eq!(
-            receipt_key("100.116.110.31-7ebca-wsco-2017cdd5f-r2"),
+            receipt_key("192.0.2.7-7ebca-wsco-2017cdd5f-r2"),
             Some(("7ebca".into(), "7ebca-wsco".into()))
         );
         assert_eq!(receipt_key("andymini-nohex"), None);

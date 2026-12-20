@@ -108,6 +108,46 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"AI Dev Flow: splits a job into small items; AI works through them step by step by the rulebook, hands in and reviews each other's work, and you do the final check."},
         "icon":"code"}"#,
     ),
+    // SPEC-host-plugin-seat-source B (Andy 12-15; AIB plugin spec v1 r2 §8): "auto" = on when
+    // this computer has a host other than itself, decided once (crate::host_plugin::settle_in)
+    (
+        crate::host_plugin::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"aib-host","version":"1.0.0",
+        "summary":"AIB 主機:其他主機的 CPU、記憶體、空間、溫度與誰在用,只在你看著時才量;空間門檻與清理(先列給你看)",
+        "paid":false,"default":"auto","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["hosts.read","limits.write"],"updated":"2026-12-15",
+        "titles":{
+        "zh-TW":"AIB 主機",
+        "ko":"AIB 호스트",
+        "ja":"AIB ホスト",
+        "en":"AIB Hosts"},
+        "summaries":{
+        "zh-TW":"AIB 主機:其他主機的 CPU、記憶體、空間、溫度與誰在用,只在你看著時才量;空間門檻與清理(先列給你看)",
+        "ko":"AIB 호스트: 다른 호스트의 CPU, 메모리, 공간, 온도와 누가 쓰고 있는지를 보고 있을 때만 측정합니다. 공간 기준과 정리(먼저 목록으로 보여 줍니다).",
+        "ja":"AIB ホスト:ほかのホストの CPU・メモリ・空き容量・温度と使用中の人を、見ているあいだだけ測ります。空き容量のしきい値と整理(まず一覧で見せます)。",
+        "en":"AIB Hosts: CPU, memory, space, temperature and who is using your other hosts, measured only while you look; a space threshold and cleanup (listed for you first)."},
+        "icon":"cloud"}"#,
+    ),
+    // r41 #13 (Andy 12-16 23:5x; afb95 REVIEW-r41-13-brain-lib-plan): where the second-brain
+    // library is (crate::brain_lib); off until the owner turns it on
+    (
+        crate::brain_lib::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"aib-brain-lib","version":"1.0.0",
+        "summary":"第二大腦庫:看預設的 ~/Ez2/Vault 在不在;不在就掃你的個人資料夾找現有的庫,或新開一個;換庫要你本人確認",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["files.read.home","library.set"],"updated":"2026-12-17",
+        "titles":{
+        "zh-TW":"第二大腦庫",
+        "ko":"두 번째 두뇌 라이브러리",
+        "ja":"第二の脳ライブラリ",
+        "en":"Second-brain library"},
+        "summaries":{
+        "zh-TW":"第二大腦庫:看預設的 ~/Ez2/Vault 在不在;不在就掃你的個人資料夾找現有的庫,或新開一個;換庫要你本人確認",
+        "ko":"두 번째 두뇌 라이브러리: 기본 위치 ~/Ez2/Vault가 있는지 확인합니다. 없으면 개인 폴더에서 기존 라이브러리를 찾거나 새로 만듭니다. 라이브러리를 바꾸려면 본인 확인이 필요합니다.",
+        "ja":"第二の脳ライブラリ:既定の ~/Ez2/Vault があるか確かめます。なければ個人フォルダから既存のライブラリを探すか、新しく作ります。ライブラリの変更にはあなた本人の確認が必要です。",
+        "en":"Second-brain library: checks whether the default ~/Ez2/Vault is there; if not, finds an existing library in your home folder or makes a new one. Changing the library needs your own confirmation."},
+        "icon":"book"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
@@ -1080,6 +1120,22 @@ mod tests {
         let (_, t) = BUILTIN.iter().find(|(b, _)| *b == n).unwrap();
         assert!(!aib_plugin::parse_builtin(t, n).unwrap().default_on);
         assert_eq!(builtins().len(), BUILTIN.len());
+        // AIB 主機 (spec v1 r2 §1.1, 9ad07 12-15): "auto", off until aibd decides it once
+        let n = crate::host_plugin::PLUGIN;
+        let (_, t) = BUILTIN.iter().find(|(b, _)| *b == n).unwrap();
+        let m = aib_plugin::parse_builtin(t, n).unwrap();
+        assert!(m.default_auto && !m.default_on, "reason: host_not_auto");
+        // a plugin folder may not say "auto"
+        let folder = |d: &str| {
+            format!(
+                r#"{{"schema":"aib-plugin/v1","name":"x","version":"1.0.0","summary":"s","paid":false,"default":"{d}","commands":[{{"name":"run","bin":"bin/run"}}]}}"#
+            )
+        };
+        assert!(aib_plugin::parse(&folder("off"), "x").is_ok());
+        assert!(
+            aib_plugin::parse(&folder("auto"), "x").is_err(),
+            "reason: folder_auto_read"
+        );
         // a plugin folder may not leave out its commands; only aibd's own table may
         let t = BUILTIN[0].1;
         assert!(aib_plugin::parse(t, BUILTIN[0].0).is_err());
@@ -1101,7 +1157,7 @@ mod tests {
                 .map(|(k, _)| k.clone())
                 .collect()
         };
-        assert_eq!(BUILTIN.len(), 4);
+        assert_eq!(BUILTIN.len(), 6);
         for (name, text) in BUILTIN {
             let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
             let card = aib_plugin::card::of_plugin(&m);

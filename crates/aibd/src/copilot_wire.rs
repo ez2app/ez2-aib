@@ -153,6 +153,16 @@ pub fn turn_args(base_argv: &[String], session_id: Option<&str>) -> Vec<String> 
 /// Translate one `copilot --output-format json` line into zero or one Claude-compatible
 /// `stream-json` JSON line (without trailing newline). Captures `sessionId` from `result`.
 pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<String> {
+    translate_line_on(raw, session_id_out, None)
+}
+
+/// [`translate_line`] for a copilot started on account `by` (what it refuses or runs is that
+/// account's, r46 afb95 M1).
+pub fn translate_line_on(
+    raw: &str,
+    session_id_out: &mut Option<String>,
+    by: Option<&str>,
+) -> Option<String> {
     let v: Value = serde_json::from_str(raw.trim()).ok()?;
     match v.get("type").and_then(Value::as_str)? {
         "assistant.message" => {
@@ -180,7 +190,7 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
                 .and_then(Value::as_str)
                 .and_then(crate::usage::model_shape)
             {
-                crate::model_seen::clear_unavailable("copilot", model);
+                crate::model_seen::clear_unavailable("copilot", by, model);
                 out["message"]["model"] = json!(model);
             }
             Some(out.to_string())
@@ -193,8 +203,8 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
             if msg.is_empty() {
                 return None;
             }
-            if let Some(id) = crate::model_seen::parse_unavailable_model(msg) {
-                crate::model_seen::mark_unavailable("copilot", &id);
+            if let Some((id, why)) = crate::model_seen::parse_unavailable(msg) {
+                crate::model_seen::mark_unavailable("copilot", by, &id, why);
             }
             Some(
                 json!({
@@ -669,6 +679,8 @@ fn plain_text(prompt: &str) -> String {
 #[derive(Default)]
 struct Copilot {
     session_id: Option<String>,
+    /// The account this turn's copilot was started on (r46 afb95 M1).
+    by: Option<String>,
 }
 
 impl Brand for Copilot {
@@ -685,9 +697,12 @@ impl Brand for Copilot {
         plain_text(prompt)
     }
     fn lines(&mut self, raw: &str) -> Vec<String> {
-        translate_line(raw, &mut self.session_id)
+        translate_line_on(raw, &mut self.session_id, self.by.as_deref())
             .into_iter()
             .collect()
+    }
+    fn opened_on(&mut self, by: Option<String>) {
+        self.by = by;
     }
     /// None: the seat's words take every tool away, and no measured turn printed one.
     fn tools(&self) -> &'static [&'static str] {

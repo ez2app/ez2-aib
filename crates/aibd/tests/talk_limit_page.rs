@@ -34,7 +34,7 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
     };
 
     // a seat's token neither moves nor reads the switch
-    for b in [set("off"), STATUS.to_owned()] {
+    for b in [set("off"), set("unlimited"), STATUS.to_owned()] {
         let r = act(tok.clone(), b).await;
         assert_eq!(r.code, 403, "reason: seat_token_moved_the_limit {}", r.body);
         assert!(r.body.contains("page_only"), "{}", r.body);
@@ -54,6 +54,25 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
     assert_eq!(r.json["seat_per_hour"], 60, "{}", r.body);
     assert_eq!(r.json["cabin_per_hour"], 360, "{}", r.body);
     assert_eq!(r.json["round_limit"], 40, "{}", r.body);
+
+    // TO11: no window here whose yes is signed: 「全不設限」 is not offered, and asking for it
+    // moves nothing
+    assert_eq!(r.json["offered"], false, "reason: offered_with_no_window");
+    assert_eq!(r.json["not_offered_why"], "owner_window_none");
+    let r = act(user.clone(), set("unlimited")).await;
+    assert_eq!(r.code, 403, "reason: user_page_opened_it {}", r.body);
+    let r = act(cred.clone(), set("unlimited")).await;
+    assert_eq!(
+        (r.code, r.json["reason"].as_str()),
+        (403, Some("owner_window_none")),
+        "reason: opened_with_no_window {}",
+        r.body
+    );
+    assert_eq!(
+        aibd::seat_send::level(),
+        aibd::talk_limit::Level::Standard,
+        "reason: refused_level_taken"
+    );
 
     let r = act(cred.clone(), set("huge")).await;
     assert_eq!(r.code, 400, "reason: odd_level_taken {}", r.body);

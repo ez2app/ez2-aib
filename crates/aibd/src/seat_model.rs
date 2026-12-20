@@ -73,6 +73,62 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             )
         }
     };
+    // DESIGN-model-live r1: a claude seat running now, a model of its own session's list: changed
+    // live, no restart, no fingerprint (afb95); aibd's own call, never a field of the page
+    let (store, sid) = (st.store.clone(), seat_id.clone());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&sid))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    let provider = meta
+        .as_ref()
+        .map(|m| m.provider.clone())
+        .unwrap_or_default();
+    let models = crate::seat_skills::models_of_seat(&seat_id);
+    if let Some(to) =
+        crate::model_live::plan(&provider, st.sessions.has_live(&seat_id), &models, &model)
+    {
+        let from = crate::usage::board()
+            .seat_models()
+            .get(&seat_id)
+            .cloned()
+            .or_else(|| meta.as_ref().and_then(|m| m.model.clone()))
+            .unwrap_or_default();
+        let by: String = page.digest[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        // what a switch that does not take puts back: the record as it is (aeb5c 12-18: a seat
+        // on the default stays on it, unpinned)
+        let was = meta
+            .as_ref()
+            .map(|m| (m.model.clone(), m.model_pinned))
+            .unwrap_or((None, false));
+        return match crate::model_live::switch(
+            &st,
+            &seat_id,
+            &from,
+            &to,
+            &format!("page:{by}"),
+            was,
+        )
+        .await
+        {
+            Ok(v) => Json(v).into_response(),
+            // not taken live: the page asks again on the restart path (its fingerprint there),
+            // unless a later choice took this one's place (afb95 M1: `restart: false`)
+            Err(why) => {
+                let (code, restart) = crate::model_live::not_live(why);
+                (
+                    StatusCode::CONFLICT,
+                    Json(json!({"code": code, "live": false, "restart": restart,
+                        "why": why, "from": from, "to": to, "request_id": request_id()})),
+                )
+                    .into_response()
+            }
+        };
+    }
     if st.sessions.in_turn(&seat_id) {
         return refuse(
             StatusCode::CONFLICT,
@@ -136,6 +192,8 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             "seat_id": seat_id,
             "model": model,
             "session_id": session_id,
+            "live": false,
+            "restart": true,
         }))
         .into_response(),
         Err(N::Unknown) => refuse(StatusCode::NOT_FOUND, "seat_not_found", "no such seat"),
@@ -162,6 +220,18 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 q_b9bc4146: a page's own `live` (or any other) field is never taken.
+    #[test]
+    fn a_page_cannot_say_live() {
+        let b = json!({"type": KIND, "seat_id": "seat_a", "model": "sonnet", "idem_key": "k",
+            "live": true});
+        assert_eq!(
+            fields(&b),
+            Err("seat_model_fields"),
+            "reason: page_live_taken"
+        );
+    }
 
     #[test]
     fn only_a_seat_a_plain_model_and_a_key_are_taken() {

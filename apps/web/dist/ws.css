@@ -100,6 +100,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system
 .slot .ac{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .k{border:2px solid #000;border-radius:7px;padding:2px 10px;font-size:12px;background:var(--panel2);box-shadow:0 0 0 1px var(--line2);white-space:nowrap}
 .k.y{background:#1f4a33;color:#bff0d3}.k.n{background:#4a2221;color:#ffd0cc}.k.g{background:var(--gold);color:var(--gold-ink);font-weight:700}
+/* r47(b58db 12-19 走查):r40/chat.css 的 .g:hover 把金底鈕的字變淡黃,看不清 ⇒ 金底鈕移上去字不變;對話框沒指定捲軸顏色,用滑鼠的 Mac / Windows 深色畫面會是一條白的 */
+.k.g:hover{color:var(--gold-ink)}
+:root{scrollbar-color:var(--dim) transparent}
 .l1{border-color:var(--gold);background:#3a300f}.l1 .hd b{color:var(--gold2)}
 .l2{border-left-color:var(--red)}.l2 .hd b{color:var(--red)}
 .l3{border-left-color:var(--orange)}.l3 .hd b{color:var(--orange)}
@@ -457,8 +460,22 @@ progress.ctxp::-moz-progress-bar{background:var(--orange)}
 .pp .startc{font-size:14px;padding:8px 18px;font-weight:700}
 .md{cursor:pointer}
 .tl{max-height:calc(100vh - 330px);min-height:280px;overflow-y:auto}
-.tl>.tlmore{align-self:center}
-.tl>.tlend{display:inline-flex;visibility:hidden;opacity:0;pointer-events:none;position:sticky;bottom:4px;align-self:center;z-index:2;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:opacity .2s ease,visibility .2s}.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}
+.tl>.tlmore{align-self:center;margin:6px 0 10px}
+/* 「回到最新」與「讀上一段 / 看更早」同一套膠囊(9ad07 q_9d7271ca;Andy 看過 FINAL-back-to-latest-9ad07-1217 定案):深底 + 重點色框 + 重點色圓箭頭;
+   有新訊息整顆重點色、字和箭頭圈換深色。只用佈景變數(r40-look 算色:--gold-pale 對 --gold-cap、--gold-deep 對 --gold 都 ≥ 4.5:1;沒載 r40 的舊頁用括號裡的深色) */
+.aibback{display:inline-flex;align-items:center;height:38px;min-height:38px;padding:0;margin:0;border:0;border-radius:999px;font-family:inherit;font-weight:700;font-size:14px;line-height:1;cursor:pointer;color:var(--gold-pale,#f0d68c);background:var(--gold-cap,#14110a);box-shadow:0 0 0 2px var(--gold3,#c9982f),0 8px 22px rgba(0,0,0,.35)}
+.aibback>i{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(180deg,var(--gold-hi,#f3cb55),var(--gold) 55%,var(--gold-lo,#dfac2c))}
+.aibback svg{width:18px;height:18px;stroke:var(--gold-deep,#231a05);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.aibback>span{padding:0 16px 0 11px;white-space:nowrap}.aibback b{font-variant-numeric:tabular-nums;font-size:15px}
+.aibback .who{display:none;padding:0 12px 0 0;font-style:normal}.aibback.new .who:not(:empty){display:flex}
+.aibback .who u{width:22px;height:22px;border-radius:50%;margin-left:-7px;border:2px solid var(--gold);display:grid;place-items:center;font:700 11px/1 system-ui,sans-serif;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.6);text-decoration:none;background:var(--c,#555)}.aibback .who u:first-child{margin-left:0}
+.aibback.new{color:var(--gold-deep,#231a05);background:linear-gradient(180deg,var(--gold-hi,#f3cb55),var(--gold) 60%,var(--gold-lo,#dfac2c))}
+.aibback.new>i{background:var(--gold-deep,#231a05)}.aibback.new svg{stroke:var(--gold-hi,#f3cb55)}
+.aibback:hover{filter:brightness(1.08)}.aibback:focus-visible{outline:3px solid var(--blue,#6aa6f0);outline-offset:4px}
+.aibback.new.hop>i svg{animation:aibhop .5s ease 2}@keyframes aibhop{50%{transform:translateY(3px)}}
+@media (prefers-reduced-motion:reduce){.aibback.new.hop>i svg{animation:none}}
+/* 位置:對話區底邊正中、貼在工具列上方,浮在上層;一直佔位(只換看不看得到),出現 / 消失不改對話高度。動畫只動 transform / opacity */
+.tl>.tlend{display:inline-flex;visibility:hidden;opacity:0;pointer-events:none;position:sticky;bottom:10px;align-self:center;z-index:2;transform:translateY(14px) scale(.96);transition:opacity .18s ease,transform .18s ease,visibility .18s}.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}.tl.free>.tlend{transform:none}
 @media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}
 .tl .empty{color:var(--dim);font-size:13px;text-align:center;padding:24px 0}
 .msg .body,.out .body{white-space:pre-wrap;word-break:break-word}
@@ -495,10 +512,19 @@ a.ib:hover{border-color:var(--gold);color:var(--gold2)}
 .stop:disabled{opacity:.5;cursor:default}
 .msg.unread{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
 .atpop .dg,.all .dg{display:block;font-size:10px;font-style:normal;color:var(--red,#e5484d)}
-.pairbox{max-width:420px;margin:48px auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);display:flex;flex-direction:column;gap:10px}
-.pairbox h2{margin:0;font-size:18px}
-.pairbox .phow{margin:0;padding-left:22px;line-height:1.7}.pairbox .phow code{font-size:14px}
-.pairbox input{font:inherit;font-size:20px;letter-spacing:2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);text-transform:uppercase}
+.pairbox{max-width:480px;width:100%;margin:min(8vh,64px) auto;padding:12px 16px;border:0;border-radius:0;background:transparent;box-shadow:none;display:flex;flex-direction:column;gap:12px}
+.np-brand-in{font-weight:800;font-size:18px;letter-spacing:.5px;color:var(--gold,#e8b93a)}
+.np-hero{font-size:26px;font-weight:700;line-height:1.3;margin:0}
+.np-pill{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;background:var(--panel2,#1d2028);border:1px solid var(--line2);font-size:13.5px;color:var(--dim)}
+.np-pill b{font:600 15px ui-monospace,Menlo,monospace;color:var(--text);letter-spacing:1.5px}
+.pairbox h2{margin:0;font-size:17px;color:var(--dim);font-weight:600}
+.pairbox .phow{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:8px;line-height:1.6}
+.pairbox .phow li{padding:11px 14px;border-radius:12px;background:var(--panel2,#1d2028);border:1px solid var(--line)}
+.pairbox .phow code{font-size:13.5px}
+.pairbox .pcode{font:600 21px ui-monospace,Menlo,monospace;letter-spacing:2px;padding:12px 14px;border:1.5px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--text);text-transform:uppercase}
+.pairbox .go{width:100%;padding:13px 20px;font-size:17px;font-weight:700;border-radius:12px;margin-top:4px}
+.pairbox .ib{background:var(--panel2,#1d2028);color:var(--text,#e9e6dc);border:1px solid var(--line2);border-radius:10px;padding:9px 14px;font-size:14px}
+.pairbox .ib:hover:not(:disabled){border-color:var(--gold,#e8b93a)}
 .pairbox .short{font-size:32px;letter-spacing:6px;font-weight:700;text-align:center;color:var(--gold)}
 .pairbox .bad{color:var(--red,#e5484d)}
 .seen .st.ok{color:var(--green)}
@@ -540,6 +566,17 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .dcd .dopt{display:flex;gap:6px;flex-wrap:wrap}
 .dcd .chip{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--text);cursor:pointer}
 .dcd .chip:hover{background:var(--gold);color:#000}
+.dcd .chip:disabled{opacity:.55;cursor:default}
+.dcd .chip:disabled:hover{background:transparent;color:var(--text)}
+.dcd .chip.on,.dcd .chip.on:hover{opacity:1;background:var(--gold);color:#000}
+.askc{overflow-wrap:anywhere}
+.dcd .askst{font-size:12px;color:var(--dim)}
+.dcd .askst.unsure{color:var(--gold2)}
+.numh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;font-size:13px;color:var(--gold2);overflow-wrap:anywhere}
+.numh:empty{display:none}
+.askc .askl{margin:0;padding-left:20px;font-size:13px}
+/* afb95 N2a(r41 待決鈕):選項字整段顯示,不截、不省略;放不下就換行(.k 預設 nowrap,這裡解開) */
+.dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;max-width:100%;height:auto;text-align:left}
 /* 事件卡照流程表「待人決策」(SPEC §14 / mock v9) */
 .ec{border:1px solid var(--line2);border-left:5px solid var(--line2);border-radius:9px;background:var(--panel);margin-bottom:6px}
 .ec.l1{border-left-color:var(--gold)}.ec.l2{border-left-color:var(--red)}.ec.l3{border-left-color:var(--orange)}.ec.l4{border-left-color:var(--blue)}.ec.l5{border-left-color:var(--green)}
@@ -675,6 +712,7 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .pvc .pvs{margin-left:4px;color:#b45309;font-weight:600}
 .pvd .pvl{margin:0;padding-left:18px;line-height:1.7}
 .pvd .pverr{margin-top:8px}
+.pvd .pvwh{max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:6px auto 10px;padding:8px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .boot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 12px;font-size:13px;color:var(--dim)}
 .boot .bt{flex:0 0 160px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .boot .bt i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .3s}
@@ -1520,14 +1558,26 @@ label.rvr{cursor:pointer}
 .ctn{font-size:12px;color:#f6c48b;margin-top:4px}.ctn.ctmiss{color:var(--dim)}
 .cthist{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:25;border:1px solid #7a5c1c;border-radius:12px;background:#17181d;box-shadow:0 10px 30px #0008;max-height:340px;overflow:auto}
 .cthh{display:flex;gap:8px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:12px;color:var(--dim)}
-.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}
+.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}.cthh .k+.k{margin-left:0}
+.cthh{position:sticky;top:0;z-index:1;background:inherit}.cthist .cthf{border-bottom:1px solid var(--line2)}
+.cthh .cthclose{font-size:14px;line-height:1;padding:3px 9px;border-color:var(--gold2);color:var(--text)}
+.cthconf{position:sticky;top:33px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#2a1a16;border-bottom:1px solid #7a3c1c;font-size:12.5px;color:var(--text)}.cthconf span{flex:1 1 260px}
 .cthr{display:flex;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid #1f2027;background:none;color:var(--text);padding:6px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .cthr.on,.cthr:hover{background:#2a2416}
 .cthx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cthr em{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap}
 .cthd{color:var(--dim);font-size:11px;padding:0 4px;border-radius:4px}.cthd:hover{color:#eb4040}
+/* r45 送出紀錄記次數(39ac5):×n 次數;第 6 次送出後輸入框下一行提示(約 8 秒淡出,不彈窗、不搶焦點) */
+.cthn{flex:none;font-size:12px;font-weight:700;color:var(--gold);margin:0 6px 0 4px;font-variant-numeric:tabular-nums}
+.ctauto{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:3px 12px;border:1px solid var(--gold);border-radius:999px;background:var(--gold-cap,var(--goldbg));color:var(--gold-pale,var(--text));font-size:12.5px;animation:ctautoin .25s ease-out}
+.ctauto .ctautono{border:0;background:none;padding:0;color:var(--gold);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+@keyframes ctautoin{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ctauto{animation:none}}
+:root[data-theme=light] .cthn,:root[data-theme=light] .ctauto .ctautono{color:var(--gold-tx,#8a6300)}
 .cthfv{color:var(--dim);font-size:12px;padding:0 4px;border-radius:4px}.cthfv:hover,.cthfv.on{color:var(--gold)}
 .cthf{font-size:11px;color:var(--dim);padding:5px 12px}
+/* 送出紀錄:沒在記次數 / 備份資料夾不是一般資料夾(r45 q_cdeb89d1 / q_2b5af878):清單上方一行,字照佈景;讀不出來那行用紅字 */
+.cthoff{font-size:12px;line-height:1.5;color:var(--text);padding:6px 12px;border-bottom:1px solid var(--line2);background:var(--panel2)}.cthoff.bad{color:var(--red)}
 .cthist .empty{color:var(--dim);font-size:12.5px;padding:10px 12px}
 .atimg[data-attbig]{cursor:zoom-in}
 .atimg[data-attbig]:hover{outline:2px solid var(--gold)}
@@ -2739,10 +2789,33 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr{display:flex;align-items:baseline;gap:10px;min-width:0;padding:6px 10px;border-radius:8px;cursor:pointer}
 .slpop .slr b{font-weight:600;color:var(--gold2);white-space:nowrap}
 .slpop .slr small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
-.slpop .slr.on,.slpop .slr:hover{background:color-mix(in srgb,var(--gold) 12%,var(--panel))}
+/* 三階底色(Andy 12-18):第一階 = 底;第二階 = 光棒在的那組(cur,或滑鼠在的那組)整塊;第三階 = 光棒 / 滑鼠那一列。
+   拿 --text 混進 --panel:深底變亮、淺底(淺色 / 奶油)變深;第三階再加一點重點色。只用佈景變數 */
+.slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));--sl3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}
+.slpop .slgrp{border-radius:8px}
+.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}
+/* 9ad07 C5 三張真截圖:淺色 / 奶油第二→三階太近 ⇒ 淺底的第三階多混 --text 與 --gold(淺 L* 階差 10.9 / 15.8、奶油 10.2 / 12.2;深色照舊,不刺眼);金條用較深的 --gold2、4px,淺底也看得到 */
+:root[data-theme=light] .slpop{--sl3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}
+/* 9ad07 拉開階差後:底變了,字跟著提一點,對比不掉(第二階的字混 35% --text;第三階那一列的字全用 --text) */
+.slpop .slgrp.cur .slr b{color:color-mix(in srgb,var(--text) 35%,var(--gold2))}
+.slpop .slgrp.cur .slg,.slpop .slgrp.cur small,.slpop .slgrp.cur .slhint,.slpop .slgrp.cur .slkind{color:color-mix(in srgb,var(--text) 35%,var(--dim))}
+.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind{color:var(--text)}
+/* 只亮一列(9ad07 預覽 8,FACTS 第 1 點):hover 不自己上色;滑鼠移動由 ws.js slHover 把光棒(.on)移過去,Enter 送的就是亮的那一列 */
+.slpop .slr.on{background:var(--sl3)}
+.slpop .slr.off{opacity:.5;cursor:default}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
+.slpop .slg{padding:6px 10px 2px;color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.04em}
+.slpop .slgrp~.slgrp{margin-top:4px}.slpop .slgrp~.slgrp .slg{border-top:1px solid color-mix(in srgb,var(--gold2) 30%,transparent);padding-top:8px}
+.slpop .slr .slhint{font-style:normal;color:var(--dim);white-space:nowrap;font-size:12px}
+.slpop .slr .slkind{font-style:normal;font-size:10px;padding:0 5px;border:1px solid var(--line,#555);border-radius:6px;color:var(--dim);white-space:nowrap}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}
+/* 選到的那一列捲進來時,要停在底下那行提示的上面,不是被它蓋住(提示行是黏在底的)。
+   提示行的字會跟著「字的大小」放大(--fz),留的高度也要跟著:固定的 11px(內距、邊線、間距)+ 一行字 19px × 倍數;預設 = 30px */
+.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}
+/* 新版對話框的外框(.fr)有一層半透明的底,蓋在整個框上;斜線清單與 @ 清單沒有自己的層,會被它蓋暗(字只剩大約一半亮)。
+   讓兩張清單站到外框的底色上面;舊版頁面沒有 .fr,這一條不會生效 */
+.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:relative;z-index:1}
 /* 管這個站的 AI:網站細節裡的一區;名字與按鈕一列,確認與選角色在同一位底下展開 */
 .bnd{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.bnd>*{padding:8px 10px}.bnd>*+*{border-top:1px solid var(--line2)}
 .bndh,.bndn{font-size:12px;line-height:1.45;color:var(--dim)}.bndw{display:flex;flex-direction:column;gap:8px}.bnds{display:flex;align-items:center;gap:8px;min-width:0}
@@ -2752,7 +2825,7 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .bndf{display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.45}.bndw .bndf{padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--gold) 8%,transparent)}.bndb{display:flex;flex-wrap:wrap;gap:8px}
 .bndl>*{flex:0 0 auto}.bndl{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow-y:auto}.bndg{font-size:11.5px;color:var(--dim);padding:6px 0 2px}
 .bndr{display:flex;align-items:center;gap:10px;min-height:36px;padding:4px 6px;border:0;border-radius:7px;background:transparent;color:inherit;text-align:left;cursor:pointer}.bndr:hover,.bndr.on{background:var(--panel2)}.bndr span{display:flex;flex-direction:column;min-width:0}.bndr b{font-size:13px;font-weight:600;overflow-wrap:anywhere}
-.bndr i{flex:0 0 14px;height:14px;border-radius:50%;border:2px solid var(--dim)}.bndr.on i{border:4px solid var(--gold)}.bndc{display:flex;flex-direction:column}.bndc .bndnow{color:var(--gold)}
+.bndr i{flex:0 0 14px;height:14px;border-radius:50%;border:2px solid var(--dim)}.bndr.on i{border:4px solid var(--gold)}.bndc{display:flex;flex-direction:column}.bndc .bndraw{font-size:11.5px;color:var(--dim)}.bndc .bndraw .bndrawh{cursor:pointer}.bndc .bndraw code{overflow-wrap:anywhere;white-space:normal}.bndc .bndnow{color:var(--gold)}
 .bnds .k{flex:0 0 auto;white-space:nowrap}.bndt{min-width:48px}
 @container (max-width:250px){.bnds{flex-wrap:wrap}.bndt{flex:1 1 calc(100% - 56px)}.bnds .bndd{order:1;min-width:24px;padding:0}.bnds .k:not(.bndd){order:2;margin-left:16px}}
 .bndtag{font-style:normal;font-size:11px;font-weight:600;line-height:16px;padding:1px 7px;border-radius:5px;background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue);overflow-wrap:anywhere}
@@ -2784,6 +2857,7 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 /* 席輸出分段(API-seat-output-segments r2):段狀態、成檔的截圖 */
 .ev.segw{margin:4px 0;font-size:12px}
 .ev.segw.bad{color:var(--orange)}
+.ev.oldsep{margin:14px 0 10px;text-align:center;font-size:12px;opacity:.75;letter-spacing:.02em} /* 上一段 session 和這一段之間(換版接回 / 換帳號;9ad07 急件 Andy「對話記錄全部消失」)*/
 .outfiles{display:flex;flex-direction:column;gap:6px;margin:4px 0 6px}
 .outfile .k{margin-right:6px}
 .outimg{display:block;max-width:100%;max-height:480px;margin-top:6px;border:1px solid var(--line);border-radius:8px}
@@ -2796,3 +2870,165 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .hrow.rlset .gkv{flex:0 0 100%;flex-flow:column nowrap}.gkr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.gkr>span:first-child{flex:0 1 9em}.gkn{color:var(--gold)}
 .qlact{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .arcapin{width:84px}
+
+/* src-r33 4-tab glassmorphic workbench shell */
+.np-main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:calc(100vh - 54px);background:radial-gradient(900px 480px at 82% -8%,rgba(150,152,166,.22),transparent 70%),radial-gradient(700px 420px at 4% 104%,rgba(232,185,58,.08),transparent 70%)}
+.np-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:0 22px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--panel) 78%,transparent)}
+.np-head-l{display:flex;align-items:center;gap:10px}
+.np-tabs{display:flex;gap:4px}
+.np-tab{background:none;border:0;border-bottom:3px solid transparent;border-top:3px solid transparent;padding:12px 18px 10px;font-size:16px;color:var(--dim);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.np-tab:hover{color:var(--text)}
+.np-tab[aria-selected="true"]{color:var(--text);font-weight:700;border-bottom-color:var(--gold,#e8b93a)}
+.np-tab i{font-style:normal;font-size:12px;font-weight:700;background:var(--gold,#e8b93a);color:#1a1405;border-radius:999px;padding:1px 7px}
+.np-dqb,.np-inb{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer;text-decoration:none}
+.np-dqb.hot,.np-inb{border-color:var(--gold,#e8b93a);color:var(--gold,#e8b93a)}
+.np-dqb.on{background:var(--panel2)}
+.np-evp{position:fixed;top:64px;right:16px;bottom:64px;width:min(440px,92vw);z-index:60;overflow:auto;background:var(--panel2);border:1px solid var(--line2);border-radius:14px;padding:10px 12px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.np-evp-hd{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 8px}
+.np-head-r{justify-self:end;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.np-dev{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--dim);padding:5px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--bg)}
+.np-dev i{width:8px;height:8px;border-radius:50%;background:var(--green,#58c78b);display:inline-block}
+.np-body{min-height:0;overflow:hidden}
+.np-page{height:100%;display:flex;flex-direction:column;max-width:1380px;width:100%;margin:0 auto;padding:18px 22px 0;min-height:0}
+.np-tools{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin-bottom:14px}
+.np-tools h2{margin:0 6px 0 0;font-size:19px}
+.np-field{width:240px;background:var(--bg);border:1.5px solid var(--line2);border-radius:10px;padding:9px 13px;color:var(--text)}
+.np-cta{background:var(--gold,#e8b93a);color:#1a1405;border:0;border-radius:10px;padding:9px 18px;font-weight:700;cursor:pointer;white-space:nowrap}
+.np-pillb{border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:999px;padding:6px 13px;font-size:13.5px;cursor:pointer}
+.np-pillb.on{border-color:var(--gold,#e8b93a);background:rgba(232,185,58,.14);color:var(--gold2,#e8b93a);font-weight:600}
+.np-scroll{overflow:auto;min-height:0;flex:1;padding:2px 6px 20px 2px}
+.np-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px}
+.np-pj{display:flex;flex-direction:column;gap:4px;text-align:left;padding:14px 16px;border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);color:var(--text);cursor:pointer}
+.np-pj:hover{border-color:var(--gold,#e8b93a)}
+.np-pj b{font-size:15.5px;font-weight:600}
+.np-pj small{color:var(--dim);font-size:13px}
+.np-ai{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;min-height:0;flex:1}
+.np-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.np-cd{display:flex;flex-direction:column;gap:6px;text-align:left;padding:14px;border-radius:16px;background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.13);color:var(--text);cursor:pointer}
+.np-cd:hover,.np-cd.cur{border-color:var(--gold,#e8b93a)}
+.np-cd.cur{background:rgba(232,185,58,.08)}
+.np-cd-top{display:flex;align-items:center;gap:10px}
+.np-cd-meta{font-size:13px;color:var(--dim)}
+.np-side{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;overflow:auto;margin-bottom:16px;display:flex;flex-direction:column;gap:12px}
+.np-side h3{margin:0;font-size:17px}
+.np-fd{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:13.5px}
+.np-fd em{font-style:normal;color:var(--dim)}
+.np-talk{height:100%;display:grid;grid-template-columns:260px minmax(0,1fr)}
+.np-who{border-right:1px solid var(--line);overflow:auto;padding:12px 10px;display:flex;flex-direction:column;gap:4px;background:color-mix(in srgb,var(--panel) 55%,transparent)}
+.np-who h3{font-size:12.5px;font-weight:600;color:var(--dim);margin:10px 10px 4px}
+.np-wr{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:10px;padding:8px 10px;color:var(--text);cursor:pointer;font-size:14px}
+.np-wr:hover{background:var(--panel)}
+.np-wr.on{background:var(--panel2);border-color:var(--gold,#e8b93a);font-weight:600}
+.np-lt{display:flex;gap:4px;margin:8px 6px 6px;padding:3px;border:1px solid var(--line);border-radius:10px}
+.np-ltb{flex:1;background:none;border:0;border-radius:8px;padding:5px 0;color:var(--dim);font:inherit;font-size:12.5px;cursor:pointer}
+.np-ltb[aria-selected="true"]{background:var(--panel2);color:var(--text);font-weight:600}
+.np-soon{margin:8px 10px;font-size:12.5px}
+.np-wr small{margin-left:auto;color:var(--dim);font-size:12px}
+.np-room{min-height:0;display:flex;flex-direction:column;padding:10px 14px;overflow:hidden}
+.np-room .box.ctr{flex:1;min-height:0;display:flex;flex-direction:column}
+.np-foot{display:flex;align-items:center;gap:10px 14px;padding:10px 22px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--panel) 78%,transparent);font-size:13.5px;color:var(--dim)}
+.np-foot .np-cta{margin-left:auto;background:var(--gold,#e8b93a);color:#1a1405;border:0;border-radius:10px;padding:8px 18px;font-weight:700;cursor:pointer}
+.np-empty{max-width:520px;margin:7vh auto 0;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+@media(max-width:900px){.np-ai{grid-template-columns:1fr}.np-talk{grid-template-columns:1fr;grid-template-rows:auto 1fr}.np-who{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line)}}
+.np-pj{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:flex-start}
+.np-pj.on{border-color:var(--gold,#e8b93a);background:color-mix(in srgb,var(--gold,#e8b93a) 11%,var(--panel))}
+.np-pj input[type="checkbox"],.np-cd input[type="checkbox"]{width:18px;height:18px;accent-color:var(--gold,#e8b93a);margin-top:2px;cursor:pointer}
+.np-pj-body{display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer}
+.np-pj-go{font-size:12px;padding:4px 9px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--dim);cursor:pointer;white-space:nowrap}
+.np-pj-go:hover{border-color:var(--gold,#e8b93a);color:var(--text)}
+.np-addproj{display:flex;gap:8px;margin-left:auto;align-items:center}
+.np-sec{display:flex;align-items:center;gap:8px;margin:8px 0 8px;font-size:13.5px}
+.np-drop{border:1.5px dashed var(--line2);border-radius:14px;padding:16px;text-align:center;color:var(--dim);font-size:13.5px;margin-bottom:12px}
+.np-cd-hd{display:flex;align-items:flex-start;gap:8px}
+.np-cd-main{flex:1;min-width:0;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer}
+.np-cd-ic{display:flex;gap:4px;align-items:center}
+.np-icb{background:var(--panel2);border:1px solid var(--line2);border-radius:8px;width:28px;height:28px;display:grid;place-items:center;color:var(--dim);cursor:pointer;font-size:13px}
+.np-icb[aria-pressed="true"],.np-icb:hover{border-color:var(--gold,#e8b93a);color:var(--gold,#e8b93a)}
+.np-mo{display:grid;grid-template-columns:56px 1fr;gap:4px 10px;margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px}
+.np-mo dt{color:var(--dim)}.np-mo dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np-ai.off{grid-template-columns:minmax(0,1fr) 44px}
+.np-sdn{display:flex;justify-content:center;padding-top:6px}
+.np-dt{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.np-dt button{background:none;border:0;border-bottom:2px solid transparent;padding:6px 10px;font-size:13.5px;color:var(--dim);cursor:pointer}
+.np-dt button[aria-selected="true"]{color:var(--text);font-weight:700;border-bottom-color:var(--gold,#e8b93a)}
+.np-fd-btn{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);cursor:pointer;font-size:13.5px}
+.np-fd-btn:hover{border-color:var(--gold,#e8b93a)}
+.np-fd-btn em{font-style:normal;color:var(--dim)}
+.np-lk{display:inline-flex;align-items:center;gap:7px;background:var(--bg);border:1px solid var(--line2);border-radius:999px;padding:5px 12px;font-size:13px;cursor:pointer;color:var(--text)}
+.np-lk:hover{border-color:var(--gold,#e8b93a)}
+.np-lk.soon{border-color:var(--red,#ee8078);color:var(--red,#ee8078)}
+.np-lockwrap{position:relative}
+.np-lmenu{position:absolute;right:0;top:calc(100% + 8px);width:280px;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:14px;z-index:50;box-shadow:0 12px 34px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:8px}
+.np-seg{display:flex;flex-wrap:wrap;gap:6px}
+.np-lockov{position:fixed;inset:0;z-index:120;background:color-mix(in srgb,var(--bg,#0c0d10) 84%,transparent);backdrop-filter:blur(14px);display:grid;place-items:center;padding:24px;text-align:center}
+.np-lockbox{max-width:420px;width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:18px;padding:28px;display:flex;flex-direction:column;gap:12px;align-items:center}
+.np-set{max-width:680px;margin:0 auto;padding:8px 0 36px;width:100%;display:flex;flex-direction:column;gap:16px}
+.np-set section{padding:16px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.np-tile{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);cursor:pointer}
+.np-tile.on,.np-tile:hover{border-color:var(--gold,#e8b93a);background:color-mix(in srgb,var(--gold,#e8b93a) 12%,var(--panel2))}
+.np-how-cards{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.np-how-cards li{display:flex;gap:12px;padding:11px 14px;background:var(--panel);border-radius:12px;border:1px solid var(--line)}
+.np-how-cards b{color:var(--gold,#e8b93a)}
+
+/* 9ad07 12-15 B1:上方分頁照 r36 = 一排金框膠囊、每個有圖示,選中的填金 */
+.np-tabs{border:1.5px solid var(--gold,#e8b93a);border-radius:999px;padding:3px;gap:2px}
+.np-tabs .np-tab{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 16px;border-bottom:0}
+.np-tabs .np-tab[aria-selected="true"]{background:var(--gold,#e8b93a);color:#1a1405}
+.np-tabs .np-tab[aria-selected="true"] i{background:#1a1405;color:var(--gold,#e8b93a)}
+.np-ti{flex:none}
+.np-lang select{border-radius:999px}
+/* 39ac5 12-15:新外框頂列左邊(AIB 字後面)放回「預覽 N」與搜尋框,框縮成膠囊 */
+.np-head-l .pvbtn{white-space:nowrap;flex-shrink:0}
+.np-head-l .np-sq{width:min(180px,16vw);min-width:90px;padding:5px 12px;font-size:13px;border-radius:999px}
+/* 18992 12-15:訊息內文的 markdown 顯示(ws.js mdHtml;r40 泡泡 .gz-x 共用) */
+.md-b{font-weight:700}
+.md-c{font:.92em ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:0 4px;white-space:pre-wrap;word-break:break-word}
+.md-pre{margin:6px 0;padding:8px 10px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;overflow-x:auto;white-space:pre;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.md-pre code{font:inherit;background:none;border:0;padding:0}
+.md-h{font-weight:700;margin:6px 0 2px;line-height:1.35}
+.md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}.md-h4{font-size:1em}
+.md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
+.md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
+.md-ul li.md-chk{list-style:none}
+.md-i{font-style:italic}.md-s{text-decoration:line-through;opacity:.75}
+.md-hr{height:1px;margin:10px 0;background:var(--line2)}
+.md-q{margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid var(--line2);color:var(--dim)}
+/* 表格:跟佈景走;太寬只有表格自己左右捲,對話框不會被撐開 */
+.md-tw{margin:8px 0;max-width:100%;width:fit-content;overflow-x:auto;border:1px solid var(--line2);border-radius:10px}
+.md-t{border-collapse:collapse;white-space:normal;font-variant-numeric:tabular-nums}
+.md-t th,.md-t td{padding:7px 14px;text-align:left;vertical-align:top;border:0;border-bottom:1px solid var(--line2);min-width:4.5em;overflow-wrap:break-word}
+.md-t th{background:var(--panel2);font-weight:700;white-space:nowrap}
+.md-t td+td,.md-t th+th{border-left:1px solid var(--line2)}
+.md-t tbody tr:last-child td{border-bottom:0}
+.md-t .md-tc{text-align:center}.md-t .md-tr{text-align:right}
+/* 真人自己那一則(金色底深字):底和線用泡泡自己的字色調淡,字才看得到(aeb5c M1:表頭 1.03) */
+.me .md-c,.me .md-pre,.me .md-t th{background:color-mix(in srgb,currentColor 10%,transparent)}
+.me .md-c,.me .md-pre,.me .md-tw,.me .md-q,.me .md-t th,.me .md-t td{border-color:color-mix(in srgb,currentColor 32%,transparent)}
+.me .md-hr{background:color-mix(in srgb,currentColor 32%,transparent)}.me .md-q{color:inherit}
+/* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
+.perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
+.perfnote[hidden]{display:none}
+.perfnote b{color:var(--gold,#e6b93a)}
+.perfnote .perflog{margin-top:8px;max-height:40vh;overflow:auto;cursor:default}
+.perfnote .perfh{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px;color:var(--dim,#aaa)}
+.perfnote table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.perfnote th,.perfnote td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line,#333)}
+.perfnote th:first-child,.perfnote td:first-child{text-align:left}
+/* r45 截圖標註窗(b58db,DESIGN-shot-editor §3):工具列浮在圖的中下方(圓角膠囊、置中、離底 24 px);滑鼠在圖上時半透明不擋 */
+.annc .annt.annfloat{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:2;max-width:calc(100% - 24px);justify-content:center;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);box-shadow:0 8px 24px #000a;transition:opacity .15s ease}
+.annc:hover .annt.annfloat:not(:hover){opacity:.45}
+@media (prefers-reduced-motion:reduce){.annc .annt.annfloat{transition:none}}
+/* r45 截完跳的選單(b58db,DESIGN-shot-editor §2):預設已放入對話,旁邊給標註後送 / 複製 / 拿掉 */
+.shotpick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);font-size:13px}
+.shotpick>span{color:var(--gold);font-weight:700;margin-right:4px}
+.annc .annt.annfloat{cursor:move}.annc .annt.annfloat button{cursor:pointer}
+/* r45 截圖標註：選到時浮出的編輯列(b58db,DESIGN-shot-editor §6) */
+.annc .annpop{position:absolute;z-index:3;display:flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:calc(100% - 8px);padding:5px 8px;border:1px solid var(--gold);border-radius:12px;background:rgba(20,18,14,.95);box-shadow:0 8px 22px #000b}
+.annc .annpop[hidden]{display:none}
+.annc .annpop .annpg{width:1px;height:18px;margin:0 3px;background:var(--line2)}
+.annc .annpop .k.on{border-color:var(--gold);color:var(--gold)}
+/* r45 席窗工具列點開的第一行：原始工具名(查問題用;b58db 12-17 程式用字全翻) */
+.wkname{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);padding:2px 10px;word-break:break-all}
+/* r45 P1(9ad07 VERIFY r45pv1):淺色底用重點色當字的地方改深一階 --gold-tx(對底 ≥ 4.5,自訂重點色也照算):送出紀錄、圖片標題、標註窗選中的工具 */
+:root[data-theme=light] .cthh b,:root[data-theme=light] .annh b{color:var(--gold-tx,#8a6300)}
+:root[data-theme=light] .annt .k.on,:root[data-theme=light] .annc .annpop .k.on{border-color:var(--gold-tx,#8a6300);color:var(--gold-tx,#8a6300)}

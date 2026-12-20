@@ -10,8 +10,9 @@ publish = false
 [dependencies]
 base64 = "0.23"
 serde_json = "1"
-# S101: `aib-lease probe` reads CPU use on any OS (the Windows probe was PowerShell)
-sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }
+# S101: `aib-lease probe` reads CPU use on any OS (the Windows probe was PowerShell);
+# `disk` for `sample-loop`'s home disk (aibd already turns it on: no new crate in Cargo.lock)
+sysinfo = { version = "0.40.1", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
 tempfile = "3"

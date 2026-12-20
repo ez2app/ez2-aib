@@ -13,9 +13,9 @@ k 'const srHost = (s) => !!s && s.mode === '\''host'\'';' 'const srHost = (s) =>
 # SR2 停不乾淨也能按再啟動
 k '${stuck ? '\''disabled'\'' : '\'''\''}>${esc(srW('\''again'\''))}</button>${note' '>${esc(srW('\''again'\''))}</button>${note'
 # SR3 管主機席停下沒有原因列
-k '(srHost(s) || srLowered(s))).slice(0, 6)' '(srLowered(s))).slice(0, 6)'
+k '(srHost(s) || srLowered(s))).map(' '(srLowered(s))).map('
 # SR4 調低後停下沒有原因列
-k '(srHost(s) || srLowered(s))).slice(0, 6)' '(srHost(s))).slice(0, 6)'
+k '(srHost(s) || srLowered(s))).map(' '(srHost(s))).map('
 # SR5 開了新的一段還說是調低停的
 k 'S.lowered[s.seat_id] === String((lastSession(s.seat_id) || {}).id || '\'''\''));' '!!s);'
 # SR6 沒停也記成停了

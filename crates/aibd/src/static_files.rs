@@ -69,6 +69,27 @@ pub const PAGE_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'se
 img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; \
 form-action 'self'; frame-ancestors 'none'";
 
+/// r40b's inner pages (DESIGN-r40b-frame-csp-39ac5-1215 r0; afb95 REVIEW-r40b-frame-csp M1;
+/// b58db 12-15 adds r40/ez2.html, the Ez2 host box in the 主機 full page, 9ad07 (6) A):
+/// the page policy with `frame-ancestors 'self'`, so the r40 outer page (`r40/shell.html`, itself
+/// `'none'`, so the top of the chain is always aibd's own page) can frame them; no other origin
+/// can. Only for the built-in table's entries named in [`FRAMED_PAGES`], matched whole, in the
+/// two `serve` branches; `serve_user` (a user file of the same name) keeps [`PAGE_CSP`] + `DENY`.
+pub const FRAME_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
+img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; \
+form-action 'self'; frame-ancestors 'self'";
+/// The built-in pages [`FRAME_CSP`] is for (table paths, no leading `/`).
+pub const FRAMED_PAGES: [&str; 3] = ["r40/chat.html", "r40/flow.html", "r40/ez2.html"];
+
+/// The policy and `X-Frame-Options` of the built-in html file at table path `rel`.
+fn html_policy(rel: &str) -> (&'static str, &'static str) {
+    if FRAMED_PAGES.contains(&rel) {
+        (FRAME_CSP, "SAMEORIGIN")
+    } else {
+        (PAGE_CSP, "DENY")
+    }
+}
+
 /// `X-Aibd-Build`: aibd version + hash of the embedded `dist` (`nodist` without the feature).
 pub const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("AIBD_BUILD_DIST"));
 pub const BUILD_HEADER: &str = "x-aibd-build";
@@ -429,6 +450,43 @@ fn live_file(rel: &str) -> Option<(Vec<u8>, String)> {
     Some((body, tag))
 }
 
+/// web-live's answer for table entry `a` with `body` read from the live folder (`tag` its hash):
+/// the same headers as the built-in branch, apart so a test can call it without the folder
+/// variable (afb95 REVIEW-r40b-frame-csp M2 (b): each branch has its own test).
+#[cfg(feature = "web-live")]
+fn live_response(a: &Asset, body: Vec<u8>, tag: &str, method: &Method, h: &HeaderMap) -> Response {
+    let mut out = Response::builder()
+        .header(header::VARY, "Accept-Encoding")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::ETAG, etag_of(tag, None));
+    if a.content_type.starts_with("text/html") {
+        let (csp, policy_xfo) = html_policy(a.path);
+        out = out
+            .header(header::CONTENT_SECURITY_POLICY, csp)
+            .header(header::X_FRAME_OPTIONS, policy_xfo);
+    }
+    if etag_matches(h, tag) {
+        return out
+            .status(StatusCode::NOT_MODIFIED)
+            .body(Body::empty())
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
+    let len = body.len();
+    // written apart from the built-in path's lines so each knife anchor stays unique there
+    let body = if method != Method::HEAD {
+        Body::from(body)
+    } else {
+        Body::empty()
+    };
+    out.status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, a.content_type)
+        .header(header::CONTENT_LENGTH, len)
+        .body(body)
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 /// Serve `path` from `assets` (tests pass their own table).
 pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
@@ -459,36 +517,7 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
     // each request, so a page edit shows on reload. Only a file the table already has; no new path.
     #[cfg(feature = "web-live")]
     if let Some((body, tag)) = live_file(a.path).filter(|_| !hashed) {
-        let mut out = Response::builder()
-            .header(header::VARY, "Accept-Encoding")
-            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-            .header(header::REFERRER_POLICY, "no-referrer")
-            .header(header::CACHE_CONTROL, "no-cache")
-            .header(header::ETAG, etag_of(&tag, None));
-        if is_html {
-            out = out
-                .header(header::CONTENT_SECURITY_POLICY, self::PAGE_CSP)
-                .header(header::X_FRAME_OPTIONS, "DENY");
-        }
-        if etag_matches(h, &tag) {
-            return out
-                .status(StatusCode::NOT_MODIFIED)
-                .body(Body::empty())
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-        }
-        let len = body.len();
-        // written apart from the built-in path's lines so each knife anchor stays unique there
-        let body = if method != Method::HEAD {
-            Body::from(body)
-        } else {
-            Body::empty()
-        };
-        return out
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, a.content_type)
-            .header(header::CONTENT_LENGTH, len)
-            .body(body)
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        return live_response(a, body, &tag, method, h);
     }
     let (body, coding) = match (a.br, a.gz) {
         (Some(b), _) if accepts(h, "br") => (b, Some("br")),
@@ -507,9 +536,10 @@ pub fn serve(assets: &[Asset], method: &Method, path: &str, h: &HeaderMap) -> Re
             .header(header::ETAG, etag_of(a.etag, coding))
     };
     if is_html {
+        let (csp, xfo) = html_policy(a.path);
         out = out
-            .header(header::CONTENT_SECURITY_POLICY, PAGE_CSP)
-            .header(header::X_FRAME_OPTIONS, "DENY");
+            .header(header::CONTENT_SECURITY_POLICY, csp)
+            .header(header::X_FRAME_OPTIONS, xfo);
     }
     if !hashed && etag_matches(h, a.etag) {
         return out
@@ -671,6 +701,133 @@ mod user_tests {
         std::fs::write(root.join("real.html"), "in").unwrap();
         std::os::unix::fs::symlink(root.join("real.html"), root.join("alias.html")).unwrap();
         assert_eq!(get(&root, "/alias.html").unwrap().2, b"in");
+    }
+}
+
+/// r40b's inner pages (DESIGN-r40b-frame-csp-39ac5-1215 r0, afb95 M1 / M2): only the two built-in
+/// entries may be framed, and only by our own origin; every other page, and a user file of the
+/// same name, keeps `frame-ancestors 'none'` + `DENY`.
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    const fn html(path: &'static str) -> Asset {
+        Asset {
+            path,
+            content_type: "text/html; charset=utf-8",
+            body: b"<p>x</p>",
+            gz: None,
+            br: None,
+            etag: "e",
+        }
+    }
+    const TABLE: [Asset; 7] = [
+        html("index.html"),
+        html("r40/shell.html"),
+        html("r40/chat.html"),
+        html("r40/flow.html"),
+        html("r40/ez2.html"),
+        html("r40/chat.html.bak"),
+        html("contacts.html"),
+    ];
+    fn policy(r: &Response) -> (String, String) {
+        let h = r.headers();
+        (
+            h[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .to_owned(),
+            h[header::X_FRAME_OPTIONS].to_str().unwrap().to_owned(),
+        )
+    }
+
+    #[test]
+    fn the_frame_policy_differs_from_the_page_policy_only_in_frame_ancestors() {
+        assert_eq!(
+            FRAME_CSP,
+            PAGE_CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+        );
+        assert!(PAGE_CSP.ends_with("frame-ancestors 'none'"));
+        assert!(FRAME_CSP.contains("base-uri 'none'"));
+    }
+
+    #[test]
+    fn builtin_inner_pages_are_framed_by_self_only() {
+        for p in ["/r40/chat.html", "/r40/flow.html", "/r40/ez2.html"] {
+            let r = serve(&TABLE, &Method::GET, p, &HeaderMap::new());
+            assert_eq!(r.status(), StatusCode::OK, "{p}");
+            assert_eq!(
+                policy(&r),
+                (FRAME_CSP.to_owned(), "SAMEORIGIN".to_owned()),
+                "{p}"
+            );
+            // 001c4 FR7:守的就是這幾個字,不只跟常數比(常數被改,上面那條跟著變)
+            assert!(policy(&r).0.ends_with("frame-ancestors 'self'"), "{p}");
+        }
+    }
+
+    #[test]
+    fn builtin_other_pages_are_never_framed() {
+        for p in [
+            "/",
+            "/index.html",
+            "/r40/shell.html",
+            "/r40/chat.html.bak",
+            "/contacts.html",
+        ] {
+            let r = serve(&TABLE, &Method::GET, p, &HeaderMap::new());
+            assert_eq!(r.status(), StatusCode::OK, "{p}");
+            assert_eq!(policy(&r), (PAGE_CSP.to_owned(), "DENY".to_owned()), "{p}");
+        }
+        // other spellings of the two paths are not in the table: 404, no page at all
+        for p in [
+            "/R40/chat.html",
+            "/r40//chat.html",
+            "/r40/%63hat.html",
+            "/r40/chat.html/",
+        ] {
+            let r = serve(&TABLE, &Method::GET, p, &HeaderMap::new());
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{p}");
+        }
+    }
+
+    #[test]
+    fn user_r40_chat_is_not_framed() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("r40")).unwrap();
+        for f in ["chat.html", "flow.html"] {
+            std::fs::write(d.path().join("r40").join(f), "<p>mine</p>").unwrap();
+            let r = serve_user(
+                d.path(),
+                &Method::GET,
+                &format!("/r40/{f}"),
+                &HeaderMap::new(),
+            )
+            .expect("a user file");
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(policy(&r), (PAGE_CSP.to_owned(), "DENY".to_owned()), "{f}");
+        }
+    }
+
+    #[cfg(feature = "web-live")]
+    #[test]
+    fn live_inner_pages_are_framed_by_self_only() {
+        for a in &TABLE {
+            let r = live_response(
+                a,
+                b"<p>live</p>".to_vec(),
+                "t",
+                &Method::GET,
+                &HeaderMap::new(),
+            );
+            assert_eq!(r.status(), StatusCode::OK);
+            let want = if a.path == "r40/chat.html" || a.path == "r40/flow.html" {
+                (FRAME_CSP.to_owned(), "SAMEORIGIN".to_owned())
+            } else {
+                (PAGE_CSP.to_owned(), "DENY".to_owned())
+            };
+            assert_eq!(policy(&r), want, "{}", a.path);
+        }
     }
 }
 

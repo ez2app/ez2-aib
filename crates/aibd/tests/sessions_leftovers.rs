@@ -33,6 +33,7 @@ fn fails_during_shutdown(
         env_clear: false,
         session_id: spec.id.clone(),
         watch_forks: true,
+        low: None,
         discard_output: true,
         stdin_piped: false,
         lineage: None,

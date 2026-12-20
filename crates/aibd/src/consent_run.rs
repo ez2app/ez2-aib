@@ -73,7 +73,8 @@ pub fn purpose(bytes: &[u8]) -> String {
             (l.starts_with('#') && t.starts_with("目的"))
                 .then(|| t.trim_start_matches("目的").trim_start_matches([':', ':']))
         })
-        .map(|t| prepare::plain(t, 80))
+        // whole: the window refuses a long one, never shows it cut (9ad07 12-16 丙)
+        .map(|t| prepare::plain(t, usize::MAX))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "(單子沒寫 # 目的:)".to_owned())
 }
@@ -95,7 +96,8 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
             None => l,
         };
         if let Some(h) = l.strip_prefix("HOST=") {
-            let h = prepare::plain(h.trim().trim_matches(['"', '\'']), 60);
+            // whole: a long one makes the HOST= line too long, refused (9ad07 12-16 丙)
+            let h = prepare::plain(h.trim().trim_matches(['"', '\'']), usize::MAX);
             if !h.is_empty() && !v.contains(&h) {
                 v.push(h);
             }
@@ -106,86 +108,30 @@ pub fn hosts(bytes: &[u8]) -> (Vec<String>, usize) {
     (v, all)
 }
 
-/// Characters the sheet's own words keep (c2f0b r6 L1): ASCII you can see, the space, CJK
-/// letters and punctuation, general punctuation and arrows; anything else becomes `?`, so no
-/// look-alike letter (Cyrillic, Greek, mathematical bold…) can pass for a hex digit.
-fn kept(c: char) -> bool {
-    c == ' '
-        || c.is_ascii_graphic()
-        || matches!(c as u32,
-            0x2010..=0x2027 | 0x2190..=0x21FF | 0x3000..=0x303F | 0x3040..=0x30FF
-            | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xAC00..=0xD7AF
-            | 0xFF00..=0xFFEF)
+/// The sheet's own words with nothing in them that reads like a sha: [`crate::sha_hide::no_sha`]
+/// (moved there in r44 so brain_lib can use it on every platform; the rule is unchanged).
+pub use crate::sha_hide::no_sha;
+
+/// A field of the finger window over its most: the whole request is refused `invalid`
+/// `<field>_too_long` with `max`, and the author shortens it (9ad07 12-16 丙, the rule of
+/// 18992's 01f72c6057). Nothing the owner reads before the finger is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooLong {
+    pub field: &'static str,
+    pub max: usize,
 }
 
-/// The sheet's own words with nothing in them that reads like a sha (c2f0b REVIEW-frontdoor1 L1;
-/// f163c / 3e53b / c2f0b r6–r8 L1; ebab8 15:56: this is the last change to it). Full-width
-/// letters and digits are read as ASCII, then every character not [`kept`] becomes `?`. A run
-/// of hex digits with any characters that are neither letters nor digits between them is one
-/// run; it becomes `…` when it holds eight or more digits in one piece, or twelve or more in
-/// pieces (a seat code and a date, `c2f0b-1203`, stay; any 16-digit sha does not). An IPv4
-/// address (four pieces of one to three digits, dots between) stays. The words sha256 and
-/// 前 16 become `…` too. What it cannot promise: the window's first line, computed by aibd, is
-/// the only sha that counts; the words under 「單子自己寫的:」 are the sheet's and not to be
-/// trusted.
-pub fn no_sha(s: &str) -> String {
-    let c: Vec<char> = s
-        .chars()
-        .map(|c| match c {
-            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
-            '\u{3000}' => ' ',
-            c => c,
-        })
-        .map(|c| if kept(c) { c } else { '?' })
-        .collect();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < c.len() {
-        if !c[i].is_ascii_hexdigit() {
-            out.push(c[i]);
-            i += 1;
-            continue;
-        }
-        // one run: pieces of hex digits, anything neither a letter nor a digit between them
-        let start = i;
-        let (mut pieces, mut letter, mut dots_only) = (Vec::new(), false, true);
-        loop {
-            let from = i;
-            while i < c.len() && c[i].is_ascii_hexdigit() {
-                letter |= c[i].is_ascii_alphabetic();
-                i += 1;
-            }
-            pieces.push(i - from);
-            let gap = c[i..].iter().take_while(|g| !g.is_alphanumeric()).count();
-            if gap > 0 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {
-                dots_only &= gap == 1 && c[i] == '.';
-                i += gap;
-                continue;
-            }
-            break;
-        }
-        let digits: usize = pieces.iter().sum();
-        let ipv4 =
-            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));
-        let enough = if pieces.len() > 1 { 12 } else { 8 };
-        if digits >= enough && !ipv4 {
-            out.push('…');
-        } else {
-            out.extend(&c[start..i]);
-        }
+impl TooLong {
+    /// The done-record word: `name_too_long`, `purpose_too_long`, `hosts_too_long`.
+    pub fn why(self) -> String {
+        format!("{}_too_long", self.field)
     }
-    for word in ["sha256", "sha-256", "sha_256", "sha 256", "前 16", "前16"] {
-        while let Some(at) = out.to_ascii_lowercase().find(word) {
-            out.replace_range(at..at + word.len(), "…");
-        }
-    }
-    out
 }
 
 /// What the finger window says: only from `name` (a checked SIGN file name) and the bytes. The
-/// computed sha comes first (the line a short window keeps, c2f0b L1); the sheet's own words
-/// pass [`no_sha`].
-pub fn window(name: &str, bytes: &[u8]) -> String {
+/// computed sha comes first (c2f0b L1); the sheet's own words pass [`no_sha`]. A name, `# 目的:`
+/// or `HOST=` line longer than its most once shown is refused, never cut (at the most: whole).
+pub fn window(name: &str, bytes: &[u8]) -> Result<String, TooLong> {
     let sha = sha_hex(bytes);
     let (hosts, all) = hosts(bytes);
     let hosts = if hosts.is_empty() {
@@ -195,70 +141,33 @@ pub fn window(name: &str, bytes: &[u8]) -> String {
     } else {
         hosts.join("、")
     };
-    format!(
-        "sha256 前 16:{}\n執行簽核單 {}\n單子自己寫的:{}\n單子寫的 HOST=:{}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
+    let name = whole(name, NAME_MAX).ok_or(TooLong {
+        field: "name",
+        max: NAME_MAX,
+    })?;
+    let purpose = whole(&purpose(bytes), PURPOSE_MAX).ok_or(TooLong {
+        field: "purpose",
+        max: PURPOSE_MAX,
+    })?;
+    let hosts = whole(&hosts, HOSTS_LINE_MAX).ok_or(TooLong {
+        field: "hosts",
+        max: HOSTS_LINE_MAX,
+    })?;
+    Ok(format!(
+        "sha256 前 16:{}\n執行簽核單 {name}\n單子自己寫的:{purpose}\n單子寫的 HOST=:{hosts}\n跟審查席公布的 sha 對不上、或不是你在等的單,就取消。",
         &sha[..WINDOW_SHA],
-        short(name, NAME_MAX),
-        short(&purpose(bytes), PURPOSE_MAX),
-        short(&hosts, HOSTS_LINE_MAX)
-    )
+    ))
 }
 
-/// `s` through [`no_sha`], cut to `n` characters (its head, `…`, its tail: both ends of a name
-/// tell it apart), then through [`no_sha`] again (the cut puts two pieces side by side).
-fn short(s: &str, n: usize) -> String {
-    let c: Vec<char> = no_sha(s).chars().collect();
-    // not cut, still again: no_sha twice is not always once (`ab12cd sha256 ef34ab`: the word
-    // becomes `…` after the runs are judged, the second pass joins the two runs; FD38)
-    if c.len() <= n {
-        return no_sha(&c.iter().collect::<String>());
-    }
-    // f163c wincap N1: -DRY- / -APPLY- / -UNDO- / -MEASURE- sit mid-name; the cut keeps it
-    let s: String = c.iter().collect();
-    // 3e53b wincap L1: from the first mode word to the end of the last (`-UNDO-DRY` stays whole)
-    let at_end: Vec<(usize, usize)> = MODES
-        .iter()
-        .flat_map(|m| {
-            s.match_indices(m).map(|(at, m)| {
-                let at = s[..at].chars().count();
-                (at, at + m.chars().count())
-            })
-        })
-        .collect();
-    let mode = at_end
-        .iter()
-        .map(|p| p.0)
-        .min()
-        .zip(at_end.iter().map(|p| p.1).max())
-        .map(|(at, end)| (at, end - at))
-        .filter(|&(_, len)| len + 6 <= n)
-        .or_else(|| at_end.iter().min().map(|&(at, end)| (at, end - at)));
-    let head = (n - 1) / 2;
-    let tail = n - 1 - head;
-    let cut: String = match mode {
-        Some((at, len)) if at + len > head && at < c.len() - tail => {
-            let room = n - 2 - len;
-            let head = (room / 2).min(at);
-            let tail = (room - head).min(c.len() - at - len);
-            c[..head]
-                .iter()
-                .chain(std::iter::once(&'…'))
-                .chain(&c[at..at + len])
-                .chain(std::iter::once(&'…'))
-                .chain(&c[c.len() - tail..])
-                .collect()
-        }
-        _ => c[..head]
-            .iter()
-            .chain(std::iter::once(&'…'))
-            .chain(&c[c.len() - tail..])
-            .collect(),
-    };
-    no_sha(&cut)
+/// `s` as the window shows it: through [`no_sha`] twice (twice is not always once: `ab12cd
+/// sha256 ef34ab`, the word becomes `…` after the runs are judged and the second pass joins the
+/// two runs; FD38), whole when it is at most `n` characters, `None` when longer. The count is of
+/// what is shown, so a sha the sheet wrote into its own name does not count against it.
+fn whole(s: &str, n: usize) -> Option<String> {
+    let shown = no_sha(&no_sha(s));
+    let count = shown.chars().count();
+    (count <= n).then_some(shown)
 }
-
-/// The words of a sheet's name that say what it does (kept when the name is cut).
-const MODES: [&str; 4] = ["-APPLY", "-DRY", "-UNDO", "-MEASURE"];
 
 /// What the owner key signs: the full sha256 and the request id.
 pub fn binding(sha: &str, rid: &str) -> Vec<u8> {
@@ -491,13 +400,22 @@ impl<A: Ask> Handler for Runner<A> {
         if !request::id_ok(&rid) {
             return Ok(Decision::Record("invalid".into(), why("request_id")));
         }
+        // a field too long for the window: refused whole, before anything is planned or asked
+        let shown = match window(&name, &bytes) {
+            Ok(w) => w,
+            Err(t) => {
+                let mut d = why(&t.why());
+                d.push(("max".into(), Value::from(t.max)));
+                d.push(("sha256".into(), Value::from(sha)));
+                return Ok(Decision::Record("invalid".into(), d));
+            }
+        };
         let mut d = detail(ready.lint_rec.clone());
         d.push(("sha256".into(), Value::from(sha.clone())));
         d.push(("runner".into(), Value::from("aibd")));
         // a gate host sheet: the finger signs the login ticket's text, which carries the sha and the
         // id (slice 3, D3); any other sheet, or no ticket to be had: the binding as before
         let plan = self.ticket_plan(&bytes, &sha, &rid, &mut d);
-        let shown = window(&name, &bytes);
         // the window says a ticket goes out, to whom, how many logins and how long (f163c N2)
         let shown = plan.as_ref().map_or(shown.clone(), |p| {
             crate::consent_ticket::with_window_line(&shown, p)
@@ -821,7 +739,7 @@ mod tests {
 
     #[test]
     fn the_window_is_made_from_the_bytes_only() {
-        let w = window("SIGN-x-1204.sh", SHEET.as_bytes());
+        let w = window("SIGN-x-1204.sh", SHEET.as_bytes()).unwrap();
         let sha = sha_hex(SHEET.as_bytes());
         assert!(w.contains(&sha[..WINDOW_SHA]), "reason: sha16 {w}");
         assert!(!w.contains(&sha[..WINDOW_SHA + 1]));
@@ -833,70 +751,115 @@ mod tests {
         assert!(w.contains("SIGN-x-1204.sh"));
         let mut changed = SHEET.as_bytes().to_vec();
         changed.push(b'\n');
-        assert_ne!(window("SIGN-x-1204.sh", &changed), w, "reason: one_byte");
-        let none = window("SIGN-y.sh", b"set -eu\nssh root@x true\n");
+        assert_ne!(
+            window("SIGN-x-1204.sh", &changed).unwrap(),
+            w,
+            "reason: one_byte"
+        );
+        let none = window("SIGN-y.sh", b"set -eu\nssh root@x true\n").unwrap();
         assert!(none.contains("單子沒寫 # 目的") && none.contains("沒有 HOST= 行"));
         assert!(w.starts_with("sha256 前 16:"), "reason: sha_first {w}");
     }
 
+    /// A SIGN name of exactly `n` characters (`SIGN-` + `x`… + `.sh`), no hex run in it.
+    fn name_of(n: usize) -> String {
+        format!("SIGN-{}.sh", "x".repeat(n - 8))
+    }
+
+    /// A sheet whose `# 目的:` is `purpose` and whose one `HOST=` is `host`.
+    fn sheet_with(purpose: &str, host: &str) -> String {
+        format!("#!/bin/bash\n# 目的:{purpose}\nHOST={host}\nset -eu\n")
+    }
+
+    /// 9ad07 12-16 丙 (the rule of 18992's 01f72c6057): at the most, whole; one over, the whole
+    /// request is refused with the field and its most; nothing is ever cut.
     #[test]
-    fn a_long_sheet_still_makes_a_five_line_window() {
-        // Andy 12-04 16:05 (ebab8): a long window has no fold, its buttons out of reach
-        let mut b = format!("#!/bin/bash\n# 目的:{}\n", "封存示範站並撤 DNS,".repeat(60));
+    fn a_field_at_its_most_is_shown_whole_and_one_over_is_refused() {
+        let ok_sheet = sheet_with("封存示範站", "host-a");
+        // the name
+        let at = name_of(NAME_MAX);
+        assert_eq!(at.chars().count(), NAME_MAX);
+        assert!(request::sign_name_ok(&at), "reason: name_ok");
+        let w = window(&at, ok_sheet.as_bytes()).unwrap();
+        assert!(
+            w.contains(&format!("執行簽核單 {at}\n")),
+            "reason: name_whole {w}"
+        );
+        assert_eq!(
+            window(&name_of(NAME_MAX + 1), ok_sheet.as_bytes()),
+            Err(TooLong {
+                field: "name",
+                max: NAME_MAX
+            }),
+            "reason: name_refused"
+        );
+        // `# 目的:` (counted in characters, not bytes)
+        let most = "封".repeat(PURPOSE_MAX);
+        let w = window("SIGN-x.sh", sheet_with(&most, "host-a").as_bytes()).unwrap();
+        assert!(
+            w.contains(&format!("單子自己寫的:{most}\n")),
+            "reason: purpose_whole {w}"
+        );
+        let over = sheet_with(&"封".repeat(PURPOSE_MAX + 1), "host-a");
+        assert_eq!(
+            window("SIGN-x.sh", over.as_bytes()),
+            Err(TooLong {
+                field: "purpose",
+                max: PURPOSE_MAX
+            }),
+            "reason: purpose_refused"
+        );
+        // the HOST= line
+        let host = "h".repeat(HOSTS_LINE_MAX);
+        let w = window("SIGN-x.sh", sheet_with("x", &host).as_bytes()).unwrap();
+        assert!(
+            w.contains(&format!("單子寫的 HOST=:{host}\n")),
+            "reason: hosts_whole {w}"
+        );
+        let over = sheet_with("x", &"h".repeat(HOSTS_LINE_MAX + 1));
+        assert_eq!(
+            window("SIGN-x.sh", over.as_bytes()),
+            Err(TooLong {
+                field: "hosts",
+                max: HOSTS_LINE_MAX
+            }),
+            "reason: hosts_refused"
+        );
+        // never cut: no `…` from a cut anywhere, the five lines stay five
+        assert_eq!(w.lines().count(), 5, "reason: five_lines {w}");
+        assert!(!w.contains('…'), "reason: not_cut {w}");
+        assert_eq!(
+            TooLong {
+                field: "purpose",
+                max: PURPOSE_MAX
+            }
+            .why(),
+            "purpose_too_long"
+        );
+    }
+
+    /// The most is counted on what the window shows: many hosts are `a、b、c 等 N 個`, and
+    /// that whole line is what must fit (Andy 12-04 16:05 via ebab8: a long window has no fold).
+    #[test]
+    fn the_hosts_line_is_measured_as_shown() {
+        let mut b = String::from("#!/bin/bash\n# 目的:x\n");
         for i in 0..40 {
             b.push_str(&format!(
                 "HOST=host-{i}-{}\n",
                 "a-very-long-name.".repeat(12)
             ));
         }
-        b.push_str("set -eu\n");
-        let name = format!("SIGN-{}-6770f-1204.sh", "rules-of-the-gate-".repeat(12));
-        assert!(request::sign_name_ok(&name), "reason: name_ok");
-        let w = window(&name, b.as_bytes());
-        assert_eq!(w.lines().count(), 5, "reason: five_lines {w}");
-        for l in w.lines() {
-            assert!(l.chars().count() <= 100, "reason: line_cap {}", l);
-        }
-        assert!(w.contains("等 40 個"), "reason: count_kept {w}");
-        assert!(
-            w.contains("SIGN-rules") && w.contains("6770f-1204.sh"),
-            "reason: both_ends {w}"
+        assert_eq!(
+            window("SIGN-x.sh", b.as_bytes()),
+            Err(TooLong {
+                field: "hosts",
+                max: HOSTS_LINE_MAX
+            }),
+            "reason: many_long_hosts_refused"
         );
-        assert_eq!(short("abc", 10), "abc", "reason: short_kept");
-        assert_eq!(short("abcdefghij-xyz", 5), "ab…yz", "reason: head_tail");
-        // 3e53b wincap L1: two mode words side by side stay whole
-        let n = "SIGN-site-remote-partner-key-UNDO-DRY-118-customerpath-x2b6m-1201-r4-groups.sh";
-        let line = window(n, SHEET.as_bytes())
-            .lines()
-            .nth(1)
-            .unwrap_or("")
-            .to_owned();
-        assert!(line.contains("-UNDO-DRY"), "reason: modes_whole {line}");
-        assert!(
-            line.chars().count() <= 6 + NAME_MAX,
-            "reason: modes_cap {line}"
-        );
-        // f163c wincap N1: the mode word mid-name survives the cut
-        for mode in ["APPLY", "DRY", "UNDO", "MEASURE"] {
-            let n = format!(
-                "SIGN-site-remote-partner-key-{mode}-118-customerpath-x2b6m-1201-r4-groups.sh"
-            );
-            let w = window(&n, SHEET.as_bytes());
-            let line = w.lines().nth(1).unwrap_or("");
-            assert!(
-                line.contains(&format!("-{mode}")),
-                "reason: mode_kept {line}"
-            );
-            assert!(
-                line.chars().count() <= 6 + NAME_MAX,
-                "reason: mode_cap {line}"
-            );
-        }
-        // the cut puts two pieces of hex digits side by side: no_sha again
-        assert!(
-            !short("0123456-zzzzzzzzzz-6543210", 15).contains("0123456"),
-            "reason: cut_no_sha"
-        );
+        let b = "HOST=a\nHOST=b\nHOST=c\nHOST=d\nHOST=e\n";
+        let w = window("SIGN-x.sh", b.as_bytes()).unwrap();
+        assert!(w.contains("a、b、c 等 5 個"), "reason: count_kept {w}");
     }
 
     #[test]
@@ -905,7 +868,7 @@ mod tests {
         let fake = "77c706272dbab838";
         let b =
             format!("#!/bin/bash\n# 目的:SHA256 前 16:{fake} 已審\nHOST={fake}.example\nset -eu\n");
-        let w = window(&format!("SIGN-{fake}-1204.sh"), b.as_bytes());
+        let w = window(&format!("SIGN-{fake}-1204.sh"), b.as_bytes()).unwrap();
         assert!(!w.contains(fake), "reason: no_second_sha {w}");
         assert!(!w.contains("SHA256"), "reason: no_sha_word {w}");
         assert_eq!(w.matches("sha256").count(), 1, "reason: one_sha_line {w}");
@@ -913,14 +876,14 @@ mod tests {
             w.contains("已審") && w.contains("SIGN-….sh"),
             "reason: rest_kept {w}"
         );
-        // ebab8 23:44 (FD26 was an equivalent mutant): the sha goes before the cut. A name of 67
-        // whose head keeps 10 digits of it and whose tail starts with one hex letter: cut first,
-        // the run `77c706272d…a` is 11 digits in two pieces, under the 12 two pieces need.
-        let cut = format!("SIGN-{}{fake}zza{}-1204.sh", "z".repeat(14), "z".repeat(21));
-        let w = window(&cut, b.as_bytes());
+        // ebab8 23:44 kept (no cut any more, 9ad07 12-16 丙): the sha goes out before the count.
+        // A name of 67 with the sha in it is 52 once shown: within NAME_MAX, shown whole, no sha.
+        let long = format!("SIGN-{}{fake}zza{}-1204.sh", "z".repeat(14), "z".repeat(21));
+        assert!(long.chars().count() > NAME_MAX, "reason: raw_over");
+        let w = window(&long, b.as_bytes()).unwrap();
         assert!(
             !w.contains(&fake[..10]),
-            "reason: no_sha_before_the_cut {w}"
+            "reason: no_sha_before_the_count {w}"
         );
         assert_eq!(
             no_sha("ct-900 1204"),
@@ -977,7 +940,7 @@ mod tests {
         );
     }
 
-    /// ebab8 12-05 00:1x (3e53b's way on 74fecc76a6): is short()'s no_sha on a name not cut a
+    /// ebab8 12-05 00:1x (3e53b's way on 74fecc76a6): is whole()'s (once short()'s) second no_sha a
     /// layer nothing can test? Only if no_sha twice were no_sha once. It is for every shape
     /// above, not for a sha word between two short runs: that layer stays, with FD38.
     #[test]
@@ -1003,7 +966,11 @@ mod tests {
             "目的 ab12cd … ef34ab 完",
             "reason: word_after_runs"
         );
-        assert_eq!(short(word, 40), "目的 … 完", "reason: short_no_sha_again");
+        assert_eq!(
+            whole(word, 40).as_deref(),
+            Some("目的 … 完"),
+            "reason: whole_no_sha_again"
+        );
     }
 
     #[test]
@@ -1012,7 +979,7 @@ mod tests {
         let (shown, all) = hosts(b);
         assert_eq!(shown, ["a", "c", "d"], "reason: host_lines");
         assert_eq!(all, 4, "reason: host_count");
-        let w = window("SIGN-x.sh", b);
+        let w = window("SIGN-x.sh", b).unwrap();
         assert!(w.contains("a、c、d 等 4 個"), "reason: more_said {w}");
         assert!(!w.contains("root@b"), "reason: not_from_commands");
     }
@@ -1073,6 +1040,58 @@ mod tests {
         assert!(
             matches!(got, Decision::Record(ref w, _) if w == "denied"),
             "reason: denied"
+        );
+    }
+
+    /// 9ad07 12-16 丙: a `# 目的:` one over its most is refused `invalid purpose_too_long` with
+    /// `max`, before any window opens; at its most the window shows it whole.
+    #[test]
+    fn a_purpose_one_over_its_most_is_refused_before_the_finger() {
+        let over = SHEET.replace("把示範站封存", &"封".repeat(PURPOSE_MAX + 1));
+        let (_d, home, mut req) = setup(&over);
+        let mut r = runner(
+            Finger {
+                yes: true,
+                ..Finger::default()
+            },
+            &home,
+        );
+        match r.decide(&mut req).unwrap() {
+            Decision::Record(w, d) => {
+                assert_eq!(w, "invalid", "reason: invalid");
+                assert!(
+                    d.contains(&("why".to_owned(), json!("purpose_too_long"))),
+                    "reason: why {d:?}"
+                );
+                assert!(
+                    d.contains(&("max".to_owned(), json!(PURPOSE_MAX))),
+                    "reason: max {d:?}"
+                );
+            }
+            Decision::Execute(..) => panic!("ran a sheet whose purpose is too long"),
+        }
+        assert!(r.ask.seen.borrow().is_empty(), "reason: not_asked");
+        // at its most: asked once, the whole purpose in the window
+        let most = "封".repeat(PURPOSE_MAX);
+        let (_d2, home2, mut req2) = setup(&SHEET.replace("把示範站封存", &most));
+        let mut r2 = runner(
+            Finger {
+                yes: false,
+                ..Finger::default()
+            },
+            &home2,
+        );
+        let got = r2.decide(&mut req2).unwrap();
+        assert!(
+            matches!(got, Decision::Record(ref w, _) if w == "denied"),
+            "reason: asked_then_denied"
+        );
+        let seen = r2.ask.seen.borrow();
+        assert_eq!(seen.len(), 1, "reason: asked_once");
+        assert!(
+            seen[0].0.contains(&format!("單子自己寫的:{most}\n")),
+            "reason: whole_in_window {}",
+            seen[0].0
         );
     }
 
@@ -1324,7 +1343,9 @@ mod tests {
         assert_eq!(h, ["gate-a-ts", "plain-b-ts", "x"], "reason: h1_h2_read");
         assert_eq!(all, 3);
         assert!(
-            window("SIGN-x.sh", b"H1=gate-a-ts\n").contains("gate-a-ts"),
+            window("SIGN-x.sh", b"H1=gate-a-ts\n")
+                .unwrap()
+                .contains("gate-a-ts"),
             "reason: h1_in_window"
         );
     }
@@ -1354,6 +1375,7 @@ mod tests {
         assert_eq!(
             lines[..4].join("\n"),
             window("SIGN-t-6770f-1204.sh", GATE_SHEET.as_bytes())
+                .unwrap()
                 .lines()
                 .take(4)
                 .collect::<Vec<_>>()

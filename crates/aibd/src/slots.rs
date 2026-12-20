@@ -874,17 +874,25 @@ pub fn unread_cards(rows: &[aib_store::MessageRow], cutoff_unix: i64) -> Vec<Car
         .collect()
 }
 
-/// Every seat's waiting messages (the page of each seat's open messages), in one query.
-fn waiting_mail(st: &AppState) -> Vec<aib_store::MessageRow> {
+/// [`waiting_mail`]'s last read, kept while the library has not changed (CPU design 2).
+pub static WAITING_MAIL: crate::contacts::KeptRead<Vec<String>, Vec<aib_store::MessageRow>> =
+    crate::contacts::KeptRead::new();
+
+/// Every seat's waiting messages (the page of each seat's open messages), in one query, read
+/// again only when the library or the seats changed ([`WAITING_MAIL`]).
+fn waiting_mail(st: &AppState) -> std::sync::Arc<Vec<aib_store::MessageRow>> {
     let Ok(metas) = st.store.seat_metas() else {
-        return Vec::new();
+        return Default::default();
     };
     let keys: Vec<String> = metas
         .iter()
         .map(|m| format!("seat:{}", m.seat_id))
         .collect();
-    st.messages
-        .open_to_each(&keys, aib_store::PAGE_MAX)
+    let ask = keys.clone();
+    WAITING_MAIL
+        .get(&st.messages, keys, || {
+            st.messages.open_to_each(&ask, aib_store::PAGE_MAX).ok()
+        })
         .unwrap_or_default()
 }
 
@@ -1356,7 +1364,10 @@ pub async fn list(
             dm.extend(crate::ledger_cards::cards(now));
             dm.extend(crate::consent_cards::cards());
             dm.extend(crate::launch_agents::cards());
+            crate::seat_send::brims_again(&st2.store);
             dm.extend(crate::seat_send::cards());
+            // r46 ④: what went wrong for a seat that waking does not cover
+            dm.extend(crate::alarm::cards(&st2));
             let tails = segment_tails(&st2.store, &e);
             (
                 e,
@@ -1389,6 +1400,8 @@ pub async fn list(
     live.extend(andy_cards(&andy.0, &andy.1));
     live.extend(next.as_ref().map(next_cards).unwrap_or_default());
     live.extend(mail_cards(&mail, now.saturating_sub(STUCK_MIN * 60)));
+    // r46 A5: a work order read and left four hours (the seat's own wait shown as its words)
+    live.extend(crate::msg_wait::wait_cards(&mail, now));
     // N-webonly-c32: open messages a seat was reminded of and still has not closed
     live.extend(crate::mail_nudge::cards(
         &mail,
@@ -1695,6 +1708,9 @@ pub async fn answer(st: AppState, page: PageAccess, body: Value) -> Response {
             )
         }
     }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
+    }
     if !taken().take(&card) {
         return refuse(
             StatusCode::CONFLICT,
@@ -1763,6 +1779,9 @@ async fn answer_andy(
             "no_decision",
             "this item is not open on the 待人決策 list",
         );
+    }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
     }
     if !taken().take(card.as_str()) {
         return refuse(
@@ -2223,6 +2242,7 @@ mod tests {
             why: Some("兩個做法".into()),
             idea: None,
             next: None,
+            options: None,
             updated_at: at.into(),
         }
     }

@@ -43,7 +43,7 @@ k '&& /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? '\'' · '\'' + m.seen_id : 
 # MV3 相同 id 也寫兩次(08de5 0d2bf29e8a seen_id 11-29)
 k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.seen_id === '\''string'\'' && /^'
 # MV4 seen 列用了 aibd 的 label(08de5 0d2bf29e8a seen_id 11-29)
-k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
+k '|| (m.source === '\''seen'\'' ? m.id : String(m.label' '|| (false ? m.id : String(m.label'
 # MV5 seen 列沒標用過(ebab8 06:00)
 k 'used: m.used === true || m.source === '\''seen'\'', unavailable: m.unavailable === true }))' 'used: m.used === true, unavailable: m.unavailable === true }))'
 # TQ1 額度用完仍寫回合出錯(ebab8 11-29 06:06 供應商額度)
@@ -56,8 +56,8 @@ k 'if (tw && errAt.length) {' 'if (false) {'
 k '${tw && j.why === '\''provider_quota'\'' && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
 # TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
 k '        errAt = [];' '        ;'
-# TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)
-k '{ errAt = []; rows.push(' '{ rows.push('
+# TQ6 被砍回合的 stderr 併進下一回合(3e53b N2;001c4 12-15 重錨:0661332a65 在同一處加了 lastTx = null,只拿掉 errAt 那一段)
+k '{ errAt = []; lastTx = null; const mw = ' '{ lastTx = null; const mw = '
 # BNM1 抬頭又寫 Agy(f163c N / ebab8 11-29 06:11)
 k 'agy: '\''Antigravity'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N' 'agy: '\''Agy'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N'
 # BNM2 原型鍵當品牌名(f163c N / ebab8 11-29 06:11)

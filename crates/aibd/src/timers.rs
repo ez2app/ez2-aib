@@ -218,6 +218,13 @@ pub static THERMAL_SAMPLE: Timer = Timer::operation(
     "sample CPU die temperature and thermal pressure while aibd's own processes run; begun again at 12 h without a gap (ADR 0005 §1 exception, R1)",
 );
 
+pub static PERM_RAISE_LOOK: Timer = Timer::operation(
+    "perm_raise.look",
+    secs(30),
+    secs(12 * 3600),
+    "while a seat's permission is raised for a time, or asks to be: take it back when its time is over (DESIGN-perm-four r4 §一 7); begun again at 12 h, none while no raise is open",
+);
+
 pub static ALIVE_DUE_WAIT: Timer = Timer::operation(
     "alive.due_wait",
     secs(60),
@@ -341,6 +348,20 @@ pub static SEAT_INPUT_WRITE_WAIT: Timer = Timer::operation(
     "only while a typed text is written to a seat's stdin: wait for the write, answer 202 delivery pending at 5 s (S89-input L1, 5d33a / 0eed7; M1 on 29e68425)",
 );
 
+pub static SEAT_SKILLS_WAIT: Timer = Timer::operation(
+    "seat.skills_wait",
+    secs(3),
+    secs(3),
+    "only while a claude seat's first text waits for the answer to aibd's initialize (its skill list, DESIGN-seat-skills-18992-1215): woken by the answer, give up 3 s after the session started and write the text all the same",
+);
+
+pub static BRAIN_LIB_SCAN_WAIT: Timer = Timer::operation(
+    "brain_lib.scan_wait",
+    secs(20),
+    secs(20),
+    "only while the page asks for a second-brain library scan's progress (brain_lib_scan_state, r41 #13): one long wait, woken by the scan's next step or its end, at most 20 s; no page asking, no wait",
+);
+
 /// One machine's probe for GET /api/v1/hosts: at the limit its ssh is killed.
 pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "hosts.probe_wait",
@@ -349,12 +370,53 @@ pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "only during GET /api/v1/hosts: re-check each machine ssh (connect timeout 5 s) until it exits, kill it at 15 s so a hung machine cannot hold the answer; one round a minute at most (N-workspace wave 3, a9136 11-18)",
 );
 
+/// 「AIB 主機」's sampler: one round's answer on a long-lived ssh (crate::host_sampler).
+pub static HOST_SAMPLE_WAIT: Timer = Timer::operation(
+    "host.sample_wait",
+    secs(5),
+    secs(10),
+    "only while a page looks at the host bar: wait for one machine's sample round, woken by each line it prints; no answer at 5 s (a new connection's first round 10 s) and its ssh is killed (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
+/// 「AIB 主機」's sampler: `ssh -G` before a new connection (crate::host_sampler).
+pub static HOST_SAMPLE_CONFIG_WAIT: Timer = Timer::operation(
+    "host.sample_config_wait",
+    ms(50),
+    secs(4),
+    "only before the host bar's sampler opens a new connection: re-check ssh -G until it exits, kill its group at 3 s and do not connect (afb95 REVIEW-host-sampler M3)",
+);
+
+/// 「AIB 主機」's clean plan on a test machine (crate::host_clean).
+pub static HOST_PLAN_WAIT: Timer = Timer::operation(
+    "host.plan_wait",
+    secs(5),
+    secs(121),
+    "only while the page asks a test machine's clean plan (host_clean_plan, lists only): wait for its answer on a short connection of its own, woken by each line; no answer at 120 s and its ssh is killed (plugin spec r4b §8, 9ad07 12-15)",
+);
+
+/// 「AIB 主機」's sampler: the wait to its next round (crate::host_sampler).
+pub static HOST_SAMPLE_CADENCE: Timer = Timer::operation(
+    "host.sample_cadence",
+    secs(10),
+    secs(120),
+    "only while a page looks at the host bar (its heartbeat within 45 s and the plugin on): wait to the next machine due, every 30 s, the open panel's host 10 s, one that did not answer 120 s; a heartbeat wakes it; nobody looking and every ssh is closed, no thread (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
 /// G4: one `gh` read for a trusted seat; at the limit it is killed.
 pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "gh.view_wait",
     ms(200),
     secs(20),
     "only during a trusted seat's gh_view act: re-check the one gh read until it exits, kill it at 20 s so a hung gh cannot hold the answer (DESIGN-trusted-g1g4 §1, 7b81e 11-20)",
+);
+
+/// r45 CRLF (001c4 / afb95): the one `git config --get core.autocrlf` read of the person's
+/// setting before aibd's git runs on a repo, Windows only.
+pub static GIT_AUTOCRLF_WAIT: Timer = Timer::operation(
+    "git.autocrlf_wait",
+    ms(100),
+    secs(10),
+    "only while aibd reads the person's core.autocrlf for a repo on Windows: re-check the one git config read until it exits, kill it at 10 s so a hung git cannot hold a git call (DESIGN-r45-crlf-author-dirty-001c4-1217 r1 L1, afb95)",
 );
 
 /// B3 slice 4: one host seat's `host_exec` ssh run; at its time (the seat's, at most 600 s),
@@ -406,6 +468,14 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     // ten minutes written as a product: knives-09-wake.sh anchors on the plain 600 one
     secs(10 * 60),
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
+);
+
+/// DESIGN-model-live r1: claude's answer to aibd's own set_model, when the seat is idle.
+pub static MODEL_SET_WAIT: Timer = Timer::operation(
+    "seat.model_set_wait",
+    ms(100),
+    secs(5),
+    "only while a claude seat's model is changed live with it idle: wait for claude's answer to aibd's own set_model control_request (it comes at once when idle), give up at 5 s and put the old model back (DESIGN-model-live r1, 18992)",
 );
 
 /// One codesign check: how long it may take before its group is killed.
@@ -484,6 +554,21 @@ pub static DM_MIRROR: Timer = Timer::resident(
 );
 
 /// ORDER-webonly-today 第 7 項 (a9136 11-20): the web page's 自動推進 round.
+/// The stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B).
+pub static SEAT_WATCH: Timer = Timer::resident(
+    "seat.watch",
+    secs(crate::seat_watch::EVERY_S),
+    "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
+);
+
+/// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
+pub static CONSENT_WATCH: Timer = Timer::operation(
+    "consent.watch",
+    secs(crate::consent_pending::WATCH_EVERY_S),
+    secs(600),
+    "only while the owner's page holds the event stream open: list the approval queue's inbox and running folders (names only, no file read) and push consent.pending / consent.done for each request that began or stopped waiting for the finger, so the page does not ask every few seconds; begun again at 10 min while the page listens (9ad07 12-16, 18992)",
+);
+
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
@@ -496,6 +581,14 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "account.relay",
     secs(30),
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
+);
+
+/// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
+/// every running seat, not only one that hit its limit in a turn.
+pub static ACCOUNT_RELAY_RECOMPUTE: Timer = Timer::resident(
+    "account.relay_recompute",
+    secs(30),
+    "only while the account-relay plugin is on: read the book and the running seats; when the accounts, their order, what is disabled or which limits still hold changed since the last look, put every idle seat whose account is full on the waiting list, so it goes on without waiting for a turn of its own (DESIGN-auto-relay r5 F1, 18992)",
 );
 
 /// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
@@ -514,6 +607,14 @@ pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
     ms(200),
     secs(31),
     "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
+);
+
+/// r46 DESIGN-msg-need-wake §1 A2: letters to seats closed 12 hours ago, and notices read, are
+/// put away.
+pub static MSG_SWEEP: Timer = Timer::resident(
+    "msg.sweep",
+    secs(600),
+    "only while a letter to a seat was closed less than 12 hours ago, or an alarm may still wake its seat: archive the letters closed 12 hours ago (done_12h) and the notices read (notice_read), status only, the texts kept; wake a seat whose receipt stopped or that was called in a thread 30 min ago, at most 3 times 30 min apart (r46 ④, one timer with the sweep); started at aibd's start, by a close, a read or a new alarm, ends on a pass with nothing left waiting (r46 DESIGN-msg-need-wake §1 A2, §2, 18992)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
@@ -696,6 +797,7 @@ pub static ALL: &[&Timer] = &[
     &SELFCHECK_LEAF_LIFE,
     &STARTUP_LOCK_WAIT,
     &THERMAL_SAMPLE,
+    &PERM_RAISE_LOOK,
     &ALIVE_DUE_WAIT,
     &DEV_FLOW_RESOURCE_WAIT,
     &DEV_FLOW_ALIVE,
@@ -711,10 +813,17 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_CHILD_WAIT,
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
+    &SEAT_SKILLS_WAIT,
+    &BRAIN_LIB_SCAN_WAIT,
     &HOSTS_PROBE_WAIT,
+    &HOST_SAMPLE_WAIT,
+    &HOST_SAMPLE_CONFIG_WAIT,
+    &HOST_PLAN_WAIT,
+    &HOST_SAMPLE_CADENCE,
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
+    &GIT_AUTOCRLF_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
     &PREVIEW_PORT_WAIT,
@@ -733,6 +842,9 @@ pub static ALL: &[&Timer] = &[
     &DM_MIRROR,
     &SEAT_TICK,
     &ACCOUNT_RELAY,
+    &ACCOUNT_RELAY_RECOMPUTE,
+    &MODEL_SET_WAIT,
+    &MSG_SWEEP,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
@@ -752,6 +864,8 @@ pub static ALL: &[&Timer] = &[
     &CLEAN_PATROL,
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
+    &SEAT_WATCH,
+    &CONSENT_WATCH,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
