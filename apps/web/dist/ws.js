@@ -384,7 +384,7 @@
   if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); window.__typedClear = () => typedClear(); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
-  const isStopped = (s) => !!s && !isLegacy(s) && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
+  const isStopped = (s) => !!s && !isLegacy(s) && s.provider !== 'claudebot' && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
   const SR_W = {
     'zh-TW': { host: '管主機', hostSeat: '管主機的席', again: '再啟動', againT: '再啟動 @{x}(同一席開新的一段,之前的對話還在)', againN: '再啟動 @{x}(同一席開一段新對話,它不會記得前面說過的話;畫面上的紀錄還在)', aNew: '會是新對話,它不會記得前面說過的話;它原本那幾台主機再交給它', finger: '要按指紋', afterClean: '查乾淨後才能按',
@@ -421,7 +421,7 @@
   const srMarkLowered = (id, r) => { if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered = S.lowered || {}; S.lowered[id] = String((lastSession(id) || {}).id || ''); };
   // 再啟動後記不記得前面:只有 Claude 席接得回(同換模型那套判斷)
   const srAgain = (s) => (typeof mswKeeps === 'function' && !mswKeeps(s) ? 'againN' : 'againT');
-  const srCol = (s, cls) => { const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
+  const srCol = (s, cls) => { if (s && s.provider === 'claudebot') return ''; const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
   const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
   const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
   const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
@@ -1079,6 +1079,7 @@
     await Promise.all(ids.map(async (id) => {
       const r = await threadGet(threadId(S.me, 'seat:' + id)); S.threads[id] = (r && r.messages) || [];
     }));
+    await Promise.all(S.seats.filter(isBotSeat).map((x) => botLoad(x).catch(() => {}))); // §6.14 bot 席的單獨對話
     await loadPairs();
   }
   // 0eed7 VERIFY-humanthread M2:席之間的一對一信也要在共同對話看得到 —— 內建頁可讀同艙兩席的串(519d0 11-18 裁定 2,
@@ -7389,6 +7390,7 @@
     const uc = u && u.pct != null ? (u.pct >= (S.usage.red_pct || 95) ? 'red' : u.pct >= (S.usage.handoff_pct || 85) ? 'warn' : '') : '';
     const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r); rows.sort((a, b) => String(a.t || '').localeCompare(String(b.t || ''))); }
     askPut(s, rows);
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     if (typeof liftPut === 'function') liftPut(s, rows);
@@ -16805,6 +16807,9 @@
   }
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
+    // §6.14 Claude Duet（bot）席:這台沒有它的程式可以打字 ⇒ 寫進它的單獨對話那一串(信走 Duet 信箱),不掛等回覆列
+    const bot = typeof seatById === 'function' ? seatById(seatId) : null;
+    if (bot && bot.provider === 'claudebot') { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }
     let r;
     let tids; try { if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); } tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
@@ -16815,6 +16820,41 @@
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null; // r45:aibd 的次數(新欄位;舊 aibd 沒有)
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
+  }
+  // §6.14 Claude Duet（bot）席的單獨對話:這台沒有它的程式,點它頭像的單獨對話改走一串只屬於它的對話(thread_send 只叫它,
+  //   aibd 的 Duet 信箱把這句寄成信;它的 [Duet] 回覆由 aibd 以它的名義貼回同一串),單獨對話畫面從那一串讀出你的話和它的回覆
+  const isBotSeat = (s) => !!s && s.provider === 'claudebot';
+  const botTitle = (id) => 'Claude Duet 單獨對話 ' + id;
+  async function botTidOf(s, make) {
+    S.botTid = S.botTid || {};
+    if (S.botTid[s.seat_id]) return S.botTid[s.seat_id];
+    const L = await get('/api/v1/threads?limit=200');
+    const c = ((L && L.threads) || []).filter((t) => t && t.thread_id && !t.node && String(t.title || '') === botTitle(s.seat_id));
+    let id = c.length ? c[0].thread_id : '';
+    if (!id && make) id = tidOf(await act('thread_open', { title: botTitle(s.seat_id), members: [{ seat: 'seat:' + s.seat_id, role: 'observer' }], reuse: 'title' }));
+    if (id) S.botTid[s.seat_id] = id;
+    return id;
+  }
+  async function botLoad(s) {
+    const tid = await botTidOf(s, false).catch(() => '');
+    if (!tid) return;
+    const r = await soft(get('/api/v1/threads/' + encodeURIComponent(tid))).catch(() => null);
+    (S.botPosts = S.botPosts || {})[s.seat_id] = (r && r.posts) || [];
+  }
+  function botRows(seatId) {
+    const you = youBadge; // 你的頭像(同一支,不另畫)
+    return ((S.botPosts && S.botPosts[seatId]) || []).filter((p) => typeof p.body === 'string').map((p) => {
+      const mine = p.sender_kind === 'human' || p.from_seat === S.me, k = esc(String(p.message_id || p.id || p.created || ''));
+      return { t: p.created, h: mine ? `<div class="wk in" data-k="bt:${k}"><span>${you()} ${esc(p.body.slice(0, 2000))}</span></div>` : `<div class="ev" data-k="bt:${k}">${esc(p.body.slice(0, 8000))}</div>` };
+    });
+  }
+  async function sendBot(s, text) {
+    const left = CT.att.length + CT.txt.length + (CT.fil || []).length;
+    const tid = await botTidOf(s, true);
+    if (!tid) throw new Error('沒開成它的單獨對話,這句沒送');
+    await act('thread_send', { thread_id: tid, body: text, to: [s.seat_id], idem_key: idem() });
+    await botLoad(s).catch(() => {});
+    return '已寄給 @' + seatShort(s) + '(Claude Duet bot);它回覆後會出現在這裡' + (left ? ';附件這一版還不能寄給 bot,留在框裡' : '');
   }
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
   // 點選補進輸入框的字:看得懂的席名(沒空白、在場只有它叫這個名字),不然用 seat_id
