@@ -446,6 +446,7 @@
   // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
   const PV_KEY = { claude: 'claude', anthropic: 'claude', codex: 'codex', openai: 'codex', grok: 'grok', xai: 'grok', copilot: 'copilot', github: 'copilot', agy: 'agy', antigravity: 'agy', gemini: 'agy' };
+  PV_KEY.claudebot = 'claude'; // §6.14 Claude Duet（bot）席用 Claude 的標誌
   const BRAND = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
   const pvKey = (p) => { const x = String(p || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : ''; }; // 3e53b a0939 N1:__proto__ / constructor 不准拿到原型
   // 不認得的家 ⇒ 中性底 + ?,不畫假 logo、不當 Claude
@@ -16843,9 +16844,14 @@
   }
   function botRows(seatId) {
     const you = youBadge; // 你的頭像(同一支,不另畫)
+    // 它的回覆畫成跟原生席一樣的回覆卡(outCard:頭像、可複製、加入最愛),key 用貼文 id
+    let lg = null; const lgOf = () => (lg != null ? lg : (lg = lgLite(logo(seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, 'sm'))));
     return ((S.botPosts && S.botPosts[seatId]) || []).filter((p) => typeof p.body === 'string').map((p) => {
-      const mine = p.sender_kind === 'human' || p.from_seat === S.me, k = esc(String(p.message_id || p.id || p.created || ''));
-      return { t: p.created, h: mine ? `<div class="wk in" data-k="bt:${k}"><span>${you()} ${esc(p.body.slice(0, 2000))}</span></div>` : `<div class="ev" data-k="bt:${k}">${esc(p.body.slice(0, 8000))}</div>` };
+      const mine = p.sender_kind === 'human' || p.from_seat === S.me, k = String(p.message_id || p.id || p.created || '');
+      if (mine) return { t: p.created, h: `<div class="wk in" data-k="bt:${esc(k)}"><span>${you()} ${esc(p.body.slice(0, 2000))}</span></div>` };
+      const key = 'bt:' + k, at = p.created, tx = p.body.slice(0, 32000);
+      const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } };
+      return row;
     });
   }
   async function sendBot(s, text) {

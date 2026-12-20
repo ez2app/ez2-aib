@@ -79,5 +79,18 @@
       return L.map((x) => (Array.isArray(x) && x[0] === B ? [x[0], label(x[0], x[1]), hint(x[0]) || x[2] || ''].concat(x.slice(3)) : x));
     };
   }
+  // 左邊清單的頭像:brands.css(產生器出的,不改)只有 .sbm.k-claude;照抄那一條給 bot 席(同一個 Claude 圖)。
+  // 頁面不准塞 <style>(CSP):加在 brands.css 那張表自己身上(insertRule)
+  const logo = () => {
+    if (typeof document === 'undefined' || !document.styleSheets) return;
+    const want = '.sbm.k-' + B + ' i';
+    for (const sh of Array.from(document.styleSheets)) {
+      let R; try { R = Array.from(sh.cssRules || []); } catch (e) { continue; }
+      if (R.some((r) => r.selectorText === want)) return;
+      const r = R.find((x) => x.selectorText === '.sbm.k-claude i');
+      if (r) { sh.insertRule(r.cssText.replace('.sbm.k-claude i', want), R.length); return; }
+    }
+  };
+  try { logo(); } catch (e) { /* 沒有樣式表就照舊 */ }
   if (typeof draw === 'function') try { draw(); } catch (e) { /* 外框還沒好 */ }
 })();

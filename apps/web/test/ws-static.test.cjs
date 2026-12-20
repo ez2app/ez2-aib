@@ -1874,7 +1874,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(h0 > 0 && box.sendHint('寄出') === '(Ctrl+Enter 寄出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', 'reason: send_hint_lost_history_line ' + box.sendHint('寄出')); }
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
-  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 5, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
+  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 6, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」; §6.14 12-20:加上 bot 席的回覆卡
   const run = ws.slice(ws.indexOf('function waitRow('), ws.indexOf('function saidRows('));
   ok(run.length > 100 && !/copyBtn/.test(run), 'reason: copy_button_on_pending_row');
   // 複製原文(不是排好的 HTML)、1.5 秒、被拒改選取
@@ -1911,7 +1911,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 5d33a N2:收藏也不收權杖樣原文
   ok(/if \(SECRETISH\.test\(m\.text\)\) \{ say\(/.test(ws), 'reason: favorite_keeps_secret');
   // 收藏 ☆ 跟複製並排(三種訊息)
-  ok((ws.match(/\$\{favBtn\(/g) || []).length === 5, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
+  ok((ws.match(/\$\{favBtn\(/g) || []).length === 6, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」; §6.14 12-20:加上 bot 席的回覆卡
   // 標註六樣 + ⌘Z / ⇧⌘Z + 從圖取色;CSP:不用 blob: 圖、不用 style 屬性上色
   ok(/\['rect', '▭ 框'\], \['ellipse', '◯ 圈'\], \['arrow', '➚ 箭頭'\], \['num', '① 號碼'\], \['zoom', '🔍 放大鏡'\], \['mosaic', '▦ 馬賽克'\], \['text', 'T 文字'\]/.test(ws), 'reason: annotate_six_tools');
   ok(/annUndo\(e\.shiftKey\)/.test(ws) && /data-annpick/.test(ws), 'reason: annotate_undo_or_pick');
@@ -15281,6 +15281,22 @@ lateChecks.push((async () => {
     ok(JSON.stringify(botL.map((x) => x[0])) === '["","brn_1","brn_1#w"]' && /只讀/.test(botL[1][2]) && /可寫回/.test(botL[2][2]) && cliL.length === 2, 'reason: r40_bot_brain_two_rows ' + JSON.stringify(botL)); }
   ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };")
     && sh.includes('function choices(){') && sh.includes('function fd(a,f){') && /^const AIS=\{claude:'Claude',/m.test(sh), 'reason: r40_bot_wired');
+  n++; }
+// §6.14(Andy Mac 12-20 16:44:bot 席沒有 logo、回覆是灰色長條):左邊清單照抄 brands.css 那條 Claude 頭像給 k-claudebot(不改產生器的檔);
+//   對話框的標誌 claudebot → claude;它的回覆畫成原生回覆卡(outCard,可複製、加入最愛)
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8');
+  const rule = { selectorText: '.sbm.k-claude i', cssText: '.sbm.k-claude i { background-image: url("data:x"); }' }, sheet = { cssRules: [{ selectorText: '.sbm.k-codex i', cssText: 'x' }, rule] };
+  sheet.insertRule = (css, at) => { sheet.cssRules.splice(at, 0, { selectorText: css.split(' {')[0], cssText: css }); return at; };
+  const doc = { styleSheets: [{ get cssRules() { throw new Error('cross'); } }, sheet] };
+  const run = () => { const bx = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', choices: () => [], r40data: { dfltName: () => '' }, document: doc }; bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); };
+  run(); run();
+  const added = sheet.cssRules.slice(2);
+  ok(added.length === 1 && added[0].cssText === '.sbm.k-claudebot i { background-image: url("data:x"); }', 'reason: r40_bot_list_logo ' + JSON.stringify(added));
+  const nb = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', choices: () => [], r40data: { dfltName: () => '' } };
+  nb.window = nb; vm.createContext(nb); vm.runInContext(src, nb);
+  ok(nb.AIS.claudebot, 'reason: r40_bot_no_document');
+  ok(ws.includes("  PV_KEY.claudebot = 'claude';") && ws.includes("mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu)")
+    && ws.includes("lgLite(logo(seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, 'sm'))"), 'reason: r40_bot_reply_native_card');
   n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {

@@ -1368,6 +1368,30 @@ mod tests {
         ));
     }
 
+    /// §6.14 (Andy 12-20 16:44: 訊息 4, every letter answered): a bot seat's delivered letter
+    /// is read and closed the way the duet mailbox closes it when its reply comes back, and the
+    /// seat's open count no longer lists it.
+    #[test]
+    fn a_delivered_letter_read_and_closed_now_is_no_longer_open() {
+        let d = tempfile::tempdir().unwrap();
+        let db = MessageDb::open(&d.path().join("msg.db")).unwrap();
+        let store = Store::open(&d.path().join("aibd.sqlite")).unwrap();
+        let (q, me) = queued(&db);
+        moved_on(&db, &q, &[("status", json!("delivered"))]);
+        assert!(is_open(&db.get(&q.message_id).unwrap().unwrap().item));
+        let r = read_one_now(&db, &store, &me, &q.message_id).unwrap();
+        done_one_now(&db, &store, &me, &q.message_id, r.rev, "看完了").unwrap();
+        let row = db.get(&q.message_id).unwrap().unwrap();
+        assert_eq!(row.item["status"], "done", "reason: not_closed");
+        assert!(!is_open(&row.item), "reason: still_counted");
+        // a row already read is closed the same way (read again is no error)
+        let (q2, _) = queued(&db);
+        moved_on(&db, &q2, &[("status", json!("read"))]);
+        let r2 = read_one_now(&db, &store, &me, &q2.message_id).unwrap();
+        done_one_now(&db, &store, &me, &q2.message_id, r2.rev, "x").unwrap();
+        assert!(!is_open(&db.get(&q2.message_id).unwrap().unwrap().item));
+    }
+
     /// #913 Pro 13 (90856, 1 in 2): message_read answered 200 while the row stayed queued, its
     /// write lost to the deliverer's revision and skipped. A row the deliverer moved between the
     /// read and the write is read again from where it is now; a row another write read or

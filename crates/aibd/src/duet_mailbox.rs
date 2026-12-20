@@ -207,6 +207,13 @@ pub trait Rows {
     /// was posted.
     fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
         -> bool;
+    /// The letter `id` to `seat` was answered: it is closed (done, with `why`), so the seat's
+    /// 訊息 count no longer lists it.
+    fn answered(&self, _seat: &str, _id: &str, _why: &str) {}
+    /// What was delivered to `seat` and is not closed yet (not what still waits to be posted).
+    fn open_ids(&self, _seat: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// The second-brain line every letter to `seat` carries ([`freshness_line`]); none when it
     /// is bound to no brain.
     fn brain_line(&self, _seat: &str) -> Option<String> {
@@ -371,6 +378,9 @@ pub fn without_footer(text: &str) -> &str {
     let rest = t[..cut].trim_end();
     rest.strip_suffix("---").map_or(rest, str::trim_end)
 }
+
+/// Why a bot seat's letter answered before letters were closed is closed now.
+pub const ANSWERED_BEFORE: &str = "已回(較早的回覆)";
 
 /// The reason a reply closes its letter with: the ledger keeps [`REPLY_MAX`] characters, so a
 /// longer reply is cut and points at its comment.
@@ -551,6 +561,13 @@ fn send_rows(
     c: &mut Counts,
 ) -> Result<(), Stop> {
     for seat in rows.seats() {
+        // a delivered letter no reply waits for any more was answered before (a reply read
+        // before letters were closed): closed now, so the count is what still waits
+        for id in rows.open_ids(&seat) {
+            if !state.rows.contains_key(&id) && !state.posted.contains_key(&id) {
+                rows.answered(&seat, &id, ANSWERED_BEFORE);
+            }
+        }
         for w in rows.waiting(&seat) {
             if state.posted.contains_key(&w.id) || !aib_dmq::evidence::is_item_id(&w.id) {
                 continue;
@@ -648,13 +665,18 @@ fn read_in(
                 (None, _) => true,
                 (Some(t), Some(rows)) => {
                     let shown = brain_kept(rows, &r.seat, text);
-                    rows.reply(
+                    let sent = rows.reply(
                         &r.seat,
                         t,
                         r.post_id.as_deref(),
                         &shown,
                         &format!("duet:{id}"),
-                    )
+                    );
+                    if sent {
+                        let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
+                        rows.answered(&r.seat, letter, &why);
+                    }
+                    sent
                 }
                 (Some(_), None) => false,
             };
@@ -1103,6 +1125,30 @@ impl Rows for LiveRows {
         r.status().is_success()
     }
 
+    fn answered(&self, seat: &str, id: &str, why: &str) {
+        let me = format!("seat:{seat}");
+        let (db, store) = (&self.st.messages, &self.st.store);
+        if let Ok(r) = crate::messages::read_one_now(db, store, &me, id) {
+            let _ = crate::messages::done_one_now(db, store, &me, id, r.rev, why);
+        }
+    }
+
+    fn open_ids(&self, seat: &str) -> Vec<String> {
+        self.st
+            .messages
+            .open_to(&format!("seat:{seat}"), aib_store::PAGE_MAX)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                matches!(
+                    r.item.get("status").and_then(Value::as_str),
+                    Some("delivered" | "read")
+                )
+            })
+            .map(|r| r.message_id)
+            .collect()
+    }
+
     fn brain_line(&self, seat: &str) -> Option<String> {
         let meta = self.st.store.seat_meta(seat).ok().flatten()?;
         let route = meta.brain_route.filter(|r| !r.is_empty())?;
@@ -1365,6 +1411,8 @@ mod tests {
         waiting: Mutex<Vec<Waiting>>,
         delivered: Mutex<Vec<String>>,
         replies: Mutex<Vec<Reply>>,
+        /// closed letters: seat, id, why
+        closed: Mutex<Vec<(String, String, String)>>,
     }
     /// A reply posted back: seat, thread, the line it answers, its text, its key.
     type Reply = (String, String, Option<String>, String, String);
@@ -1401,6 +1449,28 @@ mod tests {
                 key.into(),
             ));
             true
+        }
+        fn answered(&self, seat: &str, id: &str, why: &str) {
+            self.closed
+                .lock()
+                .unwrap()
+                .push((seat.into(), id.into(), why.into()));
+        }
+        fn open_ids(&self, _seat: &str) -> Vec<String> {
+            let shut: Vec<String> = self
+                .closed
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|c| c.1.clone())
+                .collect();
+            self.delivered
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|id| !shut.contains(id))
+                .cloned()
+                .collect()
         }
     }
 
@@ -1460,6 +1530,52 @@ mod tests {
             state.woke.get("seat_bot1"),
             Some(&1_700_000_100),
             "reason: woke_not_kept"
+        );
+        // the answered row is closed, so the seat's 訊息 no longer counts it
+        assert_eq!(
+            *rows.closed.lock().unwrap(),
+            vec![("seat_bot1".to_owned(), L2.to_owned(), "看完了".to_owned())],
+            "reason: answered_not_closed"
+        );
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(rows.closed.lock().unwrap().len(), 1, "reason: closed_twice");
+        drop(d);
+    }
+
+    /// A delivered row whose reply came back before rows were closed (nothing waits for it in
+    /// the state) is closed on the next pass; a row still waiting for its reply is not.
+    #[test]
+    fn a_bot_seats_letter_answered_before_is_closed_and_a_waiting_one_is_not() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        rows.delivered.lock().unwrap().push(L1.into());
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: L2.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: None,
+            text: "還在等".into(),
+        });
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(
+            *rows.closed.lock().unwrap(),
+            vec![(
+                "seat_bot1".to_owned(),
+                L1.to_owned(),
+                ANSWERED_BEFORE.to_owned()
+            )],
+            "reason: old_answer_not_closed"
+        );
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(
+            rows.closed.lock().unwrap().len(),
+            1,
+            "reason: waiting_closed"
         );
         drop(d);
     }
