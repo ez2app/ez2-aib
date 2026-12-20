@@ -186,10 +186,52 @@ const AIB_HOST_FIELDS: &[Field] = &[
     display_bool("show_age"),
 ];
 
+/// 「BOT 串接」's shared settings (shared bot core plan §12, batch 4; Andy 12-20): the private
+/// sync repository, the safety limits every bot shares, how long attachments are kept and the
+/// wake times a new bot seat starts with. The mailbox repository and its pull request stay in
+/// `duet-mailbox.json` ([`crate::duet_mailbox::Settings`]); no token or key is ever a field.
+pub const BOT_CONNECT: &str = crate::duet_mailbox::PLUGIN;
+const BOT_CONNECT_FIELDS: &[Field] = &[
+    Field {
+        key: "sync_repo",
+        kind: Kind::Str { max_len: 140 },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "max_chars",
+        kind: Kind::Int {
+            min: 1000,
+            max: 8000,
+        },
+        default: "8000",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "per_min",
+        kind: Kind::Int { min: 1, max: 6 },
+        default: "6",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "keep_days",
+        kind: Kind::Int { min: 1, max: 30 },
+        default: "14",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "wake_times",
+        kind: Kind::Str { max_len: 64 },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+];
+
 /// The first-party plugins' tables.
 const TABLES: &[(&str, &[Field])] = &[
     (STUCK_ALERT, STUCK_ALERT_FIELDS),
     (AIB_HOST, AIB_HOST_FIELDS),
+    (BOT_CONNECT, BOT_CONNECT_FIELDS),
 ];
 
 /// `id`'s fields, when it has a table.

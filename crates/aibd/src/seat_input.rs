@@ -256,6 +256,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::guide::DONE_ACT,
     crate::guide::HIDE_ACT,
     crate::gh_token::SET,
+    crate::bot::connect::STATUS,
+    crate::bot::connect::KEY_SET,
+    crate::bot::connect::KEY_FORGET,
+    crate::bot::connect::CHECK,
     crate::seats::PAGE_OPEN,
     RESTART,
     crate::default_model::KIND,
@@ -2947,6 +2951,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::gh_token::act(st, body, by).await;
+        }
+        // shared bot core plan §12 (batch 4): 「BOT 串接」's page, the built-in page in this
+        // pairing only; a bot's API key is kept with the owner's fingerprint (bot::connect::OP)
+        Some(
+            crate::bot::connect::STATUS
+            | crate::bot::connect::KEY_SET
+            | crate::bot::connect::KEY_FORGET
+            | crate::bot::connect::CHECK,
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "bot keys are kept from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::bot::connect::act(k, st, body, by).await;
         }
         Some(crate::seats::PAGE_OPEN) => {
             let user_page = held_as_user_page(&page).await;

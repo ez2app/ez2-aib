@@ -347,6 +347,8 @@ pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) 
         .map(crate::duet_mailbox::woke_now)
         .unwrap_or_default();
     v["capabilities"]["bots"] = crate::duet_mailbox::bots_row(ready, &woke);
+    // batch 5: an API bot's row is open by its own settings and key, not the mailbox's
+    crate::bot::api_pass::fill_rows(&mut v["capabilities"]["bots"], dir.as_deref());
     v
 }
 
