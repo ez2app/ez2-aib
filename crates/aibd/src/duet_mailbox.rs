@@ -1512,6 +1512,7 @@ pub fn start(st: crate::api::AppState) -> bool {
     let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
     let live = LiveRows { st, rt };
     let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::default());
+    let codex_carry = std::sync::Mutex::new(crate::bot::codex_pass::Carry::default());
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
@@ -1534,6 +1535,14 @@ pub fn start(st: crate::api::AppState) -> bool {
                     if c.answered + c.failed > 0 {
                         tracing::info!(answered = c.answered, failed = c.failed, "bot api: pass");
                     }
+                }
+                // the Codex desktop bots' lines (Dots, batch 8): queued, then their turns read
+                if crate::bot::codex_pass::any_set(&data_dir) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                    let mut c = codex_carry.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::bot::codex_pass::tick(&live, &data_dir, &mut c, now);
                 }
                 // the text sync (bot::sync, plan §10) and the attachment sweep, whatever carries the
                 // letters: woken or once a minute

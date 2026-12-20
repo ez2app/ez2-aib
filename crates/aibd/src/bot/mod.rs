@@ -13,6 +13,7 @@
 //! - [`loop_guard`]: pauses a seat whose bots answer each other with no person in between.
 //! - [`local_folder`]: 「本機資料夾」, the default way: a folder per bot seat under the second
 //!   brain's library, inbox and outbox (Muse first, batch 9); the mailbox and Email are fallbacks.
+//! - [`transport_codex`], [`codex_pass`], [`ws`]: Dots through the Codex desktop app (batch 8).
 //!
 //! The mailbox itself still lives in [`crate::duet_mailbox`] and its attachments in
 //! [`crate::duet_attach`] until batch 2 moves the shared parts here.
@@ -20,7 +21,9 @@
 pub mod accounts;
 pub mod api_pass;
 pub mod caps;
+pub mod codex_pass;
 pub mod connect;
+pub mod connect_codex;
 pub mod email;
 pub mod github;
 pub mod health;
@@ -32,5 +35,7 @@ pub mod queue;
 pub mod sync;
 pub mod transport;
 pub mod transport_api;
+pub mod transport_codex;
+pub mod ws;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};
