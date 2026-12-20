@@ -2322,13 +2322,12 @@ mod tests {
         pass(&settings(&[]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: api_seat_in_mailbox");
         assert!(state.rows.is_empty() && rows.replies.lock().unwrap().is_empty());
-        // a way not carried yet (the Codex desktop app): told so in its thread
+        // the Codex desktop app's seat (batch 8) is its own carrier's (bot::codex_pass): no
+        // comment, no word here either
         *rows.via.lock().unwrap() = Some(crate::bot::Via::CodexDesktop);
         pass(&settings(&[]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: codex_seat_in_mailbox");
-        let said = rows.replies.lock().unwrap().clone();
-        assert!(said.len() == 1 && said[0].3.contains("還沒接上"));
-        assert_eq!(rows.closed.lock().unwrap()[0].2, NOT_CARRIED);
+        assert!(rows.replies.lock().unwrap().is_empty() && rows.closed.lock().unwrap().is_empty());
         drop(d);
     }
 
