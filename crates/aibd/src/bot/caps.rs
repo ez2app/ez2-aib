@@ -21,6 +21,12 @@ pub enum Via {
 }
 
 impl Via {
+    /// Whether this build carries letters this way. A wired bot whose way is not carried yet
+    /// gets no letter: the conversation is told instead (never the GitHub mailbox in its place).
+    pub fn carried(self) -> bool {
+        matches!(self, Via::GithubMailbox)
+    }
+
     /// The word the page reads (`capabilities.bots[].transport`).
     pub fn word(self) -> &'static str {
         match self {
@@ -113,6 +119,11 @@ pub fn is_bot(provider: &str) -> bool {
     of(provider).is_some_and(|c| c.wired)
 }
 
+/// How a seat of this provider word's letters go; none for a word that is no wired bot.
+pub fn via_of(provider: &str) -> Option<Via> {
+    of(provider).filter(|c| c.wired).map(|c| c.via)
+}
+
 /// The wired rows as the page reads them; `open` and `reason` are filled by each transport.
 pub fn rows() -> Vec<Value> {
     TABLE
@@ -147,6 +158,15 @@ mod tests {
         // known but not wired yet: no seat opens for them
         assert!(of("grokapi").is_some() && !is_bot("grokapi"));
         assert!(of("codexbot").is_some() && !is_bot("codexbot"));
+    }
+
+    #[test]
+    fn only_the_mailbox_is_carried_so_far() {
+        assert_eq!(via_of(DUET), Some(Via::GithubMailbox));
+        assert!(Via::GithubMailbox.carried());
+        assert!(!Via::Api.carried() && !Via::CodexDesktop.carried());
+        assert_eq!(via_of("grokapi"), None, "reason: not_wired_no_way");
+        assert_eq!(via_of("claude"), None);
     }
 
     #[test]
