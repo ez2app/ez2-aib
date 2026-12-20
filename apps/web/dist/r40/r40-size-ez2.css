@@ -340,6 +340,8 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .hrow.api .apic:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .apin:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .wsum:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1))}
+.msg.runl.bwait .bwline:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.msg.runl.bwait .bwst:not(#r40fz){font-size:calc(11px*var(--fz,1))}
 .runl-fresh:not(#r40fz){font-size:calc(11px*var(--fz,1))}
 .runl-cli:not(#r40fz){font-size:calc(11.5px*var(--fz,1));line-height:1.45}
 .askbar .askm:not(#r40fz){font-size:calc(12px*var(--fz,1))}

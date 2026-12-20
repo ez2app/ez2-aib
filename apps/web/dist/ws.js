@@ -7655,6 +7655,7 @@
     try { await act('session_stop', { session_id: sid }); } catch (e) {}
   }
   function waitRow(id, shared) {
+    if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; } // §6.14 bot 席:等候卡照它那封信走,不看回合
     const P = waitPhase(id); if (!P) return null;
     const s = seatById(id) || { seat_id: id, provider: 'claude' };
     const stl = P.run ? stallOf(id) : null;
@@ -16852,8 +16853,66 @@
       const key = 'bt:' + k, at = p.created, tx = p.body.slice(0, 32000);
       const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } };
       return row;
-    });
+    }).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));
   }
+  // §6.14 bot 席等候卡(Andy 12-20 16:48:bot 回得慢,送出就先說它是 bot、比較慢;輪播幾十句,不讓人乾等)。
+  //   位置跟原生「正在回覆」那一列一樣(.msg.runl);階段照它那封信的投遞狀態(calls[].status):queued 已寄出 → delivered 已送達信箱 → read 已讀 → done 回覆中;
+  //   每一階段第一次看到的時間記在 S.botSeen。10 分鐘還沒回 ⇒ 不再輪播,照實說。句子放在語系表,別的語言以後加(沒有的語言用中文)
+  const BOT_WAIT_W = {
+    'zh-TW': {
+      head: (n) => `@${n} 是 Claude Duet（bot），回覆會比較慢，通常 1 到 2 分鐘（信箱每分鐘看一次）`,
+      stages: ['已寄出', '已送達信箱', '已讀', '回覆中'],
+      stale: (m) => `已經等了 ${m} 分鐘還沒回覆。信還在信箱裡，bot 那邊可能還沒醒來；回覆一到就會出現在這裡`,
+      failed: '這封沒寄出去；可以再送一次',
+      lines: [
+        '信已經在路上了，先喝口水吧', '它正在打開信封', '好問題通常值得多等一下', '它在翻資料，馬上就好', '信箱每分鐘會看一次，快了',
+        '正在把你的話讀仔細', '它可能在想更好的說法', '先伸個懶腰，回覆快到了', '它在整理重點', '慢一點，是為了答得準一點',
+        '回覆寫好就會出現在這裡', '它在對照你之前說過的', '可以先想想下一個問題', '正在把答案排整齊', '它在確認細節',
+        '郵差正在跑這一趟', '好的答案正在路上', '它在檢查有沒有漏掉什麼', '稍等一下，就快了', '它在挑最適合的例子',
+        '正在把長話說短', '這段時間你可以先看看別的', '它在核對數字', '它正在打草稿', '草稿寫好了，正在修',
+        '它在想怎麼說比較清楚', '信封封好了，準備寄回', '再等一下下', '它在讀第二遍', '回覆在路上，別擔心',
+        '它在查你的第二大腦', '它在把想法串起來', '答案正在成形', '它在確認沒有說錯', '它很認真在看',
+        '快好了，再給它一點時間', '這一題它在用心想', '正在收尾', '它在把結論寫在最前面', '就差最後一步了',
+      ],
+    },
+  };
+  const botW = () => { const l = askLang(); return BOT_WAIT_W[l] || BOT_WAIT_W['zh-TW']; };
+  const BOT_STALE_MS = 10 * 60 * 1000, BOT_ROT_MS = 6000;
+  const BOT_STAGE = { queued: 0, delivered: 1, read: 2, done: 3 };
+  // 同一封信每次重畫輪播順序一樣(用信的 id 當種子洗牌),相鄰兩句不會一樣
+  const botPerm = (seed, n) => { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { h = (Math.imul(h, 1103515245) + 12345) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const botLine = (seed, base, now) => { const L = botW().lines, P = botPerm(seed, L.length), k = Math.max(0, Math.floor((now - base) / BOT_ROT_MS)); return L[P[k % P.length]]; };
+  const botOf = (x) => String(x || '').replace(/^seat:/, '');
+  // posts:那一串的貼文(舊的在前);回 { p, call } = 最後一句寄給它、它還沒回的;沒有就 null
+  function botAsk(seatId, posts) {
+    let ask = null;
+    for (const p of posts || []) {
+      if (botOf(p.from_seat) === seatId) { ask = null; continue; }
+      const call = (p.calls || []).find((c) => botOf(c.seat) === seatId);
+      if (call) ask = { p, call };
+    }
+    return ask;
+  }
+  // since:頁面記的送出時間(共同對話剛送、那一串還沒重讀時先畫「已寄出」,最多 1 分鐘)
+  function botWaitRow(seatId, posts, shared, now, since) {
+    now = now || Date.now();
+    const A = botAsk(seatId, posts) || (since && now - since < 60000 ? { p: { created: new Date(since).toISOString(), message_id: 'w' + since }, call: { status: 'queued' } } : null);
+    if (!A) return null;
+    const W = botW(), s = seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, base = Date.parse(A.p.created || '') || now, el = now - base;
+    const key = String(A.p.message_id || A.p.created || ''), SB = (S.botSeen = S.botSeen || {}), seen = (SB[key + '|' + seatId] = SB[key + '|' + seatId] || { 0: base });
+    const failed = A.call.status === 'failed' || !!A.call.failed_code;
+    const at = BOT_STAGE[A.call.status] != null ? BOT_STAGE[A.call.status] : 0;
+    for (let i = 0; i <= at; i++) if (!seen[i]) seen[i] = now;
+    const hm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const chips = W.stages.map((w, i) => `<span class="bws${i <= at ? ' on' : ''}">${esc(w)}${i <= at && seen[i] ? ' <small>' + hm(seen[i]) + '</small>' : ''}</span>`).join('<span class="bwa"> → </span>');
+    const stale = el > BOT_STALE_MS;
+    const line = failed ? `<span class="stn">${esc(W.failed)}</span>` : stale ? `<span class="bwl stale">${esc(W.stale(Math.floor(el / 60000)))}</span>` : `<span class="bwl" data-bwl="${esc(key)}" data-bwat="${base}">${esc(botLine(key, base, now))}</span>`;
+    const iso = new Date(base).toISOString();
+    const head = `${stale || failed ? '' : '<span class="spn"></span> '}${esc(W.head(seatShort(s)))} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>`;
+    return { t: shared ? '\uffff' + seatId : '\uffff', run: true, bot: true, h: `<div class="msg runl bwait"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}<div class="bwline">${line}</div><div class="bwst">${chips}</div></div>${shared ? `<button type="button" class="wsum" data-openseat="${esc(seatId)}"><b>看這一席 ›</b></button>` : ''}</div>` };
+  }
+  // 輪播:每秒看一次,換句時才改字(不整頁重畫)
+  if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { const now = Date.now(); for (const b of document.querySelectorAll('[data-bwl]')) { const at = Number(b.dataset.bwat); if (!at || now - at > BOT_STALE_MS) continue; const t = botLine(b.dataset.bwl, at, now); if (b.textContent !== t) b.textContent = t; } }, 1000);
   async function sendBot(s, text) {
     const left = CT.att.length + CT.txt.length + (CT.fil || []).length;
     const tid = await botTidOf(s, true);

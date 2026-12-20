@@ -15298,6 +15298,27 @@ lateChecks.push((async () => {
   ok(ws.includes("  PV_KEY.claudebot = 'claude';") && ws.includes("mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu)")
     && ws.includes("lgLite(logo(seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, 'sm'))"), 'reason: r40_bot_reply_native_card');
   n++; }
+// §6.14 bot 席等候卡(Andy 12-20 16:48):送出就說它是 bot、比較慢;輪播幾十句(同一封信順序固定、相鄰不重複);
+//   階段照那封信的投遞狀態;10 分鐘沒回改照實說;它回了卡就不見;共同對話剛送、串還沒重讀先畫「已寄出」。vm 實跑
+{ const a = ws.indexOf('  // §6.14 bot 席等候卡'), b = ws.indexOf('  // 輪播:每秒看一次', a);
+  const bx = { S: { seats: [] }, askLang: () => 'zh-TW', esc: (x) => String(x), seatById: () => null, seatShort: () => 'Duet甲', logo: () => '<i></i>', durS: (ms) => Math.round(ms / 1000) + 's' };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.W = BOT_WAIT_W; this.row = botWaitRow; this.line = botLine;', bx);
+  const L = bx.W['zh-TW'].lines, t0 = Date.parse('2026-12-20T09:00:00Z');
+  const seq = Array.from({ length: 120 }, (_, k) => bx.line('q_1', t0, t0 + k * 6000));
+  ok(L.length >= 30 && new Set(L).size === L.length && seq.every((x, i) => i === 0 || x !== seq[i - 1]) && new Set(seq.slice(0, L.length)).size === L.length && bx.line('q_1', t0, t0 + 5000) === seq[0], 'reason: r40_bot_wait_lines ' + L.length);
+  const me = (st) => ({ message_id: 'q_1', from_seat: 'human:me', created: '2026-12-20T09:00:00Z', calls: [{ seat: 'seat:seat_bot', status: st }] });
+  const r1 = bx.row('seat_bot', [me('queued')], false, t0 + 30000), r2 = bx.row('seat_bot', [me('delivered')], false, t0 + 90000);
+  const on = (r) => (r.h.match(/class="bws on"/g) || []).length;
+  ok(r1 && r1.h.includes('是 Claude Duet（bot），回覆會比較慢，通常 1 到 2 分鐘') && r1.h.includes('data-bwl="q_1"') && on(r1) === 1 && r1.h.includes('>已寄出 <small>') && on(r2) === 2 && r2.h.includes('class="msg runl bwait"'), 'reason: r40_bot_wait_card ' + (r1 && r1.h));
+  const reply = { message_id: 'q_2', from_seat: 'seat:seat_bot', created: '2026-12-20T09:01:30Z', calls: [] };
+  ok(bx.row('seat_bot', [me('done'), reply], false, t0 + 95000) === null && bx.row('seat_bot', [], false, t0) === null, 'reason: r40_bot_wait_not_gone');
+  const old = bx.row('seat_bot', [me('delivered')], false, t0 + 11 * 60000), bad = bx.row('seat_bot', [me('failed')], false, t0 + 1000);
+  ok(old.h.includes('已經等了 11 分鐘還沒回覆') && !old.h.includes('data-bwl') && !old.h.includes('class="spn"') && bad.h.includes('這封沒寄出去'), 'reason: r40_bot_wait_stale');
+  const fresh = bx.row('seat_bot', [], true, t0 + 20000, t0), gone = bx.row('seat_bot', [], true, t0 + 70000, t0);
+  ok(fresh && fresh.t === '\uffffseat_bot' && fresh.h.includes('data-openseat="seat_bot"') && gone === null, 'reason: r40_bot_wait_shared');
+  ok(ws.includes("if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; }")
+    && ws.includes("}).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));"), 'reason: r40_bot_wait_wired');
+  n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
