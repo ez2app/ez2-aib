@@ -4538,12 +4538,12 @@ const BOT_NO_CARD_SAY: &str = "persona_uid: no persona card has this uid";
 
 /// The bot seat's mailbox is not ready: the page says 「信箱還沒接上」 (`why`: plugin_off,
 /// mailbox_not_set, no_token, or why the letter did not go).
-fn mailbox_off(provider: &str, why: &str) -> Response {
-    let by_api = crate::bot::caps::via_of(provider) == Some(crate::bot::Via::Api);
+fn mailbox_off(bot: &str, why: &str) -> Response {
+    let by_api = crate::bot::caps::via_of(bot) == Some(crate::bot::Via::Api);
     let body = serde_json::json!({
         "code": "mailbox_off",
         "reason": why,
-        "provider": provider,
+        "provider": bot,
         "message": if by_api { "金鑰或設定還沒好" } else { "信箱還沒接上" },
         "request_id": crate::guard::request_id(),
     });
