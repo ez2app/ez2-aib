@@ -13,11 +13,11 @@
 //! - The system's own curl ([`crate::duet_mailbox::system_curl`]) with a fixed argument list
 //!   ([`CURL_ARGS`]): no `.curlrc`, https only, no redirect, at most [`TIMEOUT_SECS`], an
 //!   answer of [`ANSWER_MAX`] at most, an empty environment.
-//! - One letter is at most the row's `max_chars` (8000) and a seat sends at most the row's
-//!   `per_min` (6) in a minute ([`check_letter`], [`Pace`]); the queue checks both too, these
-//!   are the transport's own guard. A request that fails on the way is one try: the queue
-//!   retries [`TransportError::Failed`] up to [`TRIES`] times in all (plan §2) and then shows
-//!   the last error's words in the seat's conversation ([`Failure::words`]).
+//! - One letter is at most the row's `max_chars` (8000) ([`check_letter`]). The shared limits
+//!   ([`crate::bot::limits`]) are kept by the carrier ([`crate::bot::api_pass`]): at most the
+//!   row's `per_min` (6) letters a seat a minute, and a request that fails on the way
+//!   ([`TransportError::Failed`]) tried again on the next passes, [`crate::bot::limits::RETRIES`]
+//!   times in all, before the conversation is told why ([`Failure::words`]).
 //! - The last few turns of the seat's conversation go with the letter ([`HISTORY_TURNS`]); a
 //!   bot that sees pictures gets the pictures pasted with the letter ([`load_image`]).
 //! - No streaming and no tools: the request asks for neither, and an answer that holds tool
@@ -27,11 +27,10 @@
 //! - Its health check asks the API for its model list (`GET <base>/models`), which reaches the
 //!   service with the key and costs nothing; no letter is sent for it.
 
-use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use serde::Deserialize;
@@ -51,8 +50,6 @@ pub const KEY_WHAT: &str = "api_key";
 pub const HISTORY_TURNS: usize = 10;
 /// Characters of earlier turns sent at most, in all (the newest kept first).
 pub const HISTORY_CHARS: usize = 24_000;
-/// Tries for one letter in all, the first included (the queue's; plan §2).
-pub const TRIES: u32 = 3;
 /// How long one request may take, in seconds (plan: two minutes).
 pub const TIMEOUT_SECS: u64 = 120;
 /// An answer longer than this is not read.
@@ -208,8 +205,6 @@ pub fn load_image(path: &Path) -> Result<Image, Failure> {
 pub enum Failure {
     /// The letter is longer than the row allows.
     TooLong { chars: usize, max: usize },
-    /// The seat already sent its letters for this minute.
-    TooFast { wait_secs: u64 },
     /// A picture that is not PNG, JPEG, GIF or WebP, too big, or too many.
     BadImage,
     /// No settings file, or one that is wrong.
@@ -234,9 +229,6 @@ impl Failure {
         match *self {
             Failure::TooLong { chars, max } => {
                 format!("這封有 {chars} 字，超過上限 {max} 字，沒有送出。請拆成幾封再送。")
-            }
-            Failure::TooFast { wait_secs } => {
-                format!("這一席這分鐘已經送滿了，約 {wait_secs} 秒後才能再送。")
             }
             Failure::BadImage => {
                 "圖片沒有送出：只收 PNG、JPEG、GIF、WebP，一封最多 4 張、每張 5 MB 以內。".into()
@@ -270,9 +262,7 @@ impl From<Failure> for TransportError {
             Failure::Busy(_) | Failure::NoAnswer | Failure::Empty => {
                 TransportError::Failed(f.words())
             }
-            Failure::TooLong { .. } | Failure::TooFast { .. } | Failure::BadImage => {
-                TransportError::Refused(f.words())
-            }
+            Failure::TooLong { .. } | Failure::BadImage => TransportError::Refused(f.words()),
             Failure::Refused(_) => TransportError::Refused(f.words()),
         }
     }
@@ -504,42 +494,12 @@ pub fn send_once(
     got
 }
 
-/// A seat's letters in the last minute, to keep to the row's `per_min`.
-#[derive(Debug, Default, Clone)]
-pub struct Pace {
-    sent: Vec<i64>,
-}
-
-impl Pace {
-    /// `now` in seconds: Ok and counted if the seat has room this minute, else how long to
-    /// wait.
-    pub fn take(&mut self, cap: &Cap, now: i64) -> Result<(), Failure> {
-        self.sent.retain(|t| now - *t < 60);
-        if self.sent.len() >= cap.per_min as usize {
-            let oldest = self.sent.iter().min().copied().unwrap_or(now);
-            let wait_secs = (60 - (now - oldest)).max(1) as u64;
-            return Err(Failure::TooFast { wait_secs });
-        }
-        self.sent.push(now);
-        Ok(())
-    }
-}
-
 /// The API transport for one bot row.
 pub struct Api {
     cap: &'static Cap,
     data_dir: PathBuf,
     keys: Arc<dyn KeyStore>,
     wire: Arc<dyn Wire>,
-    pace: Mutex<HashMap<String, Pace>>,
-    now: fn() -> i64,
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 impl Api {
@@ -556,8 +516,6 @@ impl Api {
             data_dir,
             keys,
             wire,
-            pace: Mutex::new(HashMap::new()),
-            now: unix_now,
         }
     }
 
@@ -602,12 +560,6 @@ impl Api {
         // the person's own text is what the limit counts (the note above is aibd's)
         check_letter(self.cap, &letter.text, &images)?;
         let key = self.key()?;
-        self.pace
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .entry(letter.seat.clone())
-            .or_default()
-            .take(self.cap, (self.now)())?;
         let mut cap = *self.cap;
         // the note may push the text past the row's limit; the person's part was checked
         cap.max_chars = cap.max_chars.max(text.chars().count());
@@ -692,6 +644,7 @@ impl Transport for Api {
 mod tests {
     use super::*;
     use crate::bot::accounts::FileStore;
+    use std::sync::Mutex;
 
     fn grok() -> &'static Cap {
         crate::bot::caps::of(GROK).unwrap()
@@ -994,31 +947,6 @@ mod tests {
         assert!(matches!(&got, Err(TransportError::Refused(w)) if w.contains("8000")));
         assert!(!got.unwrap_err().retry());
         assert_eq!(wire.count(), 0);
-    }
-
-    #[test]
-    fn six_letters_a_minute_per_seat() {
-        let wire = Fake::new((0..7).map(|_| ok_answer("ok")).collect());
-        let (_d, mut api) = setup(wire.clone());
-        api.now = || 1000;
-        for _ in 0..grok().per_min {
-            assert!(api.send(&letter("hi")).is_ok());
-        }
-        let got = api.send(&letter("hi"));
-        assert!(matches!(&got, Err(TransportError::Refused(w)) if w.contains("60 秒")));
-        // another seat has its own minute
-        let mut other = letter("hi");
-        other.seat = "seat_b".into();
-        assert!(api.send(&other).is_ok());
-        let mut p = Pace::default();
-        for i in 0..6 {
-            assert!(p.take(grok(), 1000 + i).is_ok());
-        }
-        assert_eq!(
-            p.take(grok(), 1010),
-            Err(Failure::TooFast { wait_secs: 50 })
-        );
-        assert!(p.take(grok(), 1060).is_ok());
     }
 
     #[test]

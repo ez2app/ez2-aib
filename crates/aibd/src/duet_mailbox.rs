@@ -243,6 +243,21 @@ pub trait Rows {
     fn note(&self, _seat: &str, _title: Option<&str>, _text: &str) -> Result<String, String> {
         Err("brain_not_bound".into())
     }
+    /// The files attached to the line `id` (in the synced attachments folder), for a transport
+    /// that hands them over itself (an API bot sees pictures).
+    fn attachments(&self, _id: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    /// The conversation's posts before `post_id` in `thread`, oldest first, as turns of
+    /// `seat` (an API keeps no conversation of its own).
+    fn history(
+        &self,
+        _seat: &str,
+        _thread: &str,
+        _post_id: Option<&str>,
+    ) -> Vec<crate::bot::transport::Turn> {
+        Vec::new()
+    }
 }
 
 impl State {
@@ -1343,6 +1358,47 @@ impl Rows for LiveRows {
         freshness_for(&crate::registry::data_of(&self.st), &route)
     }
 
+    fn attachments(&self, id: &str) -> Vec<PathBuf> {
+        let (Some(root), Ok(Some(row))) = (crate::duet_attach::root(), self.st.messages.get(id))
+        else {
+            return Vec::new();
+        };
+        row.body
+            .unwrap_or_default()
+            .lines()
+            .map(|l| PathBuf::from(l.trim()))
+            .filter(|p| p.is_absolute() && p.starts_with(&root))
+            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file()))
+            .collect()
+    }
+
+    fn history(
+        &self,
+        seat: &str,
+        thread: &str,
+        post_id: Option<&str>,
+    ) -> Vec<crate::bot::transport::Turn> {
+        let me = format!("seat:{seat}");
+        self.st
+            .messages
+            .posts_page(
+                thread,
+                post_id,
+                crate::bot::transport_api::HISTORY_TURNS as u32,
+            )
+            .map(|(posts, _)| posts)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| {
+                let text = p.body?;
+                Some(crate::bot::transport::Turn {
+                    from_bot: p.from_key == me,
+                    text,
+                })
+            })
+            .collect()
+    }
+
     fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
         let meta = self
             .st
@@ -1398,7 +1454,9 @@ pub fn start(st: crate::api::AppState) -> bool {
     let Some(data_dir) = crate::bridge_cfg::dir() else {
         return false;
     };
-    if !data_dir.join(SETTINGS_FILE).is_file() {
+    // the bot carriers' thread: the mailbox's, and the API bots' (batch 5) when one is set up
+    let api_set = crate::bot::api_pass::any_set(&data_dir);
+    if !data_dir.join(SETTINGS_FILE).is_file() && !api_set {
         return false;
     }
     let Ok(rt) = tokio::runtime::Handle::try_current() else {
@@ -1416,6 +1474,7 @@ pub fn start(st: crate::api::AppState) -> bool {
     };
     let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
     let live = LiveRows { st, rt };
+    let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::default());
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
@@ -1425,6 +1484,18 @@ pub fn start(st: crate::api::AppState) -> bool {
                     .is_some_and(|h| crate::plugins_page::builtin_on(&h, PLUGIN));
                 if !on {
                     return false;
+                }
+                // the API bots' lines first: sent and answered in this pass (batch 5)
+                if api_set {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                    let of = |cap| crate::bot::api_pass::live_transport(&data_dir, cap);
+                    let mut carry = carry.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = crate::bot::api_pass::pass(&live, &of, &mut carry, now);
+                    if c.answered + c.failed > 0 {
+                        tracing::info!(answered = c.answered, failed = c.failed, "bot api: pass");
+                    }
                 }
                 let settings = match Settings::load(&data_dir) {
                     Ok(Some(s)) => s,
@@ -2024,6 +2095,7 @@ mod tests {
     fn only_a_mailbox_seats_letters_go_to_the_mailbox() {
         let (d, store) = ledger();
         let rows = FakeRows::default();
+        // batch 5: an API seat's line is the API carrier's (bot::api_pass): no comment, no word
         *rows.via.lock().unwrap() = Some(crate::bot::Via::Api);
         waiting(&rows, L2, "嗨");
         let wire = Fake::default();
@@ -2032,7 +2104,11 @@ mod tests {
         e.rows = Some(&rows);
         pass(&settings(&[]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: api_seat_in_mailbox");
-        assert!(state.rows.is_empty());
+        assert!(state.rows.is_empty() && rows.replies.lock().unwrap().is_empty());
+        // a way not carried yet (the Codex desktop app): told so in its thread
+        *rows.via.lock().unwrap() = Some(crate::bot::Via::CodexDesktop);
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        assert!(posts(&wire).is_empty(), "reason: codex_seat_in_mailbox");
         let said = rows.replies.lock().unwrap().clone();
         assert!(said.len() == 1 && said[0].3.contains("還沒接上"));
         assert_eq!(rows.closed.lock().unwrap()[0].2, NOT_CARRIED);

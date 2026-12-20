@@ -11,6 +11,7 @@
 //! [`crate::duet_attach`] until batch 2 moves the shared parts here.
 
 pub mod accounts;
+pub mod api_pass;
 pub mod caps;
 pub mod github;
 pub mod limits;

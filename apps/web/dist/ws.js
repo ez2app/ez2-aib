@@ -384,7 +384,7 @@
   if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); window.__typedClear = () => typedClear(); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
-  const isStopped = (s) => !!s && !isLegacy(s) && s.provider !== 'claudebot' && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
+  const isStopped = (s) => !!s && !isLegacy(s) && s.provider !== 'claudebot' && s.provider !== 'grokapi' && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
   const SR_W = {
     'zh-TW': { host: '管主機', hostSeat: '管主機的席', again: '再啟動', againT: '再啟動 @{x}(同一席開新的一段,之前的對話還在)', againN: '再啟動 @{x}(同一席開一段新對話,它不會記得前面說過的話;畫面上的紀錄還在)', aNew: '會是新對話,它不會記得前面說過的話;它原本那幾台主機再交給它', finger: '要按指紋', afterClean: '查乾淨後才能按',
@@ -421,7 +421,7 @@
   const srMarkLowered = (id, r) => { if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered = S.lowered || {}; S.lowered[id] = String((lastSession(id) || {}).id || ''); };
   // 再啟動後記不記得前面:只有 Claude 席接得回(同換模型那套判斷)
   const srAgain = (s) => (typeof mswKeeps === 'function' && !mswKeeps(s) ? 'againN' : 'againT');
-  const srCol = (s, cls) => { if (s && s.provider === 'claudebot') return ''; const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
+  const srCol = (s, cls) => { if (s && (s.provider === 'claudebot' || s.provider === 'grokapi')) return ''; const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
   const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
   const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
   const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
@@ -442,7 +442,7 @@
       delete W[id]; say(nm + ' 開不起來:' + rsFailWhy(x), 'err');
     }
   }
-  const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; if (s.provider === 'claudebot') return String(s.state || '').toLowerCase() !== 'archived'; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
+  const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; if (s.provider === 'claudebot' || s.provider === 'grokapi') return String(s.state || '').toLowerCase() !== 'archived'; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
   // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
   const PV_KEY = { claude: 'claude', anthropic: 'claude', codex: 'codex', openai: 'codex', grok: 'grok', xai: 'grok', copilot: 'copilot', github: 'copilot', agy: 'agy', antigravity: 'agy', gemini: 'agy' };
@@ -16811,7 +16811,7 @@
     waitMark(seatId, text, false); render();
     // §6.14 Claude Duet（bot）席:這台沒有它的程式可以打字 ⇒ 寫進它的單獨對話那一串(信走 Duet 信箱),不掛等回覆列
     const bot = typeof seatById === 'function' ? seatById(seatId) : null;
-    if (bot && bot.provider === 'claudebot') { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }
+    if (bot && (bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }
     let r;
     let tids; try { if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); } tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
@@ -16825,7 +16825,7 @@
   }
   // §6.14 Claude Duet（bot）席的單獨對話:這台沒有它的程式,點它頭像的單獨對話改走一串只屬於它的對話(thread_send 只叫它,
   //   aibd 的 Duet 信箱把這句寄成信;它的 [Duet] 回覆由 aibd 以它的名義貼回同一串),單獨對話畫面從那一串讀出你的話和它的回覆
-  const isBotSeat = (s) => !!s && s.provider === 'claudebot';
+  const isBotSeat = (s) => !!s && (s.provider === 'claudebot' || s.provider === 'grokapi');
   const botTitle = (id) => 'Claude Duet 單獨對話 ' + id;
   async function botTidOf(s, make) {
     S.botTid = S.botTid || {};

@@ -24,7 +24,7 @@ impl Via {
     /// Whether this build carries letters this way. A wired bot whose way is not carried yet
     /// gets no letter: the conversation is told instead (never the GitHub mailbox in its place).
     pub fn carried(self) -> bool {
-        matches!(self, Via::GithubMailbox)
+        matches!(self, Via::GithubMailbox | Via::Api)
     }
 
     /// The word the page reads (`capabilities.bots[].transport`).
@@ -86,7 +86,7 @@ pub const TABLE: &[Cap] = &[
         name: "Grok API（bot）",
         parent: "grok",
         via: Via::Api,
-        wired: false,
+        wired: true,
         sees_images: true,
         takes_files: false,
         max_chars: 8000,
@@ -155,17 +155,18 @@ mod tests {
     fn only_wired_rows_are_bots() {
         assert!(is_bot(DUET));
         assert!(!is_bot("claude") && !is_bot("") && !is_bot("grokbot"));
-        // known but not wired yet: no seat opens for them
-        assert!(of("grokapi").is_some() && !is_bot("grokapi"));
+        // the API transport carries Grok (batch 5)
+        assert!(is_bot("grokapi"));
+        // known but not wired yet: no seat opens for it
         assert!(of("codexbot").is_some() && !is_bot("codexbot"));
     }
 
     #[test]
-    fn only_the_mailbox_is_carried_so_far() {
+    fn the_mailbox_and_the_api_are_carried() {
         assert_eq!(via_of(DUET), Some(Via::GithubMailbox));
         assert!(Via::GithubMailbox.carried());
-        assert!(!Via::Api.carried() && !Via::CodexDesktop.carried());
-        assert_eq!(via_of("grokapi"), None, "reason: not_wired_no_way");
+        assert!(Via::Api.carried() && !Via::CodexDesktop.carried());
+        assert_eq!(via_of("grokapi"), Some(Via::Api));
         assert_eq!(via_of("claude"), None);
     }
 

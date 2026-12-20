@@ -4272,10 +4272,12 @@ async fn open_checked_inner(
 /// archives the seat again. Its brain is not used: the bot keeps its own.
 async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> Response {
     let data = crate::bridge_cfg::dir().unwrap_or_else(|| crate::registry::data_of(&st));
-    let d = data.clone();
-    match tokio::task::spawn_blocking(move || crate::duet_mailbox::not_ready(&d)).await {
+    let (d, prov) = (data.clone(), req.provider.clone());
+    // each bot's own readiness: the mailbox's, or an API bot's settings and key (batch 5)
+    let ready = move || crate::bot::api_pass::not_ready_for(&d, &prov);
+    match tokio::task::spawn_blocking(ready).await {
         Ok(None) => {}
-        Ok(Some(why)) => return mailbox_off(why),
+        Ok(Some(why)) => return mailbox_off(&req.provider, why),
         Err(_) => return internal(),
     }
     if req.mode != "safe" {
@@ -4366,7 +4368,14 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         },
         _ => return internal(),
     };
-    let mut meta = bot_meta(&seat_id, &cwd, project.clone(), &card.uid, &now);
+    let mut meta = bot_meta(
+        &req.provider,
+        &seat_id,
+        &cwd,
+        project.clone(),
+        &card.uid,
+        &now,
+    );
     meta.brain_route = bot_brain.clone();
     let mut payload = serde_json::json!({
         "seat_id": seat_id,
@@ -4460,11 +4469,18 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         }
     }
     let (d, sid) = (data, seat_id.clone());
-    let sent =
+    // only a mailbox bot gets an opening letter; an API bot keeps no conversation to open
+    let by_mailbox =
+        crate::bot::caps::via_of(&req.provider) == Some(crate::bot::Via::GithubMailbox);
+    let sent = if by_mailbox {
         tokio::task::spawn_blocking(move || crate::duet_mailbox::send_opening(&d, &sid, &text))
-            .await;
+            .await
+    } else {
+        Ok(Ok(String::new()))
+    };
     let mut response = response;
     match sent {
+        Ok(Ok(letter)) if letter.is_empty() => {}
         Ok(Ok(letter)) => response["opening_letter"] = serde_json::json!(letter),
         Ok(Err(why)) => {
             tracing::warn!(seat_id = %seat_id, why, "bot seat opening letter not sent");
@@ -4475,7 +4491,7 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
                 store.idem_finish(&idem, StatusCode::CONFLICT.as_u16(), &gone)
             })
             .await;
-            return mailbox_off(why);
+            return mailbox_off(&req.provider, why);
         }
         Err(_) => return internal(),
     }
@@ -4491,6 +4507,7 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
 /// What is kept of a bot seat: its brand, its own folder, persona and project; no model, no
 /// resume id (so the restart revive has nothing to resume), always `safe`.
 fn bot_meta(
+    provider: &str,
     seat_id: &str,
     cwd: &str,
     project: Option<String>,
@@ -4499,7 +4516,7 @@ fn bot_meta(
 ) -> SeatMeta {
     SeatMeta {
         seat_id: seat_id.to_owned(),
-        provider: crate::bot::DUET.to_owned(),
+        provider: provider.to_owned(),
         role: None,
         cwd: cwd.to_owned(),
         model: None,
@@ -4521,12 +4538,13 @@ const BOT_NO_CARD_SAY: &str = "persona_uid: no persona card has this uid";
 
 /// The bot seat's mailbox is not ready: the page says 「信箱還沒接上」 (`why`: plugin_off,
 /// mailbox_not_set, no_token, or why the letter did not go).
-fn mailbox_off(why: &str) -> Response {
+fn mailbox_off(provider: &str, why: &str) -> Response {
+    let by_api = crate::bot::caps::via_of(provider) == Some(crate::bot::Via::Api);
     let body = serde_json::json!({
         "code": "mailbox_off",
         "reason": why,
-        "provider": crate::bot::DUET,
-        "message": "信箱還沒接上",
+        "provider": provider,
+        "message": if by_api { "金鑰或設定還沒好" } else { "信箱還沒接上" },
         "request_id": crate::guard::request_id(),
     });
     (StatusCode::CONFLICT, Json(body)).into_response()
@@ -6535,6 +6553,7 @@ mod tests {
         let at = "2026-12-20T08:00:00Z";
         let folder = d.path().join("seat_bot1");
         let meta = bot_meta(
+            crate::bot::DUET,
             "seat_bot1",
             folder.to_str().unwrap(),
             Some("proj:x".into()),
@@ -6544,6 +6563,9 @@ mod tests {
         assert!(!meta.cwd.is_empty() && meta.resume_id.is_none() && meta.model.is_none());
         assert_eq!(meta.mode.as_deref(), Some("safe"));
         assert!(crate::bot::is_bot(&meta.provider));
+        // batch 5: an API bot's seat is kept under its own word
+        let grok = bot_meta("grokapi", "seat_bot2", "/x", None, "p1", at);
+        assert_eq!(grok.provider, "grokapi");
         let seat = Seat {
             seat_id: "seat_bot1".into(),
             name: "唐僧".into(),
