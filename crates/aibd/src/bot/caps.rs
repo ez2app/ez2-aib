@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 /// How a bot's letters travel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Transport {
+pub enum Via {
     /// Comments on a GitHub pull request that serves as the bot's mailbox
     /// ([`crate::duet_mailbox`]): the bot reads them on its own time.
     GithubMailbox,
@@ -20,13 +20,13 @@ pub enum Transport {
     CodexDesktop,
 }
 
-impl Transport {
+impl Via {
     /// The word the page reads (`capabilities.bots[].transport`).
     pub fn word(self) -> &'static str {
         match self {
-            Transport::GithubMailbox => "github_mailbox",
-            Transport::Api => "api",
-            Transport::CodexDesktop => "codex_desktop",
+            Via::GithubMailbox => "github_mailbox",
+            Via::Api => "api",
+            Via::CodexDesktop => "codex_desktop",
         }
     }
 }
@@ -40,7 +40,7 @@ pub struct Cap {
     pub name: &'static str,
     /// The brand it is listed under (and whose logo it wears).
     pub parent: &'static str,
-    pub transport: Transport,
+    pub via: Via,
     /// Whether it can open on this build.
     pub wired: bool,
     /// Whether a picture can be handed to it as a picture (else the letter names where it is).
@@ -66,7 +66,7 @@ pub const TABLE: &[Cap] = &[
         id: DUET,
         name: "Claude Duet（bot）",
         parent: "claude",
-        transport: Transport::GithubMailbox,
+        via: Via::GithubMailbox,
         wired: true,
         sees_images: false,
         takes_files: true,
@@ -79,7 +79,7 @@ pub const TABLE: &[Cap] = &[
         id: "grokapi",
         name: "Grok API（bot）",
         parent: "grok",
-        transport: Transport::Api,
+        via: Via::Api,
         wired: false,
         sees_images: true,
         takes_files: false,
@@ -92,7 +92,7 @@ pub const TABLE: &[Cap] = &[
         id: "codexbot",
         name: "Dots（bot）",
         parent: "codex",
-        transport: Transport::CodexDesktop,
+        via: Via::CodexDesktop,
         wired: false,
         sees_images: false,
         takes_files: false,
@@ -124,7 +124,7 @@ pub fn rows() -> Vec<Value> {
                 "parent": c.parent,
                 "name": c.name,
                 "modes": ["safe"],
-                "transport": c.transport.word(),
+                "transport": c.via.word(),
                 "sees_images": c.sees_images,
                 "takes_files": c.takes_files,
                 "max_chars": c.max_chars,
