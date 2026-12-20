@@ -15319,6 +15319,17 @@ lateChecks.push((async () => {
   ok(ws.includes("if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; }")
     && ws.includes("}).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));"), 'reason: r40_bot_wait_wired');
   n++; }
+// §6.14 bot 席附件(Andy 12-20 16:47):圖走 media、檔走 bot_files(aibd 放進「Bot 附件/<席>/」);送成功才清掉這次送的;長文附件留在框裡、照實說
+{ const a = ws.indexOf('  async function sendBot(s, text) {'), b = ws.indexOf('\n  }\n', a) + 4;
+  const sent = [], bx = { CT: { att: [{ id: 'md_1' }], fil: [{ id: 'fl_1', name: 'clip.mp4' }], txt: [], note: 'x' }, attMax: () => 8, attOver() {}, botTidOf: async () => 'th_1', botLoad: async () => {}, seatShort: () => 'Duet甲', idem: () => 'k1', FILE_SEND_ERR: {},
+    act: async (t, body) => { sent.push([t, body]); return {}; } };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.sendBot = sendBot;', bx);
+  lateChecks.push(bx.sendBot({ seat_id: 'seat_bot' }, '看這個').then((msg) => {
+    const B = sent[0] && sent[0][1];
+    ok(sent.length === 1 && sent[0][0] === 'thread_send' && JSON.stringify(B.media) === '["md_1"]' && JSON.stringify(B.bot_files) === '[{"file":"fl_1","name":"clip.mp4"}]' && JSON.stringify(B.to) === '["seat_bot"]'
+      && bx.CT.att.length === 0 && bx.CT.fil.length === 0 && msg.includes('附件 2 個放進「Bot 附件」'), 'reason: r40_bot_attach_send ' + JSON.stringify(sent) + ' ' + msg);
+  }));
+  n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

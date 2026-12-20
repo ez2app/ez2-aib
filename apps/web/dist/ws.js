@@ -16914,12 +16914,19 @@
   // 輪播:每秒看一次,換句時才改字(不整頁重畫)
   if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { const now = Date.now(); for (const b of document.querySelectorAll('[data-bwl]')) { const at = Number(b.dataset.bwat); if (!at || now - at > BOT_STALE_MS) continue; const t = botLine(b.dataset.bwl, at, now); if (b.textContent !== t) b.textContent = t; } }, 1000);
   async function sendBot(s, text) {
-    const left = CT.att.length + CT.txt.length + (CT.fil || []).length;
+    // §6.14 附件(Andy 12-20 16:47):圖(media)與檔(bot_files)交給 aibd 放進同步的「Bot 附件/<席>/」,信裡一行一個;長文附件這一版還不寄
+    const pics = CT.att.slice(), fil = (CT.fil || []).slice();
+    if (pics.length + fil.length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個,整封沒送;先拿掉幾個'); }
+    if (pics.some((a) => !a.id)) throw new Error('有一張圖還沒存進 AIB,整封沒送:按 × 拿掉再貼一次');
     const tid = await botTidOf(s, true);
     if (!tid) throw new Error('沒開成它的單獨對話,這句沒送');
-    await act('thread_send', { thread_id: tid, body: text, to: [s.seat_id], idem_key: idem() });
+    const B = { thread_id: tid, body: text, to: [s.seat_id], idem_key: idem() };
+    if (pics.length) B.media = pics.map((a) => a.id);
+    if (fil.length) B.bot_files = fil.map((f) => ({ file: f.id, name: f.name }));
+    try { await act('thread_send', B); } catch (e) { if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
+    if (pics.length || fil.length) { CT.att = CT.att.filter((a) => !pics.includes(a)); CT.fil = (CT.fil || []).filter((x) => !fil.includes(x)); CT.note = ''; }
     await botLoad(s).catch(() => {});
-    return '已寄給 @' + seatShort(s) + '(Claude Duet bot);它回覆後會出現在這裡' + (left ? ';附件這一版還不能寄給 bot,留在框裡' : '');
+    return '已寄給 @' + seatShort(s) + '(Claude Duet bot)' + (pics.length || fil.length ? ',附件 ' + (pics.length + fil.length) + ' 個放進「Bot 附件」' : '') + ';它回覆後會出現在這裡' + (CT.txt.length ? ';長文附件這一版還不能寄給 bot,留在框裡' : '');
   }
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
   // 點選補進輸入框的字:看得懂的席名(沒空白、在場只有它叫這個名字),不然用 seat_id

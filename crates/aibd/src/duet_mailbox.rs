@@ -182,6 +182,9 @@ pub struct RowRef {
     pub thread: Option<String>,
     #[serde(default)]
     pub post_id: Option<String>,
+    /// The bot put 👀 on the letter (it started reading): the row is read.
+    #[serde(default)]
+    pub read: bool,
 }
 
 /// A conversation's line waiting for a bot seat (a delivery row aibd queued for it).
@@ -207,6 +210,8 @@ pub trait Rows {
     /// was posted.
     fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
         -> bool;
+    /// The bot started reading the letter `id` (its 👀): the row is read, the page's 已讀.
+    fn read(&self, _seat: &str, _id: &str) {}
     /// The letter `id` to `seat` was answered: it is closed (done, with `why`), so the seat's
     /// 訊息 count no longer lists it.
     fn answered(&self, _seat: &str, _id: &str, _why: &str) {}
@@ -292,6 +297,17 @@ pub fn comment_request(slug: &str, pr: u64, body: &str) -> Request {
         method: "POST",
         url: format!("{API}/repos/{slug}/issues/{pr}/comments"),
         body: Some(json!({ "body": body }).to_string()),
+    }
+}
+
+/// The 👀 (`eyes`) reactions on one comment of the mailbox.
+pub fn eyes_request(slug: &str, comment: u64) -> Request {
+    Request {
+        method: "GET",
+        url: format!(
+            "{API}/repos/{slug}/issues/comments/{comment}/reactions?content=eyes&per_page={PAGE}"
+        ),
+        body: None,
     }
 }
 
@@ -452,6 +468,9 @@ pub fn pass(s: &Settings, state: &mut State, env: &Env<'_>) -> Result<Counts, St
     let mut c = Counts::default();
     let r = send_out(s, state, env, &token, &mut c)
         .and_then(|()| read_in(s, state, env, &token, &mut c));
+    if r.is_ok() {
+        eyes_in(s, state, env, &token);
+    }
     if r.is_err() {
         state.tally.failed += 1;
     }
@@ -585,6 +604,7 @@ fn send_rows(
                     seat: w.seat.clone(),
                     thread: Some(w.thread.clone()),
                     post_id: w.post_id.clone(),
+                    read: false,
                 },
             );
             rows.delivered(&w.id);
@@ -713,6 +733,41 @@ fn read_in(
         }
     }
     Ok(())
+}
+
+/// At most this many letters are looked at for 👀 in a pass.
+pub const EYES_PER_PASS: usize = 20;
+
+/// The bot's 👀 on a letter it was sent, from an author the settings name, marks the row
+/// read (Andy 12-20 17:07 「要 👀」). A letter is looked at until its 👀 is seen or its reply
+/// comes; what GitHub does not answer is looked at again next pass.
+fn eyes_in(s: &Settings, state: &mut State, env: &Env<'_>, token: &Token) {
+    let Some(rows) = env.rows else { return };
+    let todo: Vec<(String, u64)> = state
+        .rows
+        .iter()
+        .filter(|(_, r)| r.thread.is_some() && !r.read)
+        .filter_map(|(id, _)| state.posted.get(id).map(|n| (id.clone(), *n)))
+        .take(EYES_PER_PASS)
+        .collect();
+    for (id, comment) in todo {
+        let Ok((200, answer)) = env.wire.send(&eyes_request(&s.repo, comment), token) else {
+            continue;
+        };
+        let seen = serde_json::from_slice::<Value>(&answer)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .is_some_and(|list| {
+                list.iter().any(|x| {
+                    x["content"].as_str() == Some("eyes")
+                        && s.author_counts(x["user"]["login"].as_str().unwrap_or(""))
+                })
+            });
+        if let (true, Some(r)) = (seen, state.rows.get_mut(&id)) {
+            rows.read(&r.seat, &id);
+            r.read = true;
+        }
+    }
 }
 
 /// No keychain aibd reads on this system: only `token_file` gives a token (macOS uses its
@@ -1036,6 +1091,7 @@ pub fn send_opening(data_dir: &Path, seat: &str, text: &str) -> Result<String, S
             seat: seat.to_owned(),
             thread: None,
             post_id: None,
+            read: false,
         },
     );
     state.tally.letters_out += 1;
@@ -1082,7 +1138,13 @@ impl Rows for LiveRows {
                 id: r.message_id,
                 seat: seat.to_owned(),
                 thread: r.thread_id,
-                text: r.body.unwrap_or_default(),
+                // its attachments named by their place in the synced folder, no local path
+                text: match crate::duet_attach::root() {
+                    Some(root) => {
+                        crate::duet_attach::letter_files(&r.body.unwrap_or_default(), &root)
+                    }
+                    None => r.body.unwrap_or_default(),
+                },
             })
             .collect()
     }
@@ -1123,6 +1185,11 @@ impl Rows for LiveRows {
             None,
         ));
         r.status().is_success()
+    }
+
+    fn read(&self, seat: &str, id: &str) {
+        let me = format!("seat:{seat}");
+        let _ = crate::messages::read_one_now(&self.st.messages, &self.st.store, &me, id);
     }
 
     fn answered(&self, seat: &str, id: &str, why: &str) {
@@ -1266,6 +1333,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                     now,
                     rows: Some(&live),
                 };
+                crate::duet_attach::sweep(now);
                 match pass(&settings, &mut state, &e) {
                     Ok(c) if c.posted + c.replies + c.skipped > 0 => tracing::info!(
                         posted = c.posted,
@@ -1328,6 +1396,8 @@ mod tests {
         sent: Mutex<Vec<(Request, Vec<u8>)>>,
         list: Mutex<Vec<Value>>,
         post_status: Mutex<Option<u16>>,
+        /// what a comment's 👀 list answers
+        eyes: Mutex<Vec<Value>>,
     }
     impl Wire for Fake {
         fn send(&self, req: &Request, token: &Token) -> Answer {
@@ -1337,6 +1407,10 @@ mod tests {
                 let status = self.post_status.lock().unwrap().unwrap_or(201);
                 let id = 1000 + sent.len() as u64;
                 return Ok((status, json!({"id": id}).to_string().into_bytes()));
+            }
+            if req.url.contains("/reactions?") {
+                let l = self.eyes.lock().unwrap().clone();
+                return Ok((200, Value::Array(l).to_string().into_bytes()));
             }
             Ok((
                 200,
@@ -1411,6 +1485,8 @@ mod tests {
         waiting: Mutex<Vec<Waiting>>,
         delivered: Mutex<Vec<String>>,
         replies: Mutex<Vec<Reply>>,
+        /// rows marked read (the bot's 👀)
+        read: Mutex<Vec<String>>,
         /// closed letters: seat, id, why
         closed: Mutex<Vec<(String, String, String)>>,
     }
@@ -1449,6 +1525,9 @@ mod tests {
                 key.into(),
             ));
             true
+        }
+        fn read(&self, _seat: &str, id: &str) {
+            self.read.lock().unwrap().push(id.to_owned());
         }
         fn answered(&self, seat: &str, id: &str, why: &str) {
             self.closed
@@ -1539,6 +1618,55 @@ mod tests {
         );
         pass(&s, &mut state, &e).unwrap();
         assert_eq!(rows.closed.lock().unwrap().len(), 1, "reason: closed_twice");
+        drop(d);
+    }
+
+    /// Andy 12-20 17:07 「要 👀」: the bot's 👀 on a letter, from an author the settings name,
+    /// marks the row read once; anyone else's, or none, does not.
+    #[test]
+    fn a_bots_eyes_on_its_letter_mark_the_row_read_once() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: L2.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: None,
+            text: "看一下".into(),
+        });
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        pass(&s, &mut state, &e).unwrap();
+        assert!(
+            rows.read.lock().unwrap().is_empty(),
+            "reason: read_without_eyes"
+        );
+        let asked = wire.sent.lock().unwrap().iter().any(|(r, _)| {
+            r.url
+                .ends_with(&format!("/reactions?content=eyes&per_page={PAGE}"))
+                && r.url.contains("/issues/comments/")
+        });
+        assert!(asked, "reason: eyes_not_asked");
+        *wire.eyes.lock().unwrap() =
+            vec![json!({"content": "eyes", "user": {"login": "someone-else"}})];
+        pass(&s, &mut state, &e).unwrap();
+        assert!(
+            rows.read.lock().unwrap().is_empty(),
+            "reason: other_eyes_counted"
+        );
+        *wire.eyes.lock().unwrap() =
+            vec![json!({"content": "eyes", "user": {"login": "Owner-Login"}})];
+        pass(&s, &mut state, &e).unwrap();
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(
+            *rows.read.lock().unwrap(),
+            vec![L2.to_owned()],
+            "reason: not_read_once"
+        );
+        assert!(state.rows[L2].read);
         drop(d);
     }
 

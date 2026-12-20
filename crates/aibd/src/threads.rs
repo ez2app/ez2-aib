@@ -972,6 +972,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "pictures are posted from the built-in page in this pairing only",
         );
     }
+    // §6.14 a Claude Duet (bot) seat's files (`bot_files: [{file, name}]`), the person's from
+    // the built-in page, to one bot seat: into its synced attachments folder (duet_attach)
+    let bot_files = match crate::duet_attach::files_field(body.get("bot_files")) {
+        Ok(f) => f,
+        Err(()) => return bad("bot_files must be 1 to 12 {file, name}"),
+    };
+    if bot_files.is_some() && !(s.is_person() && !s.safe && s.with_body) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "files are posted from the built-in page in this pairing only",
+        );
+    }
     // DESIGN-seat-images r0 (9ad07 12-16): a seat's own pictures, as bytes it read itself (aibd
     // never opens a path a seat names); a page posts with media, a brought-back answer has none
     let images = match crate::media::seat_images(body.get("images")) {
@@ -1250,6 +1263,11 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
                     return crate::media::attach_refused(code);
                 }
             }
+        }
+    }
+    if let Some(files) = &bot_files {
+        if let Err(r) = crate::duet_attach::hand_files(&st, &mut deliveries, files, text).await {
+            return *r;
         }
     }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
