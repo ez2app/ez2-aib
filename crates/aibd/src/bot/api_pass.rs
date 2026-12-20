@@ -186,11 +186,8 @@ pub fn not_ready(data_dir: &Path, id: &str) -> Option<&'static str> {
     if !matches!(transport_api::Settings::load(data_dir, id), Ok(Some(_))) {
         return Some("api_not_set");
     }
-    let slot = crate::bot::accounts::Slot {
-        bot: caps::of(id).map_or("", |c| c.id),
-        what: transport_api::KEY_WHAT,
-    };
-    let has = crate::bot::accounts::KeyStore::has(&keys(data_dir), &slot);
+    let has = crate::bot::accounts::api_slot(id)
+        .is_some_and(|slot| crate::bot::accounts::store(data_dir).has(&slot));
     (!has).then_some("no_key")
 }
 
@@ -238,16 +235,9 @@ pub fn any_set(data_dir: &Path) -> bool {
         .any(|c| data_dir.join(transport_api::settings_file(c.id)).is_file())
 }
 
-/// Where API keys are read on this computer: the key files under `<data>/bot-keys`
-/// (the keychain store comes with batch 4).
-pub fn keys(data_dir: &Path) -> crate::bot::accounts::FileStore {
-    crate::bot::accounts::FileStore {
-        dir: crate::bot::accounts::key_dir(data_dir),
-    }
-}
-
-/// The transport of an API row on this computer: its settings and key in `data_dir`, the
-/// system's own curl.
+/// The transport of an API row on this computer: its settings in `data_dir`, its key where
+/// this system keeps bot keys ([`crate::bot::accounts::store`]: the login keychain on macOS, a
+/// key file only its owner reads on Windows and Linux), the system's own curl.
 pub fn live_transport(data_dir: &Path, cap: &'static Cap) -> Option<Box<dyn Transport>> {
     if cap.via != Via::Api {
         return None;
@@ -255,7 +245,7 @@ pub fn live_transport(data_dir: &Path, cap: &'static Cap) -> Option<Box<dyn Tran
     Some(Box::new(transport_api::Api::new(
         cap,
         data_dir.to_path_buf(),
-        std::sync::Arc::new(keys(data_dir)),
+        std::sync::Arc::from(crate::bot::accounts::store(data_dir)),
         std::sync::Arc::new(transport_api::system_wire()),
     )))
 }

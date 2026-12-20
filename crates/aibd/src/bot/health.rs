@@ -72,6 +72,12 @@ pub fn say(reason: &str) -> &'static str {
         "no_write" => "通行碼看得到信箱 repo，但不能留言",
         "unreachable" => "連不上 GitHub（網路或 GitHub 暫時有狀況），不是通行碼的問題",
         "auth_later" => "金鑰已存；實際打一次 API 要等這家的送法接上",
+        "api_not_set" => "還沒設定這家的網址和模型",
+        "key_refused" => "對方不接受這把金鑰，可能打錯、過期或被停用",
+        "busy" => "對方忙線或暫時故障，金鑰本身沒問題，稍後再測",
+        "refused" => "對方拒絕了這次檢查，多半是網址設錯",
+        "no_answer" => "連不上對方（網路，或網址設錯）",
+        "api_reply_in_chat" => "金鑰有效；送一句話給這一席，回覆就會出現在對話裡",
         "never_sent" => "還沒寄過信；開一席或送一句話後再測",
         "not_seen" => "信寄出了，對方還沒標 👀（通常 1 分鐘內）",
         "seen_late" => "信寄出很久了，對方一直沒標 👀，它可能沒在讀信箱",
@@ -236,19 +242,66 @@ pub fn duet(data_dir: &Path, wire: &dyn crate::pr_api::Wire, now: i64) -> Health
     )
 }
 
-/// An API bot's check, as far as this build carries it: its key kept and readable; asking the
-/// API with it is its transport's (batch 5), so step 2 waits there.
-pub fn api(store: &dyn super::accounts::KeyStore, cap: &Cap) -> Health {
-    let set = match super::accounts::api_slot(cap.id) {
+/// An API bot's check (batch 5): its key kept and readable and its address and model set; then
+/// the API is asked with the key for its model list ([`crate::bot::transport_api::models_check`]),
+/// which costs nothing and sends no letter. A good answer means the service took the key and
+/// answered: sent and seen pass, and the reply shows in the conversation the first time a line
+/// is sent.
+pub fn api(
+    store: &dyn super::accounts::KeyStore,
+    cap: &Cap,
+    data_dir: &Path,
+    wire: &dyn super::transport_api::Wire,
+) -> Health {
+    let slot = super::accounts::api_slot(cap.id);
+    let mut set = match &slot {
         None => Outcome::Fail("not_wired"),
-        Some(slot) => match super::accounts::key_word(store, &slot) {
+        Some(slot) => match super::accounts::key_word(store, slot) {
             "key_set" => Outcome::Pass,
             "no_key" => Outcome::Fail("key_missing"),
             "key_file_too_open" => Outcome::Fail("key_file_too_open"),
             _ => Outcome::Fail("key_unreadable"),
         },
     };
-    chain(set, || Outcome::Wait("auth_later"), || [Outcome::NotRun; 3])
+    let settings = super::transport_api::Settings::load(data_dir, cap.id)
+        .ok()
+        .flatten();
+    if set == Outcome::Pass && settings.is_none() {
+        set = Outcome::Fail("api_not_set");
+    }
+    let mut asked = None;
+    let mut credentials = || {
+        let (Some(slot), Some(s)) = (&slot, &settings) else {
+            return Outcome::Fail("api_not_set");
+        };
+        let Ok(key) = store.read(slot) else {
+            return Outcome::Fail("key_unreadable");
+        };
+        let r = super::transport_api::models_check(s, key, wire);
+        asked = Some(r);
+        match r {
+            Ok(()) | Err("busy") | Err("refused") | Err("no_answer") => Outcome::Pass,
+            Err(_) => Outcome::Fail("key_refused"),
+        }
+    };
+    let cred = if set == Outcome::Pass {
+        credentials()
+    } else {
+        Outcome::NotRun
+    };
+    chain(
+        set,
+        || cred,
+        || match asked {
+            Some(Ok(())) => [
+                Outcome::Pass,
+                Outcome::Pass,
+                Outcome::Wait("api_reply_in_chat"),
+            ],
+            Some(Err(why)) => [Outcome::Fail(why), Outcome::NotRun, Outcome::NotRun],
+            None => [Outcome::NotRun; 3],
+        },
+    )
 }
 
 /// A bot's check by its row: the mailbox for Claude Duet, the key for an API bot, and "not
@@ -262,7 +315,7 @@ pub fn of_bot(
 ) -> Health {
     match cap.via {
         crate::bot::Via::GithubMailbox => duet(data_dir, wire, now),
-        crate::bot::Via::Api => api(store, cap),
+        crate::bot::Via::Api => api(store, cap, data_dir, &super::transport_api::system_wire()),
         crate::bot::Via::CodexDesktop => chain(
             Outcome::Fail("not_wired"),
             || Outcome::NotRun,
@@ -278,6 +331,24 @@ mod tests {
     use crate::duet_mailbox::{RowRef, State};
 
     const PASS3: [Outcome; 3] = [Outcome::Pass; 3];
+
+    type Answer = Result<(u16, Vec<u8>), crate::bot::transport_api::Failure>;
+
+    /// An API wire that answers from a list and keeps the last config (never the network).
+    struct ModelsWire(std::sync::Mutex<Vec<Answer>>);
+
+    static LAST: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+    impl crate::bot::transport_api::Wire for ModelsWire {
+        fn post(&self, cfg: &[u8]) -> Answer {
+            *LAST.lock().unwrap() = cfg.to_vec();
+            self.0.lock().unwrap().remove(0)
+        }
+    }
+
+    fn wire_seen(_: &ModelsWire) -> Vec<u8> {
+        LAST.lock().unwrap().clone()
+    }
 
     fn states(h: &Health) -> Vec<(Option<bool>, Option<&str>)> {
         h.steps.iter().map(|s| (s.ok, s.why.as_deref())).collect()
@@ -453,13 +524,37 @@ mod tests {
             dir: key_dir(d.path()),
         };
         let grok = crate::bot::of("grokapi").unwrap();
-        assert_eq!(api(&s, grok).steps[0].why.as_deref(), Some("key_missing"));
+        let wire = ModelsWire(std::sync::Mutex::new(vec![Ok((200, b"{}".to_vec()))]));
+        assert_eq!(
+            api(&s, grok, d.path(), &wire).steps[0].why.as_deref(),
+            Some("key_missing")
+        );
         let slot = api_slot("grokapi").unwrap();
         s.write(&slot, &Key::new(b"xai-k000".to_vec()).unwrap())
             .unwrap();
-        let h = api(&s, grok);
-        assert_eq!(h.steps[0].ok, Some(true));
-        assert_eq!(h.steps[1].why.as_deref(), Some("auth_later"));
+        // batch 5: the address and the model too, then the free model-list check
+        let h = api(&s, grok, d.path(), &wire);
+        assert_eq!(h.steps[0].why.as_deref(), Some("api_not_set"));
+        std::fs::write(
+            d.path()
+                .join(crate::bot::transport_api::settings_file("grokapi")),
+            r#"{"base_url":"https://api.example.test/v1","model":"m"}"#,
+        )
+        .unwrap();
+        let h = api(&s, grok, d.path(), &wire);
+        assert_eq!(states(&h)[..3], [(Some(true), None); 3]);
+        assert_eq!(h.steps[4].why.as_deref(), Some("api_reply_in_chat"));
+        let cfg = String::from_utf8(wire_seen(&wire)).unwrap();
+        assert!(cfg.contains("/v1/models") && !cfg.contains("chat/completions"));
+        *wire.0.lock().unwrap() = vec![Ok((401, vec![]))];
+        let h = api(&s, grok, d.path(), &wire);
+        assert_eq!(h.steps[1].why.as_deref(), Some("key_refused"));
+        *wire.0.lock().unwrap() = vec![Err(crate::bot::transport_api::Failure::NoAnswer)];
+        let h = api(&s, grok, d.path(), &wire);
+        assert_eq!(
+            (h.steps[1].ok, h.steps[2].why.as_deref()),
+            (Some(true), Some("no_answer"))
+        );
         let dots = crate::bot::of("codexbot").unwrap();
         let h = of_bot(dots, d.path(), &s, &NoWire, 0);
         assert_eq!(h.steps[0].why.as_deref(), Some("not_wired"));

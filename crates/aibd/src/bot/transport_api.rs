@@ -494,6 +494,24 @@ pub fn send_once(
     got
 }
 
+/// The free check of a key (plan §4 step 2): `GET <base>/models` with it. It reaches the
+/// service with the key and sends no letter; Ok, or why not (`key_refused`, `busy`,
+/// `refused`, `no_answer`). The key and its config are zeroed when this returns.
+pub fn models_check(s: &Settings, key: Key, wire: &dyn Wire) -> Result<(), &'static str> {
+    let mut cfg = config(&s.models_url(), None, &key);
+    drop(key);
+    let got = wire.post(&cfg);
+    cfg.fill(0);
+    std::hint::black_box(&cfg);
+    match got {
+        Ok((200, _)) => Ok(()),
+        Ok((401 | 403, _)) => Err("key_refused"),
+        Ok((status, _)) if status == 429 || status >= 500 => Err("busy"),
+        Ok(_) => Err("refused"),
+        Err(_) => Err("no_answer"),
+    }
+}
+
 /// The API transport for one bot row.
 pub struct Api {
     cap: &'static Cap,
@@ -519,12 +537,12 @@ impl Api {
         }
     }
 
-    /// The key's slot for this bot.
+    /// The key's slot for this bot ([`crate::bot::accounts::api_slot`]).
     pub fn slot(&self) -> Slot {
-        Slot {
+        crate::bot::accounts::api_slot(self.cap.id).unwrap_or(Slot {
             bot: self.cap.id,
             what: KEY_WHAT,
-        }
+        })
     }
 
     fn settings(&self) -> Result<Settings, Failure> {
@@ -611,29 +629,18 @@ impl Transport for Api {
                 return h;
             }
         };
-        let mut cfg = config(&s.models_url(), None, &key);
-        drop(key);
-        let got = self.wire.post(&cfg);
-        cfg.fill(0);
-        match got {
-            Ok((200, _)) => {
+        match models_check(&s, key, self.wire.as_ref()) {
+            Ok(()) => {
                 set(&mut h, Step::Credentials, true, None);
                 set(&mut h, Step::Send, true, None);
                 // an API answers in the same request: it has seen whatever it answers
                 set(&mut h, Step::Seen, true, None);
             }
-            Ok((401 | 403, _)) => set(&mut h, Step::Credentials, false, Some("key_refused")),
-            Ok((status, _)) => {
+            Err("key_refused") => set(&mut h, Step::Credentials, false, Some("key_refused")),
+            Err("no_answer") => set(&mut h, Step::Send, false, Some("no_answer")),
+            Err(why) => {
                 set(&mut h, Step::Credentials, true, None);
-                let why = if status == 429 || status >= 500 {
-                    "busy"
-                } else {
-                    "refused"
-                };
                 set(&mut h, Step::Send, false, Some(why));
-            }
-            Err(_) => {
-                set(&mut h, Step::Send, false, Some("no_answer"));
             }
         }
         h
