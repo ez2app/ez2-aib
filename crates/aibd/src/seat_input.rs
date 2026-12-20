@@ -263,6 +263,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::bot::connect::API_SET,
     crate::bot::connect::RESUME,
     crate::bot::connect_codex::CODEX_SET,
+    crate::bot::artifacts::LIST,
+    crate::bot::artifacts::GO,
     crate::seats::PAGE_OPEN,
     RESTART,
     crate::default_model::KIND,
@@ -2976,6 +2978,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             let k = kind.as_deref().unwrap_or_default();
             return crate::bot::connect::act(k, st, body, by).await;
+        }
+        // shared bot core plan §11 (batch 6): the output cards' presses, the built-in page in
+        // this pairing only (one opens a file or the file manager on this computer)
+        Some(crate::bot::artifacts::LIST | crate::bot::artifacts::GO) => {
+            if held_as_user_page(&page).await || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a bot's outputs are opened from the built-in page in this pairing only",
+                );
+            }
+            let k = kind.as_deref().unwrap_or_default();
+            let sender = crate::threads::page_sender(&page).await;
+            return crate::bot::artifacts::act(k, st, sender, body).await;
         }
         Some(crate::seats::PAGE_OPEN) => {
             let user_page = held_as_user_page(&page).await;

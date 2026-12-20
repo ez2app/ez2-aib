@@ -643,11 +643,20 @@ pub fn pass(
     let Some(s) = file.or_else(|| Settings::from_page(page_repo)) else {
         return Ok(Done::default());
     };
-    if seats.is_empty() {
+    // batch 6: an asked-for html (「下載成 html」) is looked for even with no brain bound
+    let arts = super::artifacts::any_wanted(data_dir, now);
+    if seats.is_empty() && !arts {
         return Ok(Done::default());
     }
     let token = token_for(&s, secrets, data_dir).ok_or(crate::pr_api::NO_TOKEN)?;
     let default = private_check(wire, &token, &s.repo)?;
+    if arts {
+        let root = super::artifacts::root();
+        let got = super::artifacts::pull(wire, &token, &s.repo, data_dir, root.as_deref(), now);
+        if got > 0 {
+            tracing::info!(got, "bot sync: outputs down");
+        }
+    }
     let mut state = State::load(data_dir).map_err(|_| "sync_state")?;
     state.for_repo(&s.repo);
     let mut all = Done::default();

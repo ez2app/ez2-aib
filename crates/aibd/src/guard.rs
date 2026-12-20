@@ -162,6 +162,10 @@ pub const SEAT_WATCH: &str = "/api/v1/seat-watch";
 pub const MEDIA: &str = "/api/v1/media/{id}";
 /// A custom slot's own icon, read back by the built-in page (DESIGN-r40-ai-slots §9).
 pub const SLOT_ICON: &str = "/api/v1/slot-icons/{id}";
+/// A bot's downloaded output, previewed in a sandboxed frame (shared bot core plan §11, batch
+/// 6): a frame sends no bearer, so the path's short-lived ticket is the key
+/// ([`crate::bot::artifacts::read`]).
+pub const BOT_ART: &str = "/api/v1/bot-art/{ticket}";
 /// §18 search (a9136 IFACE-search-a9136-1118).
 pub const SEARCH: &str = "/api/v1/search";
 /// §20 / §20b 預覽清單 (a9136 DESIGN-preview-a9136-1118; Andy 23:2x 不能寫死一個).
@@ -305,6 +309,7 @@ pub const ROUTES: &[&str] = &[
     DOC,
     MEDIA,
     SLOT_ICON,
+    BOT_ART,
     SEAT_WATCH,
     SEARCH,
     PREVIEW,
@@ -357,6 +362,12 @@ pub const PUBLIC_PATHS: &[&str] = &[
     PAIR_REISSUE,
     WEB_PREVIEW_REDEEM,
 ];
+
+/// A [`BOT_ART`] path: one plain ticket segment, no more (the handler checks the ticket).
+pub fn bot_art_path(path: &str) -> bool {
+    path.strip_prefix(crate::bot::artifacts::ROUTE_PREFIX)
+        .is_some_and(crate::bot::artifacts::ticket_ok)
+}
 
 /// What an unconfirmed page credential may call (ADR 0006 §7); health is public anyway.
 const UNCONFIRMED_PATHS: &[&str] = &[PAIR_STATUS, PAIR_REVOKE, GUIDE];
@@ -807,6 +818,11 @@ fn check(cfg: &GuardConfig, req: &Request<Body>) -> Result<Caller, (ErrorCode, &
     }
 
     // static files (ADR 0006 §6) are public and identical for every caller
+    // shared bot core plan §11 (batch 6): a bot output's preview frame sends no bearer; its
+    // path's one-time ticket is the key, checked by the handler (crate::bot::artifacts::read)
+    if bot_art_path(path) {
+        return Ok(Caller::Anonymous);
+    }
     if PUBLIC_PATHS.contains(&path) || !is_api(path) {
         return Ok(Caller::Anonymous);
     }
