@@ -193,6 +193,9 @@
   window.__r40Card = { reg: cardReg };
   { const bs = document.createElement('script'); bs.src = 'widgets/aib-brain-lib/aib-brain-lib.js'; document.head.append(bs);
     const bc = document.createElement('link'); bc.rel = 'stylesheet'; bc.href = 'widgets/aib-brain-lib/aib-brain-lib.css'; document.head.append(bc); }
+  // BOT 串接(duet-mailbox;共用核心計畫第 12 節，第 4 批):上方共用設定、下方品牌分頁
+  { const bs = document.createElement('script'); bs.src = 'widgets/bot-connect/bot-connect.js'; document.head.append(bs);
+    const bc = document.createElement('link'); bc.rel = 'stylesheet'; bc.href = 'widgets/bot-connect/bot-connect.css'; document.head.append(bc); }
 
   const tg = (on, n, nm, off) => `<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-r40plg="${esc(nm)}" data-r40plgon="${on ? '0' : '1'}"${off ? ' disabled' : ''}></button>`;
   const it = (n, st, c, note, extra) => (typeof lbIt === 'function' ? lbIt(n, st, c, note, extra) : `<div class="it"><b>${esc(n)}</b><span class="st ${c}">${esc(st)}</span>${extra || ''}${note ? `<small>${esc(note)}</small>` : ''}</div>`);

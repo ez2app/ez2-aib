@@ -5,13 +5,17 @@
 //!
 //! - [`caps`]: the capability table.
 //! - [`transport`]: the interface every way of sending implements.
-//! - [`accounts`]: reading a bot's keys.
+//! - [`accounts`]: reading and keeping a bot's keys.
+//! - [`health`]: the five-step health check.
+//! - [`connect`]: the plugin page's shared area, brand tabs and key cards (batch 4).
 //!
 //! The mailbox itself still lives in [`crate::duet_mailbox`] and its attachments in
 //! [`crate::duet_attach`] until batch 2 moves the shared parts here.
 
 pub mod accounts;
 pub mod caps;
+pub mod connect;
+pub mod health;
 pub mod transport;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};
