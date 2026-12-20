@@ -249,6 +249,52 @@ const BOT_CONNECT_FIELDS: &[Field] = &[
         default: "\"\"",
         owner_when: OwnerWhen::Never,
     },
+    // batch 9 (Andy 12-20): the Email way's sender address only; its account and password are
+    // never a field ([`crate::bot::email`])
+    Field {
+        key: crate::bot::email::FIELD,
+        kind: Kind::Str {
+            max_len: crate::bot::email::ADDR_MAX,
+        },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+    // batch 9 (Andy 12-20 「預設讀取第二大腦外掛指定的資料夾」): another folder than the second
+    // brain's for 「本機資料夾」, empty by default ([`crate::bot::local_folder::root_from`])
+    Field {
+        key: crate::bot::local_folder::PATH_FIELD,
+        kind: Kind::Str { max_len: STR_MAX },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+    // batch 9: the Muse seat's code and its letters an hour ([`crate::bot::local_folder`])
+    Field {
+        key: crate::bot::local_folder::SEAT_FIELD,
+        kind: Kind::Str {
+            max_len: crate::bot::local_folder::SEAT_MAX,
+        },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: crate::bot::local_folder::PER_HOUR_FIELD,
+        kind: Kind::Int {
+            min: 1,
+            max: crate::bot::local_folder::PER_HOUR_MAX,
+        },
+        default: "30",
+        owner_when: OwnerWhen::Never,
+    },
+    // Andy 12-20 「長時間不限制」: the bots past the hourly cap, comma separated, none by
+    // default ([`crate::bot::long_run`])
+    Field {
+        key: crate::bot::long_run::FIELD,
+        kind: Kind::Str {
+            max_len: crate::bot::long_run::FIELD_MAX,
+        },
+        default: "\"\"",
+        owner_when: OwnerWhen::Never,
+    },
 ];
 
 /// The first-party plugins' tables.

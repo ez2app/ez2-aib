@@ -8,6 +8,11 @@
 //! - [`accounts`]: reading and keeping a bot's keys.
 //! - [`health`]: the five-step health check.
 //! - [`connect`]: the plugin page's shared area, brand tabs and key cards (batch 4).
+//! - [`email`]: the Email way's sender address (batch 9; sending is later).
+//! - [`long_run`]: 「長時間不限制」, the per-bot switch past the hourly cap, and the native cap.
+//! - [`loop_guard`]: pauses a seat whose bots answer each other with no person in between.
+//! - [`local_folder`]: 「本機資料夾」, the default way: a folder per bot seat under the second
+//!   brain's library, inbox and outbox (Muse first, batch 9); the mailbox and Email are fallbacks.
 //!
 //! The mailbox itself still lives in [`crate::duet_mailbox`] and its attachments in
 //! [`crate::duet_attach`] until batch 2 moves the shared parts here.
@@ -16,9 +21,13 @@ pub mod accounts;
 pub mod api_pass;
 pub mod caps;
 pub mod connect;
+pub mod email;
 pub mod github;
 pub mod health;
 pub mod limits;
+pub mod local_folder;
+pub mod long_run;
+pub mod loop_guard;
 pub mod queue;
 pub mod sync;
 pub mod transport;

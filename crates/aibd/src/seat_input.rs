@@ -261,6 +261,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::bot::connect::KEY_FORGET,
     crate::bot::connect::CHECK,
     crate::bot::connect::API_SET,
+    crate::bot::connect::RESUME,
     crate::seats::PAGE_OPEN,
     RESTART,
     crate::default_model::KIND,
@@ -2960,7 +2961,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::bot::connect::KEY_SET
             | crate::bot::connect::KEY_FORGET
             | crate::bot::connect::CHECK
-            | crate::bot::connect::API_SET,
+            | crate::bot::connect::API_SET
+            | crate::bot::connect::RESUME,
         ) => {
             if held_as_user_page(&page).await || page.carried {
                 return refuse(
