@@ -111,6 +111,30 @@ impl Settings {
         Ok(())
     }
 
+    /// Written beside, then renamed over (the page's 「網址、模型」 card, batch 5).
+    pub fn save(&self, data_dir: &Path, id: &str) -> Result<(), &'static str> {
+        self.check().map_err(|_| "bot_api_shape")?;
+        let mut v = json!({"base_url": self.base_url, "model": self.model});
+        if let Some(sys) = &self.system {
+            v["system"] = json!(sys);
+        }
+        let name = settings_file(id);
+        let tmp = data_dir.join(format!("{name}.tmp"));
+        let text = serde_json::to_vec_pretty(&v).map_err(|_| "bot_api_write")?;
+        std::fs::write(&tmp, text).map_err(|_| "bot_api_write")?;
+        std::fs::rename(&tmp, data_dir.join(&name)).map_err(|_| "bot_api_write")
+    }
+
+    /// The address's host, without its port: what the owner's window names.
+    pub fn host(&self) -> &str {
+        let rest = self
+            .base_url
+            .strip_prefix("https://")
+            .unwrap_or(&self.base_url);
+        let host = rest.split('/').next().unwrap_or("");
+        host.split(':').next().unwrap_or("")
+    }
+
     fn base(&self) -> &str {
         self.base_url.trim_end_matches('/')
     }
@@ -771,6 +795,19 @@ mod tests {
         }
         assert!(url_ok("https://host.example:8443/v1/"));
         assert!(model_ok("grok-x.y") && !model_ok("") && !model_ok("a b") && !model_ok("a\"b"));
+    }
+
+    #[test]
+    fn settings_are_saved_whole_and_read_back() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = settings();
+        s.base_url = "https://api.example.test:8443/v1".into();
+        s.system = Some("你是 Grok 席".into());
+        s.save(d.path(), GROK).unwrap();
+        assert_eq!(Settings::load(d.path(), GROK).unwrap(), Some(s.clone()));
+        assert_eq!(s.host(), "api.example.test");
+        s.base_url = "http://x.test".into();
+        assert_eq!(s.save(d.path(), GROK), Err("bot_api_shape"));
     }
 
     #[test]

@@ -14,6 +14,10 @@
 //!   answer, event, window or log.
 //! - `bot_key_forget {bot}`: removes it (nothing to leak; the page asks first).
 //! - `bot_check {bot}`: the five-step health check ([`super::health`]).
+//! - `bot_api_set {bot, base_url, model, ticket?}` (batch 5, Andy 12-20 「外掛頁加兩格」): an API
+//!   bot's address and model ([`super::transport_api::Settings`]). Changing only the model is
+//!   kept at once; a new address needs the owner's fingerprint ([`OP_API`]), because the key is
+//!   sent there: the window names its host.
 
 use std::path::Path;
 
@@ -32,6 +36,9 @@ pub const KEY_FORGET: &str = "bot_key_forget";
 pub const CHECK: &str = "bot_check";
 /// The owner check's operation (on [`crate::owner_ok::WIRED`]).
 pub const OP: &str = "bot.key_set";
+pub const API_SET: &str = "bot_api_set";
+/// The owner check for a new API address.
+pub const OP_API: &str = "bot.api_set";
 
 /// The brands' tabs, in the page's order: the capability table's `parent`, and what the tab
 /// says. A brand with no row yet is shown as coming later.
@@ -298,12 +305,14 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
                 )
                 .ok()?;
                 let store = accounts::store(&data);
-                Some(status_value(
+                let mut v = status_value(
                     &accounts::github_state(&data),
                     &settings,
                     store.as_ref(),
                     &traffic_of(&data),
-                ))
+                );
+                add_api(&mut v, &data);
+                Some(v)
             })
             .await;
             match r {
@@ -351,6 +360,7 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
             }
         }
         KEY_SET => key_set(st, body, by, data).await,
+        API_SET => api_set(st, body, by, data).await,
         _ => refuse(StatusCode::BAD_REQUEST, "body"),
     }
 }
@@ -429,10 +439,153 @@ async fn key_set(st: AppState, body: Value, by: String, data: std::path::PathBuf
     }
 }
 
+/// Each API bot's address and model in the tabs (`api: {base_url, model}`, empty when not set).
+pub fn add_api(v: &mut Value, data_dir: &Path) {
+    let Some(tabs) = v["tabs"].as_array_mut() else {
+        return;
+    };
+    for b in tabs
+        .iter_mut()
+        .filter_map(|t| t["bots"].as_array_mut())
+        .flatten()
+    {
+        if b["via"] != super::caps::Via::Api.word() {
+            continue;
+        }
+        let Some(id) = b["id"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let s = super::transport_api::Settings::load(data_dir, &id)
+            .ok()
+            .flatten();
+        b["api"] = json!({
+            "base_url": s.as_ref().map_or("", |s| s.base_url.as_str()),
+            "model": s.as_ref().map_or("", |s| s.model.as_str()),
+        });
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApiBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    bot: String,
+    base_url: String,
+    model: String,
+    #[serde(default)]
+    ticket: Option<String>,
+}
+
+/// The owner's window for sending `bot`'s key to a new address: it names the host.
+pub fn api_ask_of(
+    bot: &str,
+    s: &super::transport_api::Settings,
+    by: String,
+) -> crate::owner_ok::Ask {
+    let params = json!({"bot": bot, "host": s.host(), "base_url": s.base_url, "model": s.model});
+    crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_API,
+        resource: format!("{bot} · API 網址"),
+        params: serde_json::to_vec(&params).unwrap_or_default(),
+        by,
+    }
+}
+
+/// Whether keeping `new` needs the owner: its address is not the one kept now.
+pub fn api_needs_owner(
+    kept: Option<&super::transport_api::Settings>,
+    new: &super::transport_api::Settings,
+) -> bool {
+    kept.is_none_or(|k| k.base_url != new.base_url)
+}
+
+async fn api_set(st: AppState, body: Value, by: String, data: std::path::PathBuf) -> Response {
+    let Ok(req) = serde_json::from_value::<ApiBody>(body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bot_api_fields");
+    };
+    let Some(cap) = super::caps::of(&req.bot).filter(|c| c.via == super::caps::Via::Api) else {
+        return refuse(StatusCode::BAD_REQUEST, "bot_takes_no_key");
+    };
+    let d = data.clone();
+    let kept = tokio::task::spawn_blocking(move || {
+        super::transport_api::Settings::load(&d, cap.id)
+            .ok()
+            .flatten()
+    })
+    .await
+    .unwrap_or(None);
+    let new = super::transport_api::Settings {
+        base_url: req.base_url.trim().trim_end_matches('/').to_owned(),
+        model: req.model.trim().to_owned(),
+        system: kept.as_ref().and_then(|k| k.system.clone()),
+    };
+    if new.check().is_err() {
+        return refuse(StatusCode::BAD_REQUEST, "bot_api_shape");
+    }
+    if api_needs_owner(kept.as_ref(), &new) {
+        let ask = api_ask_of(cap.id, &new, by.clone());
+        let Some(ticket) = req.ticket else {
+            return crate::repos::asked(&ask);
+        };
+        if !crate::owner_ok::approved_for(&ticket, &ask) {
+            return crate::repos::not_approved();
+        }
+    }
+    let saved = tokio::task::spawn_blocking(move || new.save(&data, cap.id)).await;
+    match saved {
+        Ok(Ok(())) => {
+            crate::seats::side_event(&st, "bot", "bot.api_set", json!({"bot": cap.id, "by": by}))
+                .await;
+            Json(json!({"done": true, "bot": cap.id})).into_response()
+        }
+        Ok(Err(code)) => refuse(StatusCode::INTERNAL_SERVER_ERROR, code),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use accounts::{api_slot, key_dir, FileStore, GithubState};
+
+    #[test]
+    fn a_new_address_needs_the_owner_and_names_its_host() {
+        use super::super::transport_api::Settings;
+        let s = |u: &str, m: &str| Settings {
+            base_url: u.into(),
+            model: m.into(),
+            system: None,
+        };
+        let kept = s("https://api.a.test/v1", "m1");
+        assert!(api_needs_owner(None, &kept), "reason: first_address");
+        assert!(!api_needs_owner(
+            Some(&kept),
+            &s("https://api.a.test/v1", "m2")
+        ));
+        assert!(api_needs_owner(
+            Some(&kept),
+            &s("https://api.b.test/v1", "m1")
+        ));
+        let ask = api_ask_of(
+            "grokapi",
+            &s("https://api.b.test:8443/v1", "m"),
+            "page:x".into(),
+        );
+        assert_eq!(ask.operation, OP_API);
+        let p: Value = serde_json::from_slice(&ask.params).unwrap();
+        assert_eq!(p["host"], "api.b.test");
+        assert_eq!(p["base_url"], "https://api.b.test:8443/v1");
+        let d = tempfile::tempdir().unwrap();
+        s("https://api.a.test/v1", "m1")
+            .save(d.path(), "grokapi")
+            .unwrap();
+        let mut v = json!({"tabs": [{"bots": [{"id": "grokapi", "via": "api"}, {"id": "claudebot", "via": "github_mailbox"}]}]});
+        add_api(&mut v, d.path());
+        assert_eq!(v["tabs"][0]["bots"][0]["api"]["model"], "m1");
+        assert!(v["tabs"][0]["bots"][1].get("api").is_none());
+    }
 
     fn values(sync: &str, wake: &str) -> Value {
         json!({"sync_repo": sync, "max_chars": 8000, "per_min": 6, "keep_days": 14, "wake_times": wake})
