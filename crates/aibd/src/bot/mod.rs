@@ -13,5 +13,6 @@
 pub mod accounts;
 pub mod caps;
 pub mod transport;
+pub mod transport_api;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};

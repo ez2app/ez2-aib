@@ -15282,6 +15282,22 @@ lateChecks.push((async () => {
   ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };")
     && sh.includes('function choices(){') && sh.includes('function fd(a,f){') && /^const AIS=\{claude:'Claude',/m.test(sh), 'reason: r40_bot_wired');
   n++; }
+// 第 5 批 Grok API（bot）(r40-bot.js):aibd 的能力表列出 grokapi 才在 Grok 正下方多一列(縮排)、模型「由設定決定」、開不了寫「金鑰或設定還沒好」;
+//   沒列出就跟以前一模一樣。vm 實跑
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8');
+  const mk = (bots) => { const bx = { AIS: { claude: 'Claude', codex: 'Codex', grok: 'Grok' }, MODELS: {}, fd: (a, f) => 'orig:' + f, PK: { f: 'brand' },
+    choices: () => Object.entries(bx.AIS).map(([k, v]) => [k, v, k === 'grok' ? '這台還沒登入' : '']), r40data: { dfltName: () => '預設', _ver: { capabilities: { bots } } } };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); return bx; };
+  const duet = { id: 'claudebot', parent: 'claude', open: true, woke: {} };
+  const none = mk([duet]), on = mk([duet, { id: 'grokapi', parent: 'grok', open: true, woke: {} }]), off = mk([duet, { id: 'grokapi', parent: 'grok', open: false, reason: 'no_key', woke: {} }]);
+  ok(JSON.stringify(Object.keys(none.AIS)) === '["claude","claudebot","codex","grok"]' && !none.MODELS.grokapi && !none.r40bot.isBot('grok')
+    && JSON.stringify(Object.keys(on.AIS)) === '["claude","claudebot","codex","grok","grokapi"]' && on.AIS.grokapi === 'Grok API（bot）'
+    && on.r40bot.label('grokapi', on.AIS.grokapi) === '└ Grok API（bot）' && on.r40bot.isBot('grokapi') && on.r40bot.isBot('claudebot') && !on.r40bot.isBot('grok')
+    && on.MODELS.grokapi[0][1] === '由設定決定' && on.r40data.dfltName('grokapi') === '由設定決定' && on.r40data.dfltName('grok') === '預設'
+    && on.r40bot.hint('grokapi') === '' && off.r40bot.hint('grokapi') === '金鑰或設定還沒好' && on.r40bot.hint('claudebot') === ''
+    && JSON.stringify(off.choices()[4]) === JSON.stringify(['grokapi', '└ Grok API（bot）', '金鑰或設定還沒好'])
+    && JSON.stringify(off.choices()[3]) === JSON.stringify(['grok', 'Grok', '這台還沒登入']), 'reason: r40_bot_grok_row');
+  n++; }
 // §6.14(Andy Mac 12-20 16:44:bot 席沒有 logo、回覆是灰色長條):左邊清單照抄 brands.css 那條 Claude 頭像給 k-claudebot(不改產生器的檔);
 //   對話框的標誌 claudebot → claude;它的回覆畫成原生回覆卡(outCard,可複製、加入最愛)
 { const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8');

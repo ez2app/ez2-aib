@@ -6,6 +6,8 @@
 (function () {
   'use strict';
   const B = 'claudebot', NAME = 'Claude Duet（bot）';
+  // 第 5 批 Grok API（bot）:aibd 的能力表列出它(capabilities.bots 有 grokapi)才在 Grok 正下方多一列;模型寫「由設定決定」(網址和模型在 aibd 的設定檔)
+  const G = 'grokapi', GNAME = 'Grok API（bot）', mine = (k) => k === B || k === G;
   if (typeof AIS !== 'object' || !AIS || AIS[B]) return;
   // 排在 Claude 正下方:AIS 是 shell.js 的 const 物件,鍵的順序就是選單順序 ⇒ 拿掉重放
   const all = Object.entries(AIS);
@@ -13,21 +15,29 @@
   for (const [k, n] of all) { AIS[k] = n; if (k === 'claude') AIS[B] = NAME; }
   if (!AIS[B]) AIS[B] = NAME;
   const api = window.r40data || {};
+  const rowOf = (id) => { const L = api._ver && api._ver.capabilities && api._ver.capabilities.bots; return Array.isArray(L) ? L.find((x) => x && x.id === id) || null : null; };
+  if (rowOf(G)) {
+    const all2 = Object.entries(AIS);
+    for (const [k] of all2) delete AIS[k];
+    for (const [k, n] of all2) { AIS[k] = n; if (k === 'grok') AIS[G] = GNAME; }
+    if (!AIS[G]) AIS[G] = GNAME;
+  }
   const d0 = typeof api.dfltName === 'function' ? api.dfltName : () => '';
-  api.dfltName = (k) => (k === B ? '由 bot 決定' : d0(k));
-  if (typeof MODELS === 'object' && MODELS) MODELS[B] = [['', '由 bot 決定']];
+  api.dfltName = (k) => (k === B ? '由 bot 決定' : k === G ? '由設定決定' : d0(k));
+  if (typeof MODELS === 'object' && MODELS) { MODELS[B] = [['', '由 bot 決定']]; if (AIS[G]) MODELS[G] = [['', '由設定決定']]; }
   const row = () => {
     const L = api._ver && api._ver.capabilities && api._ver.capabilities.bots;
     return Array.isArray(L) ? L.find((x) => x && x.id === B) || null : null;
   };
   // 開不了的原因(白話);開得了回空字串
   const hint = (k) => {
+    if (k === G) { const g = rowOf(G); return !g ? '這台的 AIB 還不能開' : g.open ? '' : '金鑰或設定還沒好'; }
     if (k !== B) return '';
     const r = row();
     if (!r) return '這台的 AIB 還不能開';
     return r.open ? '' : '信箱還沒接上';
   };
-  const label = (k, n) => (k === B ? '└ ' + n : n);
+  const label = (k, n) => (mine(k) ? '└ ' + n : n);
   const esc = (x) => String(x == null ? '' : x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const two = (n) => String(n).padStart(2, '0');
   const woke = (full) => {
@@ -36,7 +46,7 @@
     const d = new Date(t * 1000);
     return '上次醒來 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
   };
-  window.r40bot = { id: B, hint, label, woke, isBot: (k) => k === B };
+  window.r40bot = { id: B, hint, label, woke, isBot: mine };
   // 設定格:第二大腦這一格空著(不設);席位格寫上次醒來 / 下次由 bot 排
   if (typeof fd === 'function') {
     const fd0 = fd;
@@ -76,7 +86,7 @@
         return out;
       }
       if (PK.f !== 'brand') return L;
-      return L.map((x) => (Array.isArray(x) && x[0] === B ? [x[0], label(x[0], x[1]), hint(x[0]) || x[2] || ''].concat(x.slice(3)) : x));
+      return L.map((x) => (Array.isArray(x) && mine(x[0]) ? [x[0], label(x[0], x[1]), hint(x[0]) || x[2] || ''].concat(x.slice(3)) : x));
     };
   }
   // 左邊清單的頭像:brands.css(產生器出的,不改)只有 .sbm.k-claude;照抄那一條給 bot 席(同一個 Claude 圖)。
