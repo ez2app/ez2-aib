@@ -10,5 +10,5 @@
   "first_party": true,
   "entry": { "web": "widgets/bot-connect/bot-connect.js#duet-mailbox" },
   "slots": [{ "slot": "card", "for": "plugins" }],
-  "permissions": { "acts": ["bot_connect_status", "plugin_settings_set", "bot_key_set", "bot_key_forget", "bot_check", "bot_api_set", "bot_resume"], "data": [], "hosts": [], "net": [], "files": [], "words": [] }
+  "permissions": { "acts": ["bot_connect_status", "plugin_settings_set", "bot_key_set", "bot_key_forget", "bot_check", "bot_api_set", "bot_resume", "bot_codex_set"], "data": [], "hosts": [], "net": [], "files": [], "words": [] }
 }
