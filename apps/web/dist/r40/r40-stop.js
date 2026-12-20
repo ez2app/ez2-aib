@@ -31,6 +31,8 @@
     const lastOf = (id) => S.find((x) => x && x.seat_id === id) || null;
     return (Array.isArray(seats) ? seats : []).filter((s) => {
       if (!s || !s.seat_id || String(s.state || '').toLowerCase() === 'archived' || s.origin === 'legacy' || s.legacy === true) return false;
+      // §6.14 Claude Duet（bot）席:這台本來就沒有程式替它跑(信走 Duet 信箱),不算停著、也沒有再啟動
+      if (s.provider === 'claudebot') return false;
       const x = lastOf(s.seat_id); return !alive(x);
     }).map((s) => {
       const x = lastOf(s.seat_id), uid = s.persona && s.persona.uid != null ? String(s.persona.uid) : '';

@@ -14521,6 +14521,8 @@ lateChecks.push((async () => {
     const ses = (id, st, at) => ({ seat_id: 'seat_' + id + '00000000000', state: st, started_at: at, ended_at: st === 'running' || st === 'pending' ? null : at });
     const sessions = [ses('eeeee', 'running', '2026-12-16T02:00:00Z'), ses('fffff', 'pending', '2026-12-16T02:00:00Z'), ses('aaaaa', 'exited', '2026-12-16T02:14:00Z'), ses('bbbbb', 'killed', '2026-12-16T02:10:00Z'), ses('hhhhh', 'exited', '2026-12-16T00:10:00Z')];
     const L = T.stoppedOf(seats, sessions, [{ uid: 'paaaaa', display_name: 'AIB2整合統籌' }]);
+    // §6.14(Andy Mac 12-20 15:53):Claude Duet（bot）席沒有程式在跑,不列進停著的 AI、沒有再啟動
+    ok(T.stoppedOf([seat('zzzzz', { provider: 'claudebot', mode: 'safe' })], [], []).length === 0 && T.stoppedOf(seats.concat([seat('zzzzz', { provider: 'claudebot' })]), sessions, []).length === 7, 'reason: r40_stop_bot_seat_listed');
     ok(L.map((x) => x.code).join() === 'aaaaa,bbbbb,ggggg,iiiii,jjjjj,kkkkk,hhhhh' && L[0].name === 'AIB2整合統籌' && L[1].name === 'bbbbb' && L[2].mode === 'safe', 'reason: r40_stop_all_listed ' + JSON.stringify(L.map((x) => [x.code, x.name, x.at])));
     const id = 'seat_aaaaa00000000000', t0 = now - 4000, V = (S, n) => T.verdict(S, id, t0, n || now), x = (st, o) => [Object.assign({ id: 's_new', seat_id: id, state: st, started_at: iso(t0 + 100), ended_at: st === 'running' || st === 'pending' ? null : iso(t0 + 300) }, o || {})];
     const v = [V([]), V(x('pending')), V(x('running'), t0 + 1500), V(x('running')), V(x('exited', { exit_code: 1, ended_at: iso(t0 + 300), ended_by: 'root_exit' })), V(x('failed')), V(x('exited', { ended_by: 'spawn_failed' })),
