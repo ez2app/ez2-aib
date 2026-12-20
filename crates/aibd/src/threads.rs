@@ -1307,6 +1307,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             .filter(|d| d.item.get("delivery") == Some(&json!("pending")))
             .map(|d| d.to_key.trim_start_matches("seat:").to_owned())
             .filter(|id| !live.contains(id))
+            // a bot seat runs no process here: its mail carrier takes the line, so no notice
+            .filter(|id| {
+                !metas
+                    .iter()
+                    .any(|m| &m.seat_id == id && crate::duet_mailbox::is_bot(&m.provider))
+            })
             .collect();
         if !asleep.is_empty() {
             not_running(&st, &t.thread_id, &post.message_id, &asleep).await;

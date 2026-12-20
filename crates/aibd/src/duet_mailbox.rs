@@ -162,6 +162,51 @@ pub struct State {
     pub since: Option<String>,
     #[serde(default)]
     pub tally: Tally,
+    /// Bot seats (§6.14): a posted letter that is a conversation's delivery or a seat's opening
+    /// letter, by its id, so its `[Duet]` reply goes back to that seat and thread.
+    #[serde(default)]
+    pub rows: BTreeMap<String, RowRef>,
+    /// Bot seat → when its last reply came back (unix seconds), the page's 上次醒來.
+    #[serde(default)]
+    pub woke: BTreeMap<String, i64>,
+}
+
+/// Where a bot seat's letter came from.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowRef {
+    /// The bot seat's id.
+    pub seat: String,
+    /// The conversation and the post that called the seat; none for an opening letter.
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub post_id: Option<String>,
+}
+
+/// A conversation's line waiting for a bot seat (a delivery row aibd queued for it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The delivery row's id (`q_` and 16 hex): the letter's id on GitHub.
+    pub id: String,
+    pub seat: String,
+    pub thread: String,
+    pub post_id: Option<String>,
+    pub text: String,
+}
+
+/// The conversations' side of the bot seats: what waits for them, and where a reply goes.
+pub trait Rows {
+    /// The bot seats there are now.
+    fn seats(&self) -> Vec<String>;
+    /// What waits for `seat`.
+    fn waiting(&self, seat: &str) -> Vec<Waiting>;
+    /// The row was posted: it is delivered, under the letter id.
+    fn delivered(&self, id: &str);
+    /// The seat's reply, posted into `thread` as the seat (answering `post_id`); true when it
+    /// was posted.
+    fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
+        -> bool;
 }
 
 impl State {
@@ -214,6 +259,8 @@ pub struct Env<'a> {
     pub secrets: &'a dyn Secrets,
     pub wire: &'a dyn Wire,
     pub now: i64,
+    /// The bot seats' conversations; none: only the 1.x ledger is carried.
+    pub rows: Option<&'a dyn Rows>,
 }
 
 /// A pass's stop, one word: the token is missing or refused, GitHub could not be read, the
@@ -429,7 +476,10 @@ fn send_out(
 ) -> Result<(), Stop> {
     let open = open_letters(env.store, &s.seat)?;
     // a letter that is no longer open needs no entry
-    state.posted.retain(|id, _| open.contains_key(id));
+    let rows = &state.rows;
+    state
+        .posted
+        .retain(|id, _| open.contains_key(id) || rows.contains_key(id));
     let caller = aib_dmq_store::store::Caller::default();
     let actor = format!("seat:{}", s.seat);
     for (id, item) in &open {
@@ -461,7 +511,60 @@ fn send_out(
         state.tally.letters_out += 1;
         c.posted += 1;
     }
+    if let Some(rows) = env.rows {
+        send_rows(s, state, env, rows, token, c)?;
+    }
     Ok(())
+}
+
+/// What waits for the bot seats, posted the same way (`[aibd] 信 <id>`), each once; the row is
+/// then delivered (§6.14: the line went into the seat's mailbox).
+fn send_rows(
+    s: &Settings,
+    state: &mut State,
+    env: &Env<'_>,
+    rows: &dyn Rows,
+    token: &Token,
+    c: &mut Counts,
+) -> Result<(), Stop> {
+    for seat in rows.seats() {
+        for w in rows.waiting(&seat) {
+            if state.posted.contains_key(&w.id) || !aib_dmq::evidence::is_item_id(&w.id) {
+                continue;
+            }
+            let body = comment_body(&w.id, "aib 對話", &w.text);
+            let number = post(s, env, token, &body)?;
+            state.posted.insert(w.id.clone(), number);
+            state.rows.insert(
+                w.id.clone(),
+                RowRef {
+                    seat: w.seat.clone(),
+                    thread: Some(w.thread.clone()),
+                    post_id: w.post_id.clone(),
+                },
+            );
+            rows.delivered(&w.id);
+            state.tally.letters_out += 1;
+            c.posted += 1;
+        }
+    }
+    Ok(())
+}
+
+/// One comment on the mailbox; its id.
+fn post(s: &Settings, env: &Env<'_>, token: &Token, body: &str) -> Result<u64, Stop> {
+    let (status, answer) = env
+        .wire
+        .send(&comment_request(&s.repo, s.pr, body), token)
+        .map_err(|_| crate::pr_api::OTHER)?;
+    if status != 201 {
+        return Err(refused(status));
+    }
+    serde_json::from_slice::<Value>(&answer)
+        .ok()
+        .and_then(|v| v["id"].as_u64())
+        .filter(|n| *n > 0)
+        .ok_or(crate::pr_api::OTHER)
 }
 
 fn read_in(
@@ -512,6 +615,31 @@ fn read_in(
             c.skipped += 1;
             continue;
         };
+        if let Some(r) = state.rows.get(letter).cloned() {
+            let back = match (&r.thread, env.rows) {
+                // an opening letter: its reply says the seat is there; nothing goes to a thread
+                (None, _) => true,
+                (Some(t), Some(rows)) => rows.reply(
+                    &r.seat,
+                    t,
+                    r.post_id.as_deref(),
+                    text,
+                    &format!("duet:{id}"),
+                ),
+                (Some(_), None) => false,
+            };
+            if back {
+                state.rows.remove(letter);
+                state.posted.remove(letter);
+                state.woke.insert(r.seat.clone(), env.now);
+                state.tally.replies_in += 1;
+                c.replies += 1;
+            } else {
+                state.tally.skipped_in += 1;
+                c.skipped += 1;
+            }
+            continue;
+        }
         let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
         let closed = aib_dmq_store::recv::close(
             env.store,
@@ -576,23 +704,236 @@ fn platform(env: impl Fn(&str) -> Option<String>) -> (Arc<dyn Secrets>, Arc<dyn 
     (secrets, Arc::new(crate::pr_api::Curl(system_curl(env))))
 }
 
-/// With `<data>/duet-mailbox.json` there at start (macOS, Windows, Linux): run
-/// [`pass`] every [`crate::timers::DUET_MAILBOX`] period on its own thread, each time only
-/// while the built-in plugin is switched on. Otherwise false, nothing started.
-pub fn start(env: impl Fn(&str) -> Option<String>, data_dir: PathBuf) -> bool {
+/// The provider word of a bot seat that talks through this mailbox (§6.14: 「Claude Duet（bot）」,
+/// listed under Claude).
+pub const BOT_PROVIDER: &str = "claudebot";
+
+/// Whether a seat is such a bot seat (no program runs for it; its letters go by mailbox).
+pub fn is_bot(provider: &str) -> bool {
+    provider == BOT_PROVIDER
+}
+
+/// One pass at a time, whoever runs it (the timer's pass, a seat's opening letter): the state
+/// file is read, changed and written under it.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static M: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    M.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Why a bot seat cannot open now, as the page reads it (`mailbox_off`): the plugin is off, the
+/// settings are missing or not read, or no token is where they say. None: it can.
+pub fn not_ready(data_dir: &Path) -> Option<&'static str> {
+    let on = crate::plugins_page::home_now()
+        .is_some_and(|h| crate::plugins_page::builtin_on(&h, PLUGIN));
+    if !on {
+        return Some("plugin_off");
+    }
+    let Ok(Some(s)) = Settings::load(data_dir) else {
+        return Some("mailbox_not_set");
+    };
+    let (secrets, _) = platform(|k| std::env::var(k).ok());
+    let has = match &s.token_file {
+        Some(f) => std::fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()),
+        None => crate::pr_api::item_of(&s.repo)
+            .is_some_and(|(service, account)| secrets.has(&service, &account)),
+    };
+    (!has).then_some("no_token")
+}
+
+/// `GET /api/v1/version` `capabilities.bots`: the one bot seat, listed under its brand
+/// (`parent`), with `open` and, when closed, why (`reason`, the page's 「信箱還沒接上」).
+pub fn bots_row(not_ready: Option<&str>, woke: &BTreeMap<String, i64>) -> Value {
+    let mut row = serde_json::json!({
+        "id": BOT_PROVIDER,
+        "parent": "claude",
+        "name": "Claude Duet（bot）",
+        "modes": ["safe"],
+        "open": not_ready.is_none(),
+        // each bot seat's last reply (unix seconds): the page's 上次醒來
+        "woke": woke,
+    });
+    if let Some(why) = not_ready {
+        row["reason"] = serde_json::json!(why);
+    }
+    serde_json::json!([row])
+}
+
+/// When each bot seat last answered (its `[Duet]` reply), as the state file keeps it; empty when
+/// there is none or it is not read.
+pub fn woke_now(data_dir: &Path) -> BTreeMap<String, i64> {
+    State::load(data_dir).map(|s| s.woke).unwrap_or_default()
+}
+
+/// The opening letter of a bot seat (§6.14 一起開啟): posted now as `[aibd] 開席 <id>`; its
+/// `[Duet] <id> …` reply marks the seat awake. The letter's words are aibd's, with the persona,
+/// project and role the page chose (names only).
+pub fn opening_text(
+    seat_code: &str,
+    persona: &str,
+    project: Option<&str>,
+    role: Option<&str>,
+) -> String {
+    let mut t = format!("aib 開了一個 Claude Duet（bot）席：{seat_code}\n人格：{persona}");
+    if let Some(p) = project.filter(|p| !p.is_empty()) {
+        t.push_str(&format!("\n專案：{p}"));
+    }
+    if let Some(r) = role.filter(|r| !r.is_empty()) {
+        t.push_str(&format!("\n角色：{r}"));
+    }
+    t.push_str("\n收到請回「已開席」。");
+    t
+}
+
+/// Posts a bot seat's opening letter; the letter id, or why not.
+pub fn send_opening(data_dir: &Path, seat: &str, text: &str) -> Result<String, Stop> {
+    let _one = turn();
+    let s = Settings::load(data_dir)
+        .ok()
+        .flatten()
+        .ok_or("mailbox_not_set")?;
+    let mut state = State::load(data_dir).map_err(|_| "state")?;
+    state.for_mailbox(&s);
+    let (secrets, wire) = platform(|k| std::env::var(k).ok());
+    let token = token_of(&s, secrets.as_ref()).ok_or("no_token")?;
+    let id = crate::sessions::new_id("q_").map_err(|_| "id")?;
+    if !aib_dmq::evidence::is_item_id(&id) {
+        return Err("id");
+    }
+    let body = opening_body(&id, text);
+    let (status, answer) = wire
+        .send(&comment_request(&s.repo, s.pr, &body), &token)
+        .map_err(|_| crate::pr_api::OTHER)?;
+    if status != 201 {
+        return Err(refused(status));
+    }
+    let number = serde_json::from_slice::<Value>(&answer)
+        .ok()
+        .and_then(|v| v["id"].as_u64())
+        .filter(|n| *n > 0)
+        .ok_or(crate::pr_api::OTHER)?;
+    state.posted.insert(id.clone(), number);
+    state.rows.insert(
+        id.clone(),
+        RowRef {
+            seat: seat.to_owned(),
+            thread: None,
+            post_id: None,
+        },
+    );
+    state.tally.letters_out += 1;
+    state.save(data_dir).map_err(|_| "state")?;
+    Ok(id)
+}
+
+/// The comment an opening letter is posted as.
+pub fn opening_body(id: &str, text: &str) -> String {
+    format!("{PREFIX_OUT} 開席 {id}\n回覆請以「{PREFIX_IN} {id}」開頭,其後寫「已開席」。\n\n{text}")
+}
+
+/// [`Rows`] over aibd's own message library and threads.
+struct LiveRows {
+    st: crate::api::AppState,
+    rt: tokio::runtime::Handle,
+}
+
+impl Rows for LiveRows {
+    fn seats(&self) -> Vec<String> {
+        self.st
+            .store
+            .seat_metas()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| is_bot(&m.provider))
+            .map(|m| m.seat_id)
+            .collect()
+    }
+
+    fn waiting(&self, seat: &str) -> Vec<Waiting> {
+        self.st
+            .messages
+            .open_to(&format!("seat:{seat}"), aib_store::PAGE_MAX)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(crate::seat_send::waits_to_be_written)
+            .map(|r| Waiting {
+                post_id: r
+                    .item
+                    .get("post_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                id: r.message_id,
+                seat: seat.to_owned(),
+                thread: r.thread_id,
+                text: r.body.unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    fn delivered(&self, id: &str) {
+        if let Ok(Some(row)) = self.st.messages.get(id) {
+            let now = crate::sessions::now_rfc3339();
+            let at = crate::revive::unix_of(&now).unwrap_or(0);
+            let _ = crate::seat_send::settle_row(
+                &self.st.messages,
+                row,
+                &crate::seat_send::Settled::Delivered("duet-mailbox"),
+                at,
+                &now,
+            );
+        }
+    }
+
+    fn reply(
+        &self,
+        seat: &str,
+        thread: &str,
+        post_id: Option<&str>,
+        text: &str,
+        key: &str,
+    ) -> bool {
+        let Some(post_id) = post_id else {
+            return false;
+        };
+        let body = json!({"type": crate::threads::SEND, "thread_id": thread,
+            "body": cut_chars(text, crate::threads::BODY_MAX / 4).0, "to": [], "idem_key": key});
+        let r = self.rt.block_on(crate::threads::seat_act_auto(
+            self.st.clone(),
+            seat,
+            body,
+            post_id,
+            None,
+            None,
+        ));
+        r.status().is_success()
+    }
+}
+
+/// With `<data>/duet-mailbox.json` there at start (macOS, Windows, Linux): run [`pass`] every
+/// [`crate::timers::DUET_MAILBOX`] period on its own thread, each time only while the built-in
+/// plugin is switched on. Called from inside the server's runtime (its handle carries the bot
+/// seats' replies into their threads). Otherwise false, nothing started.
+pub fn start(st: crate::api::AppState) -> bool {
+    let Some(data_dir) = crate::bridge_cfg::dir() else {
+        return false;
+    };
     if !data_dir.join(SETTINGS_FILE).is_file() {
         return false;
     }
-    let (secrets, wire) = platform(&env);
+    let Ok(rt) = tokio::runtime::Handle::try_current() else {
+        return false;
+    };
+    let env = |k: &str| std::env::var(k).ok();
+    let (secrets, wire) = platform(env);
     let cfg = crate::bridge_cfg::load(&data_dir);
-    let Some(root) = crate::bridge_cfg::queue_root(&cfg, &env) else {
+    let Some(root) = crate::bridge_cfg::queue_root(&cfg, env) else {
         tracing::warn!("duet mailbox: no mail ledger, off");
         return false;
     };
     let Some(state_root) = root.parent().and_then(Path::parent).map(Path::to_path_buf) else {
         return false;
     };
-    let relay_dirs = aib_dmq_store::recv::relay_dirs(&env);
+    let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
+    let live = LiveRows { st, rt };
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
@@ -611,6 +952,7 @@ pub fn start(env: impl Fn(&str) -> Option<String>, data_dir: PathBuf) -> bool {
                         continue;
                     }
                 };
+                let _one = turn();
                 let mut state = match State::load(&data_dir) {
                     Ok(st) => st,
                     Err(e) => {
@@ -628,6 +970,7 @@ pub fn start(env: impl Fn(&str) -> Option<String>, data_dir: PathBuf) -> bool {
                     secrets: secrets.as_ref(),
                     wire: wire.as_ref(),
                     now,
+                    rows: Some(&live),
                 };
                 match pass(&settings, &mut state, &e) {
                     Ok(c) if c.posted + c.replies + c.skipped > 0 => tracing::info!(
@@ -760,11 +1103,146 @@ mod tests {
             secrets,
             wire,
             now: 1_700_000_100,
+            rows: None,
         }
     }
 
     fn comment(id: u64, login: &str, body: &str) -> Value {
         json!({"id": id, "body": body, "user": {"login": login}, "created_at": "2026-12-20T05:07:08Z"})
+    }
+
+    /// The bot seats' rows played: what waits, what was delivered, what was posted back.
+    #[derive(Default)]
+    struct FakeRows {
+        waiting: Mutex<Vec<Waiting>>,
+        delivered: Mutex<Vec<String>>,
+        replies: Mutex<Vec<Reply>>,
+    }
+    /// A reply posted back: seat, thread, the line it answers, its text, its key.
+    type Reply = (String, String, Option<String>, String, String);
+    impl Rows for FakeRows {
+        fn seats(&self) -> Vec<String> {
+            vec!["seat_bot1".into()]
+        }
+        fn waiting(&self, seat: &str) -> Vec<Waiting> {
+            let done = self.delivered.lock().unwrap().clone();
+            self.waiting
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|w| w.seat == seat && !done.contains(&w.id))
+                .cloned()
+                .collect()
+        }
+        fn delivered(&self, id: &str) {
+            self.delivered.lock().unwrap().push(id.to_owned());
+        }
+        fn reply(
+            &self,
+            seat: &str,
+            thread: &str,
+            post: Option<&str>,
+            text: &str,
+            key: &str,
+        ) -> bool {
+            self.replies.lock().unwrap().push((
+                seat.into(),
+                thread.into(),
+                post.map(str::to_owned),
+                text.into(),
+                key.into(),
+            ));
+            true
+        }
+    }
+
+    #[test]
+    fn a_line_to_a_bot_seat_goes_out_once_and_its_reply_comes_back_into_the_thread() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: L2.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: Some("q_00000000000000b1".into()),
+            text: "幫我看一下這段".into(),
+        });
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        let c = pass(&s, &mut state, &e).unwrap();
+        assert_eq!(c.posted, 1, "reason: row_not_posted");
+        assert_eq!(
+            *rows.delivered.lock().unwrap(),
+            vec![L2.to_owned()],
+            "reason: not_settled"
+        );
+        let body = wire.sent.lock().unwrap()[0].0.body.clone().unwrap();
+        let text = serde_json::from_str::<Value>(&body).unwrap()["body"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            text.starts_with("[aibd] 信 q_00000000000000a2") && text.contains("幫我看一下這段"),
+            "{text}"
+        );
+        // posted once only
+        assert_eq!(
+            pass(&s, &mut state, &e).unwrap().posted,
+            0,
+            "reason: row_posted_twice"
+        );
+        // its reply goes into the thread as the seat, answering the line; the row is forgotten
+        *wire.list.lock().unwrap() = vec![comment(
+            21,
+            "owner-login",
+            "[Duet] q_00000000000000a2 看完了",
+        )];
+        pass(&s, &mut state, &e).unwrap();
+        let got = rows.replies.lock().unwrap().clone();
+        assert_eq!(got.len(), 1, "reason: reply_not_posted");
+        assert_eq!(got[0].0, "seat_bot1");
+        assert_eq!(got[0].1, "th_1");
+        assert_eq!(got[0].2.as_deref(), Some("q_00000000000000b1"));
+        assert!(got[0].3.contains("看完了"), "{:?}", got[0]);
+        assert!(!state.rows.contains_key(L2), "reason: row_kept");
+        assert_eq!(
+            state.woke.get("seat_bot1"),
+            Some(&1_700_000_100),
+            "reason: woke_not_kept"
+        );
+        drop(d);
+    }
+
+    #[test]
+    fn a_bot_seat_opening_letter_names_seat_persona_project_and_role() {
+        let t = opening_text("seat_x", "審稿員", Some("新官網"), Some("reviewer"));
+        assert!(
+            t.starts_with("aib 開了一個 Claude Duet（bot）席：seat_x"),
+            "{t}"
+        );
+        assert!(
+            t.contains("人格：審稿員")
+                && t.contains("專案：新官網")
+                && t.contains("角色：reviewer"),
+            "{t}"
+        );
+        let t = opening_text("seat_x", "審稿員", None, Some(""));
+        assert!(!t.contains("專案") && !t.contains("角色"), "{t}");
+        let b = opening_body("q_00000000000000c1", "hi");
+        assert!(b.starts_with("[aibd] 開席 q_00000000000000c1"), "{b}");
+        let row = bots_row(Some("plugin_off"), &BTreeMap::new());
+        assert_eq!(row[0]["id"], BOT_PROVIDER);
+        assert_eq!(row[0]["parent"], "claude");
+        assert_eq!(row[0]["open"], false);
+        assert_eq!(row[0]["reason"], "plugin_off");
+        let row = bots_row(None, &BTreeMap::from([("seat_x".to_owned(), 5)]));
+        assert_eq!(row[0]["open"], true);
+        assert!(row[0].get("reason").is_none());
+        assert_eq!(row[0]["woke"]["seat_x"], 5);
+        assert!(is_bot("claudebot") && !is_bot("claude"));
     }
 
     const L1: &str = "q_00000000000000a1";

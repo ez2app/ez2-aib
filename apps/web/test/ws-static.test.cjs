@@ -15244,6 +15244,24 @@ lateChecks.push((async () => {
   bx.VN = { cur: 'v1', next: 'v2-rc', kind: 'yellow', at: 'x' }; const y = bx.brandt();
   bx.VN = { cur: 'v1', next: 'v2', at: 'x' }; const u = bx.brandt();
   ok(i > 0 && j > i && g.includes('class="brandt big hasnew ') && !g.includes('upd-yellow') && g.includes('class="ul upd-green"') && g.includes('有新版本 v2') && g.includes('正式版 <b>v2</b>') && y.includes('hasnew upd-yellow') && y.includes('有預覽版 v2-rc') && y.includes('class="ul upd-yellow"') && u.includes('upd-yellow'), 'reason: r40_update_light_by_kind ' + g.slice(0, 160)); }
+// §6.14 Claude Duet（bot）(r40-bot.js):品牌在 Claude 正下方一列(縮排)、模型「由 bot 決定」、第二大腦那格空著、信箱沒接上寫「信箱還沒接上」;
+//   開 AI 送 safe、不帶模型與大腦;翻譯的 AI 不列它。vm 實跑
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8'), rd = fs.readFileSync(path.join(D, 'r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(D, 'shell.js'), 'utf8');
+  const mk = (bots) => { const bx = { AIS: { claude: 'Claude', codex: 'Codex', grok: 'Grok' }, MODELS: { claude: [['opus', 'Opus']] }, R40_FULL: { ab12: 'seat_full_ab12' },
+    fd: (a, f) => 'orig:' + f, PK: { f: 'brand' }, choices: () => [['claude', 'Claude', ''], ['claudebot', 'Claude Duet（bot）', ''], ['grok', 'Grok', '這台還沒登入']], r40data: { dfltName: () => '預設', _ver: { capabilities: bots === undefined ? {} : { bots } } } };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); return bx; };
+  const on = mk([{ id: 'claudebot', parent: 'claude', open: true, woke: {} }]), off = mk([{ id: 'claudebot', open: false, reason: 'plugin_off', woke: {} }]), old = mk(undefined);
+  const a = { brand: 'claudebot', seat: 'new', u: 'p1' }, b = { brand: 'claudebot', seat: 'ab12', u: 'p1' };
+  ok(JSON.stringify(Object.keys(on.AIS)) === '["claude","claudebot","codex","grok"]' && on.r40bot.label('claudebot', on.AIS.claudebot) === '└ Claude Duet（bot）' && on.r40bot.label('codex', 'Codex') === 'Codex'
+    && on.MODELS.claudebot[0][1] === '由 bot 決定' && on.r40data.dfltName('claudebot') === '由 bot 決定' && on.r40data.dfltName('claude') === '預設'
+    && on.r40bot.hint('claudebot') === '' && off.r40bot.hint('claudebot') === '信箱還沒接上' && old.r40bot.hint('claudebot') === '這台的 AIB 還不能開' && on.r40bot.hint('claude') === ''
+    && on.fd(a, 'brain') === '<span class="fd" aria-hidden="true"></span>' && on.fd({ brand: 'claude', seat: 'new' }, 'brain') === 'orig:brain' && on.fd(a, 'model') === 'orig:model'
+    && on.fd(b, 'seat').includes('還沒醒來 · 下次由 bot 排')
+    && JSON.stringify(off.choices()) === JSON.stringify([['claude', 'Claude', ''], ['claudebot', '└ Claude Duet（bot）', '信箱還沒接上'], ['grok', 'Grok', '這台還沒登入']])
+    && JSON.stringify(on.choices()[1]) === JSON.stringify(['claudebot', '└ Claude Duet（bot）', '']), 'reason: r40_bot_row');
+  ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; delete b.brain; } return b; };")
+    && sh.includes('function choices(){') && sh.includes('function fd(a,f){') && /^const AIS=\{claude:'Claude',/m.test(sh), 'reason: r40_bot_wired');
+  n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

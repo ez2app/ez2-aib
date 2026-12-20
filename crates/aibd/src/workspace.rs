@@ -337,6 +337,16 @@ pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) 
     // FLOW 1.1 (做法 r2 M2): `capabilities.ai_dev_flow` only while the plugin is on (reads the
     // switches file: this runs off the async threads)
     crate::dev_flow::add_capability(&mut v, crate::dev_flow::plugin_on());
+    // §6.14: the bot seats the page lists under their brand, and whether one opens now
+    let dir = crate::bridge_cfg::dir();
+    let ready = dir
+        .as_deref()
+        .map_or(Some("mailbox_not_set"), crate::duet_mailbox::not_ready);
+    let woke = dir
+        .as_deref()
+        .map(crate::duet_mailbox::woke_now)
+        .unwrap_or_default();
+    v["capabilities"]["bots"] = crate::duet_mailbox::bots_row(ready, &woke);
     v
 }
 

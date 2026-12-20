@@ -348,8 +348,6 @@ async fn run() -> ExitCode {
     // afb95 H (5b560 VERIFY 12-09): aibd itself must not hold Screen Recording; said once here
     let _ = aibd::screen_capture::warn_if_ticked(aib_sys::capture::allowed);
     aibd::dm_import::start(|k| std::env::var(k).ok(), cfg.data_dir.clone());
-    // claudebot §6.13: the Duet seat's GitHub mailbox, only with <data>/duet-mailbox.json
-    aibd::duet_mailbox::start(|k| std::env::var(k).ok(), cfg.data_dir.clone());
     if let Ok(exe) = std::env::current_exe() {
         aibd::hotkeys::set_exe(exe);
     }
