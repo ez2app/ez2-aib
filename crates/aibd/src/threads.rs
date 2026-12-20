@@ -1331,7 +1331,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             .filter(|id| {
                 !metas
                     .iter()
-                    .any(|m| &m.seat_id == id && crate::duet_mailbox::is_bot(&m.provider))
+                    .any(|m| &m.seat_id == id && crate::bot::is_bot(&m.provider))
             })
             .collect();
         if !asleep.is_empty() {

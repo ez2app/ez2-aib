@@ -23,6 +23,7 @@ pub mod assign;
 pub mod assistant;
 pub mod assistant_propose;
 pub mod box_tunnel;
+pub mod bot;
 pub mod brain_lib;
 pub mod brain_note;
 pub mod bridge_cfg;

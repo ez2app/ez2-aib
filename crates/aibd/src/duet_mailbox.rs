@@ -39,6 +39,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::bot::is_bot;
 use crate::pr_api::{Request, Secrets, Token, Wire, API};
 
 /// The built-in plugin's name (its switch is read by it).
@@ -869,14 +870,10 @@ fn platform(env: impl Fn(&str) -> Option<String>) -> (Arc<dyn Secrets>, Arc<dyn 
     (secrets, Arc::new(crate::pr_api::Curl(system_curl(env))))
 }
 
-/// The provider word of a bot seat that talks through this mailbox (§6.14: 「Claude Duet（bot）」,
-/// listed under Claude).
-pub const BOT_PROVIDER: &str = "claudebot";
+/// The provider word of the bot seat that talks through this mailbox (§6.14: 「Claude Duet（bot）」,
+/// listed under Claude); its row is in [`crate::bot::caps`].
+pub const BOT_PROVIDER: &str = crate::bot::DUET;
 
-/// Whether a seat is such a bot seat (no program runs for it; its letters go by mailbox).
-pub fn is_bot(provider: &str) -> bool {
-    provider == BOT_PROVIDER
-}
 
 /// One pass at a time, whoever runs it (the timer's pass, a seat's opening letter): the state
 /// file is read, changed and written under it.
@@ -908,19 +905,20 @@ pub fn not_ready(data_dir: &Path) -> Option<&'static str> {
 /// `GET /api/v1/version` `capabilities.bots`: the one bot seat, listed under its brand
 /// (`parent`), with `open` and, when closed, why (`reason`, the page's 「信箱還沒接上」).
 pub fn bots_row(not_ready: Option<&str>, woke: &BTreeMap<String, i64>) -> Value {
-    let mut row = serde_json::json!({
-        "id": BOT_PROVIDER,
-        "parent": "claude",
-        "name": "Claude Duet（bot）",
-        "modes": ["safe"],
-        "open": not_ready.is_none(),
-        // each bot seat's last reply (unix seconds): the page's 上次醒來
-        "woke": woke,
-    });
-    if let Some(why) = not_ready {
-        row["reason"] = serde_json::json!(why);
-    }
-    serde_json::json!([row])
+    let rows: Vec<Value> = crate::bot::caps::rows()
+        .into_iter()
+        .map(|mut row| {
+            // the mailbox is the only transport wired so far: its readiness is every row's
+            row["open"] = json!(not_ready.is_none());
+            // each bot seat's last reply (unix seconds): the page's 上次醒來
+            row["woke"] = json!(woke);
+            if let Some(why) = not_ready {
+                row["reason"] = json!(why);
+            }
+            row
+        })
+        .collect();
+    Value::Array(rows)
 }
 
 /// Where a [Duet] reply's key points for its seat's second brain start and end (§6.14 3+1:

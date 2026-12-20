@@ -297,7 +297,7 @@ pub async fn hand_files(
         .ok()
         .and_then(Result::ok)
         .flatten()
-        .is_some_and(|m| crate::duet_mailbox::is_bot(&m.provider));
+        .is_some_and(|m| crate::bot::is_bot(&m.provider));
     if !bot {
         return Err(refuse("seat_takes_no_files", "bot_files go to a bot seat"));
     }

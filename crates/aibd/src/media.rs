@@ -1265,7 +1265,7 @@ pub async fn seat_dir(st: &AppState, seat_id: &str) -> Option<PathBuf> {
         .ok()?
         .ok()??;
     // §6.14 a bot seat's pictures and files go to the synced attachments folder
-    if crate::duet_mailbox::is_bot(&meta.provider) {
+    if crate::bot::is_bot(&meta.provider) {
         return crate::duet_attach::seat_folder(&meta.seat_id);
     }
     Some(PathBuf::from(meta.cwd))

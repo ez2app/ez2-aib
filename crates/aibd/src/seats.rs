@@ -2721,7 +2721,7 @@ pub async fn page_open(
         .into_response();
     }
     // §6.14 「Claude Duet（bot）」: no program and no login here; its letters go by the mailbox
-    if crate::duet_mailbox::is_bot(&req.provider) {
+    if crate::bot::is_bot(&req.provider) {
         return bot_open(st, req, opened_by).await;
     }
     // a page's account_order (IFACE-seat-account-order §3) is retired (9ad07 12-15 乙): the
@@ -4499,7 +4499,7 @@ fn bot_meta(
 ) -> SeatMeta {
     SeatMeta {
         seat_id: seat_id.to_owned(),
-        provider: crate::duet_mailbox::BOT_PROVIDER.to_owned(),
+        provider: crate::bot::DUET.to_owned(),
         role: None,
         cwd: cwd.to_owned(),
         model: None,
@@ -4525,7 +4525,7 @@ fn mailbox_off(why: &str) -> Response {
     let body = serde_json::json!({
         "code": "mailbox_off",
         "reason": why,
-        "provider": crate::duet_mailbox::BOT_PROVIDER,
+        "provider": crate::bot::DUET,
         "message": "信箱還沒接上",
         "request_id": crate::guard::request_id(),
     });
@@ -6543,7 +6543,7 @@ mod tests {
         );
         assert!(!meta.cwd.is_empty() && meta.resume_id.is_none() && meta.model.is_none());
         assert_eq!(meta.mode.as_deref(), Some("safe"));
-        assert!(crate::duet_mailbox::is_bot(&meta.provider));
+        assert!(crate::bot::is_bot(&meta.provider));
         let seat = Seat {
             seat_id: "seat_bot1".into(),
             name: "唐僧".into(),

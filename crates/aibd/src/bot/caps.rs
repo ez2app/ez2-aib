@@ -1,0 +1,169 @@
+//! The bot seats' capability table (shared bot core plan §1; the 1.x `bot_caps.py` idea): one
+//! row for each bot, saying how its letters go, how it wakes, what it can take and how long to
+//! wait. Adding a bot is adding a row and, if its way of sending is new, a transport.
+//!
+//! A row that is not `wired` is known but cannot open yet: [`is_bot`] says no for it, so no
+//! seat is opened for it and nothing treats a seat of that word as a bot. The page lists only
+//! wired rows ([`rows`]).
+
+use serde_json::{json, Value};
+
+/// How a bot's letters travel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    /// Comments on a GitHub pull request that serves as the bot's mailbox
+    /// ([`crate::duet_mailbox`]): the bot reads them on its own time.
+    GithubMailbox,
+    /// An OpenAI-compatible chat completions request; the reply comes back in the answer.
+    Api,
+    /// The Codex desktop app's local server (1.x `codexbot`, Dots).
+    CodexDesktop,
+}
+
+impl Transport {
+    /// The word the page reads (`capabilities.bots[].transport`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Transport::GithubMailbox => "github_mailbox",
+            Transport::Api => "api",
+            Transport::CodexDesktop => "codex_desktop",
+        }
+    }
+}
+
+/// One bot.
+#[derive(Clone, Copy, Debug)]
+pub struct Cap {
+    /// The provider word of its seats.
+    pub id: &'static str,
+    /// What the page calls it.
+    pub name: &'static str,
+    /// The brand it is listed under (and whose logo it wears).
+    pub parent: &'static str,
+    pub transport: Transport,
+    /// Whether it can open on this build.
+    pub wired: bool,
+    /// Whether a picture can be handed to it as a picture (else the letter names where it is).
+    pub sees_images: bool,
+    /// Whether files can be handed to it.
+    pub takes_files: bool,
+    /// The most characters one letter may carry (1.x: 6000 to 8000).
+    pub max_chars: usize,
+    /// The most letters one seat sends in a minute (1.x: 6).
+    pub per_min: u32,
+    /// How long a letter may wait for a reply before it counts as late, in seconds.
+    pub reply_secs: u64,
+    /// How long a bot may stay silent before the page warns, in seconds.
+    pub stale_secs: u64,
+}
+
+/// The Claude Duet seat's provider word (its mailbox is [`crate::duet_mailbox`]).
+pub const DUET: &str = "claudebot";
+
+/// Every bot this build knows, in the page's order.
+pub const TABLE: &[Cap] = &[
+    Cap {
+        id: DUET,
+        name: "Claude Duet（bot）",
+        parent: "claude",
+        transport: Transport::GithubMailbox,
+        wired: true,
+        sees_images: false,
+        takes_files: true,
+        max_chars: 8000,
+        per_min: 6,
+        reply_secs: 600,
+        stale_secs: 600,
+    },
+    Cap {
+        id: "grokapi",
+        name: "Grok API（bot）",
+        parent: "grok",
+        transport: Transport::Api,
+        wired: false,
+        sees_images: true,
+        takes_files: false,
+        max_chars: 8000,
+        per_min: 6,
+        reply_secs: 120,
+        stale_secs: 120,
+    },
+    Cap {
+        id: "codexbot",
+        name: "Dots（bot）",
+        parent: "codex",
+        transport: Transport::CodexDesktop,
+        wired: false,
+        sees_images: false,
+        takes_files: false,
+        max_chars: 6000,
+        per_min: 6,
+        reply_secs: 300,
+        stale_secs: 300,
+    },
+];
+
+/// The row for a provider word, wired or not.
+pub fn of(provider: &str) -> Option<&'static Cap> {
+    TABLE.iter().find(|c| c.id == provider)
+}
+
+/// Whether a seat of this provider word is a bot seat this build can carry.
+pub fn is_bot(provider: &str) -> bool {
+    of(provider).is_some_and(|c| c.wired)
+}
+
+/// The wired rows as the page reads them; `open` and `reason` are filled by each transport.
+pub fn rows() -> Vec<Value> {
+    TABLE
+        .iter()
+        .filter(|c| c.wired)
+        .map(|c| {
+            json!({
+                "id": c.id,
+                "parent": c.parent,
+                "name": c.name,
+                "modes": ["safe"],
+                "transport": c.transport.word(),
+                "sees_images": c.sees_images,
+                "takes_files": c.takes_files,
+                "max_chars": c.max_chars,
+                "per_min": c.per_min,
+                "reply_secs": c.reply_secs,
+                "stale_secs": c.stale_secs,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_wired_rows_are_bots() {
+        assert!(is_bot(DUET));
+        assert!(!is_bot("claude") && !is_bot("") && !is_bot("grokbot"));
+        // known but not wired yet: no seat opens for them
+        assert!(of("grokapi").is_some() && !is_bot("grokapi"));
+        assert!(of("codexbot").is_some() && !is_bot("codexbot"));
+    }
+
+    #[test]
+    fn ids_are_unique_and_limits_are_set() {
+        for (i, c) in TABLE.iter().enumerate() {
+            assert!(TABLE[i + 1..].iter().all(|d| d.id != c.id), "{}", c.id);
+            assert!(c.max_chars >= 1000 && c.per_min >= 1 && c.reply_secs >= 30, "{}", c.id);
+            assert!(!c.parent.is_empty() && !c.name.is_empty(), "{}", c.id);
+        }
+    }
+
+    #[test]
+    fn the_page_sees_only_wired_rows() {
+        let r = rows();
+        assert_eq!(r.len(), TABLE.iter().filter(|c| c.wired).count());
+        assert_eq!(r[0]["id"], DUET);
+        assert_eq!(r[0]["parent"], "claude");
+        assert_eq!(r[0]["transport"], "github_mailbox");
+    }
+}
