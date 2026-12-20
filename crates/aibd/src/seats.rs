@@ -4330,23 +4330,20 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         created_at: now.clone(),
         updated_at: now.clone(),
     };
-    let meta = SeatMeta {
-        seat_id: seat_id.clone(),
-        provider: req.provider.clone(),
-        role: None,
-        // no folder: nothing runs on this computer for it
-        cwd: String::new(),
-        model: None,
-        model_pinned: false,
-        resume_id: None,
-        project_uid: project.clone(),
-        persona_uid: Some(card.uid.clone()),
-        brain_route: None,
-        updated_at: now.clone(),
-        mode: Some(req.mode.clone()),
-        axis_id: None,
-        cabin: None,
+    // its own empty folder, as every seat has one (seat_meta's cwd is never empty); nothing runs
+    // in it
+    let home = seat_home(st.sessions.private_dir(), &seat_id);
+    let made = home.clone();
+    let cwd = match tokio::task::spawn_blocking(move || crate::platform::create_private_dir(&made))
+        .await
+    {
+        Ok(Ok(())) => match home.to_str() {
+            Some(c) => c.to_owned(),
+            None => return internal(),
+        },
+        _ => return internal(),
     };
+    let meta = bot_meta(&seat_id, &cwd, project.clone(), &card.uid, &now);
     let mut payload = serde_json::json!({
         "seat_id": seat_id,
         "persona_uid": &card.uid,
@@ -4429,6 +4426,33 @@ async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> 
         tracing::error!("bot seat open key could not be finished");
     }
     (StatusCode::CREATED, Json(response)).into_response()
+}
+
+/// What is kept of a bot seat: its brand, its own folder, persona and project; no model, no
+/// resume id (so the restart revive has nothing to resume), always `safe`.
+fn bot_meta(
+    seat_id: &str,
+    cwd: &str,
+    project: Option<String>,
+    persona: &str,
+    now: &str,
+) -> SeatMeta {
+    SeatMeta {
+        seat_id: seat_id.to_owned(),
+        provider: crate::duet_mailbox::BOT_PROVIDER.to_owned(),
+        role: None,
+        cwd: cwd.to_owned(),
+        model: None,
+        model_pinned: false,
+        resume_id: None,
+        project_uid: project,
+        persona_uid: Some(persona.to_owned()),
+        brain_route: None,
+        updated_at: now.to_owned(),
+        mode: Some("safe".to_owned()),
+        axis_id: None,
+        cabin: None,
+    }
 }
 
 /// A bot seat's persona_uid names no card (the same refusal as any open's).
@@ -6439,6 +6463,54 @@ mod tests {
             kept.contains(concat!("format!(\"hosts_fail_", "{sid}\")"))
                 && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
             "reason: hosts_fail_reason_changed"
+        );
+    }
+
+    /// §6.14 (Andy's Mac 12-20: the bot open was a bare 500): what is kept of a bot seat is a row
+    /// the store takes (its own folder, never an empty cwd), and nothing in it can be resumed.
+    #[test]
+    fn a_bot_seats_record_is_written_and_has_nothing_to_resume() {
+        let d = tempfile::tempdir().unwrap();
+        let store = aib_store::Store::open(&d.path().join("aibd.sqlite")).unwrap();
+        let at = "2026-12-20T08:00:00Z";
+        let folder = d.path().join("seat_bot1");
+        let meta = bot_meta(
+            "seat_bot1",
+            folder.to_str().unwrap(),
+            Some("proj:x".into()),
+            "p1",
+            at,
+        );
+        assert!(!meta.cwd.is_empty() && meta.resume_id.is_none() && meta.model.is_none());
+        assert_eq!(meta.mode.as_deref(), Some("safe"));
+        assert!(crate::duet_mailbox::is_bot(&meta.provider));
+        let seat = Seat {
+            seat_id: "seat_bot1".into(),
+            name: "唐僧".into(),
+            state: state_str(SeatState::Created),
+            revision: 1,
+            created_at: at.into(),
+            updated_at: at.into(),
+        };
+        let event = NewEvent {
+            event_id: "ev_bot1".into(),
+            aggregate_type: "seat".into(),
+            aggregate_id: "seat_bot1".into(),
+            sequence: 1,
+            event_type: "seat.opened".into(),
+            correlation_id: None,
+            occurred_at: at.into(),
+            payload: serde_json::json!({}),
+        };
+        let made = store.create_seat_with_meta(seat, meta, event, None, 201, serde_json::json!({}));
+        assert!(
+            matches!(made, Ok(SeatCreate::Created(_))),
+            "reason: bot_seat_not_written {made:?}"
+        );
+        let kept = store.seat_meta("seat_bot1").unwrap().unwrap();
+        assert!(
+            crate::revive::plan(&kept, true).is_err(),
+            "reason: bot_seat_revived"
         );
     }
 
