@@ -1,0 +1,244 @@
+//! The loop guard (Andy 12-20, with 「長時間不限制」): when bots answer each other in a thread with
+//! no person in between, aibd pauses the seat and says so in its conversation, even while the
+//! seat's switch ([`super::long_run`]) lets it ignore the per-hour cap. A paused seat sends no
+//! letter until the person presses 「繼續」 on the plugin page (act `bot_resume`); nothing
+//! resumes it on its own.
+//!
+//! [`looping`] reads only who spoke and when, never the text, so a reply cannot talk its way
+//! past it. Who calls it: whatever routes a bot's reply into a thread (the minute loop and the
+//! queue; batch 7's line wires the call, see [`check`]).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+/// Bot turns in a row with no person in between that count as a loop.
+pub const RUN: usize = 8;
+/// Or this many bot turns in a row inside [`BURST_SECS`].
+pub const BURST: usize = 5;
+pub const BURST_SECS: i64 = 120;
+/// The pause file in aibd's data folder.
+pub const FILE: &str = "bot-paused.json";
+
+/// One turn of a thread, oldest first: whether a bot said it, and when (unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Turn {
+    pub from_bot: bool,
+    pub at: i64,
+}
+
+/// Whether the newest turns are bots answering each other: [`RUN`] bot turns since the last
+/// person's, or [`BURST`] of them inside [`BURST_SECS`].
+pub fn looping(turns: &[Turn]) -> bool {
+    let run: Vec<i64> = turns
+        .iter()
+        .rev()
+        .take_while(|t| t.from_bot)
+        .map(|t| t.at)
+        .collect();
+    if run.len() >= RUN {
+        return true;
+    }
+    // `run` is newest first: any BURST consecutive ones spanning at most BURST_SECS
+    run.windows(BURST)
+        .any(|w| w[0].saturating_sub(w[BURST - 1]) <= BURST_SECS)
+}
+
+/// The line said in the seat's conversation when it is paused.
+pub fn pause_line(name: &str) -> String {
+    format!(
+        "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。"
+    )
+}
+
+/// One paused seat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pause {
+    /// The bot word of the seat.
+    pub bot: String,
+    /// When it was paused, unix seconds.
+    pub since: i64,
+}
+
+/// The paused seats, by seat id; a private file in aibd's data folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Paused {
+    #[serde(default)]
+    pub seats: BTreeMap<String, Pause>,
+    /// The file is there and does not read: every seat counts as paused (R25, fail closed).
+    #[serde(skip)]
+    pub broken: bool,
+}
+
+impl Paused {
+    /// The file in `data`; none paused when there is none. A file that is there and does not
+    /// read pauses every seat ([`Paused::broken`]) until it reads again or the person removes it.
+    pub fn load(data: &Path) -> Self {
+        let broken = Self {
+            broken: true,
+            ..Self::default()
+        };
+        match std::fs::read(data.join(FILE)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Ok(b) if b.len() <= 64 * 1024 => serde_json::from_slice(&b).unwrap_or(broken),
+            _ => broken,
+        }
+    }
+
+    pub fn save(&self, data: &Path) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec(self).map_err(std::io::Error::other)?;
+        crate::platform::write_private_file(&data.join(FILE), &bytes)
+    }
+
+    pub fn is_paused(&self, seat: &str) -> bool {
+        self.broken || self.seats.contains_key(seat)
+    }
+
+    /// The seats of `bot` that are paused, oldest first.
+    pub fn of_bot(&self, bot: &str) -> Vec<(&str, i64)> {
+        let mut v: Vec<(&str, i64)> = self
+            .seats
+            .iter()
+            .filter(|(_, p)| p.bot == bot)
+            .map(|(s, p)| (s.as_str(), p.since))
+            .collect();
+        v.sort_by_key(|&(_, t)| t);
+        v
+    }
+}
+
+/// Look at a seat's thread after a bot's turn; when it is looping, pause the seat (kept on
+/// disk) and answer the line to say in its conversation. A seat already paused answers none.
+pub fn check(
+    data: &Path,
+    seat: &str,
+    bot: &str,
+    name: &str,
+    turns: &[Turn],
+    now: i64,
+) -> std::io::Result<Option<String>> {
+    if !looping(turns) {
+        return Ok(None);
+    }
+    let mut p = Paused::load(data);
+    if p.is_paused(seat) {
+        // already paused, or the file does not read (everything counts as paused; not rewritten)
+        return Ok(None);
+    }
+    p.seats.insert(
+        seat.to_owned(),
+        Pause {
+            bot: bot.to_owned(),
+            since: now,
+        },
+    );
+    p.save(data)?;
+    Ok(Some(pause_line(name)))
+}
+
+/// The person's 「繼續」: the seat sends again. Whether it was paused.
+pub fn resume(data: &Path, seat: &str) -> std::io::Result<bool> {
+    let mut p = Paused::load(data);
+    if p.broken {
+        return Err(std::io::Error::other("bot-paused.json does not read"));
+    }
+    if p.seats.remove(seat).is_none() {
+        return Ok(false);
+    }
+    p.save(data)?;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn turns(spec: &[(bool, i64)]) -> Vec<Turn> {
+        spec.iter()
+            .map(|&(from_bot, at)| Turn { from_bot, at })
+            .collect()
+    }
+
+    #[test]
+    fn a_person_in_between_is_no_loop() {
+        // slow bot turns, a person every few
+        let t: Vec<Turn> = (0..20)
+            .map(|i| Turn {
+                from_bot: i % 4 != 0,
+                at: i * 600,
+            })
+            .collect();
+        assert!(!looping(&t));
+        assert!(!looping(&[]));
+        assert!(!looping(&turns(&[(true, 0), (true, 1000), (true, 2000)])));
+    }
+
+    #[test]
+    fn a_long_run_or_a_fast_burst_of_bots_is_a_loop() {
+        let slow: Vec<Turn> = (0..RUN as i64)
+            .map(|i| Turn {
+                from_bot: true,
+                at: i * 1000,
+            })
+            .collect();
+        assert!(looping(&slow), "reason: long_bot_run_not_seen");
+        assert!(!looping(&slow[1..]), "one short of a run, and slow");
+        let mut fast = turns(&[(false, 0)]);
+        fast.extend((0..BURST as i64).map(|i| Turn {
+            from_bot: true,
+            at: 10 + i * 20,
+        }));
+        assert!(looping(&fast), "reason: fast_bot_burst_not_seen");
+        // the same burst with a person just before its last turn is not one
+        let mut broken = fast.clone();
+        broken.insert(
+            broken.len() - 1,
+            Turn {
+                from_bot: false,
+                at: 85,
+            },
+        );
+        assert!(!looping(&broken));
+    }
+
+    #[test]
+    fn a_loop_pauses_once_until_the_person_resumes() {
+        let d = tempfile::tempdir().unwrap();
+        let fast: Vec<Turn> = (0..BURST as i64)
+            .map(|i| Turn {
+                from_bot: true,
+                at: i,
+            })
+            .collect();
+        let line = check(d.path(), "seat_a", "musebot", "Muse", &fast, 100).unwrap();
+        assert!(line.unwrap().contains("已先暫停 Muse"));
+        assert!(Paused::load(d.path()).is_paused("seat_a"));
+        assert_eq!(
+            check(d.path(), "seat_a", "musebot", "Muse", &fast, 101).unwrap(),
+            None
+        );
+        assert_eq!(Paused::load(d.path()).of_bot("musebot"), [("seat_a", 100)]);
+        assert!(resume(d.path(), "seat_a").unwrap());
+        assert!(!resume(d.path(), "seat_a").unwrap());
+        assert!(!Paused::load(d.path()).is_paused("seat_a"));
+        assert_eq!(
+            check(d.path(), "seat_b", "musebot", "Muse", &fast[..1], 1).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_broken_pause_file_holds_every_seat() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join(FILE), b"{broken").unwrap();
+        let p = Paused::load(d.path());
+        assert!(
+            p.is_paused("seat_any"),
+            "reason: broken_pause_file_fails_open"
+        );
+        assert!(resume(d.path(), "seat_any").is_err());
+        assert_eq!(std::fs::read(d.path().join(FILE)).unwrap(), b"{broken");
+    }
+}
