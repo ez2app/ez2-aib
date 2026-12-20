@@ -339,6 +339,43 @@ async fn every_route_but_the_public_ones_wants_the_token() {
     }
 }
 
+/// Shared bot core plan §11 (batch 6): a bot output's preview frame sends no bearer. Only a
+/// path of one 32-hex ticket passes the guard; the ticket opens its one file once, sandboxed
+/// (no same origin, no script, nothing loaded); an unknown or used ticket is 404, and any other
+/// path under it still wants the bearer.
+#[tokio::test]
+async fn a_bot_output_preview_wants_its_one_time_ticket_not_the_bearer() {
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("a1b2c3d4e5f6.html");
+    std::fs::write(&f, "<!doctype html><p>hi</p>").unwrap();
+    let t = aibd::bot::artifacts::ticket_for(f).unwrap();
+    let path = format!("{}{t}", aibd::bot::artifacts::ROUTE_PREFIX);
+    let (s, h, body) = get(&path, false).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body, "<!doctype html><p>hi</p>");
+    let csp = h["content-security-policy"].to_str().unwrap();
+    assert!(
+        csp.starts_with("sandbox;") && csp.contains("default-src 'none'"),
+        "{csp}"
+    );
+    assert_eq!(h["x-content-type-options"], "nosniff");
+    assert_eq!(h["cache-control"], "private, no-store");
+    // used: gone
+    let (s, _, body) = get(&path, false).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
+    assert!(body.contains("bot_art_not_found"), "{body}");
+    let (s, _, body) = get("/api/v1/bot-art/0123456789abcdef0123456789abcdef", false).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
+    for p in [
+        "/api/v1/bot-art/x",
+        "/api/v1/bot-art/0123456789ABCDEF0123456789ABCDEF",
+        "/api/v1/bot-art/0123456789abcdef0123456789abcdef/a",
+    ] {
+        let (s, _, b) = get(p, false).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{p}: {b}");
+    }
+}
+
 /// 1ced7 A3 L2: each content coding is its own representation with its own strong ETag;
 /// If-None-Match naming any of them gives 304.
 #[tokio::test]

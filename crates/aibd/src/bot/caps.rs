@@ -61,7 +61,20 @@ pub struct Cap {
     pub reply_secs: u64,
     /// How long a bot may stay silent before the page warns, in seconds.
     pub stale_secs: u64,
+    /// The native app its output cards open in (「在 Claude 打開」, plan §11, batch 6).
+    pub app: &'static str,
+    /// Where its output may be opened from (plan §11 「成品網址白名單」): `host/path-prefix`
+    /// entries. Only an `https` address on one of them becomes a button ([`super::artifacts`]);
+    /// any other address in a reply stays plain text.
+    pub artifact_hosts: &'static [&'static str],
 }
+
+/// Claude's own output pages: an artifact, a published one, or the pages it shares.
+const CLAUDE_ARTIFACTS: &[&str] = &[
+    "claude.ai/artifact/",
+    "claude.ai/artifacts/",
+    "claude.ai/public/artifacts/",
+];
 
 /// The Claude Duet seat's provider word (its mailbox is [`crate::duet_mailbox`]).
 pub const DUET: &str = "claudebot";
@@ -80,6 +93,8 @@ pub const TABLE: &[Cap] = &[
         per_min: 6,
         reply_secs: 600,
         stale_secs: 600,
+        app: "Claude",
+        artifact_hosts: CLAUDE_ARTIFACTS,
     },
     Cap {
         id: "grokapi",
@@ -93,6 +108,9 @@ pub const TABLE: &[Cap] = &[
         per_min: 6,
         reply_secs: 120,
         stale_secs: 120,
+        app: "Grok",
+        // an API answer is text: it hands no page of its own to open (batch 6)
+        artifact_hosts: &[],
     },
     Cap {
         id: "codexbot",
@@ -106,6 +124,8 @@ pub const TABLE: &[Cap] = &[
         per_min: 6,
         reply_secs: 300,
         stale_secs: 300,
+        app: "Codex",
+        artifact_hosts: &[],
     },
 ];
 
@@ -142,6 +162,8 @@ pub fn rows() -> Vec<Value> {
                 "per_min": c.per_min,
                 "reply_secs": c.reply_secs,
                 "stale_secs": c.stale_secs,
+                "app": c.app,
+                "artifact_hosts": c.artifact_hosts,
             })
         })
         .collect()
@@ -190,5 +212,27 @@ mod tests {
         assert_eq!(r[0]["id"], DUET);
         assert_eq!(r[0]["parent"], "claude");
         assert_eq!(r[0]["transport"], "github_mailbox");
+        // batch 6: the page draws the output card from the same row
+        assert_eq!(r[0]["app"], "Claude");
+        assert_eq!(r[0]["artifact_hosts"][0], "claude.ai/artifact/");
+        assert_eq!(r[1]["artifact_hosts"], json!([]));
+    }
+
+    #[test]
+    fn artifact_hosts_are_host_and_path_only() {
+        for c in TABLE {
+            for h in c.artifact_hosts {
+                let (host, path) = h.split_once('/').expect("host/path");
+                assert!(
+                    !host.is_empty()
+                        && host.contains('.')
+                        && host
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'-'),
+                    "{h}"
+                );
+                assert!(path.ends_with('/') && !h.contains(".."), "{h}");
+            }
+        }
     }
 }

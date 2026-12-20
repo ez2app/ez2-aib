@@ -470,6 +470,9 @@ pub const GET_READS: &[&str] = &[
     crate::guard::MEDIA,
     // DESIGN-r40-ai-slots §9: a slot's icon, read only
     crate::guard::SLOT_ICON,
+    // shared bot core plan §11 (batch 6): a bot output's sandboxed preview, read only (its
+    // one-time ticket is taken from memory; nothing is written)
+    crate::guard::BOT_ART,
     // COUNCIL-r40-chat-next6 2: the seats' facts, read only
     crate::guard::SEAT_WATCH,
 ];

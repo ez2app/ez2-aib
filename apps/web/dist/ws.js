@@ -384,7 +384,7 @@
   if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); window.__typedClear = () => typedClear(); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
-  const isStopped = (s) => !!s && !isLegacy(s) && s.provider !== 'claudebot' && s.provider !== 'grokapi' && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
+  const isStopped = (s) => !!s && !isLegacy(s) && !(typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi') && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
   const SR_W = {
     'zh-TW': { host: '管主機', hostSeat: '管主機的席', again: '再啟動', againT: '再啟動 @{x}(同一席開新的一段,之前的對話還在)', againN: '再啟動 @{x}(同一席開一段新對話,它不會記得前面說過的話;畫面上的紀錄還在)', aNew: '會是新對話,它不會記得前面說過的話;它原本那幾台主機再交給它', finger: '要按指紋', afterClean: '查乾淨後才能按',
@@ -421,7 +421,7 @@
   const srMarkLowered = (id, r) => { if (!(r && r.restart_asks_owner && r.stopped)) return; S.lowered = S.lowered || {}; S.lowered[id] = String((lastSession(id) || {}).id || ''); };
   // 再啟動後記不記得前面:只有 Claude 席接得回(同換模型那套判斷)
   const srAgain = (s) => (typeof mswKeeps === 'function' && !mswKeeps(s) ? 'againN' : 'againT');
-  const srCol = (s, cls) => { if (s && (s.provider === 'claudebot' || s.provider === 'grokapi')) return ''; const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
+  const srCol = (s, cls) => { if (s && (typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi')) return typeof botCheckBtn === 'function' ? botCheckBtn(s) : ''; const stuck = srStuck(s), note = stuck ? srW('afterClean') : srHost(s) || s.mode === 'dgrs' || srLowered(s) ? srW('finger') : ''; return `<span class="srcol">${srRestop(s)}<button type="button" class="${cls}" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${stuck ? 'disabled' : ''}>${esc(srW('again'))}</button>${note ? `<small>${esc(note)}</small>` : ''}</span>`; };
   const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
   const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
   const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
@@ -442,13 +442,20 @@
       delete W[id]; say(nm + ' 開不起來:' + rsFailWhy(x), 'err');
     }
   }
-  const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; if (s.provider === 'claudebot' || s.provider === 'grokapi') return String(s.state || '').toLowerCase() !== 'archived'; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
+  const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; if ((typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi')) return String(s.state || '').toLowerCase() !== 'archived'; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
   // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
   const PV_KEY = { claude: 'claude', anthropic: 'claude', codex: 'codex', openai: 'codex', grok: 'grok', xai: 'grok', copilot: 'copilot', github: 'copilot', agy: 'agy', antigravity: 'agy', gemini: 'agy' };
   PV_KEY.claudebot = 'claude'; // §6.14 Claude Duet（bot）席用 Claude 的標誌
   const BRAND = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
-  const pvKey = (p) => { const x = String(p || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : ''; }; // 3e53b a0939 N1:__proto__ / constructor 不准拿到原型
+  // 第 6 批(共用核心計畫第 5 節):bot 席一律查 aibd 的能力表(GET version 的 capabilities.bots):是不是 bot、用哪一家的標誌(parent)、送法(transport)、
+  //   多久沒回算久(reply_secs)、成品網址白名單(artifact_hosts)、在哪個 app 打開(app)。舊 aibd 沒有表 ⇒ 照舊認 claudebot / grokapi 兩家
+  const BOT_OLD = { claudebot: { id: 'claudebot', parent: 'claude', name: 'Claude Duet（bot）', transport: 'github_mailbox', reply_secs: 600, app: 'Claude', artifact_hosts: [] },
+    grokapi: { id: 'grokapi', parent: 'grok', name: 'Grok API（bot）', transport: 'api', reply_secs: 120, app: 'Grok', artifact_hosts: [] } };
+  const botCap = (p) => { const x = String(p || ''), V = typeof S === 'object' && S ? S.version : null, L = V && V.capabilities && V.capabilities.bots, r = Array.isArray(L) ? L.find((y) => y && y.id === x) : null, o = Object.prototype.hasOwnProperty.call(BOT_OLD, x) ? BOT_OLD[x] : null; return r ? Object.assign({}, o || {}, r) : o; };
+  const isBotProv = (p) => !!botCap(p);
+  const pvBot = (x) => { const b = !Object.prototype.hasOwnProperty.call(PV_KEY, x) && typeof botCap === 'function' ? botCap(x) : null; return b && Object.prototype.hasOwnProperty.call(PV_KEY, String(b.parent || '')) ? String(b.parent) : x; }; // 第 6 批:bot 席用它那一家(parent)的標誌,照表
+  const pvKey = (p) => { const x0 = String(p || '').toLowerCase(), x = typeof pvBot === 'function' ? pvBot(x0) : x0; return Object.prototype.hasOwnProperty.call(PV_KEY, x) ? PV_KEY[x] : ''; }; // 3e53b a0939 N1:__proto__ / constructor 不准拿到原型
   // 不認得的家 ⇒ 中性底 + ?,不畫假 logo、不當 Claude
   function brandMark(k) {
     const src = typeof RELOG_LOGO !== 'undefined' && Object.prototype.hasOwnProperty.call(RELOG_LOGO, k) ? RELOG_LOGO[k] : '';
@@ -16811,7 +16818,7 @@
     waitMark(seatId, text, false); render();
     // §6.14 Claude Duet（bot）席:這台沒有它的程式可以打字 ⇒ 寫進它的單獨對話那一串(信走 Duet 信箱),不掛等回覆列
     const bot = typeof seatById === 'function' ? seatById(seatId) : null;
-    if (bot && (bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }
+    if (bot && (typeof isBotProv === 'function' ? isBotProv(bot.provider) : bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }
     let r;
     let tids; try { if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); } tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
@@ -16825,7 +16832,7 @@
   }
   // §6.14 Claude Duet（bot）席的單獨對話:這台沒有它的程式,點它頭像的單獨對話改走一串只屬於它的對話(thread_send 只叫它,
   //   aibd 的 Duet 信箱把這句寄成信;它的 [Duet] 回覆由 aibd 以它的名義貼回同一串),單獨對話畫面從那一串讀出你的話和它的回覆
-  const isBotSeat = (s) => !!s && (s.provider === 'claudebot' || s.provider === 'grokapi');
+  const isBotSeat = (s) => !!s && (typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi');
   const botTitle = (id) => 'Claude Duet 單獨對話 ' + id;
   async function botTidOf(s, make) {
     S.botTid = S.botTid || {};
@@ -16842,6 +16849,7 @@
     if (!tid) return;
     const r = await soft(get('/api/v1/threads/' + encodeURIComponent(tid))).catch(() => null);
     (S.botPosts = S.botPosts || {})[s.seat_id] = (r && r.posts) || [];
+    if (S.botPosts[s.seat_id].some((p) => typeof p.body === 'string' && p.body.includes(BOT_ART_OPEN))) await botArtLoad(s.seat_id);
   }
   function botRows(seatId) {
     const you = youBadge; // 你的頭像(同一支,不另畫)
@@ -16850,19 +16858,24 @@
     return ((S.botPosts && S.botPosts[seatId]) || []).filter((p) => typeof p.body === 'string').map((p) => {
       const mine = p.sender_kind === 'human' || p.from_seat === S.me, k = String(p.message_id || p.id || p.created || '');
       if (mine) return { t: p.created, h: `<div class="wk in" data-k="bt:${esc(k)}"><span>${you()} ${esc(p.body.slice(0, 2000))}</span></div>` };
-      const key = 'bt:' + k, at = p.created, tx = p.body.slice(0, 32000);
+      const key = 'bt:' + k, at = p.created, full = p.body.slice(0, 32000), tx = botArtStrip(full);
       const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } };
-      return row;
-    }).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));
+      const card = botArtCard(seatId, p, full); // 第 6 批成品卡:接在這句回覆正下方
+      return card ? [row, { t: at, h: card }] : [row];
+    }).flat().concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));
   }
   // §6.14 bot 席等候卡(Andy 12-20 16:48:bot 回得慢,送出就先說它是 bot、比較慢;輪播幾十句,不讓人乾等)。
   //   位置跟原生「正在回覆」那一列一樣,但不用 .msg.runl(r40 對話框沒有 data-busy 時把 .runl 整列藏起來,卡就看不到;Andy 12-20 17:24);階段照它那封信的投遞狀態(calls[].status):queued 已寄出 → delivered 已送達信箱 → read 已讀 → done 回覆中;
   //   每一階段第一次看到的時間記在 S.botSeen。10 分鐘還沒回 ⇒ 不再輪播,照實說。句子放在語系表,別的語言以後加(沒有的語言用中文)
   const BOT_WAIT_W = {
     'zh-TW': {
-      head: (n) => `@${n} 是 Claude Duet（bot），回覆會比較慢，通常半分鐘內回覆（等回覆時每 8 秒看一次信箱）`,
+      // 第 6 批:說法照能力表的送法(信箱類慢、API 類快)與名稱
+      head: (n, c) => (c && c.transport === 'api' ? `@${n} 是 ${(c && c.name) || 'bot'}，通常幾秒內回覆` : `@${n} 是 ${(c && c.name) || 'Claude Duet（bot）'}，回覆會比較慢，通常半分鐘內回覆（等回覆時每 8 秒看一次信箱）`),
       stages: ['已寄出', '已送達信箱', '已讀', '回覆中'],
+      stagesApi: ['已送出', '回覆中'],
       stale: (m) => `已經等了 ${m} 分鐘還沒回覆。信還在信箱裡，bot 那邊可能還沒醒來；回覆一到就會出現在這裡`,
+      staleApi: (m) => `已經等了 ${m} 分鐘還沒回覆。可以按「測一下」看卡在哪一段`,
+      check: '測一下', checking: '測試中…',
       failed: '這封沒寄出去；可以再送一次',
       lines: [
         '信已經在路上了，先喝口水吧', '它正在打開信封', '好問題通常值得多等一下', '它在翻資料，馬上就好', '信箱每幾秒就看一次，快了',
@@ -16878,6 +16891,8 @@
   };
   const botW = () => { const l = askLang(); return BOT_WAIT_W[l] || BOT_WAIT_W['zh-TW']; };
   const BOT_STALE_MS = 10 * 60 * 1000, BOT_ROT_MS = 6000;
+  // 多久沒回算久:能力表的 reply_secs(沒有 ⇒ 10 分鐘)
+  const botStaleMs = (s) => { const c = botCap(s && s.provider), x = c && Number(c.reply_secs); return x >= 30 && x <= 86400 ? x * 1000 : BOT_STALE_MS; };
   const BOT_STAGE = { queued: 0, delivered: 1, read: 2, done: 3 };
   // 同一封信每次重畫輪播順序一樣(用信的 id 當種子洗牌),相鄰兩句不會一樣
   const botPerm = (seed, n) => { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; const a = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { h = (Math.imul(h, 1103515245) + 12345) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -16898,21 +16913,91 @@
     now = now || Date.now();
     const A = botAsk(seatId, posts) || (since && now - since < 60000 ? { p: { created: new Date(since).toISOString(), message_id: 'w' + since }, call: { status: 'queued' } } : null);
     if (!A) return null;
-    const W = botW(), s = seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, base = Date.parse(A.p.created || '') || now, el = now - base;
+    const W = botW(), s = seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, base = Date.parse(A.p.created || '') || now, el = now - base, cap = botCap(s.provider), viaApi = !!(cap && cap.transport === 'api');
     const key = String(A.p.message_id || A.p.created || ''), SB = (S.botSeen = S.botSeen || {}), seen = (SB[key + '|' + seatId] = SB[key + '|' + seatId] || { 0: base });
     const failed = A.call.status === 'failed' || !!A.call.failed_code;
-    const at = BOT_STAGE[A.call.status] != null ? BOT_STAGE[A.call.status] : 0;
+    const at0 = BOT_STAGE[A.call.status] != null ? BOT_STAGE[A.call.status] : 0, stages = viaApi ? W.stagesApi : W.stages, at = viaApi ? (at0 >= 3 ? 1 : 0) : at0;
     for (let i = 0; i <= at; i++) if (!seen[i]) seen[i] = now;
     const hm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-    const chips = W.stages.map((w, i) => `<span class="bws${i <= at ? ' on' : ''}">${esc(w)}${i <= at && seen[i] ? ' <small>' + hm(seen[i]) + '</small>' : ''}</span>`).join('<span class="bwa"> → </span>');
-    const stale = el > BOT_STALE_MS;
-    const line = failed ? `<span class="stn">${esc(W.failed)}</span>` : stale ? `<span class="bwl stale">${esc(W.stale(Math.floor(el / 60000)))}</span>` : `<span class="bwl" data-bwl="${esc(key)}" data-bwat="${base}">${esc(botLine(key, base, now))}</span>`;
+    const chips = stages.map((w, i) => `<span class="bws${i <= at ? ' on' : ''}">${esc(w)}${i <= at && seen[i] ? ' <small>' + hm(seen[i]) + '</small>' : ''}</span>`).join('<span class="bwa"> → </span>');
+    const stale = el > botStaleMs(s);
+    // 超過能力表上的時間還沒回(或沒寄出)⇒ 卡上多一顆「測一下」(共用核心計畫第 4 節)
+    const line = failed ? `<span class="stn">${esc(W.failed)}</span>${botCheckBtn(s)}` : stale ? `<span class="bwl stale">${esc((viaApi ? W.staleApi : W.stale)(Math.floor(el / 60000)))}</span>${botCheckBtn(s)}` : `<span class="bwl" data-bwl="${esc(key)}" data-bwat="${base}" data-bwms="${botStaleMs(s)}">${esc(botLine(key, base, now))}</span>`;
     const iso = new Date(base).toISOString();
-    const head = `${stale || failed ? '' : '<span class="spn"></span> '}${esc(W.head(seatShort(s)))} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>`;
+    const head = `${stale || failed ? '' : '<span class="spn"></span> '}${esc(W.head(seatShort(s), cap))} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>`;
     return { t: shared ? '\uffff' + seatId : '\uffff', run: true, bot: true, h: `<div class="msg bwait"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}<div class="bwline">${line}</div><div class="bwst">${chips}</div></div>${shared ? `<button type="button" class="wsum" data-openseat="${esc(seatId)}"><b>看這一席 ›</b></button>` : ''}</div>` };
   }
   // 輪播:每秒看一次,換句時才改字(不整頁重畫)
-  if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { const now = Date.now(); for (const b of document.querySelectorAll('[data-bwl]')) { const at = Number(b.dataset.bwat); if (!at || now - at > BOT_STALE_MS) continue; const t = botLine(b.dataset.bwl, at, now); if (b.textContent !== t) b.textContent = t; } }, 1000);
+  if (typeof setInterval === 'function' && typeof document !== 'undefined') setInterval(() => { const now = Date.now(); for (const b of document.querySelectorAll('[data-bwl]')) { const at = Number(b.dataset.bwat); if (!at || now - at > (Number(b.dataset.bwms) || BOT_STALE_MS)) continue; const t = botLine(b.dataset.bwl, at, now); if (b.textContent !== t) b.textContent = t; } }, 1000);
+  // 第 6 批「測一下」(共用核心計畫第 4 節):bot 席的抬頭一顆;等候卡超過能力表上的時間(reply_secs)或沒寄出也一顆。
+  //   按了走 aibd 的 bot_check(五段),結果寫在提示列;aibd 沒有這個動作 ⇒ 不畫
+  const botCheckBtn = (s) => { if (!s || !isBotProv(s.provider) || hasAct('bot_check') !== true) return ''; const W = botW(), busy = !!(S.botCheck && S.botCheck.busy === s.seat_id); return `<button type="button" class="k bchk" data-botcheck="${esc(s.seat_id)}" ${busy ? 'disabled' : ''}>${esc(busy ? W.checking : W.check)}</button>`; };
+  const botCheckSay = (r) => { const bad = (Array.isArray(r && r.steps) ? r.steps : []).find((t) => t && t.state === 'fail'); return String((r && r.line) || (r && r.ok ? '五段都通過' : '沒有通過')) + (bad ? '(' + String(bad.title || '') + ':' + String(bad.say || '') + ')' : ''); };
+  // 第 6 批成品卡(共用核心計畫第 11 節):bot 的回覆用【成品】…【/成品】一行一份列出成品(「標題 | 網址」或只有網址,最多 8 份;跟 aibd bot/artifacts.rs 的 parse 同一套規則)。
+  //   只有能力表白名單(artifact_hosts)上的 https 網址才變按鈕,其他一律純文字;每一次按,aibd 都重讀那句回覆再查一次白名單,頁面不交網址給它。
+  //   預設一顆「在 <app> 打開」;信箱類另有「下載成 html」(按了才請它交);拉回「Bot 成品」後才多出「在 aib 預覽」(沙盒框:不同源、不跑程式、不連外網)、「用瀏覽器打開」、「在 Finder 顯示」
+  const BOT_ART_OPEN = '【成品】', BOT_ART_CLOSE = '【/成品】', BOT_ART_MAX = 8;
+  function botArtParse(text) {
+    const out = []; let rest = String(text || '');
+    for (;;) {
+      const a = rest.indexOf(BOT_ART_OPEN); if (a < 0) break;
+      const after = rest.slice(a + BOT_ART_OPEN.length), b = after.indexOf(BOT_ART_CLOSE); if (b < 0) break;
+      for (const line0 of after.slice(0, b).split('\n')) {
+        const line = line0.trim(), i = Math.max(line.lastIndexOf('|'), line.lastIndexOf('｜'));
+        const title = i >= 0 ? line.slice(0, i).trim() : '', url = i >= 0 ? line.slice(i + 1).trim() : line;
+        if (!url.startsWith('https://') || /\s/.test(url)) continue;
+        out.push({ title: Array.from(title).filter((c) => !/[\u0000-\u001f\u007f-\u009f]/.test(c)).slice(0, 80).join('').trim(), url });
+        if (out.length >= BOT_ART_MAX) return out;
+      }
+      rest = after.slice(b + BOT_ART_CLOSE.length);
+    }
+    return out;
+  }
+  const botArtStrip = (t) => (String(t).includes(BOT_ART_OPEN) ? String(t).replace(/【成品】[\s\S]*?【\/成品】/g, '').replace(/\n{3,}/g, '\n\n').trim() : String(t));
+  function botArtOk(url, hosts) {
+    if (typeof url !== 'string' || !url.startsWith('https://') || url.length > 300 || !/^[A-Za-z0-9/._~?=&#:-]+$/.test(url) || url.includes('..')) return false;
+    const rest = url.slice(8), j = rest.indexOf('/'), host = j < 0 ? rest : rest.slice(0, j), path = j < 0 ? '' : rest.slice(j + 1);
+    if (host.includes(':')) return false;
+    return (Array.isArray(hosts) ? hosts : []).some((e) => { const x = String(e), k = x.indexOf('/'), h = k < 0 ? x : x.slice(0, k), p = k < 0 ? '' : x.slice(k + 1); return host.toLowerCase() === h.toLowerCase() && path.startsWith(p) && path.length > p.length; });
+  }
+  const BOT_ART_ERR = { plugin_off: '外掛「BOT 串接」關著', bot_art_not_allowed: '這個網址不在這家 bot 的成品白名單裡,不能打開', bot_art_not_found: '找不到這份成品(那句回覆可能已經不在了)', bot_art_not_down: '還沒拉回來,拉回後卡上才有預覽',
+    bot_art_no_repo: '這家 bot 沒有同步 repo,不能下載成 html', sync_not_set: '先在「BOT 串接」外掛設好私人同步 repo,才能下載成 html', bot_art_open_failed: '這台電腦沒能打開它', bot_art_state: '請求寄出了,但這台沒記下來;再按一次', page_only: '只有這台 AIB 的內建頁能用', bot_unknown: '沒有這個 bot', bot_seat_unknown: '找不到這一席' };
+  const botArtReveal = () => { const o = typeof clOs === 'function' ? clOs() : ''; return /mac|darwin/.test(o) ? '在 Finder 顯示' : /win/.test(o) ? '在檔案總管顯示' : '打開所在資料夾'; };
+  async function botArtLoad(seatId) {
+    if (hasAct('bot_artifacts') !== true) return;
+    const r = await act('bot_artifacts', { seat: seatId }).catch(() => null);
+    (S.botArts = S.botArts || {})[seatId] = r && Array.isArray(r.items) ? r.items : [];
+  }
+  function botArtCard(seatId, p, full) {
+    const L = botArtParse(full); if (!L.length) return '';
+    const s = seatById(seatId) || { seat_id: seatId, provider: '' }, cap = botCap(s.provider) || {}, app = cap.app || '原生 app', can = hasAct('bot_artifact_go') === true, post = String(p.message_id || p.id || '');
+    const st = (S.botArts && S.botArts[seatId]) || [];
+    const rows = L.map((x, n) => {
+      const nm = x.title || x.url.replace(/^https:\/\//, ''), it = st.find((y) => y && y.post === post && y.n === n);
+      if (!(can && post && botArtOk(x.url, cap.artifact_hosts))) return `<li class="bart"><span class="bartt">${esc(nm)}</span> <small class="dim">${esc(x.url)}</small></li>`; // 不在白名單:純文字、不能點
+      const b = (how, w, main) => `<button type="button" class="${main ? 's' : 'k'}" data-botart="${how}" data-bseat="${esc(seatId)}" data-bpost="${esc(post)}" data-bn="${n}">${esc(w)}</button>`;
+      let btns = b('open', '在 ' + app + ' 打開', true);
+      if (it && it.state === 'ready') btns += b('preview', S.botArtView && S.botArtView.key === post + ':' + n ? '收起預覽' : '在 aib 預覽') + b('browser', '用瀏覽器打開') + b('reveal', botArtReveal());
+      else if (it && it.state === 'asked') btns += '<small class="dim">已請它交 html;拉回「Bot 成品」後這裡會多出預覽</small>';
+      else if (cap.transport !== 'api') btns += b('html', '下載成 html');
+      const v = S.botArtView && S.botArtView.key === post + ':' + n ? `<iframe class="bartf" sandbox="" referrerpolicy="no-referrer" loading="lazy" title="${esc(nm)}" src="${esc(S.botArtView.src)}"></iframe>` : '';
+      return `<li class="bart"><span class="bartt">${esc(nm)}</span><span class="bartb">${btns}</span>${v}</li>`;
+    }).join('');
+    return `<div class="msg bartc"><div class="who">${logo(s, 'sm')}</div><div class="body"><b>成品</b> <small class="dim">${L.length} 份</small><ul class="barts">${rows}</ul></div></div>`;
+  }
+  async function botArtGo(el) {
+    const seat = el.dataset.bseat, post = el.dataset.bpost, n = Number(el.dataset.bn), how = el.dataset.botart, key = post + ':' + n, s = seatById(seat);
+    if (!s || !Number.isInteger(n)) return;
+    if (how === 'preview' && S.botArtView && S.botArtView.key === key) { S.botArtView = null; render(); return; }
+    try {
+      const r = await act('bot_artifact_go', { seat, post, n, how });
+      if (how === 'open') { const u = r && r.url; if (botArtOk(u, (botCap(s.provider) || {}).artifact_hosts)) { let w = null; try { w = window.open(u, '_blank', 'noopener,noreferrer'); } catch (e) { w = null; } say(w === null ? '已檢查過網址;瀏覽器擋了新分頁,請允許這個頁面開新分頁' : '已打開'); } }
+      else if (how === 'html') { say(r && r.state === 'ready' ? '已經拉回「Bot 成品」了' : '已請 @' + seatShort(s) + ' 交一份 html;拉回「Bot 成品」後卡上會多出預覽'); await botLoad(s).catch(() => {}); }
+      else if (how === 'preview') { if (r && typeof r.src === 'string' && /^\/api\/v1\/bot-art\/[0-9a-f]{32}$/.test(r.src)) S.botArtView = { key, src: r.src }; }
+      else say(how === 'browser' ? '已用瀏覽器打開' : '已打開它所在的資料夾');
+    } catch (e) { say(BOT_ART_ERR[e && (e.code || e.reason)] || errText(e), 'err'); }
+    render();
+  }
   async function sendBot(s, text) {
     // §6.14 附件(Andy 12-20 16:47):圖(media)與檔(bot_files)交給 aibd 放進同步的「Bot 附件/<席>/」,信裡一行一個;長文附件這一版還不寄
     const pics = CT.att.slice(), fil = (CT.fil || []).slice();
@@ -16926,7 +17011,7 @@
     try { await act('thread_send', B); } catch (e) { if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
     if (pics.length || fil.length) { CT.att = CT.att.filter((a) => !pics.includes(a)); CT.fil = (CT.fil || []).filter((x) => !fil.includes(x)); CT.note = ''; }
     await botLoad(s).catch(() => {});
-    return '已寄給 @' + seatShort(s) + '(Claude Duet bot)' + (pics.length || fil.length ? ',附件 ' + (pics.length + fil.length) + ' 個放進「Bot 附件」' : '') + ';它回覆後會出現在這裡' + (CT.txt.length ? ';長文附件這一版還不能寄給 bot,留在框裡' : '');
+    return '已寄給 @' + seatShort(s) + '(' + ((botCap(s.provider) || {}).name || 'Claude Duet（bot）') + ')' + (pics.length || fil.length ? ',附件 ' + (pics.length + fil.length) + ' 個放進「Bot 附件」' : '') + ';它回覆後會出現在這裡' + (CT.txt.length ? ';長文附件這一版還不能寄給 bot,留在框裡' : '');
   }
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
   // 點選補進輸入框的字:看得懂的席名(沒空白、在場只有它叫這個名字),不然用 seat_id
@@ -17545,6 +17630,15 @@
         say(arErr(e), 'err');
       }
       S.sending = false; render(); tick(true); return;
+    }
+    const ba = x.closest('[data-botart]'); // 第 6 批成品卡
+    if (ba) { await botArtGo(ba); return; }
+    const bc = x.closest('[data-botcheck]'); // 第 6 批「測一下」
+    if (bc) {
+      const s0 = seatById(bc.dataset.botcheck); if (!s0 || (S.botCheck && S.botCheck.busy)) return;
+      S.botCheck = { busy: s0.seat_id }; render();
+      try { const r = await act('bot_check', { bot: s0.provider }); say(botCheckSay(r), r && r.ok ? '' : 'err'); } catch (e) { say(BOT_ART_ERR[e && (e.code || e.reason)] || errText(e), 'err'); }
+      S.botCheck = null; render(); return;
     }
     const rs = x.closest('[data-restart]');
     if (rs && !S.sending) {

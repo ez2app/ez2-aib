@@ -8,12 +8,14 @@
 //! - [`accounts`]: reading and keeping a bot's keys.
 //! - [`health`]: the five-step health check.
 //! - [`connect`]: the plugin page's shared area, brand tabs and key cards (batch 4).
+//! - [`artifacts`]: the output cards, their allow list and 「Bot 成品」 (batch 6).
 //!
 //! The mailbox itself still lives in [`crate::duet_mailbox`] and its attachments in
 //! [`crate::duet_attach`] until batch 2 moves the shared parts here.
 
 pub mod accounts;
 pub mod api_pass;
+pub mod artifacts;
 pub mod caps;
 pub mod connect;
 pub mod github;

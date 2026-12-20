@@ -3040,3 +3040,11 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 /* r45 P1(9ad07 VERIFY r45pv1):淺色底用重點色當字的地方改深一階 --gold-tx(對底 ≥ 4.5,自訂重點色也照算):送出紀錄、圖片標題、標註窗選中的工具 */
 :root[data-theme=light] .cthh b,:root[data-theme=light] .annh b{color:var(--gold-tx,#8a6300)}
 :root[data-theme=light] .annt .k.on,:root[data-theme=light] .annc .annpop .k.on{border-color:var(--gold-tx,#8a6300);color:var(--gold-tx,#8a6300)}
+/* 第 6 批 bot 成品卡(共用核心計畫第 11 節):一份一列,按鈕靠右;預覽是沙盒框 */
+.msg.bartc .body{flex:1 1 200px;min-width:0}
+.msg.bartc .barts{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.msg.bartc .bart{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:8px}
+.msg.bartc .bartt{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.msg.bartc .bartb{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.msg.bartc .bartf{flex:1 0 100%;width:100%;height:420px;border:1px solid var(--line2);border-radius:6px;background:#fff}
+.bchk{margin-left:6px}
