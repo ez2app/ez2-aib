@@ -1287,7 +1287,15 @@ label.rvr{cursor:pointer}
 .msg.runl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-style:dashed;opacity:.95}
 .msg.runl .body{display:flex;align-items:center;gap:6px;flex:1 1 200px;min-width:0;flex-wrap:wrap}
 .msg.runl .wsum{margin-top:0}
-.msg.runl .spn{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rfspin .8s linear infinite;display:inline-block}
+.msg.bwait .body{display:flex;align-items:center;gap:6px;flex:1 1 200px;min-width:0;flex-wrap:wrap}
+.msg.bwait .wsum{margin-top:0}
+.msg.bwait .bwline{flex:1 0 100%;font-size:13px;color:var(--text)}
+.msg.bwait .bwl{transition:opacity .3s}
+.msg.bwait .bwl.stale{color:var(--dim)}
+.msg.bwait .bwst{flex:1 0 100%;font-size:11px;color:var(--dim)}
+.msg.bwait .bws{padding:1px 7px;border-radius:999px;border:1px solid var(--line2)}
+.msg.bwait .bws.on{color:var(--green);border-color:color-mix(in srgb,var(--green) 55%,transparent)}
+.msg.runl .spn,.msg.bwait .spn{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:rfspin .8s linear infinite;display:inline-block}
 .runl-fresh{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--dim)}
 .runl-fresh.live{border-color:color-mix(in srgb,var(--green) 55%,transparent);color:var(--green)}
 .runl-fresh.warn{border-color:color-mix(in srgb,var(--red) 55%,transparent);color:var(--red)}
@@ -2730,7 +2738,7 @@ html.calm .adlg .spn{animation-play-state:paused!important}
 html.calm .pgbar i::after{animation-play-state:paused!important}
 html.calm .pgs li.cur .pgdot{animation-play-state:paused!important}
 html.calm .pvupd{animation-play-state:paused!important}
-html.calm .msg.runl .spn{animation-play-state:paused!important}
+html.calm .msg.runl .spn,html.calm .msg.bwait .spn{animation-play-state:paused!important}
 html.calm .fpc .fpi{animation-play-state:paused!important}
 html.calm .adlg.ap .afoot .go:not(:disabled)::after{animation-play-state:paused!important}
 html.calm .gtour .gline{animation-play-state:paused!important}

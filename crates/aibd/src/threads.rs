@@ -972,6 +972,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "pictures are posted from the built-in page in this pairing only",
         );
     }
+    // §6.14 a Claude Duet (bot) seat's files (`bot_files: [{file, name}]`), the person's from
+    // the built-in page, to one bot seat: into its synced attachments folder (duet_attach)
+    let bot_files = match crate::duet_attach::files_field(body.get("bot_files")) {
+        Ok(f) => f,
+        Err(()) => return bad("bot_files must be 1 to 12 {file, name}"),
+    };
+    if bot_files.is_some() && !(s.is_person() && !s.safe && s.with_body) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "files are posted from the built-in page in this pairing only",
+        );
+    }
     // DESIGN-seat-images r0 (9ad07 12-16): a seat's own pictures, as bytes it read itself (aibd
     // never opens a path a seat names); a page posts with media, a brought-back answer has none
     let images = match crate::media::seat_images(body.get("images")) {
@@ -1252,6 +1265,11 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             }
         }
     }
+    if let Some(files) = &bot_files {
+        if let Err(r) = crate::duet_attach::hand_files(&st, &mut deliveries, files, text).await {
+            return *r;
+        }
+    }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
     let inserted = blocking(move || db.post_insert(p2, d2)).await;
     // a post not written, or one written before (its idem_key again): the seat's pictures kept
@@ -1267,6 +1285,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         None => return internal("post not written"),
     };
     if fresh {
+        // §6.14 a line to a bot seat goes out now, not at the mailbox's next minute
+        crate::bot::queue::kick_for(&deliveries, &metas);
         if looked_at {
             crate::seat_send::thread_same_words(&t.thread_id, false);
         }
@@ -1307,6 +1327,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             .filter(|d| d.item.get("delivery") == Some(&json!("pending")))
             .map(|d| d.to_key.trim_start_matches("seat:").to_owned())
             .filter(|id| !live.contains(id))
+            // a bot seat runs no process here: its mail carrier takes the line, so no notice
+            .filter(|id| {
+                !metas
+                    .iter()
+                    .any(|m| &m.seat_id == id && crate::bot::is_bot(&m.provider))
+            })
             .collect();
         if !asleep.is_empty() {
             not_running(&st, &t.thread_id, &post.message_id, &asleep).await;

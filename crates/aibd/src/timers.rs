@@ -583,6 +583,22 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
 );
 
+/// claudebot design §6.13 step 2: the Duet seat's GitHub mailbox, carried by aibd itself.
+pub static DUET_MAILBOX: Timer = Timer::resident(
+    "duet.mailbox",
+    secs(60),
+    "only while the duet-mailbox (BOT 串接) plugin is on: send an API bot seat's waiting lines and post its answers (batch 5); with <data>/duet-mailbox.json there, post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13); with a private sync repository set, sync the bot seats' second-brain notes with it once a minute (bot::sync); woken early when a line to a bot seat is posted",
+);
+
+/// Andy 12-20 17:25 「回應太慢了」: while a bot seat's letter posted in the last 10 minutes
+/// waits for its reply, the mailbox looks every few seconds (a pass at most every 8 s).
+pub static DUET_MAILBOX_FAST: Timer = Timer::operation(
+    "duet.mailbox_fast",
+    secs(4),
+    secs(600),
+    "only while a bot seat's letter posted in the last 10 minutes waits for its reply: look at the mailbox for the reply and the bot's 👀 (a pass at most every 8 s), then back to the minute",
+);
+
 /// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
 /// every running seat, not only one that hit its limit in a turn.
 pub static ACCOUNT_RELAY_RECOMPUTE: Timer = Timer::resident(
@@ -845,6 +861,8 @@ pub static ALL: &[&Timer] = &[
     &ACCOUNT_RELAY_RECOMPUTE,
     &MODEL_SET_WAIT,
     &MSG_SWEEP,
+    &DUET_MAILBOX,
+    &DUET_MAILBOX_FAST,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,

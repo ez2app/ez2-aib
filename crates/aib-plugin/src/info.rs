@@ -21,7 +21,9 @@ pub const PERMISSIONS_MAX: usize = 16;
 pub const PERMISSION_WORD_MAX: usize = 64;
 
 /// The systems a plugin may say it is for.
-pub const PLATFORMS: [&str; 2] = ["macos", "windows"];
+/// Linux since the claudebot design §6.11 (Andy 12-20: every program runs on macOS, Windows and
+/// Linux).
+pub const PLATFORMS: [&str; 3] = ["macos", "windows", "linux"];
 
 /// The permission words this AIB knows how to say in words. A word not in it is shown as
 /// "unknown", and the plugin is still listed (3e53b PRE-READ A).
@@ -178,7 +180,9 @@ fn opt_words(o: &Map<String, Value>, f: &str, max: usize) -> Result<Vec<String>,
 pub fn read(o: &Map<String, Value>) -> Result<Info, String> {
     let platforms = opt_words(o, "platforms", PLATFORMS.len())?;
     if let Some(p) = platforms.iter().find(|p| !PLATFORMS.contains(&p.as_str())) {
-        return Err(format!("\"platforms\": {p:?} is not macos or windows"));
+        return Err(format!(
+            "\"platforms\": {p:?} is not macos, windows or linux"
+        ));
     }
     let permissions = opt_words(o, "permissions", PERMISSIONS_MAX)?;
     if let Some(p) = permissions.iter().find(|p| !permission_word_ok(p)) {
@@ -301,7 +305,8 @@ mod tests {
 
     #[test]
     fn platforms_and_permissions_are_bounded_lists() {
-        assert!(of(json!({ "platforms": ["linux"] })).is_err());
+        assert!(of(json!({ "platforms": ["solaris"] })).is_err());
+        assert!(of(json!({ "platforms": ["macos", "windows", "linux"] })).is_ok());
         assert!(of(json!({ "platforms": ["macos", "macos"] })).is_err());
         assert!(of(json!({ "platforms": "macos" })).is_err());
         let many: Vec<String> = (0..=PERMISSIONS_MAX).map(|i| format!("p{i}")).collect();

@@ -1874,7 +1874,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(h0 > 0 && box.sendHint('寄出') === '(Ctrl+Enter 寄出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', 'reason: send_hint_lost_history_line ' + box.sendHint('寄出')); }
   }
   // 複製鈕:三種完成的訊息都有;等候列(產生中)沒有
-  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 5, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
+  ok((ws.match(/\$\{copyBtn\(/g) || []).length === 6, 'reason: copy_button_not_on_replies'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」; §6.14 12-20:加上 bot 席的回覆卡
   const run = ws.slice(ws.indexOf('function waitRow('), ws.indexOf('function saidRows('));
   ok(run.length > 100 && !/copyBtn/.test(run), 'reason: copy_button_on_pending_row');
   // 複製原文(不是排好的 HTML)、1.5 秒、被拒改選取
@@ -1911,7 +1911,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 5d33a N2:收藏也不收權杖樣原文
   ok(/if \(SECRETISH\.test\(m\.text\)\) \{ say\(/.test(ws), 'reason: favorite_keeps_secret');
   // 收藏 ☆ 跟複製並排(三種訊息)
-  ok((ws.match(/\$\{favBtn\(/g) || []).length === 5, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
+  ok((ws.match(/\$\{favBtn\(/g) || []).length === 6, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」; §6.14 12-20:加上 bot 席的回覆卡
   // 標註六樣 + ⌘Z / ⇧⌘Z + 從圖取色;CSP:不用 blob: 圖、不用 style 屬性上色
   ok(/\['rect', '▭ 框'\], \['ellipse', '◯ 圈'\], \['arrow', '➚ 箭頭'\], \['num', '① 號碼'\], \['zoom', '🔍 放大鏡'\], \['mosaic', '▦ 馬賽克'\], \['text', 'T 文字'\]/.test(ws), 'reason: annotate_six_tools');
   ok(/annUndo\(e\.shiftKey\)/.test(ws) && /data-annpick/.test(ws), 'reason: annotate_undo_or_pick');
@@ -14521,6 +14521,9 @@ lateChecks.push((async () => {
     const ses = (id, st, at) => ({ seat_id: 'seat_' + id + '00000000000', state: st, started_at: at, ended_at: st === 'running' || st === 'pending' ? null : at });
     const sessions = [ses('eeeee', 'running', '2026-12-16T02:00:00Z'), ses('fffff', 'pending', '2026-12-16T02:00:00Z'), ses('aaaaa', 'exited', '2026-12-16T02:14:00Z'), ses('bbbbb', 'killed', '2026-12-16T02:10:00Z'), ses('hhhhh', 'exited', '2026-12-16T00:10:00Z')];
     const L = T.stoppedOf(seats, sessions, [{ uid: 'paaaaa', display_name: 'AIB2整合統籌' }]);
+    // §6.14(Andy Mac 12-20 15:53):Claude Duet（bot）席沒有程式在跑,不列進停著的 AI、沒有再啟動
+    ok(T.stoppedOf([seat('zzzzz', { provider: 'claudebot', mode: 'safe' })], [], []).length === 0 && T.stoppedOf(seats.concat([seat('zzzzz', { provider: 'claudebot' })]), sessions, []).length === 7
+      && T.stoppedOf([seat('yyyyy', { provider: 'grokapi', mode: 'safe' })], [], []).length === 0, 'reason: r40_stop_bot_seat_listed');
     ok(L.map((x) => x.code).join() === 'aaaaa,bbbbb,ggggg,iiiii,jjjjj,kkkkk,hhhhh' && L[0].name === 'AIB2整合統籌' && L[1].name === 'bbbbb' && L[2].mode === 'safe', 'reason: r40_stop_all_listed ' + JSON.stringify(L.map((x) => [x.code, x.name, x.at])));
     const id = 'seat_aaaaa00000000000', t0 = now - 4000, V = (S, n) => T.verdict(S, id, t0, n || now), x = (st, o) => [Object.assign({ id: 's_new', seat_id: id, state: st, started_at: iso(t0 + 100), ended_at: st === 'running' || st === 'pending' ? null : iso(t0 + 300) }, o || {})];
     const v = [V([]), V(x('pending')), V(x('running'), t0 + 1500), V(x('running')), V(x('exited', { exit_code: 1, ended_at: iso(t0 + 300), ended_by: 'root_exit' })), V(x('failed')), V(x('exited', { ended_by: 'spawn_failed' })),
@@ -15244,6 +15247,110 @@ lateChecks.push((async () => {
   bx.VN = { cur: 'v1', next: 'v2-rc', kind: 'yellow', at: 'x' }; const y = bx.brandt();
   bx.VN = { cur: 'v1', next: 'v2', at: 'x' }; const u = bx.brandt();
   ok(i > 0 && j > i && g.includes('class="brandt big hasnew ') && !g.includes('upd-yellow') && g.includes('class="ul upd-green"') && g.includes('有新版本 v2') && g.includes('正式版 <b>v2</b>') && y.includes('hasnew upd-yellow') && y.includes('有預覽版 v2-rc') && y.includes('class="ul upd-yellow"') && u.includes('upd-yellow'), 'reason: r40_update_light_by_kind ' + g.slice(0, 160)); }
+// §6.14(Andy Mac 12-20 16:09:點 bot 席頭像沒切到單獨對話):bot 席沒有程式在跑,也要算在場 ⇒ 對話框的頭像列畫得出它、
+//   chat-frame40 的 go() 點得到 [data-openseat];封存的 bot 席不算;單獨對話送出走它自己那一串
+{ const a = ws.indexOf('  const present = () => S.seats.filter('), b = ws.indexOf('\n', a);
+  const bx = { S: { seats: [{ seat_id: 'seat_bot', provider: 'claudebot' }, { seat_id: 'seat_old', provider: 'claudebot', state: 'ARCHIVED' }, { seat_id: 'seat_grok', provider: 'grokapi' }, { seat_id: 'seat_cli', provider: 'claude' }, { seat_id: 'seat_run', provider: 'claude' }] },
+    isLegacy: () => false, lastSession: (id) => (id === 'seat_run' ? { state: 'running' } : null) };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.present = present;', bx);
+  ok(bx.present().map((s) => s.seat_id).join() === 'seat_bot,seat_grok,seat_run', 'reason: r40_bot_seat_not_present ' + bx.present().map((s) => s.seat_id).join());
+  const fr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
+  ok(fr.includes('.pp [data-openseat^="seat_${id}"]') && ws.includes('<div class="pp">${P.length ? P.map((s) =>') && ws.includes("if (bot && (bot.provider === 'claudebot' || bot.provider === 'grokapi')) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }")
+    && ws.includes("if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r);"), 'reason: r40_bot_seat_tap_not_wired');
+  n++; }
+// §6.14 Claude Duet（bot）(r40-bot.js):品牌在 Claude 正下方一列(縮排)、模型「由 bot 決定」、第二大腦那格空著、信箱沒接上寫「信箱還沒接上」;
+//   開 AI 送 safe、不帶模型與大腦;翻譯的 AI 不列它。vm 實跑
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8'), rd = fs.readFileSync(path.join(D, 'r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(D, 'shell.js'), 'utf8');
+  const mk = (bots) => { const bx = { AIS: { claude: 'Claude', codex: 'Codex', grok: 'Grok' }, MODELS: { claude: [['opus', 'Opus']] }, R40_FULL: { ab12: 'seat_full_ab12' },
+    fd: (a, f) => 'orig:' + f, PK: { f: 'brand' }, choices: () => [['claude', 'Claude', ''], ['claudebot', 'Claude Duet（bot）', ''], ['grok', 'Grok', '這台還沒登入']], r40data: { dfltName: () => '預設', _ver: { capabilities: bots === undefined ? {} : { bots } } } };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); return bx; };
+  const on = mk([{ id: 'claudebot', parent: 'claude', open: true, woke: {} }]), off = mk([{ id: 'claudebot', open: false, reason: 'plugin_off', woke: {} }]), old = mk(undefined);
+  const a = { brand: 'claudebot', seat: 'new', u: 'p1' }, b = { brand: 'claudebot', seat: 'ab12', u: 'p1' };
+  ok(JSON.stringify(Object.keys(on.AIS)) === '["claude","claudebot","codex","grok"]' && on.r40bot.label('claudebot', on.AIS.claudebot) === '└ Claude Duet（bot）' && on.r40bot.label('codex', 'Codex') === 'Codex'
+    && on.MODELS.claudebot[0][1] === '由 bot 決定' && on.r40data.dfltName('claudebot') === '由 bot 決定' && on.r40data.dfltName('claude') === '預設'
+    && on.r40bot.hint('claudebot') === '' && off.r40bot.hint('claudebot') === '信箱還沒接上' && old.r40bot.hint('claudebot') === '這台的 AIB 還不能開' && on.r40bot.hint('claude') === ''
+    && on.fd(a, 'brain').includes('<b>先不指定</b>') && on.fd(Object.assign({}, a, { brain: 'brn_1#w' }), 'brain').includes('brn_1(可寫回)') && on.fd(Object.assign({}, a, { brain: 'brn_1' }), 'brain').includes('brn_1(只讀)')
+    && on.fd({ brand: 'claude', seat: 'new' }, 'brain') === 'orig:brain' && on.fd(a, 'model') === 'orig:model'
+    && on.fd(b, 'seat').includes('還沒醒來 · 下次由 bot 排')
+    && JSON.stringify(off.choices()) === JSON.stringify([['claude', 'Claude', ''], ['claudebot', '└ Claude Duet（bot）', '信箱還沒接上'], ['grok', 'Grok', '這台還沒登入']])
+    && JSON.stringify(on.choices()[1]) === JSON.stringify(['claudebot', '└ Claude Duet（bot）', '']), 'reason: r40_bot_row');
+  { // 第二大腦:bot 席每個大腦兩列(只讀 / 可寫回 = 值尾 #w);別家的席照原來的選單
+    const bb = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', PK: { f: 'brain', u: 'p1' }, who: (u) => ({ brand: u === 'p1' ? 'claudebot' : 'claude' }),
+      choices: () => [['', '先不指定', ''], ['brn_1', '大腦一', '常用']], r40data: { dfltName: () => '' } };
+    bb.window = bb; vm.createContext(bb); vm.runInContext(src, bb);
+    const botL = bb.choices(); bb.PK = { f: 'brain', u: 'p2' }; const cliL = bb.choices();
+    ok(JSON.stringify(botL.map((x) => x[0])) === '["","brn_1","brn_1#w"]' && /只讀/.test(botL[1][2]) && /可寫回/.test(botL[2][2]) && cliL.length === 2, 'reason: r40_bot_brain_two_rows ' + JSON.stringify(botL)); }
+  ok(rd.includes("bt.src = 'r40-bot.js';") && rd.includes("const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };")
+    && sh.includes('function choices(){') && sh.includes('function fd(a,f){') && /^const AIS=\{claude:'Claude',/m.test(sh), 'reason: r40_bot_wired');
+  n++; }
+// 第 5 批 Grok API（bot）(r40-bot.js):aibd 的能力表列出 grokapi 才在 Grok 正下方多一列(縮排)、模型「由設定決定」、開不了寫「金鑰或設定還沒好」;
+//   沒列出就跟以前一模一樣。vm 實跑
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8');
+  const mk = (bots) => { const bx = { AIS: { claude: 'Claude', codex: 'Codex', grok: 'Grok' }, MODELS: {}, fd: (a, f) => 'orig:' + f, PK: { f: 'brand' },
+    choices: () => Object.entries(bx.AIS).map(([k, v]) => [k, v, k === 'grok' ? '這台還沒登入' : '']), r40data: { dfltName: () => '預設', _ver: { capabilities: { bots } } } };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); return bx; };
+  const duet = { id: 'claudebot', parent: 'claude', open: true, woke: {} };
+  const none = mk([duet]), on = mk([duet, { id: 'grokapi', parent: 'grok', open: true, woke: {} }]), off = mk([duet, { id: 'grokapi', parent: 'grok', open: false, reason: 'no_key', woke: {} }]);
+  ok(JSON.stringify(Object.keys(none.AIS)) === '["claude","claudebot","codex","grok"]' && !none.MODELS.grokapi && !none.r40bot.isBot('grok')
+    && JSON.stringify(Object.keys(on.AIS)) === '["claude","claudebot","codex","grok","grokapi"]' && on.AIS.grokapi === 'Grok API（bot）'
+    && on.r40bot.label('grokapi', on.AIS.grokapi) === '└ Grok API（bot）' && on.r40bot.isBot('grokapi') && on.r40bot.isBot('claudebot') && !on.r40bot.isBot('grok')
+    && on.MODELS.grokapi[0][1] === '由設定決定' && on.r40data.dfltName('grokapi') === '由設定決定' && on.r40data.dfltName('grok') === '預設'
+    && on.r40bot.hint('grokapi') === '' && off.r40bot.hint('grokapi') === '金鑰或設定還沒好' && on.r40bot.hint('claudebot') === ''
+    && JSON.stringify(off.choices()[4]) === JSON.stringify(['grokapi', '└ Grok API（bot）', '金鑰或設定還沒好'])
+    && JSON.stringify(off.choices()[3]) === JSON.stringify(['grok', 'Grok', '這台還沒登入']), 'reason: r40_bot_grok_row');
+  n++; }
+// §6.14(Andy Mac 12-20 16:44:bot 席沒有 logo、回覆是灰色長條):左邊清單照抄 brands.css 那條 Claude 頭像給 k-claudebot(不改產生器的檔);
+//   對話框的標誌 claudebot → claude;它的回覆畫成原生回覆卡(outCard,可複製、加入最愛)
+{ const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8');
+  const rule = { selectorText: '.sbm.k-claude i', cssText: '.sbm.k-claude i { background-image: url("data:x"); }' }, sheet = { cssRules: [{ selectorText: '.sbm.k-codex i', cssText: 'x' }, rule] };
+  sheet.insertRule = (css, at) => { sheet.cssRules.splice(at, 0, { selectorText: css.split(' {')[0], cssText: css }); return at; };
+  const doc = { styleSheets: [{ get cssRules() { throw new Error('cross'); } }, sheet] };
+  const run = () => { const bx = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', choices: () => [], r40data: { dfltName: () => '' }, document: doc }; bx.window = bx; vm.createContext(bx); vm.runInContext(src, bx); };
+  run(); run();
+  const added = sheet.cssRules.slice(2);
+  ok(added.length === 1 && added[0].cssText === '.sbm.k-claudebot i { background-image: url("data:x"); }', 'reason: r40_bot_list_logo ' + JSON.stringify(added));
+  const nb = { AIS: { claude: 'Claude' }, MODELS: {}, fd: () => '', choices: () => [], r40data: { dfltName: () => '' } };
+  nb.window = nb; vm.createContext(nb); vm.runInContext(src, nb);
+  ok(nb.AIS.claudebot, 'reason: r40_bot_no_document');
+  ok(ws.includes("  PV_KEY.claudebot = 'claude';") && ws.includes("mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(key, tx)}${favBtn(key, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu)")
+    && ws.includes("lgLite(logo(seatById(seatId) || { seat_id: seatId, provider: 'claudebot' }, 'sm'))"), 'reason: r40_bot_reply_native_card');
+  n++; }
+// §6.14 bot 席等候卡(Andy 12-20 16:48):送出就說它是 bot、比較慢;輪播幾十句(同一封信順序固定、相鄰不重複);
+//   階段照那封信的投遞狀態;10 分鐘沒回改照實說;它回了卡就不見;共同對話剛送、串還沒重讀先畫「已寄出」。vm 實跑
+{ const a = ws.indexOf('  // §6.14 bot 席等候卡'), b = ws.indexOf('  // 輪播:每秒看一次', a);
+  const bx = { S: { seats: [] }, askLang: () => 'zh-TW', esc: (x) => String(x), seatById: () => null, seatShort: () => 'Duet甲', logo: () => '<i></i>', durS: (ms) => Math.round(ms / 1000) + 's' };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.W = BOT_WAIT_W; this.row = botWaitRow; this.line = botLine;', bx);
+  const L = bx.W['zh-TW'].lines, t0 = Date.parse('2026-12-20T09:00:00Z');
+  const seq = Array.from({ length: 120 }, (_, k) => bx.line('q_1', t0, t0 + k * 6000));
+  ok(L.length >= 30 && new Set(L).size === L.length && seq.every((x, i) => i === 0 || x !== seq[i - 1]) && new Set(seq.slice(0, L.length)).size === L.length && bx.line('q_1', t0, t0 + 5000) === seq[0], 'reason: r40_bot_wait_lines ' + L.length);
+  const me = (st) => ({ message_id: 'q_1', from_seat: 'human:me', created: '2026-12-20T09:00:00Z', calls: [{ seat: 'seat:seat_bot', status: st }] });
+  const r1 = bx.row('seat_bot', [me('queued')], false, t0 + 30000), r2 = bx.row('seat_bot', [me('delivered')], false, t0 + 90000);
+  const on = (r) => (r.h.match(/class="bws on"/g) || []).length;
+  ok(r1 && r1.h.includes('是 Claude Duet（bot），回覆會比較慢，通常半分鐘內回覆') && r1.h.includes('data-bwl="q_1"') && on(r1) === 1 && r1.h.includes('>已寄出 <small>') && on(r2) === 2 && r2.h.includes('class="msg bwait"') && !r2.h.includes('runl'), 'reason: r40_bot_wait_card ' + (r1 && r1.h));
+  const reply = { message_id: 'q_2', from_seat: 'seat:seat_bot', created: '2026-12-20T09:01:30Z', calls: [] };
+  { // Andy 12-20 17:24:1:1 送出後卡沒出來 = r40 對話框 html:not([data-busy]) .msg.runl{display:none} 把它藏了;卡不能帶 runl
+    const css = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8'), wcss = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+    const hid = /html:not\(\[data-busy\]\) \.msg\.runl\{display:none\}/.test(css), cls = (r1.h.match(/^<div class="([^"]+)"/) || [])[1] || '';
+    ok(hid && cls.split(' ').includes('msg') && !cls.split(' ').includes('runl') && wcss.includes('.msg.bwait .body{display:flex;'), 'reason: r40_bot_wait_card_hidden ' + cls); }
+  ok(bx.row('seat_bot', [me('done'), reply], false, t0 + 95000) === null && bx.row('seat_bot', [], false, t0) === null, 'reason: r40_bot_wait_not_gone');
+  const old = bx.row('seat_bot', [me('delivered')], false, t0 + 11 * 60000), bad = bx.row('seat_bot', [me('failed')], false, t0 + 1000);
+  ok(old.h.includes('已經等了 11 分鐘還沒回覆') && !old.h.includes('data-bwl') && !old.h.includes('class="spn"') && bad.h.includes('這封沒寄出去'), 'reason: r40_bot_wait_stale');
+  const fresh = bx.row('seat_bot', [], true, t0 + 20000, t0), gone = bx.row('seat_bot', [], true, t0 + 70000, t0);
+  ok(fresh && fresh.t === '\uffffseat_bot' && fresh.h.includes('data-openseat="seat_bot"') && gone === null, 'reason: r40_bot_wait_shared');
+  ok(ws.includes("if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; }")
+    && ws.includes("}).concat([botWaitRow(seatId, (S.botPosts && S.botPosts[seatId]) || [], false)].filter(Boolean));"), 'reason: r40_bot_wait_wired');
+  n++; }
+// §6.14 bot 席附件(Andy 12-20 16:47):圖走 media、檔走 bot_files(aibd 放進「Bot 附件/<席>/」);送成功才清掉這次送的;長文附件留在框裡、照實說
+{ const a = ws.indexOf('  async function sendBot(s, text) {'), b = ws.indexOf('\n  }\n', a) + 4;
+  const sent = [], bx = { CT: { att: [{ id: 'md_1' }], fil: [{ id: 'fl_1', name: 'clip.mp4' }], txt: [], note: 'x' }, attMax: () => 8, attOver() {}, botTidOf: async () => 'th_1', botLoad: async () => {}, seatShort: () => 'Duet甲', idem: () => 'k1', FILE_SEND_ERR: {},
+    act: async (t, body) => { sent.push([t, body]); return {}; } };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.sendBot = sendBot;', bx);
+  lateChecks.push(bx.sendBot({ seat_id: 'seat_bot' }, '看這個').then((msg) => {
+    const B = sent[0] && sent[0][1];
+    ok(sent.length === 1 && sent[0][0] === 'thread_send' && JSON.stringify(B.media) === '["md_1"]' && JSON.stringify(B.bot_files) === '[{"file":"fl_1","name":"clip.mp4"}]' && JSON.stringify(B.to) === '["seat_bot"]'
+      && bx.CT.att.length === 0 && bx.CT.fil.length === 0 && msg.includes('附件 2 個放進「Bot 附件」'), 'reason: r40_bot_attach_send ' + JSON.stringify(sent) + ' ' + msg);
+  }));
+  n++; }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -20849,6 +20956,76 @@ lateChecks.push((async () => {
   // 對話頁和外框用的另一張驗證窗:沒給標題 ⇒ 一句白話,不印內部代碼;外掛寫的是外掛的名字
   const R = fs.readFileSync(path.join(D, 'r40/r40-owner.js'), 'utf8'), P = ['r40/r40-plug.js', 'r40/widgets/r40-slots.js'].map((f) => fs.readFileSync(path.join(D, f), 'utf8'));
   ok(!/what \|\| type/.test(R) && (R.match(/what \|\| tr\('做一件要你本人確認的事'\)/g) || []).length === 2 && (R.match(/'做一件要你本人確認的事':/g) || []).length === 3 && P.every((x) => !/\+ ':' \+ type/.test(x) && /\[\['外掛', (?:d|plug)\.title \|\| (?:d|plug)\.id\]\]\)/.test(x)), 'reason: r47_fp_owner_window_no_code');
+})());
+// BOT 串接(duet-mailbox 的一格;共用核心計畫第 12 節、第 4 批,Andy 12-20):上方共用設定、下方品牌分頁;共用沒設好 ⇒ 分頁變灰、寫先完成哪一項;金鑰不畫回頁面,vm 實跑
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'widgets/bot-connect/bot-connect.js'), 'utf8');
+  const man = JSON.parse(fs.readFileSync(path.join(D, 'widgets/bot-connect/aib-plugin.json'), 'utf8')), css = fs.readFileSync(path.join(D, 'widgets/bot-connect/bot-connect.css'), 'utf8');
+  const plug = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8');
+  const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+  let reg = null; const bx = { window: { __r40Card: { reg: (d) => { reg = d; } } }, Date, Number, String, Array, Object, JSON, Math, Promise, Error };
+  vm.createContext(bx); vm.runInContext(src, bx);
+  const items = (ready) => [
+    { id: 'mailbox', title: '信箱 repo', ok: ready, required: true, say: ready ? '已設好:me/box,PR #7' : '還沒填信箱 repo 和 PR 號碼' },
+    { id: 'github_token', title: 'GitHub 通行碼', ok: ready, required: true, say: ready ? '已設好' : '這台還沒有 GitHub 通行碼' },
+    { id: 'sync_repo', title: '私人同步 repo', ok: false, required: false, say: '還沒填' },
+  ];
+  const ST = (ready) => ({ store: 'key_file', shared: { ready, first_missing: ready ? null : { id: 'mailbox', title: '信箱 repo', say: '還沒填信箱 repo 和 PR 號碼' }, items: items(ready) },
+    settings: { id: 'duet-mailbox', revision: 3, values: { sync_repo: '', max_chars: 8000, per_min: 6, keep_days: 14, wake_times: '' } },
+    tabs: [{ brand: 'claude', title: 'Claude Duet', soon: false, bots: [{ id: 'claudebot', name: 'Claude Duet（bot）', wired: true, via: 'github_mailbox', needs_key: false, letters_out: 3, replies_in: 2, woke: null }] },
+      { brand: 'grok', title: 'Grok', soon: false, bots: [{ id: 'grokapi', name: 'Grok API（bot）', wired: false, via: 'api', needs_key: true, key: 'no_key', api: { base_url: '', model: '' } }] },
+      { brand: 'codex', title: 'Dots', soon: false, bots: [] }, { brand: 'muse', title: 'Muse', soon: true, bots: [] }] });
+  const mountWith = (answer) => {
+    const sent = [], H = {}, inputs = {};
+    const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: (q) => { const p = /data-bcapi="([^"]+)"\]\[data-bcid="([^"]+)"/.exec(q); if (p) return (inputs[p[2] + ':' + p[1]] = inputs[p[2] + ':' + p[1]] || { value: '' }); const m = /data-bckey="([^"]+)"/.exec(q); return m ? (inputs[m[1]] = inputs[m[1]] || { value: '' }) : null; } };
+    const ctx = { lang: 'zh-TW', said: () => '', act: async (type, body) => { sent.push([type, body]); return answer(type, body); } };
+    const off = reg.mount(el, ctx);
+    const press = (attrs) => H.click({ target: { closest: () => ({ disabled: false, hasAttribute: (a) => a in attrs, getAttribute: (a) => (a in attrs ? attrs[a] : null) }) }, preventDefault() {} });
+    const type = (key, value) => H.input({ target: { value, getAttribute: (a) => (a === 'data-bcf' ? key : null) } });
+    return { el, sent, off, press, type, inputs };
+  };
+  const r = {};
+  try {
+    const g = mountWith((t) => (t === 'bot_connect_status' ? ST(false) : null)); await tick(); r.grey = g.el.innerHTML; g.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.greySent = g.sent.map((s) => s[0]);
+    let ready = true;
+    const a = mountWith((t, b) => t === 'bot_connect_status' ? ST(ready) : t === 'bot_check' ? { bot: b.bot, ok: false, line: '卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo', steps: [{ step: 'settings', title: '設定在不在', state: 'pass', say: '過了' }, { step: 'credentials', title: '金鑰或授權有效', state: 'fail', say: '通行碼沒勾到信箱 repo' }, { step: 'send', title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] }
+      : t === 'bot_key_set' || t === 'bot_api_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
+    await tick(); r.ok = a.el.innerHTML;
+    a.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.check = a.el.innerHTML;
+    a.press({ 'data-bctab': 'grok' }); r.grok = a.el.innerHTML;
+    a.inputs.grokapi = { value: '  xai-SECRETKEY123456  ' }; a.press({ 'data-bc': 'key', 'data-bcid': 'grokapi' }); await tick(); r.keyed = a.el.innerHTML; r.keyIn = a.inputs.grokapi.value;
+    // 第 5 批:Grok 分頁的網址與模型(兩格都要填;值去頭尾空白)
+    a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiEmpty = a.el.innerHTML;
+    a.inputs['grokapi:base_url'] = { value: ' https://api.example.test/v1 ' }; a.inputs['grokapi:model'] = { value: 'm-1 ' };
+    a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiSaved = a.el.innerHTML;
+    a.press({ 'data-bctab': 'muse' }); r.muse = a.el.innerHTML;
+    a.type('per_min', '3'); a.type('wake_times', '09:00,14:00'); a.press({ 'data-bc': 'save' }); await tick();
+    r.sent = a.sent;
+  } catch (x) { r.err = String(x && x.stack || x); }
+  const keySent = (r.sent || []).find((s) => s[0] === 'bot_key_set'), setSent = (r.sent || []).find((s) => s[0] === 'plugin_settings_set');
+  ok(!r.err && reg && reg.id === 'duet-mailbox' && reg.slot === 'card' && reg.title === 'BOT 串接'
+    && JSON.stringify(man.permissions.acts) === JSON.stringify(reg.permissions.acts) && man.first_party === true
+    && plug.includes("bs.src = 'widgets/bot-connect/bot-connect.js'") && plug.includes("bc.href = 'widgets/bot-connect/bot-connect.css'") && css.includes('.bc-grey'),
+  'reason: bot_connect_registers_as_the_mailbox_plugins_card ' + (r.err || ''));
+  // 共用在上、分頁在下;沒設好 ⇒ 分頁灰、寫先完成哪一項、按鈕不能按、按了也不送
+  ok(r.grey.indexOf('共用設定') < r.grey.indexOf('role="tablist"') && r.grey.includes('class="bc-tabs bc-grey"') && r.grey.includes('class="bc-pane bc-grey"')
+    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後下面的分頁才能用') && r.grey.includes('aria-disabled="true"')
+    && /data-bc="check"[^>]*disabled/.test(r.grey) && !r.greySent.includes('bot_check') && r.grey.includes('要先完成') && r.grey.includes('Claude Duet</button>') && r.grey.includes('Muse</button>'),
+  'reason: bot_connect_tabs_grey_until_shared_is_set');
+  ok(!r.ok.includes('bc-grey') && !r.ok.includes('先完成') && r.ok.includes('已設好:me/box,PR #7') && r.ok.includes('共送出 3 封、收回 2 封') && !/data-bc="check"[^>]*disabled/.test(r.ok)
+    && r.check.includes('卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo') && r.check.includes('<li class="bad"><span>✗</span> 金鑰或授權有效') && r.check.includes('前一段沒過，這段沒測'),
+  'reason: bot_connect_check_says_where_it_is_stuck');
+  ok(r.grok.includes('type="password"') && r.grok.includes('API 金鑰:<span class="bc-st dim">還沒存') && r.grok.includes('存成只有你讀得到的金鑰檔')
+    && keySent && keySent[1].bot === 'grokapi' && keySent[1].key === 'xai-SECRETKEY123456' && r.keyIn === '' && !r.keyed.includes('SECRETKEY') && r.keyed.includes('金鑰已存')
+    && r.muse.includes('Muse 還沒開放'),
+  'reason: bot_connect_key_is_sent_once_and_never_drawn');
+  const apiSent = (r.sent || []).filter((s) => s[0] === 'bot_api_set');
+  ok(r.grok.includes('網址與模型:<span class="bc-st dim">還沒設') && r.grok.includes('data-bcapi="base_url"') && r.grok.includes('data-bcapi="model"') && r.grok.includes('改網址要本人確認')
+    && r.apiEmpty.includes('網址和模型都要填') && apiSent.length === 1 && apiSent[0][1].bot === 'grokapi' && apiSent[0][1].base_url === 'https://api.example.test/v1' && apiSent[0][1].model === 'm-1'
+    && r.apiSaved.includes('網址與模型已存') && man.permissions.acts.includes('bot_api_set'),
+  'reason: bot_connect_api_address_and_model ' + JSON.stringify(apiSent));
+  ok(setSent && setSent[1].id === 'duet-mailbox' && setSent[1].expected_revision === 3 && JSON.stringify(setSent[1].patch) === JSON.stringify({ per_min: 3, wake_times: '09:00,14:00' }),
+  'reason: bot_connect_saves_only_changed_shared_fields ' + JSON.stringify(setSent));
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)

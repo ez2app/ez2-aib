@@ -2620,6 +2620,10 @@ struct PageOpen {
     /// N-ws-open-bind: a `brn_` uid from `GET /api/v1/brains` (never a folder or route key).
     #[serde(default)]
     brain: Option<String>,
+    /// §6.14 2: a Claude Duet (bot) seat may write key points back to `brain` (the owner chose
+    /// 「可寫回」; off unless sent). Refused for any other brand.
+    #[serde(default)]
+    brain_write: bool,
     /// N-ws-open-bind: a role uid; a role is kept on a tree item's assignment, not on a seat
     /// (11-14 ruling), so without an item it is taken and not stored.
     #[serde(default)]
@@ -2715,6 +2719,10 @@ pub async fn page_open(
             "idem_key must be 1-128 of A-Z a-z 0-9 - _ . :",
         )
         .into_response();
+    }
+    // §6.14 「Claude Duet（bot）」: no program and no login here; its letters go by the mailbox
+    if crate::bot::is_bot(&req.provider) {
+        return bot_open(st, req, opened_by).await;
     }
     // a page's account_order (IFACE-seat-account-order §3) is retired (9ad07 12-15 乙): the
     // seat opens on the family's order, the answer says so (warn account_order_retired); its
@@ -4255,6 +4263,291 @@ async fn open_checked_inner(
         }
         Err(_) => internal(),
     }
+}
+
+/// §6.14 一起開啟 for 「Claude Duet（bot）」: a seat record and nothing that runs (no program, no
+/// session, no resume id: the restart revive skips its provider), then its opening letter by the
+/// Duet mailbox ([`crate::duet_mailbox::send_opening`]). The mailbox not set up refuses before
+/// anything is written (`mailbox_off`, the page's 「信箱還沒接上」); a letter that cannot go
+/// archives the seat again. Its brain is not used: the bot keeps its own.
+async fn bot_open(st: AppState, req: PageOpen, opened_by: serde_json::Value) -> Response {
+    let data = crate::bridge_cfg::dir().unwrap_or_else(|| crate::registry::data_of(&st));
+    let (d, prov) = (data.clone(), req.provider.clone());
+    // each bot's own readiness: the mailbox's, or an API bot's settings and key (batch 5)
+    let ready = move || crate::bot::api_pass::not_ready_for(&d, &prov);
+    match tokio::task::spawn_blocking(ready).await {
+        Ok(None) => {}
+        Ok(Some(why)) => return mailbox_off(&req.provider, why),
+        Err(_) => return internal(),
+    }
+    if req.mode != "safe" {
+        return Refusal(
+            "bot_mode",
+            "a Claude Duet (bot) seat opens in safe mode only; no seat was made",
+        )
+        .into_response();
+    }
+    let project = req.project_uid.clone();
+    if let Some(pj) = project.clone() {
+        let home = crate::plugins_page::home_now();
+        let is_known = move || crate::projects_api::known(home.as_deref(), &pj);
+        match tokio::task::spawn_blocking(is_known).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Refusal(
+                    "project_unknown",
+                    "project_uid names no project card and no AI Dev Flow project",
+                )
+                .into_response()
+            }
+            Err(_) => return internal(),
+        }
+    }
+    let (pool, want) = (st.personas.clone(), req.persona_uid.clone());
+    let found = tokio::task::spawn_blocking(move || {
+        crate::personas::open_cards(pool.as_ref(), &want)
+            .map(|all| all.into_iter().find(|c| c.uid == want))
+    })
+    .await;
+    let card = match found {
+        Ok(Ok(Some(c))) => c,
+        Ok(Ok(None)) => return Refusal(BOT_NO_CARD, BOT_NO_CARD_SAY).into_response(),
+        Ok(Err(why)) => return unavailable(&why),
+        Err(_) => return internal(),
+    };
+    // the second brain: a uid the brains list gives, kept as its route like any seat's
+    let bot_brain = match req.brain.as_deref() {
+        None => None,
+        Some(uid) => match crate::registry::brain_route(&crate::registry::data_of(&st), uid) {
+            Ok(route) => Some(route),
+            Err(_) => {
+                return Refusal("brain", "brain must be a uid GET /api/v1/brains lists")
+                    .into_response()
+            }
+        },
+    };
+    if req.brain_write && bot_brain.is_none() {
+        return Refusal(
+            "brain_write",
+            "brain_write needs a second brain bound; no seat was made",
+        )
+        .into_response();
+    }
+    let idem = IdemKey {
+        scope: OPEN_SCOPE.into(),
+        key: req.idem_key.clone(),
+        request: serde_json::json!({
+            "persona_uid": req.persona_uid, "provider": req.provider, "mode": req.mode,
+            "project_uid": req.project_uid, "role": req.role, "brain": req.brain,
+            "brain_write": req.brain_write,
+        })
+        .to_string(),
+    };
+    let (Ok(seat_id), Ok(event_id)) = (new_id("seat_"), new_id("ev_")) else {
+        return internal();
+    };
+    let now = now_rfc3339();
+    let seat = Seat {
+        seat_id: seat_id.clone(),
+        name: card.name.clone(),
+        state: state_str(SeatState::Created),
+        revision: 1,
+        created_at: now.clone(),
+        updated_at: now.clone(),
+    };
+    // its own empty folder, as every seat has one (seat_meta's cwd is never empty); nothing runs
+    // in it
+    let home = seat_home(st.sessions.private_dir(), &seat_id);
+    let made = home.clone();
+    let cwd = match tokio::task::spawn_blocking(move || crate::platform::create_private_dir(&made))
+        .await
+    {
+        Ok(Ok(())) => match home.to_str() {
+            Some(c) => c.to_owned(),
+            None => return internal(),
+        },
+        _ => return internal(),
+    };
+    let mut meta = bot_meta(
+        &req.provider,
+        &seat_id,
+        &cwd,
+        project.clone(),
+        &card.uid,
+        &now,
+    );
+    meta.brain_route = bot_brain.clone();
+    let mut payload = serde_json::json!({
+        "seat_id": seat_id,
+        "persona_uid": &card.uid,
+        "persona_sha": &card.persona_sha,
+        "provider": req.provider,
+        "mode": req.mode,
+        "bot": true,
+        "opened_via": "page",
+        "opened_by": opened_by,
+    });
+    if let Some(pj) = &project {
+        payload["project_uid"] = serde_json::json!(pj);
+    }
+    let event = NewEvent {
+        event_id,
+        aggregate_type: "seat".into(),
+        aggregate_id: seat_id.clone(),
+        sequence: 1,
+        event_type: "seat.opened".into(),
+        correlation_id: None,
+        occurred_at: now,
+        payload,
+    };
+    let response = serde_json::json!({
+        "seat": view_with(&seat, Some(&meta), Some(&card), Some(false)),
+        "session": null,
+    });
+    let store = st.store.clone();
+    let (key, first) = (idem.clone(), response.clone());
+    let made = tokio::task::spawn_blocking(move || {
+        store.create_seat_with_meta(seat, meta, event, Some(key), aib_store::IN_PROGRESS, first)
+    })
+    .await;
+    match made {
+        Ok(Ok(SeatCreate::Created(_))) => {}
+        Ok(Ok(SeatCreate::Replayed { status, .. })) if status == aib_store::IN_PROGRESS => {
+            return open_in_progress()
+        }
+        Ok(Ok(SeatCreate::Replayed { status, response })) => {
+            return replayed_now(&st, status, response)
+        }
+        Ok(Ok(SeatCreate::KeyConflict)) => return key_conflict(),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "bot seat open failed");
+            return internal();
+        }
+        Err(_) => return internal(),
+    }
+    // §6.14 2: 「可寫回」 is kept as the seat's own permission row (chat and 第二大腦 on), the
+    // row a work seat's note is checked against; without it the bot seat writes nothing
+    if req.brain_write {
+        let (db, id) = (st.messages.clone(), seat_id.clone());
+        let by = format!("page:{}", idem.key);
+        let s = aib_store::PermState {
+            tpl_uid: "bot.brain_write".into(),
+            tpl_rev: 1,
+            base: "safe".into(),
+            items_json: crate::perm_tpl::Items::from_keys(&["chat", "brain"]).json(),
+        };
+        let kept =
+            tokio::task::spawn_blocking(move || db.seat_perm_open(&id, &s, &by, &now_rfc3339()))
+                .await;
+        if !matches!(kept, Ok(Ok(aib_store::PermWrite::Done(_)))) {
+            archive_unstarted(&st, &seat_id, "perm_open_fail", "aibd:perm_open_failed").await;
+            return internal();
+        }
+    }
+    // the opening letter: the seat code, persona, project and role go in it (names only)
+    let mut text = crate::duet_mailbox::opening_text(
+        &seat_id,
+        &card.name,
+        project.as_deref(),
+        req.role.as_deref(),
+    );
+    if let Some(route) = bot_brain.as_deref() {
+        let (d, r) = (crate::registry::data_of(&st), route.to_owned());
+        let line = tokio::task::spawn_blocking(move || crate::duet_mailbox::freshness_for(&d, &r))
+            .await
+            .ok()
+            .flatten();
+        if let Some(line) = line {
+            text.push_str(&format!("\n{line}"));
+        }
+        if req.brain_write {
+            text.push_str(&format!(
+                "\n要寫回第二大腦:在回覆裡用「{}」與「{}」夾住要點(第一行可寫「標題:…」),aibd 會寫進這個大腦。",
+                crate::duet_mailbox::BRAIN_OPEN,
+                crate::duet_mailbox::BRAIN_CLOSE
+            ));
+        }
+    }
+    let (d, sid) = (data, seat_id.clone());
+    // only a mailbox bot gets an opening letter; an API bot keeps no conversation to open
+    let by_mailbox =
+        crate::bot::caps::via_of(&req.provider) == Some(crate::bot::Via::GithubMailbox);
+    let sent = if by_mailbox {
+        tokio::task::spawn_blocking(move || crate::duet_mailbox::send_opening(&d, &sid, &text))
+            .await
+    } else {
+        Ok(Ok(String::new()))
+    };
+    let mut response = response;
+    match sent {
+        Ok(Ok(letter)) if letter.is_empty() => {}
+        Ok(Ok(letter)) => response["opening_letter"] = serde_json::json!(letter),
+        Ok(Err(why)) => {
+            tracing::warn!(seat_id = %seat_id, why, "bot seat opening letter not sent");
+            archive_unstarted(&st, &seat_id, "bot_letter", "aibd:bot_letter_failed").await;
+            let store = st.store.clone();
+            let gone = serde_json::json!({"code": "mailbox_off", "reason": why});
+            let _ = tokio::task::spawn_blocking(move || {
+                store.idem_finish(&idem, StatusCode::CONFLICT.as_u16(), &gone)
+            })
+            .await;
+            return mailbox_off(&req.provider, why);
+        }
+        Err(_) => return internal(),
+    }
+    let store = st.store.clone();
+    let answer = response.clone();
+    let done = tokio::task::spawn_blocking(move || store.idem_finish(&idem, 201, &answer)).await;
+    if !matches!(done, Ok(Ok(true))) {
+        tracing::error!("bot seat open key could not be finished");
+    }
+    (StatusCode::CREATED, Json(response)).into_response()
+}
+
+/// What is kept of a bot seat: its brand, its own folder, persona and project; no model, no
+/// resume id (so the restart revive has nothing to resume), always `safe`.
+fn bot_meta(
+    provider: &str,
+    seat_id: &str,
+    cwd: &str,
+    project: Option<String>,
+    persona: &str,
+    now: &str,
+) -> SeatMeta {
+    SeatMeta {
+        seat_id: seat_id.to_owned(),
+        provider: provider.to_owned(),
+        role: None,
+        cwd: cwd.to_owned(),
+        model: None,
+        model_pinned: false,
+        resume_id: None,
+        project_uid: project,
+        persona_uid: Some(persona.to_owned()),
+        brain_route: None,
+        updated_at: now.to_owned(),
+        mode: Some("safe".to_owned()),
+        axis_id: None,
+        cabin: None,
+    }
+}
+
+/// A bot seat's persona_uid names no card (the same refusal as any open's).
+const BOT_NO_CARD: &str = "persona_missing";
+const BOT_NO_CARD_SAY: &str = "persona_uid: no persona card has this uid";
+
+/// The bot seat's mailbox is not ready: the page says 「信箱還沒接上」 (`why`: plugin_off,
+/// mailbox_not_set, no_token, or why the letter did not go).
+fn mailbox_off(bot: &str, why: &str) -> Response {
+    let by_api = crate::bot::caps::via_of(bot) == Some(crate::bot::Via::Api);
+    let body = serde_json::json!({
+        "code": "mailbox_off",
+        "reason": why,
+        "provider": bot,
+        "message": if by_api { "金鑰或設定還沒好" } else { "信箱還沒接上" },
+        "request_id": crate::guard::request_id(),
+    });
+    (StatusCode::CONFLICT, Json(body)).into_response()
 }
 
 /// A seat open whose key is still in progress: started by another request that has not
@@ -6248,6 +6541,58 @@ mod tests {
             kept.contains(concat!("format!(\"hosts_fail_", "{sid}\")"))
                 && kept.contains(concat!("\"aibd:seat_hosts", "_failed\"")),
             "reason: hosts_fail_reason_changed"
+        );
+    }
+
+    /// §6.14 (Andy's Mac 12-20: the bot open was a bare 500): what is kept of a bot seat is a row
+    /// the store takes (its own folder, never an empty cwd), and nothing in it can be resumed.
+    #[test]
+    fn a_bot_seats_record_is_written_and_has_nothing_to_resume() {
+        let d = tempfile::tempdir().unwrap();
+        let store = aib_store::Store::open(&d.path().join("aibd.sqlite")).unwrap();
+        let at = "2026-12-20T08:00:00Z";
+        let folder = d.path().join("seat_bot1");
+        let meta = bot_meta(
+            crate::bot::DUET,
+            "seat_bot1",
+            folder.to_str().unwrap(),
+            Some("proj:x".into()),
+            "p1",
+            at,
+        );
+        assert!(!meta.cwd.is_empty() && meta.resume_id.is_none() && meta.model.is_none());
+        assert_eq!(meta.mode.as_deref(), Some("safe"));
+        assert!(crate::bot::is_bot(&meta.provider));
+        // batch 5: an API bot's seat is kept under its own word
+        let grok = bot_meta("grokapi", "seat_bot2", "/x", None, "p1", at);
+        assert_eq!(grok.provider, "grokapi");
+        let seat = Seat {
+            seat_id: "seat_bot1".into(),
+            name: "唐僧".into(),
+            state: state_str(SeatState::Created),
+            revision: 1,
+            created_at: at.into(),
+            updated_at: at.into(),
+        };
+        let event = NewEvent {
+            event_id: "ev_bot1".into(),
+            aggregate_type: "seat".into(),
+            aggregate_id: "seat_bot1".into(),
+            sequence: 1,
+            event_type: "seat.opened".into(),
+            correlation_id: None,
+            occurred_at: at.into(),
+            payload: serde_json::json!({}),
+        };
+        let made = store.create_seat_with_meta(seat, meta, event, None, 201, serde_json::json!({}));
+        assert!(
+            matches!(made, Ok(SeatCreate::Created(_))),
+            "reason: bot_seat_not_written {made:?}"
+        );
+        let kept = store.seat_meta("seat_bot1").unwrap().unwrap();
+        assert!(
+            crate::revive::plan(&kept, true).is_err(),
+            "reason: bot_seat_revived"
         );
     }
 

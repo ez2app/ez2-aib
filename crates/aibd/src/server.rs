@@ -622,6 +622,8 @@ pub async fn run(
     sessions.set_qa(qa);
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
+    // claudebot §6.13/§6.14: the Duet seat's GitHub mailbox, only with <data>/duet-mailbox.json
+    crate::duet_mailbox::start(state.clone());
     // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again
     crate::dev_flow_summary::start(state.clone());
     // S79-rust 3b: the drive wake's work orders for web seats are sent from here
