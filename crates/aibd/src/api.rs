@@ -111,6 +111,7 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
 /// The handlers of one `guard::ROUTES` entry (`None` for any other path, which is
 /// never mounted).
 pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
+    use guard::BOT_ART;
     use guard::{
         ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONSENT_PENDING, CONTACTS, DEV_FLOW_AFTERCLEAN,
         DEV_FLOW_BOARD, DEV_FLOW_COUNCIL, DEV_FLOW_COUNCIL_OUTSIDE, DEV_FLOW_CUSTOM_CELL,
@@ -178,7 +179,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         MEDIA => get(crate::media::read).fallback(nope),
         SLOT_ICON => get(crate::slot_icons::read).fallback(nope),
         // shared bot core plan §11 (batch 6): a bot's downloaded output, by its preview ticket
-        guard::BOT_ART => get(crate::bot::artifacts::read).fallback(nope),
+        BOT_ART => get(crate::bot::artifacts::read).fallback(nope),
         SEAT_WATCH => get(crate::seat_watch::list).fallback(nope),
         SEARCH => get(crate::search::search).fallback(nope),
         PREVIEW => get(crate::preview::status).fallback(nope),
