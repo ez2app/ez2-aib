@@ -21027,6 +21027,46 @@ lateChecks.push((async () => {
   ok(setSent && setSent[1].id === 'duet-mailbox' && setSent[1].expected_revision === 3 && JSON.stringify(setSent[1].patch) === JSON.stringify({ per_min: 3, wake_times: '09:00,14:00' }),
   'reason: bot_connect_saves_only_changed_shared_fields ' + JSON.stringify(setSent));
 })());
+// BOT 串接第 9 批(Andy 12-20):預設連線方式「本機資料夾」(第二大腦沒設 ⇒ 變灰);共用設定多「寄件信箱」(只存地址);Muse 分頁走本機資料夾的座位代號與每小時上限;每個 bot 一個「長時間不限制」(預設關),暫停的席位按「繼續」,vm 實跑
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'widgets/bot-connect/bot-connect.js'), 'utf8');
+  const man = JSON.parse(fs.readFileSync(path.join(D, 'widgets/bot-connect/aib-plugin.json'), 'utf8'));
+  const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+  let reg = null; const bx = { window: { __r40Card: { reg: (d) => { reg = d; } } }, Date, Number, String, Array, Object, JSON, Math, Promise, Error };
+  vm.createContext(bx); vm.runInContext(src, bx);
+  let unl = '';
+  const ST = () => ({ store: 'key_file', local: { available: false, source: null, path: null, why: 'no_brain', fallbacks: [{ id: 'github_mailbox', title: 'GitHub 信箱' }, { id: 'email', title: 'Email' }] }, shared: { ready: true, first_missing: null, items: [{ id: 'sender_mailbox', title: '寄件信箱', ok: false, required: false, say: '還沒填' }] },
+    settings: { id: 'duet-mailbox', revision: 5, values: { sync_repo: '', max_chars: 8000, per_min: 6, keep_days: 14, wake_times: '', sender_mailbox: '', muse_seat: '', muse_per_hour: 30, unlimited_bots: unl } },
+    tabs: [{ brand: 'grok', title: 'Grok', soon: false, bots: [{ id: 'grokapi', name: 'Grok API（bot）', wired: true, via: 'api', needs_key: true, key: 'key_set', unlimited: unl.includes('grokapi'), paused: [{ seat: 'seat_g1', since: 1 }] }] },
+      { brand: 'muse', title: 'Muse', soon: true, bots: [], muse: { via: 'local_folder', via_title: '本機資料夾', seat: '', seat_ok: false, per_hour: 30, table_per_hour: 60, cap_now: unl.includes('musebot') ? null : 30, unlimited: unl.includes('musebot'), sent_last_hour: 2, wired: false, spec_pending: ['信件檔名與欄位'], paused: [] } }] });
+  const sent = [], H = {};
+  const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: () => null };
+  const ctx = { lang: 'zh-TW', said: () => '', act: async (type, body) => { sent.push([type, body]); if (type === 'plugin_settings_set' && body.patch && 'unlimited_bots' in body.patch) unl = body.patch.unlimited_bots; return type === 'bot_connect_status' ? ST() : { done: true }; } };
+  const press = (attrs, checked) => H.click({ target: { closest: () => ({ disabled: false, checked, hasAttribute: (a) => a in attrs, getAttribute: (a) => (a in attrs ? attrs[a] : null) }) }, preventDefault() {} });
+  const type = (key, value) => H.input({ target: { value, getAttribute: (a) => (a === 'data-bcf' ? key : null) } });
+  const r = {};
+  try {
+    reg.mount(el, ctx); await tick(); r.top = el.innerHTML;
+    press({ 'data-bctab': 'grok' }); r.grok = el.innerHTML;
+    press({ 'data-bc': 'long', 'data-bcid': 'grokapi' }, true); await tick(); r.grokOn = el.innerHTML;
+    press({ 'data-bc': 'resume', 'data-bcseat': 'seat_g1' }); await tick();
+    press({ 'data-bctab': 'muse' }); r.muse = el.innerHTML;
+    type('muse_seat', ' musebot-safe '); type('muse_per_hour', '20'); press({ 'data-bc': 'muse' }); await tick();
+    press({ 'data-bc': 'long', 'data-bcid': 'musebot' }, true); await tick(); r.museOn = el.innerHTML;
+  } catch (x) { r.err = String(x && x.stack || x); }
+  const sets = sent.filter((s) => s[0] === 'plugin_settings_set').map((s) => s[1].patch), res = sent.filter((s) => s[0] === 'bot_resume');
+  ok(!r.err && r.top.includes('data-bcf="sender_mailbox"') && r.top.includes('type="email"') && r.top.includes('只填地址，不填密碼')
+    && /data-bcf="local_folder"[^>]*disabled/.test(r.top) && r.top.includes('先到「第二大腦」外掛設好'),
+  'reason: bot_connect_sender_mailbox_field ' + (r.err || ''));
+  ok(r.grok.includes('data-bc="long"') && !/data-bc="long"[^>]*checked/.test(r.grok) && r.grok.includes('長時間不限制') && r.grok.includes('已暫停(bot 互相回覆)')
+    && r.grokOn.includes('開著:不受每小時上限') && JSON.stringify(sets[0]) === JSON.stringify({ unlimited_bots: 'grokapi' })
+    && res.length === 1 && res[0][1].seat === 'seat_g1' && man.permissions.acts.includes('bot_resume') && JSON.stringify(man.permissions.acts) === JSON.stringify(reg.permissions.acts),
+  'reason: bot_connect_long_run_switch_off_by_default ' + JSON.stringify([sets, res]));
+  ok(r.muse.includes('本機資料夾') && r.muse.includes('inbox') && r.muse.includes('Muse 才有地方收信') && r.muse.includes('data-bcf="muse_seat"') && r.muse.includes('data-bcf="muse_per_hour"') && r.muse.includes('這一小時已送 2 封') && r.muse.includes('等 Muse 規格書')
+    && !r.muse.includes('還沒開放') && JSON.stringify(sets[1]) === JSON.stringify({ muse_seat: 'musebot-safe', muse_per_hour: 20 })
+    && JSON.stringify(sets[2]) === JSON.stringify({ unlimited_bots: 'grokapi,musebot' }) && r.museOn.includes('長時間不限制開著'),
+  'reason: bot_connect_muse_local_folder_tab ' + JSON.stringify(sets));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
   let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }
