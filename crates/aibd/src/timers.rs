@@ -498,6 +498,13 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
 );
 
+/// claudebot design §6.13 step 2: the Duet seat's GitHub mailbox, carried by aibd itself.
+pub static DUET_MAILBOX: Timer = Timer::resident(
+    "duet.mailbox",
+    secs(60),
+    "only with <data>/duet-mailbox.json there at start and the duet-mailbox plugin on: post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13)",
+);
+
 /// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
 /// that hangs is killed.
 pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
@@ -733,6 +740,7 @@ pub static ALL: &[&Timer] = &[
     &DM_MIRROR,
     &SEAT_TICK,
     &ACCOUNT_RELAY,
+    &DUET_MAILBOX,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,

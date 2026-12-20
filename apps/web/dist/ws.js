@@ -4289,7 +4289,7 @@
         if (card) {
           detHtml = `<div class="plgdet">${icHtml(card)}</div>`;
         } else {
-          const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : '未知').join(' · ') : '—';
+          const plats = Array.isArray(p.platforms) && p.platforms.length ? p.platforms.map((x) => x === 'macos' ? 'macOS' : x === 'windows' ? 'Windows' : x === 'linux' ? 'Linux' : '未知').join(' · ') : '—';
           const perms = Array.isArray(p.permissions) && p.permissions.length ? p.permissions.map((x) => (x && typeof x === 'object' ? (x.known === false ? '未知' : (PLG_PERM[x.word] || x.word)) : (PLG_PERM[x] || '未知'))).join('、') : '—';
           const hp = typeof p.homepage === 'string' && /^https:\/\/[^\s"'<>]+$/.test(p.homepage) ? p.homepage : '';
           const hpHtml = hp ? `<span class="pdv">${esc(hp)}<button type="button" class="k sm2" data-iccopy="${esc(hp)}">${S.icCopied === hp ? '已複製' : '複製'}</button></span>` : '<span class="pdv">—</span>';

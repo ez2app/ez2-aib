@@ -108,6 +108,25 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"AI Dev Flow: splits a job into small items; AI works through them step by step by the rulebook, hands in and reviews each other's work, and you do the final check."},
         "icon":"code"}"#,
     ),
+    // claudebot design §6.11/§6.13: the Duet seat's mailbox on GitHub (crate::duet_mailbox)
+    (
+        crate::duet_mailbox::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"duet-mailbox","version":"0.1.0",
+        "summary":"Duet 信箱:aibd 把給 Claude Duet 席的信貼到你指定的 GitHub PR,再把「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows","linux"],"permissions":["seats.message"],"updated":"2026-12-20",
+        "titles":{
+        "zh-TW":"Duet 信箱",
+        "ko":"Duet 우편함",
+        "ja":"Duet メールボックス",
+        "en":"Duet mailbox"},
+        "summaries":{
+        "zh-TW":"Duet 信箱:aibd 把給 Claude Duet 席的信貼到你指定的 GitHub PR,再把「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
+        "ko":"Duet 우편함: aibd가 Claude Duet 좌석에 온 편지를 지정한 GitHub PR에 댓글로 올리고, \"[Duet]\"으로 시작하는 답장을 aib로 가져옵니다. 편지 내용은 그 GitHub 저장소에 남습니다.",
+        "ja":"Duet メールボックス:aibd が Claude Duet 席あての手紙を指定の GitHub PR にコメントとして投稿し、「[Duet]」で始まる返信を aib に取り込みます。手紙の内容はその GitHub リポジトリに残ります。",
+        "en":"Duet mailbox: aibd posts letters for the Claude Duet seat as comments on the GitHub pull request you name, and brings replies that start with \"[Duet]\" back into aib. The letters' text is kept in that GitHub repository."},
+        "icon":"mail"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
@@ -1101,7 +1120,7 @@ mod tests {
                 .map(|(k, _)| k.clone())
                 .collect()
         };
-        assert_eq!(BUILTIN.len(), 4);
+        assert_eq!(BUILTIN.len(), 5);
         for (name, text) in BUILTIN {
             let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
             let card = aib_plugin::card::of_plugin(&m);

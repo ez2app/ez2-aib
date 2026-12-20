@@ -360,9 +360,15 @@ pub struct Curl(pub PathBuf);
 
 impl Wire for Curl {
     fn send(&self, req: &Request, token: &Token) -> Result<(u16, Vec<u8>), &'static str> {
-        let mut child = Command::new(&self.0)
-            .args(CURL_ARGS)
-            .env_clear()
+        let mut cmd = Command::new(&self.0);
+        cmd.args(CURL_ARGS).env_clear();
+        // Windows' curl.exe cannot open a socket without SystemRoot (Winsock); only that one
+        // variable goes back, nothing on macOS or Linux changes
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
