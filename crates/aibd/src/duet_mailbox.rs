@@ -874,7 +874,6 @@ fn platform(env: impl Fn(&str) -> Option<String>) -> (Arc<dyn Secrets>, Arc<dyn 
 /// listed under Claude); its row is in [`crate::bot::caps`].
 pub const BOT_PROVIDER: &str = crate::bot::DUET;
 
-
 /// One pass at a time, whoever runs it (the timer's pass, a seat's opening letter): the state
 /// file is read, changed and written under it.
 fn turn() -> std::sync::MutexGuard<'static, ()> {

@@ -153,7 +153,11 @@ mod tests {
     fn ids_are_unique_and_limits_are_set() {
         for (i, c) in TABLE.iter().enumerate() {
             assert!(TABLE[i + 1..].iter().all(|d| d.id != c.id), "{}", c.id);
-            assert!(c.max_chars >= 1000 && c.per_min >= 1 && c.reply_secs >= 30, "{}", c.id);
+            assert!(
+                c.max_chars >= 1000 && c.per_min >= 1 && c.reply_secs >= 30,
+                "{}",
+                c.id
+            );
             assert!(!c.parent.is_empty() && !c.name.is_empty(), "{}", c.id);
         }
     }
