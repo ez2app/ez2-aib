@@ -69,6 +69,15 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The plugin page's 私人同步 repo (`sync_repo`), when it names one.
+    pub fn from_page(repo: Option<&str>) -> Option<Settings> {
+        let repo = repo?.trim();
+        crate::gh_view::repo_ok(repo).then(|| Settings {
+            repo: repo.to_owned(),
+            token_file: None,
+        })
+    }
+
     /// None when the file is not there; an error when it does not read or names no repository.
     pub fn load(data_dir: &Path) -> Result<Option<Settings>, String> {
         let b = match std::fs::read(data_dir.join(SETTINGS_FILE)) {
@@ -624,11 +633,14 @@ pub fn token_for(
 pub fn pass(
     data_dir: &Path,
     seats: &[(String, PathBuf, bool)],
+    page_repo: Option<&str>,
     secrets: &dyn crate::pr_api::Secrets,
     wire: &dyn Wire,
     now: i64,
 ) -> Result<Done, &'static str> {
-    let Some(s) = Settings::load(data_dir).map_err(|_| "sync_settings")? else {
+    let file = Settings::load(data_dir).map_err(|_| "sync_settings")?;
+    // the settings file first; else the plugin page's 私人同步 repo
+    let Some(s) = file.or_else(|| Settings::from_page(page_repo)) else {
         return Ok(Done::default());
     };
     if seats.is_empty() {
@@ -998,5 +1010,7 @@ mod tests {
         assert!(Settings::load(d.path()).is_err());
         std::fs::write(d.path().join(SETTINGS_FILE), r#"{"repo":"no slash"}"#).unwrap();
         assert!(Settings::load(d.path()).is_err());
+        assert_eq!(Settings::from_page(Some(" o/r ")).unwrap().repo, "o/r");
+        assert!(Settings::from_page(Some("")).is_none() && Settings::from_page(None).is_none());
     }
 }

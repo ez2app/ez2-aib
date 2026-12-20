@@ -1568,7 +1568,9 @@ pub fn start(st: crate::api::AppState) -> bool {
                     now,
                     rows: Some(&live),
                 };
-                crate::duet_attach::sweep(now);
+                let shared = live.shared_settings();
+                let shared_u = |k: &str| shared.as_ref().and_then(|v| v["values"][k].as_u64());
+                crate::duet_attach::sweep(now, shared_u("keep_days"));
                 match pass(&settings, &mut state, &e) {
                     Ok(c) if c.posted + c.replies + c.skipped > 0 => tracing::info!(
                         posted = c.posted,
@@ -1587,9 +1589,13 @@ pub fn start(st: crate::api::AppState) -> bool {
                 if woken || now - last_sync.get() >= SLOW_SECS {
                     last_sync.set(now);
                     let seats = live.sync_seats();
+                    let page_repo = shared
+                        .as_ref()
+                        .and_then(|v| v["values"]["sync_repo"].as_str());
                     match crate::bot::sync::pass(
                         &data_dir,
                         &seats,
+                        page_repo,
                         secrets.as_ref(),
                         wire.as_ref(),
                         now,

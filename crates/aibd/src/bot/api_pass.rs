@@ -79,16 +79,18 @@ pub fn pass(
             continue;
         };
         let transport = transport_of(cap);
+        // the row's limits, lowered by the plugin page's shared settings
+        let lim = limits::Limits::of(cap).with_shared(rows.shared_settings().as_ref());
         for w in rows.waiting(&seat) {
             let key = |what: &str| format!("{what}:{}", w.id);
             // over the limit: not sent, the conversation told, the row closed
             let len = limits::chars(&w.text);
-            if len > cap.max_chars {
+            if len > lim.max_chars {
                 if rows.reply(
                     &seat,
                     &w.thread,
                     w.post_id.as_deref(),
-                    &limits::too_long_line(cap, len),
+                    &limits::too_long_line(cap, &lim, len),
                     &key("too_long"),
                 ) {
                     rows.answered(&seat, &w.id, crate::duet_mailbox::TOO_LONG);
@@ -111,7 +113,7 @@ pub fn pass(
             };
             let sent = carry.sent.entry(seat.clone()).or_default();
             sent.retain(|at| now - *at < 60);
-            if !limits::may_send(cap, sent.iter().copied(), now) {
+            if !limits::may_send(&lim, sent.iter().copied(), now) {
                 c.waiting += 1;
                 break;
             }

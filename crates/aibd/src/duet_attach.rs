@@ -220,7 +220,7 @@ pub fn sweep_at(root: &Path, now: std::time::SystemTime, keep: u64, max: u64) ->
 }
 
 /// [`sweep_at`] the attachments folder, at most once every [`SWEEP_EVERY`] seconds.
-pub fn sweep(now: i64) {
+pub fn sweep(now: i64, keep_days: Option<u64>) {
     use std::sync::atomic::{AtomicI64, Ordering};
     static LAST: AtomicI64 = AtomicI64::new(0);
     let last = LAST.load(Ordering::Relaxed);
@@ -232,10 +232,23 @@ pub fn sweep(now: i64) {
     if !r.is_dir() {
         return;
     }
-    let gone = sweep_at(&r, std::time::SystemTime::now(), KEEP_SECS, TOTAL_MAX);
+    let gone = sweep_at(
+        &r,
+        std::time::SystemTime::now(),
+        keep_secs(keep_days),
+        TOTAL_MAX,
+    );
     if gone > 0 {
         tracing::info!(gone, "duet attachments: old ones taken away");
     }
+}
+
+/// How long attachments are kept: the plugin page's 保留天數 (1 to 30) when it is set, else
+/// [`KEEP_SECS`].
+pub fn keep_secs(keep_days: Option<u64>) -> u64 {
+    keep_days
+        .filter(|d| (1..=30).contains(d))
+        .map_or(KEEP_SECS, |d| d * 24 * 3600)
 }
 
 /// A post's `bot_files`: 1 to 12 `{file, name}` ([`crate::attach_file::parse_media`]'s files,
@@ -317,6 +330,14 @@ pub async fn hand_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pages_keep_days_set_how_long_attachments_stay() {
+        assert_eq!(keep_secs(None), KEEP_SECS);
+        assert_eq!(keep_secs(Some(3)), 3 * 24 * 3600);
+        assert_eq!(keep_secs(Some(0)), KEEP_SECS);
+        assert_eq!(keep_secs(Some(99)), KEEP_SECS);
+    }
 
     #[test]
     fn a_letter_names_each_attachment_without_this_computers_path() {
