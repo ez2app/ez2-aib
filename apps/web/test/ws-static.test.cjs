@@ -15246,6 +15246,17 @@ lateChecks.push((async () => {
   bx.VN = { cur: 'v1', next: 'v2-rc', kind: 'yellow', at: 'x' }; const y = bx.brandt();
   bx.VN = { cur: 'v1', next: 'v2', at: 'x' }; const u = bx.brandt();
   ok(i > 0 && j > i && g.includes('class="brandt big hasnew ') && !g.includes('upd-yellow') && g.includes('class="ul upd-green"') && g.includes('有新版本 v2') && g.includes('正式版 <b>v2</b>') && y.includes('hasnew upd-yellow') && y.includes('有預覽版 v2-rc') && y.includes('class="ul upd-yellow"') && u.includes('upd-yellow'), 'reason: r40_update_light_by_kind ' + g.slice(0, 160)); }
+// §6.14(Andy Mac 12-20 16:09:點 bot 席頭像沒切到單獨對話):bot 席沒有程式在跑,也要算在場 ⇒ 對話框的頭像列畫得出它、
+//   chat-frame40 的 go() 點得到 [data-openseat];封存的 bot 席不算;單獨對話送出走它自己那一串
+{ const a = ws.indexOf('  const present = () => S.seats.filter('), b = ws.indexOf('\n', a);
+  const bx = { S: { seats: [{ seat_id: 'seat_bot', provider: 'claudebot' }, { seat_id: 'seat_old', provider: 'claudebot', state: 'ARCHIVED' }, { seat_id: 'seat_cli', provider: 'claude' }, { seat_id: 'seat_run', provider: 'claude' }] },
+    isLegacy: () => false, lastSession: (id) => (id === 'seat_run' ? { state: 'running' } : null) };
+  vm.createContext(bx); vm.runInContext(ws.slice(a, b) + '\nthis.present = present;', bx);
+  ok(bx.present().map((s) => s.seat_id).join() === 'seat_bot,seat_run', 'reason: r40_bot_seat_not_present ' + bx.present().map((s) => s.seat_id).join());
+  const fr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
+  ok(fr.includes('.pp [data-openseat^="seat_${id}"]') && ws.includes('<div class="pp">${P.length ? P.map((s) =>') && ws.includes("if (bot && bot.provider === 'claudebot') { delete S.wait[seatId]; (S.said[seatId] || []).pop(); return sendBot(bot, text); }")
+    && ws.includes("if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r);"), 'reason: r40_bot_seat_tap_not_wired');
+  n++; }
 // §6.14 Claude Duet（bot）(r40-bot.js):品牌在 Claude 正下方一列(縮排)、模型「由 bot 決定」、第二大腦那格空著、信箱沒接上寫「信箱還沒接上」;
 //   開 AI 送 safe、不帶模型與大腦;翻譯的 AI 不列它。vm 實跑
 { const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-bot.js'), 'utf8'), rd = fs.readFileSync(path.join(D, 'r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(D, 'shell.js'), 'utf8');
