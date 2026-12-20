@@ -212,6 +212,11 @@ pub trait Rows {
     fn via(&self, _seat: &str) -> crate::bot::Via {
         crate::bot::Via::GithubMailbox
     }
+    /// The plugin page's shared settings answer (its `values` hold `max_chars` and `per_min`),
+    /// when there is one; the limits take the smaller of these and the bot's row.
+    fn shared_settings(&self) -> Option<Value> {
+        None
+    }
     /// `seat`'s provider word, for the words the conversation is told.
     fn provider(&self, _seat: &str) -> Option<String> {
         None
@@ -634,6 +639,7 @@ fn send_rows(
     let Some(cap) = crate::bot::of(crate::bot::DUET) else {
         return Ok(());
     };
+    let limits = crate::bot::limits::Limits::of(cap).with_shared(rows.shared_settings().as_ref());
     for seat in rows.seats() {
         // only a GitHub mailbox seat's letters go here; a bot whose way is not carried yet gets
         // none (the conversation is told); one carried another way is that way's
@@ -658,12 +664,12 @@ fn send_rows(
             // the shared limits (plan §2): too long ⇒ not sent, the conversation is told and the
             // row closed; a seat's letters of the last minute full ⇒ the rest wait for the next pass
             let len = crate::bot::limits::chars(&w.text);
-            if len > cap.max_chars {
+            if len > limits.max_chars {
                 let said = rows.reply(
                     &seat,
                     &w.thread,
                     w.post_id.as_deref(),
-                    &crate::bot::limits::too_long_line(cap, len),
+                    &crate::bot::limits::too_long_line(cap, &limits, len),
                     &format!("too_long:{}", w.id),
                 );
                 if said {
@@ -672,7 +678,7 @@ fn send_rows(
                 continue;
             }
             let sent_at = state.rows.values().filter(|r| r.seat == seat).map(|r| r.at);
-            if !crate::bot::limits::may_send(cap, sent_at, env.now) {
+            if !crate::bot::limits::may_send(&limits, sent_at, env.now) {
                 break;
             }
             let text = match rows.brain_line(&seat) {
@@ -1224,6 +1230,11 @@ impl Rows for LiveRows {
             .collect()
     }
 
+    fn shared_settings(&self) -> Option<Value> {
+        let table = crate::plugin_settings::table_of(PLUGIN)?;
+        crate::plugin_settings::get(&crate::registry::data_of(&self.st), PLUGIN, table).ok()
+    }
+
     fn provider(&self, seat: &str) -> Option<String> {
         self.st
             .store
@@ -1390,6 +1401,33 @@ impl Rows for LiveRows {
     }
 }
 
+impl LiveRows {
+    /// The bot seats bound to a second brain, for the text sync ([`crate::bot::sync`]): the
+    /// seat, its brain folder, and whether it was opened with 「可寫回」 (only then does what the
+    /// bot writes come back).
+    fn sync_seats(&self) -> Vec<(String, PathBuf, bool)> {
+        let Ok(root) = crate::brain_note::library() else {
+            return Vec::new();
+        };
+        self.st
+            .store
+            .seat_metas()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| is_bot(&m.provider))
+            .filter_map(|m| {
+                let route = m.brain_route.filter(|r| !r.is_empty())?;
+                let rel = crate::registry::brain_folder(&root, &route).ok()?;
+                let folder = rel.split('/').fold(root.clone(), |p, piece| p.join(piece));
+                let take = self.rt.block_on(crate::perm_apply::holds(
+                    &self.st, &m.seat_id, "safe", "brain",
+                ));
+                Some((m.seat_id, folder, take))
+            })
+            .collect()
+    }
+}
+
 /// With `<data>/duet-mailbox.json` there at start (macOS, Windows, Linux): run [`pass`] every
 /// [`crate::timers::DUET_MAILBOX`] period on its own thread, each time only while the built-in
 /// plugin is switched on. Called from inside the server's runtime (its handle carries the bot
@@ -1419,6 +1457,7 @@ pub fn start(st: crate::api::AppState) -> bool {
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
+            let last_sync = std::cell::Cell::new(0i64);
             // one pass when due; whether a recent bot letter still waits (look fast)
             let one = |last: &mut i64, woken: bool| -> bool {
                 let on = crate::plugins_page::home_now()
@@ -1471,6 +1510,25 @@ pub fn start(st: crate::api::AppState) -> bool {
                 }
                 if let Err(e) = state.save(&data_dir) {
                     tracing::warn!(error = %e, "duet mailbox: state not kept");
+                }
+                // the text sync (bot::sync, plan §10): with <data>/bot-sync.json, woken or once a
+                // minute, after the letters
+                if woken || now - last_sync.get() >= SLOW_SECS {
+                    last_sync.set(now);
+                    let seats = live.sync_seats();
+                    match crate::bot::sync::pass(
+                        &data_dir,
+                        &seats,
+                        secrets.as_ref(),
+                        wire.as_ref(),
+                        now,
+                    ) {
+                        Ok(d) if d.sent + d.taken > 0 => {
+                            tracing::info!(sent = d.sent, taken = d.taken, "bot sync: pass");
+                        }
+                        Ok(_) => {}
+                        Err(why) => tracing::warn!(why, "bot sync: pass stopped"),
+                    }
                 }
                 waits_fast(&state, now)
             };

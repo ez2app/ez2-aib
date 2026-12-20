@@ -15,6 +15,7 @@ pub mod caps;
 pub mod github;
 pub mod limits;
 pub mod queue;
+pub mod sync;
 pub mod transport;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};
