@@ -148,25 +148,25 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"Second-brain library: checks whether the default ~/Ez2/Vault is there; if not, finds an existing library in your home folder or makes a new one. Changing the library needs your own confirmation."},
         "icon":"book"}"#,
     ),
-    // claudebot design §6.11/§6.13 and the shared bot core plan (batch 1): 「Bot 席位」, the bot
+    // claudebot design §6.11/§6.13 and the shared bot core plan: 「BOT 串接」 (Andy 12-20), the bot
     // seats (crate::bot) and the Duet seat's mailbox on GitHub (crate::duet_mailbox). The switch keeps
     // its old name, so a machine that turned it on keeps it on.
     (
         crate::duet_mailbox::PLUGIN,
-        r#"{"schema":"aib-plugin/v1","name":"duet-mailbox","version":"0.2.0",
-        "summary":"Bot 席位:開 bot 席,讓 aibd 替它送信、收回覆;Claude Duet 的信貼到你指定的 GitHub PR,「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
+        r#"{"schema":"aib-plugin/v1","name":"duet-mailbox","version":"0.3.0",
+        "summary":"BOT 串接:開 bot 席,讓 aibd 替它送信、收回覆;Claude Duet 的信貼到你指定的 GitHub PR,「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
         "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
         "platforms":["macos","windows","linux"],"permissions":["seats.message"],"updated":"2026-12-20",
         "titles":{
-        "zh-TW":"Bot 席位",
-        "ko":"봇 좌석",
-        "ja":"Bot 席",
-        "en":"Bot seats"},
+        "zh-TW":"BOT 串接",
+        "ko":"봇 연결",
+        "ja":"BOT 連携",
+        "en":"Bot connections"},
         "summaries":{
-        "zh-TW":"Bot 席位:開 bot 席,讓 aibd 替它送信、收回覆;Claude Duet 的信貼到你指定的 GitHub PR,「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
-        "ko":"봇 좌석: 봇 좌석을 열고 aibd가 대신 편지를 보내고 답장을 받아 옵니다. Claude Duet 편지는 지정한 GitHub PR에 댓글로 올라가고, \"[Duet]\"으로 시작하는 답장을 aib로 가져옵니다. 편지 내용은 그 GitHub 저장소에 남습니다.",
-        "ja":"Bot 席:bot 席を開き、aibd が代わりに手紙を送り返信を受け取ります。Claude Duet あての手紙は指定の GitHub PR にコメントとして投稿され、「[Duet]」で始まる返信を aib に取り込みます。手紙の内容はその GitHub リポジトリに残ります。",
-        "en":"Bot seats: open bot seats, and aibd sends their letters and brings back their replies. Letters for Claude Duet go as comments on the GitHub pull request you name, and replies that start with \"[Duet]\" come back into aib. The letters' text is kept in that GitHub repository."},
+        "zh-TW":"BOT 串接:開 bot 席,讓 aibd 替它送信、收回覆;Claude Duet 的信貼到你指定的 GitHub PR,「[Duet]」開頭的回覆收回 aib;信的內容會存在那個 GitHub 儲存庫",
+        "ko":"봇 연결: 봇 좌석을 열고 aibd가 대신 편지를 보내고 답장을 받아 옵니다. Claude Duet 편지는 지정한 GitHub PR에 댓글로 올라가고, \"[Duet]\"으로 시작하는 답장을 aib로 가져옵니다. 편지 내용은 그 GitHub 저장소에 남습니다.",
+        "ja":"BOT 連携:bot 席を開き、aibd が代わりに手紙を送り返信を受け取ります。Claude Duet あての手紙は指定の GitHub PR にコメントとして投稿され、「[Duet]」で始まる返信を aib に取り込みます。手紙の内容はその GitHub リポジトリに残ります。",
+        "en":"Bot connections: open bot seats, and aibd sends their letters and brings back their replies. Letters for Claude Duet go as comments on the GitHub pull request you name, and replies that start with \"[Duet]\" come back into aib. The letters' text is kept in that GitHub repository."},
         "icon":"mail"}"#,
     ),
 ];

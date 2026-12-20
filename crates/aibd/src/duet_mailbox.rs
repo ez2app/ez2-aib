@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::bot::is_bot;
+use crate::bot::transport::Transport as _;
 use crate::pr_api::{Request, Secrets, Token, Wire, API};
 
 /// The built-in plugin's name (its switch is read by it).
@@ -206,6 +207,15 @@ pub struct Waiting {
 pub trait Rows {
     /// The bot seats there are now.
     fn seats(&self) -> Vec<String>;
+    /// How `seat`'s letters go (its row in [`crate::bot::caps`]); only a GitHub mailbox seat's
+    /// letters are posted here.
+    fn via(&self, _seat: &str) -> crate::bot::Via {
+        crate::bot::Via::GithubMailbox
+    }
+    /// `seat`'s provider word, for the words the conversation is told.
+    fn provider(&self, _seat: &str) -> Option<String> {
+        None
+    }
     /// What waits for `seat`.
     fn waiting(&self, seat: &str) -> Vec<Waiting>;
     /// The row was posted: it is delivered, under the letter id.
@@ -401,6 +411,10 @@ pub fn without_footer(text: &str) -> &str {
 
 /// Why a bot seat's letter answered before letters were closed is closed now.
 pub const ANSWERED_BEFORE: &str = "已回(較早的回覆)";
+/// The `why` a letter closed unsent because its bot's way is not carried yet carries.
+pub const NOT_CARRIED: &str = "沒寄出(這個 bot 還沒接上)";
+/// The `why` a letter closed unsent for being too long carries.
+pub const TOO_LONG: &str = "沒寄出(超過字數上限)";
 
 /// The reason a reply closes its letter with: the ledger keeps [`REPLY_MAX`] characters, so a
 /// longer reply is cut and points at its comment.
@@ -515,6 +529,40 @@ pub fn token_from_file(path: &Path) -> Option<Token> {
     Token::new(bytes)
 }
 
+/// What waits for a bot seat whose way of sending is not carried yet: not sent, the
+/// conversation told, the row closed.
+fn not_carried(rows: &dyn Rows, seat: &str) {
+    let name = rows
+        .provider(seat)
+        .and_then(|p| crate::bot::of(&p).map(|c| c.name))
+        .unwrap_or("這個 bot");
+    for w in rows.waiting(seat) {
+        let said = rows.reply(
+            seat,
+            &w.thread,
+            w.post_id.as_deref(),
+            &format!(
+                "{}{name}的送法還沒接上，這封沒有寄出。",
+                crate::bot::limits::BY_AIBD
+            ),
+            &format!("not_carried:{}", w.id),
+        );
+        if said {
+            rows.answered(seat, &w.id, NOT_CARRIED);
+        }
+    }
+}
+
+/// A transport's error as the pass's stop word (the same words [`refused`] gives).
+fn stop_of(e: crate::bot::transport::TransportError) -> Stop {
+    use crate::bot::transport::TransportError as E;
+    match e {
+        E::NoCredentials => crate::pr_api::REFUSED,
+        E::Refused(code) if code == "403" || code == "404" => crate::pr_api::NO_ACCESS,
+        _ => crate::pr_api::OTHER,
+    }
+}
+
 fn refused(status: u16) -> Stop {
     match status {
         401 => crate::pr_api::REFUSED,
@@ -583,7 +631,19 @@ fn send_rows(
     token: &Token,
     c: &mut Counts,
 ) -> Result<(), Stop> {
+    let Some(cap) = crate::bot::of(crate::bot::DUET) else {
+        return Ok(());
+    };
     for seat in rows.seats() {
+        // only a GitHub mailbox seat's letters go here; a bot whose way is not carried yet gets
+        // none (the conversation is told); one carried another way is that way's
+        let via = rows.via(&seat);
+        if via != crate::bot::Via::GithubMailbox {
+            if !via.carried() {
+                not_carried(rows, &seat);
+            }
+            continue;
+        }
         // a delivered letter no reply waits for any more was answered before (a reply read
         // before letters were closed): closed now, so the count is what still waits
         for id in rows.open_ids(&seat) {
@@ -595,12 +655,48 @@ fn send_rows(
             if state.posted.contains_key(&w.id) || !aib_dmq::evidence::is_item_id(&w.id) {
                 continue;
             }
+            // the shared limits (plan §2): too long ⇒ not sent, the conversation is told and the
+            // row closed; a seat's letters of the last minute full ⇒ the rest wait for the next pass
+            let len = crate::bot::limits::chars(&w.text);
+            if len > cap.max_chars {
+                let said = rows.reply(
+                    &seat,
+                    &w.thread,
+                    w.post_id.as_deref(),
+                    &crate::bot::limits::too_long_line(cap, len),
+                    &format!("too_long:{}", w.id),
+                );
+                if said {
+                    rows.answered(&seat, &w.id, TOO_LONG);
+                }
+                continue;
+            }
+            let sent_at = state.rows.values().filter(|r| r.seat == seat).map(|r| r.at);
+            if !crate::bot::limits::may_send(cap, sent_at, env.now) {
+                break;
+            }
             let text = match rows.brain_line(&seat) {
                 Some(line) => format!("{line}\n\n{}", w.text),
                 None => w.text.clone(),
             };
-            let body = comment_body(&w.id, "aib 對話", &text);
-            let number = post(s, env, token, &body)?;
+            // the GitHub mailbox transport (bot::github): the same comment as before
+            let mailbox = crate::bot::github::GithubMailbox {
+                settings: s,
+                wire: env.wire,
+                token: Some(token),
+            };
+            let letter = crate::bot::transport::Letter {
+                seat: seat.clone(),
+                id: w.id.clone(),
+                text,
+                ..Default::default()
+            };
+            let number = match mailbox.send(&letter).map_err(stop_of)? {
+                crate::bot::transport::Sent::Posted { remote } => {
+                    remote.parse::<u64>().map_err(|_| crate::pr_api::OTHER)?
+                }
+                crate::bot::transport::Sent::Answered { .. } => return Err(crate::pr_api::OTHER),
+            };
             state.posted.insert(w.id.clone(), number);
             state.rows.insert(
                 w.id.clone(),
@@ -618,22 +714,6 @@ fn send_rows(
         }
     }
     Ok(())
-}
-
-/// One comment on the mailbox; its id.
-fn post(s: &Settings, env: &Env<'_>, token: &Token, body: &str) -> Result<u64, Stop> {
-    let (status, answer) = env
-        .wire
-        .send(&comment_request(&s.repo, s.pr, body), token)
-        .map_err(|_| crate::pr_api::OTHER)?;
-    if status != 201 {
-        return Err(refused(status));
-    }
-    serde_json::from_slice::<Value>(&answer)
-        .ok()
-        .and_then(|v| v["id"].as_u64())
-        .filter(|n| *n > 0)
-        .ok_or(crate::pr_api::OTHER)
 }
 
 fn read_in(
@@ -740,58 +820,24 @@ fn read_in(
     Ok(())
 }
 
-/// A pass at least this often (seconds).
-pub const SLOW_SECS: i64 = 60;
-/// ... and this often while a bot seat's letter posted in the last [`FAST_FOR`] waits for its
-/// reply (Andy 12-20 17:25 「回應太慢了」).
-pub const FAST_SECS: i64 = 8;
-/// How long after its letter a reply is looked for fast.
-pub const FAST_FOR: i64 = 600;
+pub use crate::bot::queue::{calls_bot, kick, kick_for, FAST_FOR, FAST_SECS, SLOW_SECS};
+use crate::bot::queue::{KICKED, KICKS};
 
-static KICKS: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
-static KICKED: std::sync::Condvar = std::sync::Condvar::new();
-
-/// Wake the mailbox now: a line to a bot seat was posted.
-pub fn kick() {
-    let mut n = KICKS.lock().unwrap_or_else(|e| e.into_inner());
-    *n = n.wrapping_add(1);
-    KICKED.notify_all();
-}
-
-/// [`kick`] when one of `deliveries` goes to a bot seat of `metas`.
-pub fn kick_for(deliveries: &[aib_store::MessageRow], metas: &[aib_store::SeatMeta]) {
-    let seats: Vec<(&str, &str)> = metas
-        .iter()
-        .map(|m| (m.seat_id.as_str(), m.provider.as_str()))
-        .collect();
-    if calls_bot(deliveries.iter().map(|d| d.to_key.as_str()), &seats) {
-        kick();
-    }
-}
-
-/// Whether one of `to_keys` (`seat:<id>`) is a bot seat of `seats` (id, provider).
-pub fn calls_bot<'a>(to_keys: impl IntoIterator<Item = &'a str>, seats: &[(&str, &str)]) -> bool {
-    to_keys.into_iter().any(|k| {
-        k.strip_prefix("seat:")
-            .is_some_and(|id| seats.iter().any(|(s, p)| *s == id && is_bot(p)))
-    })
-}
-
-/// Whether a pass is due at `now`: woken, a minute since the last, or [`FAST_SECS`] while a
-/// bot seat's recent letter waits.
+/// Whether a pass is due at `now` ([`crate::bot::queue::due`] with this mailbox's letters).
 pub fn due(state: &State, now: i64, last: i64, woken: bool) -> bool {
-    if woken || now - last >= SLOW_SECS {
-        return true;
-    }
-    waits_fast(state, now) && now - last >= FAST_SECS
+    crate::bot::queue::due(waits_fast(state, now), now, last, woken)
 }
 
 /// Whether a bot seat's letter posted in the last [`FAST_FOR`] still waits for its reply.
 pub fn waits_fast(state: &State, now: i64) -> bool {
-    state
-        .rows
-        .values()
-        .any(|r| r.thread.is_some() && r.at > 0 && now - r.at < FAST_FOR)
+    crate::bot::queue::waits_fast(
+        state
+            .rows
+            .values()
+            .filter(|r| r.thread.is_some())
+            .map(|r| r.at),
+        now,
+    )
 }
 
 /// At most this many letters are looked at for 👀 in a pass.
@@ -1176,6 +1222,25 @@ impl Rows for LiveRows {
             .filter(|m| is_bot(&m.provider))
             .map(|m| m.seat_id)
             .collect()
+    }
+
+    fn provider(&self, seat: &str) -> Option<String> {
+        self.st
+            .store
+            .seat_meta(seat)
+            .ok()
+            .flatten()
+            .map(|m| m.provider)
+    }
+
+    fn via(&self, seat: &str) -> crate::bot::Via {
+        self.st
+            .store
+            .seat_meta(seat)
+            .ok()
+            .flatten()
+            .and_then(|m| crate::bot::caps::via_of(&m.provider))
+            .unwrap_or(crate::bot::Via::GithubMailbox)
     }
 
     fn waiting(&self, seat: &str) -> Vec<Waiting> {
@@ -1574,12 +1639,20 @@ mod tests {
         read: Mutex<Vec<String>>,
         /// closed letters: seat, id, why
         closed: Mutex<Vec<(String, String, String)>>,
+        /// how the seat's letters go (none: the GitHub mailbox)
+        via: Mutex<Option<crate::bot::Via>>,
     }
     /// A reply posted back: seat, thread, the line it answers, its text, its key.
     type Reply = (String, String, Option<String>, String, String);
     impl Rows for FakeRows {
         fn seats(&self) -> Vec<String> {
             vec!["seat_bot1".into()]
+        }
+        fn via(&self, _seat: &str) -> crate::bot::Via {
+            self.via
+                .lock()
+                .unwrap()
+                .unwrap_or(crate::bot::Via::GithubMailbox)
         }
         fn waiting(&self, seat: &str) -> Vec<Waiting> {
             let done = self.delivered.lock().unwrap().clone();
@@ -1838,6 +1911,131 @@ mod tests {
             1,
             "reason: waiting_closed"
         );
+        drop(d);
+    }
+
+    fn waiting(rows: &FakeRows, id: &str, text: &str) {
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: id.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: Some("q_00000000000000b1".into()),
+            text: text.into(),
+        });
+    }
+
+    fn posts(wire: &Fake) -> Vec<String> {
+        wire.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(r, _)| r.method == "POST")
+            .map(|(r, _)| r.body.clone().unwrap_or_default())
+            .collect()
+    }
+
+    /// Batch 2 (shared bot core): the comment a bot seat's letter goes as is the one it went as
+    /// before, word for word, so the bot's side needs no change.
+    #[test]
+    fn a_letters_comment_is_word_for_word_what_it_was() {
+        assert_eq!(
+            comment_body(L2, "aib 對話", "幫我看一下這段"),
+            format!("[aibd] 信 {L2}\n來自:aib 對話\n回覆請以「[Duet] {L2}」開頭,其後寫回覆。\n\n幫我看一下這段")
+        );
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        waiting(&rows, L2, "幫我看一下這段");
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        let want = comment_request(SLUG, 1, &comment_body(L2, "aib 對話", "幫我看一下這段"));
+        assert_eq!(posts(&wire), vec![want.body.unwrap()]);
+        drop(d);
+    }
+
+    /// A state file written before the shared core reads back as it was.
+    #[test]
+    fn a_state_file_from_before_reads_back() {
+        let d = tempfile::tempdir().unwrap();
+        let old = format!(
+            r#"{{"mailbox":"o/r#1@ab12c","posted":{{"{L2}":1001}},"last_comment":7,"since":"2026-12-20T05:07:08Z","tally":{{"letters_out":3,"replies_in":2,"skipped_in":0,"failed":1}},"rows":{{"{L2}":{{"seat":"seat_bot1","thread":"th_1","post_id":null,"read":true,"at":1700000000}}}},"woke":{{"seat_bot1":1700000050}}}}"#
+        );
+        std::fs::write(d.path().join(STATE_FILE), old).unwrap();
+        let st = State::load(d.path()).unwrap();
+        assert_eq!(st.posted.get(L2), Some(&1001));
+        assert_eq!(st.tally.letters_out, 3);
+        assert!(st.rows[L2].read && st.rows[L2].at == 1_700_000_000);
+        assert_eq!(st.woke["seat_bot1"], 1_700_000_050);
+    }
+
+    /// Plan §2: a letter over the bot's limit is not posted; the conversation is told (as aibd)
+    /// and the row closed.
+    #[test]
+    fn a_too_long_letter_is_not_posted_and_the_thread_is_told() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        let cap = crate::bot::of(crate::bot::DUET).unwrap();
+        waiting(&rows, L2, &"字".repeat(cap.max_chars + 1));
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        assert!(posts(&wire).is_empty(), "reason: too_long_posted");
+        let said = rows.replies.lock().unwrap().clone();
+        assert!(said.len() == 1 && said[0].3.starts_with(crate::bot::limits::BY_AIBD));
+        assert_eq!(rows.closed.lock().unwrap()[0].2, TOO_LONG);
+        drop(d);
+    }
+
+    /// Plan §2: a seat sends at most `per_min` letters a minute; the rest wait.
+    #[test]
+    fn a_seat_posts_at_most_per_min_letters_a_minute() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        let cap = crate::bot::of(crate::bot::DUET).unwrap();
+        let ids: Vec<String> = (0..cap.per_min + 2)
+            .map(|i| format!("q_{:016x}", 0xc0 + i))
+            .collect();
+        for id in &ids {
+            waiting(&rows, id, "一句");
+        }
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        assert_eq!(
+            posts(&wire).len(),
+            cap.per_min as usize,
+            "reason: over_per_min"
+        );
+        e.now += 60;
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        assert_eq!(posts(&wire).len(), ids.len(), "reason: rest_not_sent_later");
+        drop(d);
+    }
+
+    /// A bot whose way of sending is not the mailbox gets no comment; one whose way is not
+    /// carried yet is told so in its thread.
+    #[test]
+    fn only_a_mailbox_seats_letters_go_to_the_mailbox() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        *rows.via.lock().unwrap() = Some(crate::bot::Via::Api);
+        waiting(&rows, L2, "嗨");
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        pass(&settings(&[]), &mut state, &e).unwrap();
+        assert!(posts(&wire).is_empty(), "reason: api_seat_in_mailbox");
+        assert!(state.rows.is_empty());
+        let said = rows.replies.lock().unwrap().clone();
+        assert!(said.len() == 1 && said[0].3.contains("還沒接上"));
+        assert_eq!(rows.closed.lock().unwrap()[0].2, NOT_CARRIED);
         drop(d);
     }
 
