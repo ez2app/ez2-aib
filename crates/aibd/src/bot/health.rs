@@ -326,6 +326,12 @@ pub fn of_bot(
             Some(c) => super::codex_pass::health(c, data_dir, now),
             None => Health::untried(),
         },
+        // 「本機資料夾」 (Muse): not carried until its spec file says the letter's fields
+        crate::bot::Via::LocalFolder => chain(
+            Outcome::Fail("not_wired"),
+            || Outcome::NotRun,
+            || [Outcome::NotRun; 3],
+        ),
     }
 }
 

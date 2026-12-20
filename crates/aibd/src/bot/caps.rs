@@ -18,6 +18,10 @@ pub enum Via {
     Api,
     /// The Codex desktop app's local server (1.x `codexbot`, Dots).
     CodexDesktop,
+    /// 「本機資料夾」: a folder per bot seat with an inbox and an outbox, under the second brain's
+    /// folder ([`super::local_folder`], Muse first, batch 9). Not carried until Muse's letter
+    /// format is known (its spec file): [`super::local_folder::letter_body`] refuses until then.
+    LocalFolder,
 }
 
 impl Via {
@@ -33,6 +37,7 @@ impl Via {
             Via::GithubMailbox => "github_mailbox",
             Via::Api => "api",
             Via::CodexDesktop => "codex_desktop",
+            Via::LocalFolder => super::local_folder::VIA_WORD,
         }
     }
 }
@@ -128,6 +133,24 @@ pub const TABLE: &[Cap] = &[
         app: "Codex",
         artifact_hosts: &[],
     },
+    Cap {
+        id: super::local_folder::MUSE_BOT,
+        name: "Muse（bot）",
+        parent: "muse",
+        via: Via::LocalFolder,
+        // batch 9: the seat code and the hourly cap are on the plugin page; the letter's fields
+        // wait for Muse's spec file, so no seat opens for it yet
+        wired: false,
+        sees_images: false,
+        takes_files: false,
+        max_chars: 8000,
+        per_min: 6,
+        // Muse looks at its inbox about once a minute
+        reply_secs: 300,
+        stale_secs: 300,
+        app: "Muse",
+        artifact_hosts: &[],
+    },
 ];
 
 /// The row for a provider word, wired or not.
@@ -191,6 +214,15 @@ mod tests {
         assert!(Via::Api.carried() && Via::CodexDesktop.carried());
         assert_eq!(via_of("codexbot"), Some(Via::CodexDesktop));
         assert_eq!(via_of("grokapi"), Some(Via::Api));
+        // Muse is known, its way is the local folder, and it waits for its spec (batch 9)
+        let muse = of(super::super::local_folder::MUSE_BOT).unwrap();
+        assert_eq!(muse.via, Via::LocalFolder);
+        assert_eq!(Via::LocalFolder.word(), "local_folder");
+        assert!(
+            !muse.wired && !Via::LocalFolder.carried(),
+            "reason: muse_open_before_its_spec"
+        );
+        assert!(!is_bot(super::super::local_folder::MUSE_BOT));
         assert_eq!(via_of("claude"), None);
     }
 

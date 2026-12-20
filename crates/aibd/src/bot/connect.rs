@@ -256,7 +256,8 @@ pub fn tabs(store: &dyn KeyStore, duet: &Traffic) -> Vec<Value> {
         .map(|(brand, title)| {
             let bots: Vec<Value> = super::caps::TABLE
                 .iter()
-                .filter(|c| c.parent == *brand)
+                // a 「本機資料夾」 bot (Muse) has its own part on its tab (`tabs[].muse`), not a card
+                .filter(|c| c.parent == *brand && c.via != super::caps::Via::LocalFolder)
                 .map(|c| {
                     let slot = accounts::api_slot(c.id);
                     let mut b = json!({
