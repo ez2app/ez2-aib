@@ -86,8 +86,8 @@ pm '        crate::guard::Caller::Page(a) => crate::person::key_for(a.user_page)
    '        crate::guard::Caller::Page(a) => crate::person::key_for(a.user_page).filter(|_| false).or_else(|| { // knife' \
    a_page_reads_only_its_own_threads
 # TH8 a read never moves the person's mark
-ti '            db.set_read_mark(&tid, &me, &p.message_id)?;' \
-   '            let _ = &me; // knife' \
+ti '            (false, None) => db.set_read_mark(&tid, &me, &p.message_id)?,' \
+   '            (false, None) => { let _ = &me; } // knife' \
    a_page_opens_a_thread_on_an_item_and_calls_one_member_in
 # TH9a a tree item's thread uses the members sent at open, not its assignments now
 ta '    let Some(node) = t.node.as_deref() else {' \
@@ -98,8 +98,8 @@ ta '        if on != Some(true) {' \
    '        if on != Some(true) && false { // knife' \
    a_tree_items_thread_follows_its_assignments_now
 # TH10a a seat's thread_list is not its own act (falls to thread_view and is refused)
-ta '        Some(OPEN | SEND | VIEW | READ | LIST)' \
-   '        Some(OPEN | SEND | VIEW | READ) // knife' \
+ta '        Some(OPEN | SEND | VIEW | READ | LIST | REACT)' \
+   '        Some(OPEN | SEND | VIEW | READ | REACT) // knife' \
    a_tree_items_thread_follows_its_assignments_now
 # TH10b a seat lists every thread, not only its own
 ta '    let member = (!s.is_person()).then(|| s.key.clone());' \

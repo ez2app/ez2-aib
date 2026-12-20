@@ -17,8 +17,8 @@ tt '                                          WHERE m.thread_id = t.thread_id AN
    '                                          WHERE m.thread_id = t.thread_id AND (m.member = ?2 OR 1)))' \
    a_post_with_one_key_is_written_once_even_when_two_arrive_together
 # MS15 the timeline holds the deliveries too
-tt '            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1' \
-   '            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND (to_key = ?1 OR 1)' \
+tt $'            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1\n             AND (?2 IS NULL OR rowid < ?2)' \
+   $'            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND (to_key = ?1 OR 1)\n             AND (?2 IS NULL OR rowid < ?2)' \
    a_post_with_one_key_is_written_once_even_when_two_arrive_together
 # MS16 old page keys are not merged into the person's key
 tt '                if is_human(k) && !keep.iter().any(|x| x == k) {' \

@@ -176,6 +176,10 @@ pub struct Session {
     /// not show the tree is gone (H2 whitelist). DELETE again to re-check.
     pub holds_slot: bool,
     pub stop: Option<StopView>,
+    /// 39ac5 12-16: why a session that ended by itself with a failure ended, as aibd heard it
+    /// from the program (`session_in_use`: the conversation it was started for is still held);
+    /// `null` otherwise. Only `root_exit` with a nonzero exit or a signal.
+    pub why: Option<&'static str>,
     /// While `pending` (043dd M2): its place in the queue now (1 = next), and
     /// the sessions holding the slots it waits for. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1143,6 +1147,9 @@ pub struct Sessions {
     /// N-workspace: what a seat has not seen of its shared conversations, put in front of the
     /// text that starts its next turn. Set once by the server; unset = nothing added.
     catch_up: std::sync::OnceLock<Arc<dyn crate::catch_up::CatchUp>>,
+    /// 問答 (DESIGN-qa-pair-aibd r4): the person's questions and the answers of their turns.
+    /// Set once by the server; unset = nothing kept.
+    qa: std::sync::OnceLock<Arc<crate::qa_pairs::QaPairs>>,
     /// G1 (c2f0b 12-06 乙): the old code the library holds for a seat now, asked again when a
     /// seat's session leaves the queue. Set once by the server; unset = the env as queued.
     seat_code: std::sync::OnceLock<SeatCode>,
@@ -1199,6 +1206,9 @@ struct InputPipe {
     busy: std::sync::atomic::AtomicBool,
     /// S89-live-2: the session is `codex app-server`; texts go as its `turn/start`.
     codex: Option<Arc<crate::codex_wire::Codex>>,
+    /// DESIGN-seat-skills: a claude seat asked for its skills at its start: a text waits for
+    /// the answer, at most [`crate::timers::SEAT_SKILLS_WAIT`] from then.
+    skills: Option<(Arc<crate::seat_skills::Asked>, Instant)>,
 }
 
 /// Where [`Sessions::write_input`] put a text.
@@ -1233,6 +1243,12 @@ pub enum InputError {
     /// Host seat swap r1 (3e53b L1): the preview is being swapped and the seat was closed for it
     /// ([`crate::preview_swap::closed`]); a message waits for the new build.
     Swapping,
+    /// 暫時提權: the program the seat had while its permission was raised was not seen to stop
+    /// ([`crate::perm_raise_do::shut`]); nothing goes into it, a message waits until it is gone.
+    Shut,
+    /// 暫時提權: the seat's permission is raised for a time ([`crate::perm_raise_do::holds`]): what
+    /// another seat or a schedule sends it waits until it is back.
+    Held,
 }
 
 impl InputError {
@@ -1246,6 +1262,8 @@ impl InputError {
             InputError::InTurn => "seat_in_turn",
             InputError::Starting => "seat_starting",
             InputError::Swapping => "seat_swapping",
+            InputError::Shut => "seat_shut",
+            InputError::Held => "held_until_lowered",
         }
     }
 }
@@ -1302,6 +1320,27 @@ impl Drop for DequeueGuard<'_> {
     }
 }
 
+static LEAVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test hook: while set, a stop asked for ends nothing and answers that the program still runs
+/// (aibd's own shutdown still stops it).
+#[doc(hidden)]
+pub fn stops_leave_it_running_for_test(on: bool) {
+    LEAVES.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What a stop that did not end the program `pid` answers.
+fn left_running(pid: u32) -> Stop {
+    Stop {
+        status: crate::platform::session::StopStatus::TreeNotClean,
+        survivors: vec![pid],
+        tree_size: 1,
+        signals: Vec::new(),
+        blind_spots: Vec::new(),
+        candidates: Default::default(),
+    }
+}
+
 impl Sessions {
     /// `default_cwd` (`<data dir>/sessions`) must exist.
     /// aibd's private sessions folder (also the default cwd): where a seat's checked persona
@@ -1353,6 +1392,7 @@ impl Sessions {
             started: std::sync::OnceLock::new(),
             turns: Arc::default(),
             catch_up: std::sync::OnceLock::new(),
+            qa: std::sync::OnceLock::new(),
             seat_code: std::sync::OnceLock::new(),
             personas: Mutex::default(),
             me: me.clone(),
@@ -1386,6 +1426,8 @@ impl Sessions {
             .map_err(|_| ApiError::new(ErrorCode::Internal, "internal error"))?;
         if !matches!(r, aib_store::SeatArchive::NotFound) {
             g.archived.insert(seat_id.to_owned());
+            // DESIGN-ai-rooms 2.2: an archived seat's room history goes with it
+            crate::rooms::board().forget(seat_id);
         }
         Ok(r)
     }
@@ -1557,7 +1599,19 @@ impl Sessions {
     /// S89-input: write `line` to the stdin of `seat_id`'s running session, waiting at most
     /// [`INPUT_WAIT`] (call it off the async runtime). Where it went, or why nothing was.
     pub fn write_input(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
-        self.write_input_within(seat_id, line, INPUT_WAIT, None)
+        self.write_input_within(seat_id, line, INPUT_WAIT, None, None)
+    }
+
+    /// [`Sessions::write_input`] saying whose words these are (afb95 REVIEW-qa-pair-aibd
+    /// appendix 1 L1): `ask` = the person's question ([`crate::qa_pairs`]); `None` = anyone
+    /// else's, which freezes the seat's open question.
+    pub fn write_input_as(
+        &self,
+        seat_id: &str,
+        line: &[u8],
+        ask: Option<&crate::qa_pairs::Ask>,
+    ) -> Result<Written, InputError> {
+        self.write_input_within(seat_id, line, INPUT_WAIT, None, ask)
     }
 
     /// N-workspace: [`Sessions::write_input`] for a message another seat sends: refused with
@@ -1568,6 +1622,15 @@ impl Sessions {
         line: &[u8],
     ) -> Result<Written, InputError> {
         self.write_input_alone(seat_id, line, &|| {})
+    }
+
+    /// [`Sessions::write_input_between_turns`] for what another seat or a schedule sends: a seat
+    /// raised for a time takes none of it ([`InputError::Held`]), it waits until the seat is back.
+    pub fn write_letter(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
+        if crate::perm_raise_do::holds(seat_id).is_some() {
+            return Err(InputError::Held);
+        }
+        self.write_input_between_turns(seat_id, line)
     }
 
     /// [`Sessions::write_input_between_turns`]; `begun` is called once its turn is begun and
@@ -1581,7 +1644,7 @@ impl Sessions {
         if self.turns.in_turn(seat_id) {
             return Err(InputError::InTurn);
         }
-        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))
+        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun), None)
     }
 
     /// S89-live-2: the persona card a codex seat's session hands over in thread/start, set by
@@ -1627,6 +1690,61 @@ impl Sessions {
         let _ = self.catch_up.set(c);
     }
 
+    /// DESIGN-model-live r1: one control line (a claude `control_request`) to `seat_id`'s running
+    /// session, starting no turn and not counted as anyone's words. `false`: no running
+    /// stream-json claude session, or the write failed. Call it off the async runtime.
+    pub fn write_control(&self, seat_id: &str, line: &[u8]) -> bool {
+        use std::io::Write as _;
+        if crate::perm_raise_do::shut(seat_id) {
+            return false;
+        }
+        let pipe = {
+            let g = lock(&self.inner);
+            g.live
+                .values()
+                .find(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+                .and_then(|e| e.input.clone())
+        };
+        let Some(p) = pipe.filter(|p| p.codex.is_none()) else {
+            return false;
+        };
+        let mut w = p.w.lock().unwrap_or_else(|e| e.into_inner());
+        w.write_all(line).and_then(|()| w.flush()).is_ok()
+    }
+
+    /// Set the question and answer pairs (once; the server does it).
+    pub fn set_qa(&self, q: Arc<crate::qa_pairs::QaPairs>) {
+        let _ = self.qa.set(q);
+    }
+
+    /// The question and answer pairs, when the server set them.
+    pub fn qa(&self) -> Option<Arc<crate::qa_pairs::QaPairs>> {
+        self.qa.get().cloned()
+    }
+
+    /// The id of `seat_id`'s session running now (not stopping), if any.
+    pub fn live_session(&self, seat_id: &str) -> Option<String> {
+        lock(&self.inner)
+            .live
+            .values()
+            .find(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+            .map(|e| e.rec.id.clone())
+    }
+
+    /// The root pid of every session aibd runs now, stopping ones too (on Linux each is a
+    /// seat's reaper: r46 ghost-end, afb95 NOTE 1).
+    pub fn live_roots(&self) -> Vec<u32> {
+        lock(&self.inner).live.values().map(|e| e.rec.pid).collect()
+    }
+
+    /// `seat_id` has a session running now (not stopping, not waiting for a slot).
+    pub fn has_live(&self, seat_id: &str) -> bool {
+        lock(&self.inner)
+            .live
+            .values()
+            .any(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+    }
+
     /// Whether `seat_id` is in a turn now (a text was written, its result not printed yet).
     pub fn in_turn(&self, seat_id: &str) -> bool {
         self.turns.in_turn(seat_id)
@@ -1655,11 +1773,15 @@ impl Sessions {
         line: &[u8],
         wait: Duration,
         alone: Option<&dyn Fn()>,
+        ask: Option<&crate::qa_pairs::Ask>,
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
         if crate::preview_swap::closed(seat_id) {
             return Err(InputError::Swapping);
+        }
+        if crate::perm_raise_do::shut(seat_id) {
+            return Err(InputError::Shut);
         }
         let (id, pipe) = {
             let g = lock(&self.inner);
@@ -1681,12 +1803,19 @@ impl Sessions {
             };
             (id.clone(), e.input.clone().ok_or(InputError::NoInput)?)
         };
+        // DESIGN-seat-skills: not before the seat answered aibd's own first request (or its
+        // wait ended): the answer and the turn's lines never cross
+        if let Some((asked, since)) = &pipe.skills {
+            asked.wait(*since);
+        }
         if pipe.busy.swap(true, SeqCst) {
             return Err(InputError::Busy);
         }
         // N-workspace: a text that starts a turn carries what the seat has not seen of its
         // shared conversations (catch_up); its read marks move only once it is written
-        let caught = (!self.turns.in_turn(seat_id))
+        // (not while the seat is raised for a time: its marks stay, it is told once it is back)
+        let starts = !self.turns.in_turn(seat_id);
+        let caught = (starts && crate::perm_raise_do::holds(seat_id).is_none())
             .then(|| self.catch_up.get())
             .flatten()
             .and_then(|c| c.unseen(seat_id).map(|u| (c.clone(), u)));
@@ -1694,6 +1823,14 @@ impl Sessions {
             .as_ref()
             .and_then(|(_, u)| crate::catch_up::prepend(line, &u.block))
             .unwrap_or_else(|| line.to_vec());
+        // 暫時提權: a seat that is back reads so at the start of its next turn
+        let note = starts
+            .then(|| crate::perm_raise_do::note_for(seat_id))
+            .flatten();
+        let line = note
+            .as_deref()
+            .and_then(|n| crate::catch_up::prepend(&line, n))
+            .unwrap_or(line);
         // S89-live-2: a codex seat takes the same line as its turn/start, once its thread is
         // there; before that nothing is written and the text waits (seat_starting)
         let line = match pipe.codex.as_ref() {
@@ -1714,10 +1851,20 @@ impl Sessions {
         // before this thread wakes, and a began after that would leave the seat in a turn it
         // already ended. A write that fails takes it back. Looked at again in the same step: a
         // person's text may have begun one since (afb95 int8 L1).
+        let fresh = !self.turns.in_turn(seat_id);
         if !self.turns.begins(seat_id, alone) {
             pipe.busy.store(false, SeqCst);
             return Err(InputError::InTurn);
         }
+        // 問答 (appendix 1 L1): whose write this is goes with the write; done before it, so a
+        // turn that ends before this returns finds its question, and put back if it fails
+        let qa = self.qa.get().cloned();
+        let qa_undo = match (&qa, ask) {
+            (Some(q), Some(a)) => q.asked(seat_id, a, fresh),
+            (Some(q), None) => q.other_writes(seat_id, fresh),
+            (None, _) => crate::qa_pairs::Undo::Nothing,
+        };
+        let (qa2, qa_undo2) = (qa.clone(), qa_undo.clone());
         let done = Arc::new((Mutex::new(0u64), std::sync::Condvar::new()));
         let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
         let (p2, d2, r2) = (pipe.clone(), done.clone(), result.clone());
@@ -1736,8 +1883,14 @@ impl Sessions {
                 if let (true, Some((c, u))) = (carried_marks_moved, caught.as_ref()) {
                     c.seen(&seat, &u.marks);
                 }
+                if let (true, Some(n)) = (carried_marks_moved, &note) {
+                    crate::perm_raise_do::noted(&seat, n);
+                }
                 if !ok {
                     turns.ended(&seat);
+                    if let Some(q) = &qa2 {
+                        q.undo(&qa_undo2);
+                    }
                 }
                 p2.busy.store(false, SeqCst);
                 *r2.lock().unwrap_or_else(|e| e.into_inner()) = Some(ok);
@@ -1747,6 +1900,9 @@ impl Sessions {
             });
         if spawned.is_err() {
             self.turns.ended(seat_id);
+            if let Some(q) = &qa {
+                q.undo(&qa_undo);
+            }
             pipe.busy.store(false, SeqCst);
             return Err(InputError::Closed);
         }
@@ -1955,6 +2111,7 @@ impl Sessions {
             ended_by: None,
             holds_slot: false,
             stop: None,
+            why: None,
             queue: None,
         };
         let position = g.queue.len() + 1;
@@ -2216,6 +2373,7 @@ impl Sessions {
                         ended_by: Some("spawn_failed"),
                         holds_slot: f.left_running.is_some(),
                         stop: None,
+                        why: None,
                         queue: None,
                     };
                     self.write(&rec, seq, "session.spawn_failed", payload);
@@ -2258,6 +2416,7 @@ impl Sessions {
             ended_by: None,
             holds_slot: true,
             stop: None,
+            why: None,
             queue: None,
         };
         let exit_wait = run.exit_wait();
@@ -2270,16 +2429,32 @@ impl Sessions {
             let persona = rec.seat_id.as_deref().and_then(|s| self.take_persona(s));
             crate::codex_wire::opening(&rec.cwd, persona.as_deref())
         });
+        // DESIGN-seat-skills: a claude seat in stream-json is asked its skills first, before
+        // any text (the pipe is not in `live` yet); its answer is read by session_output
+        let ask_skills = crate::seat_skills::asks(&spec.argv);
         let input = run.take_input().map(|mut w| {
             if let Some(o) = &opening {
                 if let Err(e) = w.write_all(o).and_then(|()| w.flush()) {
                     tracing::warn!(session = %id, error = %e, "codex opening not written");
                 }
             }
+            let skills = ask_skills
+                .then(|| {
+                    let l = crate::seat_skills::request_line();
+                    w.write_all(&l).and_then(|()| w.flush()).ok()?;
+                    // r46 afb95 M1: the account the seat is opened on, kept with the ask
+                    let by = rec
+                        .seat_id
+                        .as_deref()
+                        .and_then(crate::account_relay::seat_account_id);
+                    Some((crate::seat_skills::begin(&id, by), Instant::now()))
+                })
+                .flatten();
             Arc::new(InputPipe {
                 w: Mutex::new(w),
                 busy: std::sync::atomic::AtomicBool::new(false),
                 codex: codex.clone(),
+                skills,
             })
         });
         let shutting = g.shutting;
@@ -2317,6 +2492,10 @@ impl Sessions {
             let _ = tx.send(seat.to_owned());
         }
         crate::usage::board().bind(&id, rec.seat_id.as_deref());
+        // DESIGN-ai-rooms: a session that starts clears the seat's `exited`
+        if let Some(seat) = rec.seat_id.as_deref() {
+            crate::rooms::board().started(seat, crate::rooms::now_unix());
+        }
         if let Some(out) = output {
             // after `session.started`, so the first line comes after it on
             // the global cursor; the readers never take `inner`
@@ -2341,6 +2520,7 @@ impl Sessions {
                 let codex = pipe.as_ref().and_then(|p| p.codex.clone());
                 // FLOW 3.3.4: what its turns take; a turn still on when its output ends is over
                 let usage = crate::dev_flow_usage::listen(self.store.clone(), &id, &seat);
+                let qa = self.qa.get().cloned();
                 Box::new(move |line: &[u8], cut: bool| match &codex {
                     None => {
                         // c44: Claude prints an init line of its own at each turn's start;
@@ -2356,7 +2536,14 @@ impl Sessions {
                         crate::dev_flow_council::heard(&seat, line, cut);
                         // before the turn is over: when it began is still known
                         usage.line(line, cut, || turns.turn_of(&seat).map(|t| t.started_at));
+                        // 問答: the seat's words, and its turn's answer to the open question
+                        if let Some(q) = &qa {
+                            q.heard(&seat, line, cut);
+                        }
                         if crate::turns::ends_turn(line, cut) {
+                            if let Some(q) = &qa {
+                                q.turn_ended(&seat, Some(line), cut);
+                            }
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
                                 crate::reply_back::heard(&seat, line);
@@ -2377,6 +2564,13 @@ impl Sessions {
                         // 2.1.5: the commands it runs, as a claude seat's above
                         crate::work_audit::heard_codex(&seat, line, cut);
                         let h = c.heard(line, cut);
+                        // 問答: codex's answer is its turn's last agentMessage
+                        if let Some(q) = &qa {
+                            q.heard(&seat, line, cut);
+                            if h.turn_ended {
+                                q.turn_ended(&seat, None, false);
+                            }
+                        }
                         if let (Some(r), Some(p)) = (&h.reply, &pipe) {
                             // codex asked aibd something: answered "no" at once
                             let mut w = p.w.lock().unwrap_or_else(|e| e.into_inner());
@@ -2552,13 +2746,11 @@ impl Sessions {
         };
         let mut argv = q.rec.argv.clone();
         argv[0] = asked.clone();
-        // the seat's own names were set by aibd after the gate (B4-1b-2b), never asked for
-        let env = q
-            .env
-            .iter()
-            .filter(|(k, _)| !allowlist::seat_owned(k))
-            .cloned()
-            .collect();
+        let env = regate_env(
+            &q.env,
+            q.rec.seat_id.as_deref(),
+            crate::account_relay::is_seat_env,
+        );
         let req = Request {
             argv,
             cwd: None,
@@ -2703,19 +2895,30 @@ impl Sessions {
         e.rec.ended_by = Some(by);
         e.rec.stop = Some(StopView::of(&stop));
         e.rec.holds_slot = !stop.releases_slot();
+        let heard = crate::session_output::take_why(id);
+        let failed = e.rec.exit_code != Some(0) || e.rec.signal.is_some();
+        e.rec.why = heard.filter(|_| by == "root_exit" && failed);
         e.stopping = false;
         let rec = e.rec.clone();
         if let Some(ended_seat) = rec.seat_id.as_deref() {
             crate::grants::seat_ended(ended_seat);
+            // DESIGN-keychain-once L2: a key no running seat uses is wiped
+            crate::account_relay::key_seat_ended(ended_seat);
+            // DESIGN-model-live N1: a set_model still out for a stopped seat is dropped
+            crate::model_live::seat_ended(ended_seat);
         }
         if stop.confirmed() {
             crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());
         }
+        // the same `why` in both ends a root exit can have (exited, or stop_unconfirmed when
+        // the tree could not be shown gone: macOS's coalition)
+        let why = rec.why;
         let (kind, payload) = match rec.state {
             "exited" => (
                 "session.exited",
                 serde_json::json!({"id": id, "exit_code": rec.exit_code, "signal": rec.signal,
-                    "stop_status": stop.status.as_str(), "survivors": stop.survivors}),
+                    "stop_status": stop.status.as_str(), "survivors": stop.survivors,
+                    "why": why}),
             ),
             "killed" | "timeout" => (
                 if rec.state == "timeout" {
@@ -2733,7 +2936,7 @@ impl Sessions {
                     "signal": rec.signal, "stop_status": stop.status.as_str(),
                     "reason": stop.status.reason(), "survivors": stop.survivors,
                     "tree_size": stop.tree_size, "blind_spots": stop.blind_spots,
-                    "candidates": stop.candidates}),
+                    "candidates": stop.candidates, "why": why}),
             ),
         };
         self.event(&mut g, id, kind, payload);
@@ -2745,6 +2948,10 @@ impl Sessions {
             );
             crate::dev_flow_summary::failed(seat, "session_ended");
             crate::dev_flow_council::failed(seat, "session_ended");
+            // 問答: a stop someone asked for ends an unanswered question; any other end keeps it
+            if let Some(q) = self.qa.get() {
+                q.session_ended(seat, by);
+            }
         }
         let back = self
             .rejoined
@@ -2771,6 +2978,9 @@ impl Sessions {
                     && e.rec.state == "running"
                     && e.rec.seat_id.as_deref() == Some(seat)
             });
+            // DESIGN-ai-rooms r1: ended on its own with a code other than 0, or a signal
+            let bad = rec.state == "exited" && (rec.exit_code != Some(0) || rec.signal.is_some());
+            crate::rooms::board().ended(seat, still, bad, crate::rooms::now_unix());
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);
@@ -3145,7 +3355,14 @@ impl Sessions {
                     .ok_or_else(not_found);
             }
         };
-        let stop = run.lock().unwrap_or_else(|e| e.into_inner()).stop(grace);
+        let stop = {
+            let mut r = run.lock().unwrap_or_else(|e| e.into_inner());
+            if LEAVES.load(std::sync::atomic::Ordering::SeqCst) {
+                left_running(r.pid())
+            } else {
+                r.stop(grace)
+            }
+        };
         self.finish(id, stop, "api").ok_or_else(not_found)
     }
 
@@ -3583,6 +3800,27 @@ pub(crate) async fn gate(
     }
 }
 
+/// The env a queued session's dequeue judges at the gate again ([`Sessions`] `regate`): all of
+/// it but what aibd itself set after the gate. Never the seat's own names (B4-1b-2b); for a
+/// seat (which asks for no env) not the git / PATH names aibd gives its start
+/// ([`allowlist::seat_set_after_gate`]), nor the account folder the relay gave it (r41 M1, aeb5c
+/// VERIFY-r41-f05017fdda: every queued relay seat ended `policy_refused` / `env_not_allowed`):
+/// `relay(seat, name, value)` says whether that pair is the book's for that seat
+/// ([`crate::account_relay::is_seat_env`]): the value is checked, not the name alone, so a
+/// `HOME` or `CLAUDE_CONFIG_DIR` that is not that account's folder is judged as any other.
+fn regate_env(
+    env: &[(String, String)],
+    seat: Option<&str>,
+    relay: impl Fn(&str, &str, &str) -> bool,
+) -> Vec<(String, String)> {
+    env.iter()
+        .filter(|(k, _)| !allowlist::seat_owned(k))
+        .filter(|(k, _)| !(seat.is_some() && allowlist::seat_set_after_gate(k)))
+        .filter(|(k, v)| !seat.is_some_and(|s| relay(s, k, v)))
+        .cloned()
+        .collect()
+}
+
 /// An agy seat's folder: the empty one made for it, whatever folder the request names.
 fn agy_seat_folder(
     req: &mut Request,
@@ -3747,14 +3985,26 @@ pub async fn list_for_seat(State(st): State<AppState>, UrlPath(seat): UrlPath<St
     let res = tokio::task::spawn_blocking(move || {
         let s = store.seat(&seat)?;
         Ok::<_, aib_store::StoreError>(match s {
-            Some(_) => Some(store.sessions_of_seat(&seat)?),
+            Some(_) => Some((
+                store.sessions_of_seat(&seat)?,
+                store.session_whys_of_seat(&seat, &ENDS_WITH_WHY)?,
+            )),
             None => None,
         })
     })
     .await;
     match res {
-        Ok(Ok(Some(rows))) => {
-            let v: Vec<_> = rows.iter().map(stored_view).collect();
+        Ok(Ok(Some((rows, whys)))) => {
+            let v: Vec<_> = rows
+                .iter()
+                .map(|r| {
+                    let why = whys
+                        .iter()
+                        .find(|(id, _)| *id == r.session_id)
+                        .and_then(|(_, w)| known_why(w));
+                    stored_view(r, why)
+                })
+                .collect();
             Json(serde_json::json!({"sessions": v})).into_response()
         }
         Ok(Ok(None)) => ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response(),
@@ -3762,7 +4012,15 @@ pub async fn list_for_seat(State(st): State<AppState>, UrlPath(seat): UrlPath<St
     }
 }
 
-fn stored_view(r: &SessionRow) -> serde_json::Value {
+/// The end events that may say a `why` ([`Session::why`]).
+const ENDS_WITH_WHY: [&str; 2] = ["session.exited", "session.stop_unconfirmed"];
+
+/// A stored `why` aibd knows; anything else reads as none.
+fn known_why(w: &str) -> Option<&'static str> {
+    (w == crate::session_output::SESSION_IN_USE).then_some(crate::session_output::SESSION_IN_USE)
+}
+
+fn stored_view(r: &SessionRow, why: Option<&'static str>) -> serde_json::Value {
     serde_json::json!({
         "id": r.session_id,
         "seat_id": r.seat_id,
@@ -3778,6 +4036,7 @@ fn stored_view(r: &SessionRow) -> serde_json::Value {
         "signal": r.signal,
         "stop_status": r.stop_status,
         "stop_reason": r.stop_reason,
+        "why": why,
     })
 }
 
@@ -3798,6 +4057,74 @@ pub struct OutputQuery {
     after: Option<i64>,
     before: Option<i64>,
     limit: Option<u32>,
+    /// R2 (DESIGN-r2-output-bytes §1): at most this many bytes of records, in
+    /// [`OUTPUT_MAX_BYTES`]; none: the read is as before, byte for byte.
+    max_bytes: Option<u32>,
+}
+
+/// R2 §1: what `max_bytes` may be.
+pub const OUTPUT_MAX_BYTES: std::ops::RangeInclusive<u32> = 1024..=1_048_576;
+/// R2 §2: most bytes of one record's line given when `max_bytes` is asked (never more than
+/// `max_bytes` itself).
+pub const OUTPUT_LINE_MAX: usize = 16 * 1024;
+
+/// R2 §2: a record's `payload.line` past `max` bytes is cut at a character's start (never in
+/// the middle of one), said `truncated` with its whole length `line_bytes`. The whole line is
+/// still stored: read without `max_bytes`, it is given in full. `cut` (cut when stored) stays.
+fn cut_line(item: &mut serde_json::Value, max: usize) {
+    let Some(p) = item
+        .get_mut("payload")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    let Some(line) = p.get("line").and_then(serde_json::Value::as_str) else {
+        return;
+    };
+    let whole = line.len();
+    if whole <= max {
+        return;
+    }
+    let mut at = max;
+    while !line.is_char_boundary(at) {
+        at -= 1;
+    }
+    let kept = line[..at].to_owned();
+    p.insert("line".into(), serde_json::Value::String(kept));
+    p.insert("truncated".into(), serde_json::Value::Bool(true));
+    p.insert("line_bytes".into(), serde_json::json!(whole));
+}
+
+/// R2 §1: what of `items` (oldest first) fits in `max` bytes (each record as JSON), counted
+/// from the newest back, or from the oldest on when `forward` (an `after=` read); the first
+/// counted is given even when it alone is over (a page never stalls). Lines are cut first
+/// ([`cut_line`]). Returns whether any was left out, and the bytes given.
+fn fit_bytes(items: &mut Vec<serde_json::Value>, max: usize, forward: bool) -> (bool, usize) {
+    let line_max = max.min(OUTPUT_LINE_MAX);
+    for it in items.iter_mut() {
+        cut_line(it, line_max);
+    }
+    let sizes: Vec<usize> = items.iter().map(|v| v.to_string().len()).collect();
+    let (mut take, mut used) = (0usize, 0usize);
+    while take < sizes.len() {
+        let size = sizes[if forward {
+            take
+        } else {
+            sizes.len() - 1 - take
+        }];
+        if take > 0 && used.saturating_add(size) > max {
+            break;
+        }
+        used = used.saturating_add(size);
+        take += 1;
+    }
+    let left = items.len() - take;
+    if forward {
+        items.truncate(take);
+    } else {
+        *items = items.split_off(left);
+    }
+    (left > 0, used)
 }
 
 /// Which records a read asks for: `n` in `lo ..= hi`, never more than `limit` of them. Every step
@@ -3825,14 +4152,30 @@ fn output_window(q: &OutputQuery, limit: i64, last: i64) -> (i64, i64) {
 /// `n`; neither: the last ones. `prev` is the first given, `more_before` whether there is more
 /// before it. Both ⇒ 400. A new session reads its segment files ([`crate::output_seg`], `n` and
 /// `seg` on each); a session of an older aibd its `session.output` events, the same way
-/// (`n` = `sequence`).
+/// (`n` = `sequence`). R2: `max_bytes` (1024-1048576) gives fewer when they do not fit, from
+/// the newest back (`after=`: from the oldest on), at least one; `prev` / `next` are then the
+/// first / last given, so the next read goes on from there, nothing skipped; `more_after`
+/// says an `after=` read stopped short; `max_bytes` and `bytes` (given) come back.
 pub async fn output(
     State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
     Query(q): Query<OutputQuery>,
+    caller: Option<axum::Extension<crate::guard::Caller>>,
 ) -> Response {
+    // DESIGN-turn-usage §4: a turn's use and account go to the built-in page in this pairing
+    // only (afb95 M1): never to a seat's token, a user folder page, a carried pairing or a preview
+    let page = match caller {
+        Some(axum::Extension(crate::guard::Caller::Page(p))) => {
+            crate::seat_input::page_reads_accounts(&p).await
+        }
+        _ => false,
+    };
     if q.after.is_some() && q.before.is_some() {
         return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
+            .into_response();
+    }
+    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) {
+        return ApiError::new(ErrorCode::InvalidRequest, "max_bytes is 1024-1048576")
             .into_response();
     }
     let limit = i64::from(q.limit.unwrap_or(500).clamp(1, 1000));
@@ -3853,15 +4196,16 @@ pub async fn output(
                 let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
                 Ok((evs, first))
             })?;
-            let (items, first) = match kept {
+            let (mut items, first) = match kept {
                 crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let last = crate::output_seg::last_n(&segs);
                     let (lo, hi) = output_window(&q, limit, last);
-                    (
-                        crate::output_seg::records(&dir, &segs, lo, hi),
-                        crate::output_seg::first_n(&segs),
-                    )
+                    let mut items = crate::output_seg::records(&dir, &segs, lo, hi);
+                    if page {
+                        crate::turn_usage::attach(&dir, &mut items);
+                    }
+                    (items, crate::output_seg::first_n(&segs))
                 }
                 crate::output_seg::Kept::Events((evs, first)) => {
                     let items = evs
@@ -3880,6 +4224,12 @@ pub async fn output(
                     (items, first)
                 }
             };
+            // R2: only what fits; `prev` / `next` / `more_before` below then follow what is given
+            let fit = q.max_bytes.map(|m| {
+                let forward = q.after.is_some();
+                let (left, used) = fit_bytes(&mut items, m as usize, forward);
+                (m, used, left && forward)
+            });
             let n_of = |v: Option<&serde_json::Value>| v.and_then(|x| x["n"].as_i64());
             let (lo, hi) = (n_of(items.first()), n_of(items.last()));
             // a follower's cursor never goes back to null: with nothing new it stays where it was
@@ -3888,9 +4238,15 @@ pub async fn output(
                 (Some(lo), Some(first)) => lo > first,
                 _ => false,
             };
-            Ok(Some(serde_json::json!({
+            let mut v = serde_json::json!({
                 "output": items, "next": next, "prev": lo, "more_before": more_before,
-            })))
+            });
+            if let Some((m, used, more_after)) = fit {
+                v["max_bytes"] = serde_json::json!(m);
+                v["bytes"] = serde_json::json!(used);
+                v["more_after"] = serde_json::json!(more_after);
+            }
+            Ok(Some(v))
         })
         .await;
     match res {
@@ -4036,6 +4392,74 @@ pub fn rejoin_failed(
 #[cfg(test)]
 mod tests {
 
+    /// R2 (DESIGN-r2-output-bytes §1 §2): a read with `max_bytes` gives what fits, counted
+    /// from the newest back (or the oldest on), at least one; a line past the most is cut at a
+    /// character's start and says so; without `max_bytes` nothing is cut.
+    #[test]
+    fn an_output_read_gives_only_what_fits_in_its_bytes() {
+        let rec = |n: i64, line: &str| {
+            serde_json::json!({"n": n, "type": "session.output",
+                "payload": {"stream": "stdout", "line": line, "cut": false}})
+        };
+        let size = rec(1, &"a".repeat(100)).to_string().len();
+        let page: Vec<serde_json::Value> = (1..=10).map(|n| rec(n, &"a".repeat(100))).collect();
+        // backwards: the newest three fit in three records' bytes
+        let mut back = page.clone();
+        let (left, used) = fit_bytes(&mut back, size * 3 + size / 2, false);
+        let ns: Vec<i64> = back.iter().filter_map(|v| v["n"].as_i64()).collect();
+        assert_eq!(ns, vec![8, 9, 10], "reason: newest_not_kept");
+        assert!(left, "reason: left_out_not_said");
+        // each record's own bytes (n 10 has one digit more than n 8, 9: 001c4 r40t4 550 / 549)
+        let want: usize = [8, 9, 10]
+            .iter()
+            .map(|n| rec(*n, &"a".repeat(100)).to_string().len())
+            .sum();
+        assert_eq!(used, want, "reason: bytes_miscounted");
+        // forwards: the oldest three
+        let mut on = page.clone();
+        let (left, _) = fit_bytes(&mut on, size * 3 + size / 2, true);
+        let ns: Vec<i64> = on.iter().filter_map(|v| v["n"].as_i64()).collect();
+        assert_eq!(ns, vec![1, 2, 3], "reason: oldest_not_kept");
+        assert!(left, "reason: left_out_not_said");
+        // all of it fits: nothing left out (each record's own bytes added: n 10 is one longer)
+        let mut all = page.clone();
+        let total: usize = page.iter().map(|v| v.to_string().len()).sum();
+        assert!(
+            !fit_bytes(&mut all, total, false).0,
+            "reason: fit_said_left"
+        );
+        assert_eq!(all.len(), 10, "reason: fit_cut");
+        // one over the most alone is still given, its line cut at a character's start
+        let wide = "中".repeat(400);
+        let mut one = vec![rec(1, "x"), rec(2, &wide)];
+        let (left, _) = fit_bytes(&mut one, 1024, false);
+        assert_eq!(one.len(), 1, "reason: none_given");
+        assert!(left, "reason: left_out_not_said");
+        let p = &one[0]["payload"];
+        assert_eq!(
+            p["line"].as_str().map(str::len),
+            Some(1023),
+            "reason: cut_mid_char"
+        );
+        assert_eq!(p["truncated"], true, "reason: cut_not_said");
+        assert_eq!(p["line_bytes"], 1200, "reason: whole_length_not_said");
+        assert_eq!(p["cut"], false, "reason: stored_cut_changed");
+        // a line is never given past OUTPUT_LINE_MAX, however many bytes are asked
+        let mut long = vec![rec(1, &"b".repeat(OUTPUT_LINE_MAX + 5))];
+        fit_bytes(&mut long, *OUTPUT_MAX_BYTES.end() as usize, false);
+        assert_eq!(
+            long[0]["payload"]["line"].as_str().map(str::len),
+            Some(OUTPUT_LINE_MAX),
+            "reason: line_past_its_most"
+        );
+        // a line within the most is as it was
+        let mut short = vec![rec(1, "ok")];
+        fit_bytes(&mut short, 1024, false);
+        assert_eq!(short[0], rec(1, "ok"), "reason: short_line_changed");
+        assert!(OUTPUT_MAX_BYTES.contains(&1024) && OUTPUT_MAX_BYTES.contains(&1_048_576));
+        assert!(!OUTPUT_MAX_BYTES.contains(&1023) && !OUTPUT_MAX_BYTES.contains(&1_048_577));
+    }
+
     /// aeb5c REVIEW-seat-output-segments M1: no `after=` / `before=` / `limit` gives more than
     /// `limit` records or a number below 1, the extremes included.
     #[test]
@@ -4044,6 +4468,7 @@ mod tests {
             after,
             before,
             limit: None,
+            max_bytes: None,
         };
         let edge = [
             i64::MIN,
@@ -5401,6 +5826,70 @@ mod tests {
             .headers()
             .get(axum::http::header::RETRY_AFTER)
             .is_none());
+    }
+
+    /// r41 M1 (aeb5c VERIFY-r41-f05017fdda): at a queued seat's dequeue the gate does not judge
+    /// again the account folder the relay gave that seat (its value the book's), nor aibd's git
+    /// names; it still judges everything a request asked for, and the same name with another
+    /// value. A session with no seat is judged whole.
+    #[test]
+    fn a_queued_seat_s_relay_folder_is_aibds_and_a_request_s_env_is_judged() {
+        let e = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let env = e(&[
+            ("AIB_SEAT_ID", "s1"),
+            ("GIT_CONFIG_COUNT", "3"),
+            ("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a"),
+            ("HOME", "/h/state/accounts/grok-g"),
+            ("MY_VAR", "x"),
+        ]);
+        // the book: seat s1 runs on claude:a, its folder /h/state/accounts/claude-a
+        let book = |s: &str, k: &str, v: &str| {
+            s == "s1" && k == "CLAUDE_CONFIG_DIR" && v == "/h/state/accounts/claude-a"
+        };
+        assert_eq!(
+            regate_env(&env, Some("s1"), book),
+            e(&[("HOME", "/h/state/accounts/grok-g"), ("MY_VAR", "x")]),
+            "reason: relay_folder_judged_again"
+        );
+        // the same name with a folder that is not the book's is judged
+        let elsewhere = e(&[("CLAUDE_CONFIG_DIR", "/elsewhere")]);
+        assert_eq!(
+            regate_env(&elsewhere, Some("s1"), book),
+            elsewhere,
+            "reason: other_folder_passed"
+        );
+        // another seat's account is not this seat's
+        let mine = e(&[("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a")]);
+        assert_eq!(
+            regate_env(&mine, Some("s2"), book),
+            mine,
+            "reason: other_seats_folder_passed"
+        );
+        // a session with no seat: every name it asked for is judged, whatever a book would say
+        let asked = e(&[
+            ("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a"),
+            ("GIT_CONFIG_COUNT", "3"),
+            ("MY_VAR", "x"),
+        ]);
+        assert_eq!(
+            regate_env(&asked, None, |_: &str, _: &str, _: &str| true),
+            asked,
+            "reason: request_env_not_judged"
+        );
+        // and the dequeue asks the relay's book, not a stand-in
+        let src = include_str!("sessions.rs").replace("\r\n", "\n");
+        let wired = [
+            "        let env = regate_env(\n            &q.env,\n            q.rec.seat_id.as_deref(),\n",
+            "            crate::account_relay::",
+            "is_seat_env,\n        );",
+        ]
+        .concat();
+        assert!(src.contains(&wired), "reason: regate_not_wired");
     }
 
     /// G1 (c2f0b 12-06 乙): a seat's session that waited in the queue is told the old code the

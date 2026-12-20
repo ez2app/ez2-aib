@@ -45,7 +45,7 @@ async fn a_dgrs_seat_reads_no_safe_seats_text_in_a_thread() {
     let r = act(
         &d,
         &tok(&a),
-        json!({"type": "thread_send", "thread_id": t, "body": "安全席說"}),
+        json!({"type": "thread_send", "thread_id": t, "body": "甲乙丙丁戊己"}),
     )
     .await;
     assert_eq!(r.code, 201, "{}", r.body);
@@ -67,12 +67,36 @@ async fn a_dgrs_seat_reads_no_safe_seats_text_in_a_thread() {
         "reason: safe_text_to_dgrs {}",
         r.body
     );
-    assert_eq!(safe["len"], "安全席說".len(), "{}", r.body);
+    assert_eq!(safe["len"], "甲乙丙丁戊己".len(), "{}", r.body);
+    // 9ad07 12-17, afb95: one line says why, and no part of the text is anywhere in the answer
+    assert_eq!(
+        safe["withheld"],
+        aibd::threads::WITHHELD_SAFE,
+        "reason: held_without_why {}",
+        r.body
+    );
+    assert!(
+        by("human:").get("withheld").is_none(),
+        "reason: withheld_on_a_read_post {}",
+        r.body
+    );
+    for c in "甲乙丙丁戊己".chars() {
+        assert!(
+            !r.body.contains(c),
+            "reason: safe_text_to_dgrs {c} {}",
+            r.body
+        );
+    }
     // the safe seat itself reads everything
     let r = act(&d, &tok(&a), json!({"type": "thread_view", "thread_id": t})).await;
     assert!(
-        r.body.contains("真人說") && r.body.contains("安全席說"),
-        "{}",
+        r.body.contains("真人說") && r.body.contains("甲乙丙丁戊己"),
+        "reason: safe_seat_lost_text {}",
+        r.body
+    );
+    assert!(
+        !r.body.contains(aibd::threads::WITHHELD),
+        "reason: withheld_to_a_safe_seat {}",
         r.body
     );
     d.shutdown().await;

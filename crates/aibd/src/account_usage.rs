@@ -111,7 +111,16 @@ pub fn record(v: &Value) -> Option<Value> {
         .filter(|t| (1_600_000_000..=4_000_000_000).contains(t));
     let observed_at = v.get("observed_at").and_then(stamp);
     let reason_code = v.get("reason_code").and_then(|r| word(r, 40));
-    Some(json!({
+    // 9ad07 12-15 A: a stream row of one account (an id aibd gives); a probe file names none
+    let account = match v.get("account") {
+        None | Some(Value::Null) => None,
+        Some(a) => Some(
+            a.as_str()
+                .filter(|a| crate::account_relay::any_id_ok(a))?
+                .to_owned(),
+        ),
+    };
+    let mut r = json!({
         "engine": engine,
         "window": window,
         "tier": tier,
@@ -120,7 +129,11 @@ pub fn record(v: &Value) -> Option<Value> {
         "resets_at": resets_at,
         "observed_at": observed_at,
         "reason_code": reason_code,
-    }))
+    });
+    if let Some(a) = account {
+        r["account"] = json!(a);
+    }
+    Some(r)
 }
 
 /// A time as text: `2026-11-27T12:19:27Z`, digits, `-`, `:`, `T`, `Z`, `.` only.
@@ -200,7 +213,7 @@ fn observed(r: &Value) -> &str {
 }
 
 fn same_key(a: &Value, b: &Value) -> bool {
-    a["engine"] == b["engine"] && a["window"] == b["window"]
+    a["engine"] == b["engine"] && a["window"] == b["window"] && a.get("account") == b.get("account")
 }
 
 /// The probe files' rows and the store's, per engine and window the newer `observed_at` only
@@ -421,6 +434,50 @@ pub fn seen(brand: &str, q: &Value) {
     if !rows.is_empty() {
         let _ = keep(rows, false);
     }
+}
+
+/// A reading older than this is shown with the time it was taken (9ad07 12-15 A).
+pub const STALE_SECS: i64 = 30 * 60;
+
+/// 9ad07 12-15 A: a seat's stream said its account's limits: kept under that account (the one its
+/// program started with, [`crate::account_relay::saw_quota`]), so each account shows its own and
+/// not the last seat's of its brand. Nothing while 預覽試跑 is on.
+pub fn seen_for(engine: &str, account: &str, q: &Value) {
+    if crate::dryrun::on() || !crate::account_relay::any_id_ok(account) {
+        return;
+    }
+    let mut rows = rows_of_quota(engine, q, &crate::sessions::now_rfc3339());
+    for r in &mut rows {
+        r["account"] = json!(account);
+    }
+    if !rows.is_empty() {
+        let _ = keep(rows, false);
+    }
+}
+
+/// The kept rows of each account as its windows for the account list: `{name, used_pct,
+/// resets_at, status, observed_at, fetched_at, stale}`, `stale` when it was seen more than
+/// [`STALE_SECS`] before `now` (or when is not known).
+pub fn by_account(rows: &[Value], now: i64) -> BTreeMap<String, Value> {
+    let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for r in rows {
+        let Some(a) = r.get("account").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = match r["window"].as_str() {
+            Some("5h") => "five_hour",
+            Some("7d") => "seven_day",
+            _ => continue,
+        };
+        let seen = r["observed_at"].as_str().and_then(crate::revive::unix_of);
+        let stale = seen.is_none_or(|t| now - t > STALE_SECS);
+        out.entry(a.to_owned()).or_default().push(json!({
+            "name": name, "used_pct": r["used_pct"], "resets_at": r["resets_at"],
+            "status": r["status"], "observed_at": r["observed_at"],
+            "fetched_at": r["fetched_at"], "stale": stale,
+        }));
+    }
+    out.into_iter().map(|(k, v)| (k, Value::Array(v))).collect()
 }
 
 /// The engine a page's provider key is kept under.
@@ -810,8 +867,15 @@ fn read_claude_profile(path: &Path) -> Option<Value> {
     {
         hist.push(("帳號建立", d));
     }
-    make_profile(account, plan, paid_at, None, hist)
+    // 9ad07 12-15 B: claude's own file has no renewal date; said so, never guessed
+    let mut p = make_profile(account, plan, paid_at, None, hist)?;
+    p["renews_said"] = json!(RENEWS_UNKNOWN);
+    Some(p)
 }
+
+/// What a claude account's renewal shows: its file says none (9ad07 12-15 B: 「查不到」, the
+/// subscription's first day beside it, nothing worked out).
+pub const RENEWS_UNKNOWN: &str = "查不到";
 
 fn read_codex_profile(path: &Path) -> Option<Value> {
     let v =
@@ -1421,6 +1485,68 @@ mod tests {
         assert_eq!(rows[2]["tier"], "claude_gpt");
         assert_eq!(rows[2]["used_pct"], 0);
         assert_eq!(rows[3]["used_pct"], 20);
+    }
+
+    /// 9ad07 12-15 A: a stream reading is kept under its own account, apart from another
+    /// account's of the same engine and window, and says when it was seen; an account id aibd
+    /// would not give is never kept.
+    #[test]
+    fn a_reading_is_kept_under_its_own_account_with_when_it_was_seen() {
+        let q = |pct: f64, seen: u64| {
+            json!({"windows": [{"name": "seven_day", "used_pct": pct, "resets_at": 1_797_912_000}],
+                "status": "allowed", "seen_at": seen})
+        };
+        let mine = |acct: &str, pct: f64, seen: u64| {
+            let mut rows = rows_of_quota("claude", &q(pct, seen), "2026-12-15T09:00:00.000Z");
+            for r in &mut rows {
+                r["account"] = json!(acct);
+            }
+            rows
+        };
+        let mut kept = rows_of_quota("claude", &q(50.0, 1_797_300_000), "x");
+        keep_in(&mut kept, mine("claude:first", 100.0, 1_797_300_000));
+        keep_in(&mut kept, mine("claude:5f79", 14.0, 1_797_300_000));
+        assert_eq!(kept.len(), 3, "reason: accounts_share_a_row");
+        // a later reading of one account replaces only its own
+        keep_in(&mut kept, mine("claude:5f79", 15.0, 1_797_300_600));
+        let by = by_account(&kept, 1_797_300_700);
+        assert_eq!(
+            by["claude:first"][0]["used_pct"], 100,
+            "reason: other_account_overwritten"
+        );
+        assert_eq!(by["claude:5f79"][0]["used_pct"], 15);
+        assert_eq!(by["claude:5f79"][0]["name"], "seven_day");
+        assert_eq!(by.len(), 2, "reason: engine_row_shown_as_account");
+        // seen more than STALE_SECS ago: said so
+        assert_eq!(by["claude:5f79"][0]["stale"], false);
+        assert_eq!(by["claude:first"][0]["stale"], false);
+        let later = by_account(&kept, 1_797_300_000 + STALE_SECS + 1);
+        assert_eq!(
+            later["claude:first"][0]["stale"], true,
+            "reason: stale_not_said"
+        );
+        assert_eq!(later["claude:5f79"][0]["stale"], false);
+        // a row naming an id aibd would not give is not a row
+        let mut bad = mine("claude:first", 1.0, 1);
+        bad[0]["account"] = json!("../x");
+        bad[0]["schema"] = json!(FORMAT);
+        assert!(record(&bad[0]).is_none(), "reason: odd_account_kept");
+    }
+
+    /// 9ad07 12-15 B: claude's own file has no renewal date: 「查不到」, never a date worked out.
+    #[test]
+    fn a_claude_accounts_renewal_is_said_not_known() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join(".claude.json");
+        std::fs::write(
+            &f,
+            r#"{"oauthAccount":{"planDisplayName":"Ultra","subscriptionCreatedAt":"2025-11-09T11:39:58Z"}}"#,
+        )
+        .unwrap();
+        let p = read_claude_profile(&f).unwrap();
+        assert_eq!(p["renews_said"], RENEWS_UNKNOWN, "reason: renewal_not_said");
+        assert_eq!(p["renews_at"], Value::Null, "reason: renewal_guessed");
+        assert_eq!(p["subscribed_at"], "2025-11-09");
     }
 
     #[test]

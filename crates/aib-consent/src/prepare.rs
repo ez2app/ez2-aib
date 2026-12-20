@@ -5,6 +5,8 @@
 //! 1. `t` an integer, not older than [`EXPIRE_S`], not more than 60 s ahead ⇒ else `expired`;
 //! 2. [`classify`] ⇒ `not_allowed` + its word;
 //! 3. the summary cleaned like 1.x `_clean_summary(str(x or ""))` ⇒ empty: `invalid summary_missing`;
+//!    over [`request::SUMMARY_MAX`] code points: `invalid summary_too_long` (`max`), never cut
+//!    (afb95 N5; 1.x cut it with `…`);
 //! 4. a command longer than [`REASON_CMD_MAX`] shown makes the request strong;
 //! 5. SIGN: the acks (`invalid lint_ack_code`), the file read with `O_NOFOLLOW` up to
 //!    256 KB (`failed sign_unreadable`), copied into a fresh 0700 folder and checked against
@@ -55,6 +57,12 @@ pub const REASON_CMD_MAX: usize = 120;
 pub const SIGN_HEAD_LINES: usize = 12;
 /// 1.x `LINT_SHOW_MAX`: findings kept per list.
 pub const LINT_SHOW_MAX: usize = 20;
+/// Longest shared program path (`real`) and review path shown before the finger, in code points.
+pub const PROGRAM_SHOWN_MAX: usize = 300;
+/// Longest refusal code said back (an identifier: over it is refused, never cut).
+pub const REFUSAL_CODE_MAX: usize = 60;
+/// Longest parameter name shown (an identifier; params::KEY_MAX is shorter and comes first).
+pub const PARAM_KEY_SHOWN_MAX: usize = 40;
 /// How far ahead of now `t` may be, in seconds (1.x `t - now > 60`).
 pub const AHEAD_S: f64 = 60.0;
 
@@ -235,6 +243,68 @@ pub fn ta_clean(text: &str, limit: usize) -> String {
     }
 }
 
+/// Text the owner reads before the finger, cleaned like [`plain`] but whole: `None` when
+/// longer than `limit` code points (afb95 N5, 9ad07 12-16: shown whole or refused, never cut).
+pub fn whole(text: &str, limit: usize) -> Option<String> {
+    let s = plain(text, usize::MAX);
+    (s.chars().count() <= limit).then_some(s)
+}
+
+/// `invalid` `<field>_too_long` with the most taken.
+fn too_long(field: &str, max: usize) -> Stop {
+    stop(
+        "invalid",
+        json!({"why": format!("{field}_too_long"), "max": max}),
+    )
+}
+
+/// A SIGN's rehearsal as shown: both values whole, or refused.
+fn rehearsal_shown(r: &aib_signlint::Rehearsal) -> Result<Value, Stop> {
+    let env = whole(&r.env, aib_signlint::REHEARSAL_ENV_MAX)
+        .ok_or_else(|| too_long("rehearsal_env", aib_signlint::REHEARSAL_ENV_MAX))?;
+    let receipt = whole(&r.receipt, aib_signlint::REHEARSAL_RECEIPT_MAX)
+        .ok_or_else(|| too_long("rehearsal_receipt", aib_signlint::REHEARSAL_RECEIPT_MAX))?;
+    Ok(json!({"env": env, "receipt": receipt}))
+}
+
+/// A shared program's paths and parameter names as recorded and shown: each whole, or
+/// refused.
+fn program_shown(
+    real: &str,
+    review: &str,
+    keys: &[&str],
+) -> Result<(String, String, Vec<String>), Stop> {
+    let real = whole(real, PROGRAM_SHOWN_MAX)
+        .ok_or_else(|| too_long("program_real", PROGRAM_SHOWN_MAX))?;
+    let review = whole(review, PROGRAM_SHOWN_MAX)
+        .ok_or_else(|| too_long("program_review", PROGRAM_SHOWN_MAX))?;
+    let keys = keys
+        .iter()
+        .map(|k| {
+            whole(k, PARAM_KEY_SHOWN_MAX).ok_or_else(|| too_long("param_key", PARAM_KEY_SHOWN_MAX))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((real, review, keys))
+}
+
+/// A staging refusal as said back: its code whole (an identifier), `failed` for the ones
+/// that are aibd's own trouble, `not_allowed` for the rest; a code over [`REFUSAL_CODE_MAX`]
+/// is `failed refusal_code_too_long`, never cut.
+fn refusal_stop(r: Refused) -> Stop {
+    let Some(why) = whole(r.code, REFUSAL_CODE_MAX) else {
+        return stop(
+            "failed",
+            json!({"why": "refusal_code_too_long", "max": REFUSAL_CODE_MAX, "line": r.line}),
+        );
+    };
+    let result = if stage_failed(&why) {
+        "failed"
+    } else {
+        "not_allowed"
+    };
+    stop(result, json!({"why": why, "line": r.line}))
+}
+
 /// Python `str.isspace` for `strip()`.
 fn py_space(c: char) -> bool {
     c.is_whitespace() || matches!(c as u32, 0x1C..=0x1F)
@@ -359,7 +429,7 @@ struct Lint {
     findings_more: usize,
     acked: Vec<Value>,
     acked_more: usize,
-    rehearsal: Option<Value>,
+    rehearsal: Option<aib_signlint::Rehearsal>,
 }
 
 /// The lint of `raw` (the bytes already hashed) as a file called `name`. `Err` only where
@@ -368,10 +438,7 @@ fn lint_bytes(raw: &[u8], name: &str, acks: &[String]) -> Result<Lint, &'static 
     let text = std::str::from_utf8(raw).map_err(|_| "signlint_rc:2")?;
     let set: BTreeSet<String> = acks.iter().cloned().collect();
     let (left, acked) = aib_signlint::split_acked(aib_signlint::lint(text, name), &set);
-    let rehearsal = aib_signlint::rehearsal(text).map(|r| {
-        json!({"env": plain(&r.env, aib_signlint::REHEARSAL_ENV_MAX),
-               "receipt": plain(&r.receipt, aib_signlint::REHEARSAL_RECEIPT_MAX)})
-    });
+    let rehearsal = aib_signlint::rehearsal(text);
     Ok(Lint {
         ok: left.is_empty(),
         findings_more: left.len().saturating_sub(LINT_SHOW_MAX),
@@ -411,6 +478,65 @@ fn stage_shape_ok(st: &Value, pin: &str, dir: &Path) -> bool {
     }
 }
 
+/// A SIGN sheet a request names, as the owner's page shows it before the finger (9ad07 12-16 C:
+/// the finger window cannot hold a long sheet). Read only: the sheet is read once (`O_NOFOLLOW`,
+/// at most [`MAX_SIGN_BYTES`]), nothing is copied, staged or written, and the request is left
+/// where it is. The sha256 is of these bytes; the finger window hashes the bytes it copies when
+/// the request is decided, so a sheet changed in between reads another sha there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    /// The file name of the sheet read (not of a link asked for).
+    pub name: String,
+    pub sha256: String,
+    /// The sheet's bytes.
+    pub raw: Vec<u8>,
+    /// What the lint says now, as the done record keeps it: `ok`, `findings` (the first
+    /// [`LINT_SHOW_MAX`]), `findings_more`, `acked`, `acked_more`, `acks`; `None` when the
+    /// sheet is not UTF-8 (the lint cannot read it).
+    pub lint: Option<Value>,
+    /// The sheet's rehearsal, both values whole (`env`, `receipt`), if it has one.
+    pub rehearsal: Option<Value>,
+}
+
+/// [`Look`] for `req`: `Err` says why there is no sheet to show (`not_sign`: another kind of
+/// request; `lint_ack_code`; `sign_unreadable`).
+pub fn look(req: &Map<String, Value>, home: &Path) -> Result<Look, &'static str> {
+    let argv_v = req.get("argv").cloned().unwrap_or(Value::Null);
+    let strong = req.get("strong") == Some(&Value::Bool(true));
+    if request::classify(&argv_v, strong, home) != Ok(Kind::SignScript) {
+        return Err("not_sign");
+    }
+    let acks =
+        request::lint_acks(req.get("lint_ack").unwrap_or(&Value::Null)).ok_or("lint_ack_code")?;
+    let path = argv_v[1]
+        .as_str()
+        .and_then(|a| request::expand_user(a, home))
+        .and_then(|p| fs::canonicalize(p).ok())
+        .ok_or("sign_unreadable")?;
+    let sign = sign_info(&path).ok_or("sign_unreadable")?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("sign_unreadable")?
+        .to_owned();
+    let lint = lint_bytes(&sign.raw, &name, &acks).ok();
+    let rehearsal = lint
+        .as_ref()
+        .and_then(|l| l.rehearsal.as_ref())
+        .map(|r| json!({"env": r.env, "receipt": r.receipt}));
+    let lint = lint.map(|l| {
+        json!({"ok": l.ok, "findings": l.findings, "findings_more": l.findings_more,
+               "acked": l.acked, "acked_more": l.acked_more, "acks": acks})
+    });
+    Ok(Look {
+        name,
+        sha256: sign.sha256,
+        raw: sign.raw,
+        lint,
+        rehearsal,
+    })
+}
+
 /// The checks of 1.x `decide` before Touch ID. `home` is the person's home, `now` unix
 /// seconds (1.x `time.time()`).
 pub fn prepare(req: &Map<String, Value>, home: &Path, now: f64) -> Result<Ready, Stop> {
@@ -439,6 +565,14 @@ pub fn prepare(req: &Map<String, Value>, home: &Path, now: f64) -> Result<Ready,
         .unwrap_or_default();
     if summary.is_empty() {
         return Err(stop("invalid", json!({"why": "summary_missing"})));
+    }
+    // afb95 N5: the finger window shows the whole summary, never a cut one; a longer one is
+    // refused, the asker writes a shorter one
+    if summary.chars().count() > request::SUMMARY_MAX {
+        return Err(stop(
+            "invalid",
+            json!({"why": "summary_too_long", "max": request::SUMMARY_MAX}),
+        ));
     }
     let mut view = req.clone();
     view.insert("summary".into(), json!(summary));
@@ -518,7 +652,7 @@ fn sign_script(
     rec.insert("acked".into(), json!(lint.acked));
     rec.insert("acked_more".into(), json!(lint.acked_more));
     if let Some(r) = lint.rehearsal {
-        rec.insert("rehearsal".into(), r);
+        rec.insert("rehearsal".into(), rehearsal_shown(&r)?);
     }
     ready.view.insert("lint".into(), Value::Object(rec.clone()));
     ready.lint_rec.insert("lint".into(), Value::Object(rec));
@@ -551,15 +685,7 @@ fn shared_program(
     }
     let scratch = Scratch::new("aib-consent-stage-")
         .map_err(|_| stop("failed", json!({"why": "stage_dir", "line": Value::Null})))?;
-    let refusal = |r: Refused| {
-        let why = plain(r.code, 60);
-        let result = if stage_failed(&why) {
-            "failed"
-        } else {
-            "not_allowed"
-        };
-        stop(result, json!({"why": why, "line": r.line}))
-    };
+    let refusal = refusal_stop;
     let program = request::expand_user(&argv[1], home).ok_or_else(|| {
         refusal(Refused {
             code: "program_unreadable",
@@ -589,20 +715,24 @@ fn shared_program(
     }
     let prog = &st["program"];
     let par = &st["params"];
-    let keys: Vec<String> = par["pairs"]
+    let keys: Vec<&str> = par["pairs"]
         .as_array()
         .map(|a| {
             a.iter()
                 .filter_map(|p| p.get(0).and_then(Value::as_str))
-                .map(|k| plain(k, 40))
                 .collect()
         })
         .unwrap_or_default();
+    let (real, review, keys) = program_shown(
+        prog["real"].as_str().unwrap_or(""),
+        st["review"].as_str().unwrap_or(""),
+        &keys,
+    )?;
     ready.lint_rec.insert(
         "program".into(),
-        json!({"real": plain(prog["real"].as_str().unwrap_or(""), 300), "sha256": pin,
+        json!({"real": real, "sha256": pin,
                "params_sha256": par["sha256"],
-               "review": plain(st["review"].as_str().unwrap_or(""), 300),
+               "review": review,
                "keys": keys}),
     );
     let mut staged = Map::new();
@@ -619,6 +749,133 @@ fn shared_program(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `why` a refusal says.
+    fn why_of(e: &Stop) -> Value {
+        e.detail.get("why").cloned().unwrap_or(Value::Null)
+    }
+
+    /// `n` characters of one that is shown as is.
+    fn of(n: usize) -> String {
+        "A".repeat(n)
+    }
+
+    // afb95 N5 / 9ad07 12-16: what the owner reads before the finger is whole or refused, at
+    // each place, on both sides of its most
+    #[test]
+    fn a_rehearsal_env_is_shown_whole_or_refused() {
+        let r = |env: String| aib_signlint::Rehearsal {
+            env,
+            receipt: "r".into(),
+        };
+        let most = of(aib_signlint::REHEARSAL_ENV_MAX);
+        let shown = rehearsal_shown(&r(most.clone())).map_err(|e| why_of(&e));
+        assert_eq!(
+            shown.map(|v| v["env"].clone()),
+            Ok(json!(most)),
+            "reason: env_cut"
+        );
+        let e = rehearsal_shown(&r(of(aib_signlint::REHEARSAL_ENV_MAX + 1))).unwrap_err();
+        assert_eq!(
+            why_of(&e),
+            json!("rehearsal_env_too_long"),
+            "reason: long_env_shown"
+        );
+    }
+
+    #[test]
+    fn a_rehearsal_receipt_is_shown_whole_or_refused() {
+        let r = |receipt: String| aib_signlint::Rehearsal {
+            env: "E=1".into(),
+            receipt,
+        };
+        let most = of(aib_signlint::REHEARSAL_RECEIPT_MAX);
+        let shown = rehearsal_shown(&r(most.clone())).map_err(|e| why_of(&e));
+        assert_eq!(
+            shown.map(|v| v["receipt"].clone()),
+            Ok(json!(most)),
+            "reason: receipt_cut"
+        );
+        let e = rehearsal_shown(&r(of(aib_signlint::REHEARSAL_RECEIPT_MAX + 1))).unwrap_err();
+        assert_eq!(
+            why_of(&e),
+            json!("rehearsal_receipt_too_long"),
+            "reason: long_receipt_shown"
+        );
+    }
+
+    #[test]
+    fn a_shared_programs_path_is_shown_whole_or_refused() {
+        let most = of(PROGRAM_SHOWN_MAX);
+        let shown = program_shown(&most, "/r", &[]).map_err(|e| why_of(&e));
+        assert_eq!(shown.map(|t| t.0), Ok(most), "reason: real_cut");
+        let e = program_shown(&of(PROGRAM_SHOWN_MAX + 1), "/r", &[]).unwrap_err();
+        assert_eq!(
+            why_of(&e),
+            json!("program_real_too_long"),
+            "reason: long_real_shown"
+        );
+    }
+
+    #[test]
+    fn a_shared_programs_review_is_shown_whole_or_refused() {
+        let most = of(PROGRAM_SHOWN_MAX);
+        let shown = program_shown("/p", &most, &[]).map_err(|e| why_of(&e));
+        assert_eq!(shown.map(|t| t.1), Ok(most), "reason: review_cut");
+        let e = program_shown("/p", &of(PROGRAM_SHOWN_MAX + 1), &[]).unwrap_err();
+        assert_eq!(
+            why_of(&e),
+            json!("program_review_too_long"),
+            "reason: long_review_shown"
+        );
+    }
+
+    #[test]
+    fn a_parameter_name_is_shown_whole_or_refused() {
+        let most = of(PARAM_KEY_SHOWN_MAX);
+        let shown = program_shown("/p", "/r", &["B", &most]).map_err(|e| why_of(&e));
+        assert_eq!(
+            shown.map(|t| t.2),
+            Ok(vec!["B".to_owned(), most]),
+            "reason: key_cut"
+        );
+        let long = of(PARAM_KEY_SHOWN_MAX + 1);
+        let e = program_shown("/p", "/r", &["B", &long]).unwrap_err();
+        assert_eq!(
+            why_of(&e),
+            json!("param_key_too_long"),
+            "reason: long_key_shown"
+        );
+    }
+
+    #[test]
+    fn a_refusal_code_is_said_whole_or_refused() {
+        let code = |n: usize| -> &'static str { Box::leak("a".repeat(n).into_boxed_str()) };
+        let e = refusal_stop(Refused {
+            code: code(REFUSAL_CODE_MAX),
+            line: 3,
+        });
+        assert_eq!(
+            (e.result, why_of(&e)),
+            ("not_allowed", json!(code(REFUSAL_CODE_MAX))),
+            "reason: code_cut"
+        );
+        let e = refusal_stop(Refused {
+            code: code(REFUSAL_CODE_MAX + 1),
+            line: 3,
+        });
+        assert_eq!(
+            (e.result, why_of(&e)),
+            ("failed", json!("refusal_code_too_long")),
+            "reason: long_code_said"
+        );
+        // a code that is aibd's own trouble is still failed
+        let e = refusal_stop(Refused {
+            code: STAGE_FAILED[0],
+            line: 0,
+        });
+        assert_eq!(e.result, "failed");
+    }
 
     fn shape(dir: &Path, copy: &str, sha: &str) -> Value {
         json!({"program": {"argv": ["/bin/bash", copy], "copy": copy, "sha256": sha},

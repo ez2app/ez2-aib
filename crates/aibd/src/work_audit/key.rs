@@ -140,11 +140,15 @@ mod tests {
         assert_ne!(one, a.of(None, &format!("{long}_two")), "reason: as_one");
         assert_ne!(a.of(Some("/a"), long), a.of(Some("/b"), long));
         assert_ne!(a.of(Some("ab"), "c"), a.of(Some("a"), "bc"));
-        assert_ne!(
-            a.of(None, long).split_once(':').unwrap().1,
-            b.of(None, long).split_once(':').unwrap().1,
-            "reason: no_key_in_it"
-        );
+        // only what follows the key's own code: the code before it differs with any two keys, so
+        // the whole string would differ with the key left out of the digest too
+        let digest = |k: &Key| {
+            let same = k.of(None, long);
+            let (_, digest) = same.split_once(':').expect("reason: no_code_before_it");
+            assert!(!digest.is_empty(), "reason: no_digest");
+            digest.to_string()
+        };
+        assert_ne!(digest(&a), digest(&b), "reason: no_key_in_it");
         assert!(a.made(&one) && !b.made(&one), "reason: whose_key");
         assert!(!one.contains("cargo"), "reason: command_kept");
         assert!(!format!("{a:?}").contains("1, 1"), "reason: key_printed");

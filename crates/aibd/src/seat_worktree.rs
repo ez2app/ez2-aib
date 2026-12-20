@@ -557,7 +557,170 @@ pub(crate) const NO_TIDY: [&str; 4] = ["-c", "gc.auto=0", "-c", "maintenance.aut
 pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";
 
 /// git in `dir` as aibd runs it: a cleared environment, no hooks, no tidying ([`NO_TIDY`]).
+/// On Windows it also says the line-end setting the person's own git uses in `dir`
+/// ([`author_autocrlf`]); on macOS and Linux the argv is as it always was, and nothing more is
+/// run.
 pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
+    let eol = if cfg!(windows) {
+        author_autocrlf(dir)
+    } else {
+        None
+    };
+    git_command_with(dir, hooks, args, eol)
+}
+
+/// The line-end words aibd's git may be given ([`autocrlf_word`]); nothing else of the person's
+/// configuration is ever read into it.
+pub(crate) const AUTOCRLF: [&str; 3] = ["true", "false", "input"];
+
+/// How long one read of the person's `core.autocrlf` for a folder is kept: aibd runs many git
+/// calls in a row on one repo, and a value the person changes is taken within this.
+const AUTOCRLF_KEEP: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Times aibd's git asked the person's `core.autocrlf` ([`author_autocrlf`]; tests: never on
+/// macOS / Linux).
+pub(crate) static AUTOCRLF_ASKED: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+/// git's answer to `config --get core.autocrlf` ⇒ the word aibd's git is given, or `None` (not
+/// said). afb95 REVIEW-r45-crlf N1: trimmed and lower-cased; `yes` / `on` / `1` are `true`,
+/// `no` / `off` / `0` are `false`; only `true` / `false` / `input` are given. More than one
+/// line, an empty answer or any other word is not given.
+pub(crate) fn autocrlf_word(raw: &str) -> Option<&'static str> {
+    let one = raw
+        .strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(raw);
+    if one.contains(['\n', '\r']) {
+        return None;
+    }
+    let w = one.trim().to_ascii_lowercase();
+    let w = match w.as_str() {
+        "yes" | "on" | "1" => "true",
+        "no" | "off" | "0" => "false",
+        other => other,
+    };
+    AUTOCRLF.iter().copied().find(|a| *a == w)
+}
+
+/// The git program on PATH as an absolute path (afb95 REVIEW-r45-crlf L1): only absolute PATH
+/// folders are looked in, never the current one.
+fn git_on_path() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "git.exe" } else { "git" };
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(exe))
+        .find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// The person's own `core.autocrlf` in `dir`, as their git reads it (system, their HOME, the
+/// repository), for aibd's git to say the same (DESIGN-r45-crlf-author-dirty-001c4-1217 甲 and
+/// r1; afb95 REVIEW-r45-crlf). Git for Windows sets it to true for the whole machine; aibd's own
+/// git reads no system or HOME configuration (GIT_CONFIG_NOSYSTEM, its own HOME), so without
+/// it every text file the person's git wrote with CRLF reads as changed once its time moves.
+///
+/// This one read runs git by its absolute path, with an environment of the person's HOME /
+/// USERPROFILE and SystemRoot only, no fsmonitor, no network, no pager, stdin closed, ended at
+/// [`crate::timers::GIT_AUTOCRLF_WAIT`]; `config --get` runs no program. Not set ⇒ `None`
+/// quietly; a value not taken, a git that did not answer ⇒ `None` and one `autocrlf_unread`
+/// line in the log. Kept per folder for [`AUTOCRLF_KEEP`].
+pub(crate) fn author_autocrlf(dir: &Path) -> Option<&'static str> {
+    type Kept = HashMap<PathBuf, (std::time::Instant, Option<&'static str>)>;
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+    let now = std::time::Instant::now();
+    if let Some((at, v)) = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .and_then(|k| k.get(dir).copied())
+    {
+        if now.duration_since(at) < AUTOCRLF_KEEP {
+            return v;
+        }
+    }
+    AUTOCRLF_ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let v = ask_autocrlf(dir);
+    let mut k = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let k = k.get_or_insert_with(HashMap::new);
+    // a few repos at most; an old entry goes when the map grows
+    if k.len() > 64 {
+        k.retain(|_, (at, _)| now.duration_since(*at) < AUTOCRLF_KEEP);
+    }
+    k.insert(dir.to_path_buf(), (now, v));
+    v
+}
+
+fn ask_autocrlf(dir: &Path) -> Option<&'static str> {
+    let Some(git) = git_on_path() else {
+        tracing::warn!(why = "no git on PATH", "autocrlf_unread");
+        return None;
+    };
+    let c = autocrlf_command(&git, dir, |k| std::env::var_os(k));
+    let (code, out) = crate::gh_view::run_timed(c, &crate::timers::GIT_AUTOCRLF_WAIT, None);
+    autocrlf_answer(code, &out).unwrap_or_else(|why| {
+        tracing::warn!(why, "autocrlf_unread");
+        None
+    })
+}
+
+/// The one read's command (afb95 REVIEW-r45-crlf L1, code review L2): `git` by its absolute
+/// path, an environment of only the person's HOME / USERPROFILE and SystemRoot (`env` reads
+/// them; nothing else, no `GIT_*`), no fsmonitor, no network, no pager. Git for Windows finds
+/// its own `<install>\etc\gitconfig` from where it runs, not from the environment.
+pub(crate) fn autocrlf_command(
+    git: &Path,
+    dir: &Path,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Command {
+    let mut c = Command::new(git);
+    c.env_clear();
+    for k in AUTOCRLF_ENV {
+        if let Some(v) = env(k) {
+            c.env(k, v);
+        }
+    }
+    c.args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "protocol.allow=never",
+        "--no-pager",
+        "-C",
+    ])
+    .arg(dir)
+    .args(["config", "--get", "core.autocrlf"]);
+    c
+}
+
+/// The only variables the one read is given.
+pub(crate) const AUTOCRLF_ENV: [&str; 3] = ["HOME", "USERPROFILE", "SystemRoot"];
+
+/// `git config --get core.autocrlf`'s end and output ⇒ the word ([`autocrlf_word`]), `None`
+/// when it is not set anywhere (git ends 1 and says nothing: aibd's git says nothing either, as
+/// before), or why it was not read (one `autocrlf_unread` log line, and nothing is given).
+pub(crate) fn autocrlf_answer(
+    code: Option<i32>,
+    out: &[u8],
+) -> Result<Option<&'static str>, &'static str> {
+    match code {
+        Some(1) if out.is_empty() => Ok(None),
+        Some(0) => autocrlf_word(&String::from_utf8_lossy(out))
+            .map(Some)
+            .ok_or("a value not taken"),
+        _ => Err("git did not answer"),
+    }
+}
+
+/// [`git_command`] with the line-end word given (`None`: the argv of every platform before).
+pub(crate) fn git_command_with(
+    dir: &Path,
+    hooks: &Path,
+    args: &[&str],
+    eol: Option<&'static str>,
+) -> Command {
     let home = hooks.parent().unwrap_or(hooks);
     let mut c = Command::new("git");
     c.env_clear()
@@ -573,9 +736,11 @@ pub(crate) fn git_command(dir: &Path, hooks: &Path, args: &[&str]) -> Command {
         // a repo may say rerere.enabled (the real ez2-aib does, so it is on the list); aibd
         // never replays resolutions recorded in a seat-writable .git/rr-cache into a 合回
         .args(["-c", "rerere.enabled=false"])
-        .args(NO_TIDY)
-        .args(args)
-        .stdin(Stdio::null());
+        .args(NO_TIDY);
+    if let Some(w) = eol {
+        c.arg("-c").arg(format!("core.autocrlf={w}"));
+    }
+    c.args(args).stdin(Stdio::null());
     c
 }
 
@@ -2188,6 +2353,200 @@ pub fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn argv(c: &Command) -> Vec<String> {
+        c.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// ACR1–ACR3 (DESIGN-r45-crlf-author-dirty-001c4-1217 r1 N1): git's answer is trimmed and
+    /// lower-cased, `yes` / `on` / `1` are `true`, `no` / `off` / `0` are `false`, and only
+    /// `true` / `false` / `input` are taken; ACR4–ACR8: anything else (`true; x`, `!cmd`, empty,
+    /// more than one line) is not, and says why (the `autocrlf_unread` line); not set is quiet.
+    #[test]
+    fn the_persons_autocrlf_is_taken_as_one_of_three_words_only() {
+        for (raw, w) in [
+            ("true\n", "true"),
+            (" Yes \n", "true"),
+            ("on", "true"),
+            ("1\r\n", "true"),
+            ("false\n", "false"),
+            ("NO", "false"),
+            ("off\n", "false"),
+            ("0", "false"),
+            ("input\n", "input"),
+            (" INPUT ", "input"),
+        ] {
+            assert_eq!(autocrlf_word(raw), Some(w), "{raw:?}");
+            assert_eq!(
+                autocrlf_answer(Some(0), raw.as_bytes()),
+                Ok(Some(w)),
+                "{raw:?}"
+            );
+        }
+        for raw in [
+            "true; x\n",
+            "!cmd\n",
+            "\n",
+            "",
+            "true\ntrue\n",
+            "\ntrue\n",
+            "true\n\n",
+            "true\rx",
+            "2",
+            "truex",
+            "inputs",
+        ] {
+            assert_eq!(autocrlf_word(raw), None, "{raw:?}");
+            assert_eq!(
+                autocrlf_answer(Some(0), raw.as_bytes()),
+                Err("a value not taken"),
+                "{raw:?}"
+            );
+        }
+        assert_eq!(autocrlf_answer(Some(1), b""), Ok(None));
+        for (code, out) in [(Some(1), &b"x\n"[..]), (None, b""), (Some(128), b"")] {
+            assert_eq!(
+                autocrlf_answer(code, out),
+                Err("git did not answer"),
+                "{code:?}"
+            );
+        }
+    }
+
+    /// ACR9 (r1 knives): each word adds exactly one `-c core.autocrlf=<word>` to aibd's git,
+    /// right before the command's own arguments; no word adds nothing.
+    #[test]
+    fn each_word_adds_one_autocrlf_to_aibds_git_and_none_adds_nothing() {
+        let (d, h) = (Path::new("/r"), Path::new("/h/hooks"));
+        let base = argv(&git_command_with(d, h, &["status"], None));
+        assert_eq!(base.last().map(String::as_str), Some("status"));
+        assert!(!base.iter().any(|a| a.contains("autocrlf")), "{base:?}");
+        for w in AUTOCRLF {
+            let mut want = base.clone();
+            want.insert(base.len() - 1, format!("core.autocrlf={w}"));
+            want.insert(base.len() - 1, "-c".into());
+            assert_eq!(argv(&git_command_with(d, h, &["status"], Some(w))), want);
+        }
+    }
+
+    /// ACR11 (r1 knives): on macOS and Linux aibd's git argv is word for word what it was, and the
+    /// person's setting is never asked.
+    #[cfg(not(windows))]
+    #[test]
+    fn on_macos_and_linux_aibds_git_is_as_before_and_nothing_is_asked() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let asked = AUTOCRLF_ASKED.load(Relaxed);
+        let (d, h) = (Path::new("/r"), Path::new("/h/hooks"));
+        assert_eq!(
+            argv(&git_command(d, h, &["status"])),
+            argv(&git_command_with(d, h, &["status"], None))
+        );
+        assert_eq!(AUTOCRLF_ASKED.load(Relaxed), asked);
+    }
+
+    /// ACR14–ACR16 (afb95 code review L2): the one read's command is git by the path given,
+    /// with only HOME / USERPROFILE / SystemRoot of the environment, no fsmonitor, no network,
+    /// no pager, asking core.autocrlf in that folder and nothing else
+    #[test]
+    fn the_one_reads_command_has_its_own_env_and_args_only() {
+        let c = autocrlf_command(Path::new("/g/git"), Path::new("/r"), |k| {
+            Some(std::ffi::OsString::from(format!("v-{k}")))
+        });
+        assert_eq!(c.get_program(), std::ffi::OsStr::new("/g/git"));
+        let mut env: Vec<(String, Option<String>)> = c
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                ("HOME".to_string(), Some("v-HOME".to_string())),
+                ("SystemRoot".to_string(), Some("v-SystemRoot".to_string())),
+                ("USERPROFILE".to_string(), Some("v-USERPROFILE".to_string())),
+            ]
+        );
+        assert_eq!(
+            argv(&c),
+            [
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "protocol.allow=never",
+                "--no-pager",
+                "-C",
+                "/r",
+                "config",
+                "--get",
+                "core.autocrlf"
+            ]
+        );
+        // a variable the person's machine does not have is not made up
+        let none = autocrlf_command(Path::new("/g/git"), Path::new("/r"), |_| None);
+        assert_eq!(none.get_envs().count(), 0);
+    }
+
+    /// ACR17 (afb95 code review M1 a): on Windows the one read, with its cleared environment,
+    /// still sees what the person's own git sees in a repo with no setting of its own (a default
+    /// Git for Windows says true in <install>\etc\gitconfig); if it could not, the fix would do
+    /// nothing there without a word.
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_one_read_sees_the_machines_setting() {
+        let d = tempfile::tempdir().unwrap();
+        g(d.path(), &["init", "-q"]);
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(d.path())
+            .args(["config", "--get", "core.autocrlf"])
+            .output()
+            .unwrap();
+        let persons = autocrlf_word(&String::from_utf8_lossy(&out.stdout));
+        assert_eq!(
+            ask_autocrlf(d.path()),
+            persons,
+            "reason: cleared_env_lost_it"
+        );
+    }
+
+    /// ACR18 (afb95 code review L1): on Windows aibd's git carries the person's word
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_aibds_git_carries_the_persons_word() {
+        let d = tempfile::tempdir().unwrap();
+        g(d.path(), &["init", "-q"]);
+        g(d.path(), &["config", "core.autocrlf", "input"]);
+        let got = argv(&git_command(d.path(), Path::new("/h/hooks"), &["status"]));
+        assert_eq!(
+            got.iter().filter(|a| *a == "core.autocrlf=input").count(),
+            1,
+            "{got:?}"
+        );
+    }
+
+    /// ACR12: the one read runs the real git in the person's repository and takes what it says
+    /// there (a repo's own `core.autocrlf` over the machine's); a value not taken is not given.
+    #[test]
+    fn the_one_read_asks_the_persons_git_in_their_repo() {
+        let d = tempfile::tempdir().unwrap();
+        g(d.path(), &["init", "-q"]);
+        for (set, want) in [
+            ("input", Some("input")),
+            ("Yes", Some("true")),
+            ("false", Some("false")),
+            ("!cmd", None),
+        ] {
+            g(d.path(), &["config", "core.autocrlf", set]);
+            assert_eq!(ask_autocrlf(d.path()), want, "{set}");
+        }
+    }
 
     /// fc7f9 FINDING-seatopen-settings-changed 3: the refusal names what changed — a file
     /// changed, added or gone, and the shared config — and nothing when the lists are equal

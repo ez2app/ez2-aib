@@ -68,6 +68,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::persona_edit::PERSONA_READ,
     crate::drive_switch::STATUS,
     crate::talk_limit::STATUS,
+    crate::attach_limit::STATUS,
     crate::rail_cfg::STATUS,
     crate::hotkeys::GET,
     crate::handoff_latest::KIND,
@@ -84,8 +85,11 @@ pub const RUNS_DRY: &[&str] = &[
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
     crate::account_relay::LIST,
+    crate::seat_skills::LIST,
+    crate::model_seen::MODELS_OF,
     crate::seat_rank::SHOW,
     crate::brain_note::LIST,
+    crate::brain_lib::STATUS,
     crate::perm_tpl::LIST,
     crate::perm_tpl::LOG,
     crate::perm_apply::SEAT_LOG,
@@ -103,6 +107,10 @@ pub const RUNS_DRY: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    // 9ad07 12-16: a plugin's settings read (its write is refused while dry)
+    crate::plugin_settings::GET,
+    crate::rules::GET,
+    crate::rules::SET,
     STATE,
 ];
 /// Whether a page act of `kind` is refused (501) before it is looked at: dry and not in
@@ -383,6 +391,8 @@ pub const GET_READS: &[&str] = &[
     crate::guard::FLOWS,
     crate::guard::VERSION,
     crate::guard::PERSONAS,
+    crate::guard::CONSENT_PENDING,
+    crate::guard::PROJECTS,
     crate::guard::ROLES,
     crate::guard::BRAINS,
     crate::guard::BRAIN_CANDIDATES,
@@ -442,6 +452,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::USAGE,
     crate::guard::SEAT,
     crate::guard::SEAT_SESSIONS,
+    crate::guard::SEAT_USAGE,
     crate::guard::SESSIONS,
     crate::guard::SESSION,
     crate::guard::SESSION_OUTPUT,
@@ -452,6 +463,15 @@ pub const GET_READS: &[&str] = &[
     crate::guard::SESSION_POLICY,
     crate::guard::OWNER_CHECK,
     crate::guard::GUIDE,
+    // AIB plugin spec v1 r2 §3.2: the samples kept in memory, read only (the switch's "auto"
+    // is decided by the heartbeat act, never here)
+    crate::guard::PLUGIN_DATA,
+    // afb95 TABLE-chat-access §5: a picture on a post, read only
+    crate::guard::MEDIA,
+    // DESIGN-r40-ai-slots §9: a slot's icon, read only
+    crate::guard::SLOT_ICON,
+    // COUNCIL-r40-chat-next6 2: the seats' facts, read only
+    crate::guard::SEAT_WATCH,
 ];
 /// The GET routes that run while dry with their side write skipped (ebab8 23:20 / 23:29 (a),
 /// 3e53b 23:29 C2 C3; the page shows them on opening, fc7f9 23:24): `tree` (the outside-write
@@ -820,6 +840,9 @@ mod tests {
             crate::session_policy_add::KIND,
             crate::disk_clean_red::APPLY_RED,
             crate::account_relay::ORDER,
+            crate::plugin_settings::SET,
+            crate::slot_icons::PUT,
+            crate::skills_page::ACCEPT,
             // the guide's hide act by its name: only api / seat_input / server read the guide
             // (guide.rs no_gate_reads_the_guide); still a page act, so a rename turns this red
             GUIDE_HIDE,

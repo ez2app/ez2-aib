@@ -1,4 +1,4 @@
-//! The aibd under test for the acceptance scripts (`aib-accept-host`, `aib-accept-seatorder`):
+//! The aibd under test for the acceptance scripts (`aib-accept-host`):
 //! started on a work folder of its own with a cleared environment (every home it may read is in
 //! that folder: 3e53b L1, ebab8 11-28 21:55), paired by the script itself the way `aibd ctl pair`
 //! does (AIBD_PAIRING=terminal-unverified). It never reads the owner's running aibd's token or

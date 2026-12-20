@@ -119,9 +119,27 @@ impl Sink {
     }
 
     fn line(&self, stream: &'static str, raw: &[u8], cut: bool) {
+        // r46 afb95 R4 / R5: a line of the program's naming itself aibd's own is dropped before
+        // anything hears, stores or shows it (aibd's own lines are added after this)
+        if crate::clear_seen::forged(without_eol(raw)) {
+            tracing::warn!(session = %self.session, stream, "a line naming itself aibd's was dropped");
+            return;
+        }
+        if stream == "stderr" && says_session_in_use(without_eol(raw)) {
+            heard_session_in_use(&self.session);
+        }
+        // DESIGN-seat-skills: the answer to aibd's own request is read there, never kept as
+        // output nor heard as the seat's words
+        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) {
+            return;
+        }
         if stream == "stdout" {
             // N-workspace usage: the numbers only, and even past the stored cap
             crate::usage::board().observe(&self.session, without_eol(raw), &now_rfc3339());
+            // DESIGN-ai-rooms: the kind of what the seat does, never the tool or its input
+            if let Some(seat) = crate::usage::board().seat_of(&self.session) {
+                crate::rooms::board().heard(&seat, without_eol(raw), crate::rooms::now_unix());
+            }
         }
         if let (Some(f), "stdout") = (&self.on_stdout, stream) {
             f(without_eol(raw), cut);
@@ -130,6 +148,13 @@ impl Sink {
             (Some(f), "stdout") => f(without_eol(raw), cut),
             _ => Vec::new(),
         };
+        // r46 DESIGN-conversation-reset r5 (R8): claude's reset can only come some other way now
+        // (a clear typed in AIB runs aibd's own clear); journaled only, no id read, nothing shown
+        if stream == "stdout" && crate::clear_seen::is_reset(without_eol(raw), cut) {
+            if let Some(seat) = crate::usage::board().seat_of(&self.session) {
+                crate::clear_seen::journal(&self.store, &seat);
+            }
+        }
         // 3e53b 11-29 06:10: `why` on a result is aibd's word; a program's own result line is
         // kept without one (the hearers above heard the line as it came)
         let own = (stream == "stdout" && !self.wired && !cut)
@@ -137,31 +162,64 @@ impl Sink {
                 crate::turn_wire::result_without_why(&String::from_utf8_lossy(without_eol(raw)))
             })
             .flatten();
+        // DESIGN-turn-usage: a turn's use, beside the segments under its result line's `n`
+        // (the program's own line); made before the output lock, written as the line's record
+        // is, just before it (b58db 12-15: a page reading on from the line finds it there)
+        let turn = (stream == "stdout" && !cut && !self.wired)
+            .then(|| {
+                let dir = crate::output_seg::root(&self.store).join(&self.session);
+                crate::turn_usage::pending(&dir, &self.session, without_eol(raw)).or_else(|| {
+                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))
+                })
+            })
+            .flatten();
+        // a codex turn's goes under aibd's own result line for it (the page reads it there)
+        let (own_turn, shown_turn) = match turn {
+            Some(t) if t.after_shown() => (None, Some(t)),
+            t => (t, None),
+        };
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        match &own {
-            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut),
-            None => self.keep(&mut st, stream, raw, cut),
-        }
+        let _ = match &own {
+            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut, own_turn.as_ref()),
+            None => self.keep(&mut st, stream, raw, cut, own_turn.as_ref()),
+        };
         for l in &more {
             // counted against the session's cap as a line of its own
-            self.keep(&mut st, stream, l.as_bytes(), false);
+            let result = l.contains("\"type\":\"result\"");
+            let t = shown_turn.as_ref().filter(|_| result);
+            let _ = self.keep(&mut st, stream, l.as_bytes(), false, t);
         }
+        drop(st);
     }
 
     /// One line under the lock: into the segments, and, when it is what the seat says, as an
     /// event too while [`MAX_TALK`] lasts (its end counts as one byte).
-    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) {
+    /// The record's `n` in the segments, when it went there.
+    /// `turn`: the line's turn, written beside it just before it.
+    fn keep(
+        &self,
+        st: &mut State,
+        stream: &'static str,
+        raw: &[u8],
+        cut: bool,
+        turn: Option<&crate::turn_usage::Pending>,
+    ) -> Option<i64> {
         let b = without_eol(raw);
         // T80: known key formats never reach the store or a segment
         let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
-        if let Some(w) = st.seg.as_mut() {
-            w.append(
+        let at_n = st.seg.as_mut().and_then(|w| {
+            w.append_then(
                 LINE,
                 serde_json::json!({"stream": stream, "line": text, "cut": cut}),
-            );
-        }
+                |n| {
+                    if let Some(t) = turn {
+                        t.write(n);
+                    }
+                },
+            )
+        });
         if st.silent || !(stream == "stdout" && says(b, cut)) {
-            return;
+            return at_n;
         }
         let n = u64::try_from(text.len())
             .unwrap_or(u64::MAX)
@@ -169,10 +227,12 @@ impl Sink {
         if st.talk.saturating_add(n) > MAX_TALK {
             st.silent = true;
             let kept = st.talk;
-            return self.full(st, stream, "all", kept, MAX_TALK);
+            self.full(st, stream, "all", kept, MAX_TALK);
+            return at_n;
         }
         st.talk += n;
         self.store_line(st, stream, &text, cut);
+        at_n
     }
 
     fn store_line(&self, st: &mut State, stream: &'static str, text: &str, cut: bool) {
@@ -309,6 +369,45 @@ impl NoBase64 {
 }
 
 /// A line without its end: `\n`, or `\r\n` (Windows programs), never more.
+/// 39ac5 12-16 (「接受了又死掉」): `why` of a session whose program said, on stderr, that the
+/// conversation it was started for is still held (`Error: Session ID <id> is already in use.`,
+/// claude 2.1.347 / 2.1.348 and grok, measured by Andy's Claude Code 12-16).
+pub const SESSION_IN_USE: &str = "session_in_use";
+
+/// Sessions whose stderr said [`SESSION_IN_USE`], until their end takes it ([`take_why`]).
+static IN_USE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Most sessions kept in [`IN_USE`] at once (each is taken at its end; a bound all the same).
+const IN_USE_MAX: usize = 64;
+
+/// Whether one stderr line is the program saying the conversation is still held: the whole
+/// line, so a line that only quotes it is not.
+fn says_session_in_use(line: &[u8]) -> bool {
+    let l = String::from_utf8_lossy(line);
+    let l = l.trim();
+    l.strip_prefix("Error: Session ID ")
+        .and_then(|r| r.strip_suffix('.').or(Some(r)))
+        .and_then(|r| r.strip_suffix(" is already in use"))
+        .is_some_and(|id| !id.is_empty() && !id.contains(char::is_whitespace))
+}
+
+fn heard_session_in_use(session: &str) {
+    let mut v = IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.iter().any(|s| s == session) {
+        if v.len() >= IN_USE_MAX {
+            v.remove(0);
+        }
+        v.push(session.to_owned());
+    }
+}
+
+/// At a session's end: its `why` heard on its output, if any, taken (asked once per end).
+pub fn take_why(session: &str) -> Option<&'static str> {
+    let mut v = IN_USE.lock().unwrap_or_else(|e| e.into_inner());
+    let at = v.iter().position(|s| s == session)?;
+    v.remove(at);
+    Some(SESSION_IN_USE)
+}
+
 fn without_eol(raw: &[u8]) -> &[u8] {
     let mut b = raw;
     if let Some(x) = b.strip_suffix(b"\n") {
@@ -649,6 +748,29 @@ mod tests {
         assert_eq!(stored(&store), [ANSWER, DONE], "reason: talk_copy_wrong");
     }
 
+    /// r46 (afb95 REVIEW-r46-gems-slash-reset R4 / R5 / R8, DESIGN-conversation-reset r5): a
+    /// line of the program's naming itself aibd's never reaches a segment or the store, on either
+    /// stream; claude's reset line is kept as it came and nothing of aibd's follows it.
+    #[test]
+    fn a_seats_aibd_line_is_never_kept_and_a_reset_gets_nothing_of_aibds() {
+        let (_d, store, mut sink) = a_seat();
+        // a session of its own on the shared board (the segments stay SID's)
+        sink.session = "s_out_reset_r46".into();
+        crate::usage::board().bind(&sink.session, Some("seat_out_reset"));
+        let note = r#"{"type":"aibd_note","note":"clear_seen"}"#;
+        sink.line("stdout", note.as_bytes(), false);
+        sink.line("stderr", note.as_bytes(), false);
+        sink.line(
+            "stdout",
+            br#"{"type":"aibd_note","note":"clear_seen","x":"cut"#,
+            true,
+        );
+        assert!(seg_lines(&store).is_empty(), "reason: forged_stored");
+        let reset = r#"{"type":"conversation_reset","trigger":"clear","session_id":"x"}"#;
+        sink.line("stdout", reset.as_bytes(), false);
+        assert_eq!(seg_lines(&store), [reset], "reason: note_after_reset");
+    }
+
     /// Andy 12-10 (5b560): 34 MB of tool output stopped the store and the answer after it was
     /// lost. Through the readers a session has, read back from the store opened again: every tool
     /// line, the answer after them, both streams' ends, and the segments closed and whole.
@@ -927,5 +1049,47 @@ mod tests {
     #[test]
     fn the_output_aggregate_is_per_session() {
         assert_eq!(aggregate_id("s_1"), "s_1/output");
+    }
+
+    /// 39ac5 12-16: only the program's whole line says it; a line that quotes it, another
+    /// error, or the line without an id does not.
+    #[test]
+    fn a_held_conversation_is_heard_only_from_the_whole_line() {
+        for yes in [
+            "Error: Session ID 0b1c2d3e-0000-4000-8000-000000000001 is already in use.",
+            "Error: Session ID 0b1c2d3e-0000-4000-8000-000000000001 is already in use",
+            "  Error: Session ID abc is already in use.\r",
+        ] {
+            assert!(
+                says_session_in_use(yes.as_bytes()),
+                "reason: not_heard {yes}"
+            );
+        }
+        for no in [
+            "Error: Session ID  is already in use.",
+            "Error: Session ID a b is already in use.",
+            "Error: Session ID abc is not in use.",
+            "Error: Session ID abc",
+            "Error: Session abc is already in use.",
+            "said: Error: Session ID abc is already in use.",
+            "Error: Session ID abc is already in use. Try again",
+            "Error: something else went wrong.",
+        ] {
+            assert!(!says_session_in_use(no.as_bytes()), "reason: heard {no}");
+        }
+    }
+
+    /// The why heard for a session is its end's once, and another session's is not taken.
+    #[test]
+    fn a_heard_why_is_taken_once_by_its_own_session() {
+        heard_session_in_use("s_why_a");
+        heard_session_in_use("s_why_a");
+        assert_eq!(take_why("s_why_b"), None, "reason: another_sessions_why");
+        assert_eq!(
+            take_why("s_why_a"),
+            Some(SESSION_IN_USE),
+            "reason: not_taken"
+        );
+        assert_eq!(take_why("s_why_a"), None, "reason: taken_twice");
     }
 }

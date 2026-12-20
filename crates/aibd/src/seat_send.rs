@@ -72,6 +72,17 @@ pub const RESUME: &str = "talk_resume";
 /// The card id prefix of a stopped cabin.
 const STOPPED_CARD: &str = "talk:stopped:";
 
+/// act type: 繼續 on a stopped pair's card (r46 DESIGN-msg-need-wake §1 A6).
+pub const PAIR_RESUME: &str = "talk_pair_resume";
+
+/// The page's 照樣繼續 on the card of a seat whose account is almost full ([`crate::talk_brim`]):
+/// `{type, card_id: "talk:brim:<seat>:<since>"}`, the built-in page as [`RESUME`].
+pub const GO_ON: &str = "talk_go_on";
+const BRIM_CARD: &str = "talk:brim:";
+
+/// The card id prefix of a pair stopped at [`ROUND_LIMIT`]: `talk:pair:<a>:<b>:<since>`.
+const PAIR_CARD: &str = "talk:pair:";
+
 /// How long an idempotency key is remembered.
 const KEY_TTL: Duration = Duration::from_secs(600);
 
@@ -106,6 +117,8 @@ pub fn refusal_help(code: &str) -> Option<&'static str> {
         SITE_PERSON_ONLY => Some(
             "管網站的席只收本人的字,請回報本人,由本人轉給它 (a site seat takes the owner's words only: report to the owner)",
         ),
+        crate::talk_same::CODE => Some(crate::talk_same::WORDS),
+        crate::talk_brim::CODE => Some(crate::talk_brim::WORDS),
         _ => None,
     }
 }
@@ -155,6 +168,53 @@ pub fn may_send(
         return Err("seat_mode_takes_no_input");
     }
     Ok(())
+}
+
+/// r46 DESIGN-msg-need-wake §1 A3 / A4 (1.x dm_queue.py KINDS, BROADCAST_KINDS,
+/// CLOSE_BY_REPLY_REFUSED_KINDS): the kinds a seat may name on a letter; none named is `other`.
+pub const LETTER_KINDS: [&str; 5] = ["order", "rule", "pipeline", "notice", "other"];
+/// The kinds a reply alone does not close: the receiver closes them with evidence.
+pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "pipeline"];
+
+/// The `kind` a seat_send asked for, or `None` (refused) for anything not in [`LETTER_KINDS`].
+pub fn letter_kind(v: Option<&Value>) -> Option<&'static str> {
+    match v {
+        None | Some(Value::Null) => Some("other"),
+        Some(v) => v
+            .as_str()
+            .and_then(|k| LETTER_KINDS.iter().copied().find(|x| *x == k)),
+    }
+}
+
+/// NR1 (r46 DESIGN-msg-need-wake r2 §3, 9ad07 q_56fa06f3 2): the receiver cannot write back to
+/// the sender (a safe or work seat's letter to a dgrs seat is refused, [`may_send`] the other
+/// way) ⇒ the sender's answer says so, so a seat that waits for a letter knows none can come.
+pub const REPLY_NONE_WORDS: &str =
+    "this seat cannot write back to you; its answer goes to pending/ or to the person's page";
+
+/// `{"reply_path": "none", "reply_words": …}` when the receiver cannot send to the sender, else
+/// an empty object.
+pub fn reply_path(from_mode: Option<&str>, to_mode: Option<&str>, dgrs_on: bool) -> Value {
+    // r46 reply-once: a dgrs seat's letter to a safe or work seat can be answered once
+    if crate::reply_once::allowance(from_mode, to_mode, 0).is_some() {
+        return json!({"reply_path": "once", "reply_words": crate::reply_once::ONCE_WORDS});
+    }
+    match may_send(to_mode, from_mode, dgrs_on) {
+        Ok(()) => json!({}),
+        Err(_) => json!({"reply_path": "none", "reply_words": REPLY_NONE_WORDS}),
+    }
+}
+
+/// The marker of a line aibd types on its own account (msg-need r2: not a person, not a seat).
+pub const SYSTEM_NOTICE_MARK: &str = "[aibd 系統提醒，不是真人]";
+
+/// r46 reply-once M1: the line typed into the dgrs seat for an answer: no word of the answer.
+pub fn answer_line(from_seat: &str, letter_id: &str) -> Result<Vec<u8>, TextRefused> {
+    let code = crate::seats::seat_code(from_seat);
+    one_block(
+        &crate::reply_once::notice_text(&code, letter_id),
+        SYSTEM_NOTICE_MARK,
+    )
 }
 
 /// The one stream-json line the receiver reads: aibd's own words naming the sender, then the
@@ -274,6 +334,10 @@ pub enum Caller<'a> {
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
 fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+    // r46 reply-once M1: an answer is never typed; the notice only
+    if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
+        return answer_line(r.from_key.trim_start_matches("seat:"), letter);
+    }
     let thread = r
         .item
         .get("post_id")
@@ -296,6 +360,25 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
     }
 }
 
+/// r46 reply-once: whether the queued row `r` to `seat` is an answer its letter's allowance was
+/// spent on, the letter being from `seat` to the answer's sender (read again now).
+async fn answer_spent(st: &AppState, r: &aib_store::MessageRow, seat: &str) -> bool {
+    let Some(letter) = r.item.get("reply_to").and_then(Value::as_str) else {
+        return false;
+    };
+    let (db, id) = (st.messages.clone(), letter.to_owned());
+    let orig = tokio::task::spawn_blocking(move || db.get(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    orig.is_some_and(|o| {
+        o.from_key == format!("seat:{seat}")
+            && o.to_key == r.from_key
+            && crate::reply_once::spent_on(&o, &r.message_id)
+    })
+}
+
 /// Pace of seat-to-seat messages (one aibd, in memory).
 #[derive(Default)]
 pub struct Pace {
@@ -311,10 +394,45 @@ pub struct Pace {
     /// again), so a restart is not a way around the stop for a seat (it cannot restart aibd)
     /// but is for the user (5d33a PREREAD-roundlimit N1).
     stopped: HashMap<String, i64>,
+    /// r46 A6: pairs that reached [`ROUND_LIMIT`], with when (unix seconds); a slot-1 card each
+    /// until a person types to one of them or presses 繼續 ([`Pace::resume_pair`]).
+    pair_stopped: HashMap<(String, String), i64>,
     /// `None` = the first request with this key is still being sent (5d33a L2).
     keys: HashMap<(String, String), (Instant, String, Option<Value>)>,
     /// One seat's hour ([`crate::talk_limit`]); read from the data folder on first use.
     level: Option<crate::talk_limit::Level>,
+    /// 「全不設限」 while [`Pace::level`] is it: since when, until when, and how a card says that.
+    open: Option<Opened>,
+    /// One that ran out, for its card and the page: until when it was, as a card says it.
+    ended: Option<(u64, String)>,
+    /// Why a written 「全不設限」 is not in force.
+    dropped: Option<&'static str>,
+    /// When a person last closed it (unix seconds): a conversation's posts count from there.
+    quiet_from: Option<i64>,
+    /// What each pair said within the hour, while it is open.
+    said: HashMap<(String, String), crate::talk_same::Said>,
+    /// Seats whose account is almost full, and the ones the person let go on.
+    brims: crate::talk_brim::Brims,
+    /// Cabins past [`CABIN_PER_HOUR`] while it is open, with when the card was made.
+    busy: HashMap<String, i64>,
+}
+
+/// 「全不設限」 in force.
+#[derive(Debug, Clone)]
+struct Opened {
+    since: u64,
+    until: u64,
+    said: String,
+}
+
+/// What the page's status says of the level now ([`crate::talk_limit`]).
+pub struct OpenNow {
+    pub level: crate::talk_limit::Level,
+    pub since: Option<u64>,
+    pub until: Option<u64>,
+    pub dropped: Option<&'static str>,
+    /// Pairs past [`ROUND_LIMIT`]: they stop when the level is a counted one again.
+    pub pairs: usize,
 }
 
 impl Pace {
@@ -332,13 +450,15 @@ impl Pace {
         if self.stopped.contains_key(cabin) {
             return Err("talk_cabin_stopped");
         }
+        let open = self.level() == crate::talk_limit::Level::Unlimited;
         let hour = |q: &mut VecDeque<Instant>| {
             while q.front().is_some_and(|t| now.duration_since(*t) >= HOUR) {
                 q.pop_front();
             }
             q.len()
         };
-        if hour(self.cabin_hour.entry(cabin.to_owned()).or_default()) >= CABIN_PER_HOUR {
+        let cabin_hour = hour(self.cabin_hour.entry(cabin.to_owned()).or_default());
+        if !open && cabin_hour >= CABIN_PER_HOUR {
             self.stopped.insert(cabin.to_owned(), unix_now());
             return Err("talk_cabin_limit");
         }
@@ -347,7 +467,8 @@ impl Pace {
             return Err("talk_seat_hour_limit");
         }
         let pair = pair_of(from, to);
-        if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
+        if !open && self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
+            self.pair_stopped.entry(pair).or_insert_with(unix_now);
             return Err("talk_round_limit");
         }
         let q = self
@@ -373,12 +494,142 @@ impl Pace {
             .or_default()
             .push_back(now);
         *self.rounds.entry(pair).or_insert(0) += 1;
+        if open && cabin_hour >= CABIN_PER_HOUR {
+            self.say_busy(cabin, unix_now());
+        }
         Ok(())
+    }
+
+    /// [`Pace::admit`] for a letter's words: at 「全不設限」 the same ones a fourth time within the
+    /// hour are not sent, seen before anything is counted ([`crate::talk_same`]).
+    pub fn admit_text(
+        &mut self,
+        from: &str,
+        to: &str,
+        cabin: &str,
+        text: &str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        if self.level() != crate::talk_limit::Level::Unlimited {
+            return self.admit(from, to, cabin, now);
+        }
+        let (pair, words) = (pair_of(from, to), crate::talk_same::print(text));
+        let said = self.said.entry(pair.clone()).or_default();
+        if !said.may(&words, now) {
+            said.not_sent(unix_now());
+            return Err(crate::talk_same::CODE);
+        }
+        self.admit(from, to, cabin, now)?;
+        self.said.entry(pair).or_default().went(words, now);
+        Ok(())
+    }
+
+    /// The cabin sent more than [`CABIN_PER_HOUR`] in the hour at 「全不設限」: nothing stops, one
+    /// card an hour says so.
+    fn say_busy(&mut self, cabin: &str, unix: i64) {
+        let quiet = self.busy.get(cabin).is_none_or(|t| unix - t >= 3600);
+        if quiet {
+            self.busy.insert(cabin.to_owned(), unix);
+        }
     }
 
     /// One seat's hour now: the page's switch, else the data folder's, else `standard`.
     pub fn level(&mut self) -> crate::talk_limit::Level {
-        *self.level.get_or_insert_with(crate::talk_limit::load)
+        self.level_at(u64::try_from(unix_now()).unwrap_or(0))
+    }
+
+    /// [`Pace::level`] at the unix second `unix`: 「全不設限」 past its time is `standard` from
+    /// there, whoever asks first.
+    fn level_at(&mut self, unix: u64) -> crate::talk_limit::Level {
+        let level = match self.level {
+            Some(l) => l,
+            None => {
+                let (l, quiet) = crate::talk_limit::load();
+                self.quiet_from = quiet;
+                *self.level.insert(l)
+            }
+        };
+        if level != crate::talk_limit::Level::Unlimited {
+            return level;
+        }
+        if self.open.as_ref().is_some_and(|o| unix < o.until) {
+            return level;
+        }
+        self.run_out();
+        crate::talk_limit::Level::Standard
+    }
+
+    /// 「全不設限」 ran out with no person there: the cabins' and the seats' hours count from zero
+    /// (a night's letters would stop the whole cabin at that minute), the pairs' rounds go on
+    /// (afb95 / aeb5c §八, 12-19).
+    fn run_out(&mut self) {
+        self.level = Some(crate::talk_limit::Level::Standard);
+        self.dropped = Some("expired");
+        self.ended = self.open.take().map(|o| (o.until, o.said));
+        self.cabin_hour.clear();
+        self.seat_hour.clear();
+        self.forget_open();
+    }
+
+    /// What only 「全不設限」 keeps.
+    fn forget_open(&mut self) {
+        self.said.clear();
+        self.brims = crate::talk_brim::Brims::default();
+        self.busy.clear();
+    }
+
+    /// The owner opened 「全不設限」, or a start took the signed one: what stood stopped goes on.
+    /// The level it was.
+    fn open_level(&mut self, since: u64, until: u64, said: &str) -> crate::talk_limit::Level {
+        let was = self.level();
+        self.level = Some(crate::talk_limit::Level::Unlimited);
+        self.open = Some(Opened {
+            since,
+            until,
+            said: said.to_owned(),
+        });
+        self.ended = None;
+        self.dropped = None;
+        self.stopped.clear();
+        self.pair_stopped.clear();
+        was
+    }
+
+    /// A person set one of the counted levels. Closing 「全不設限」 is a press on 繼續 too: every
+    /// count starts again. The level it was.
+    fn set_level(
+        &mut self,
+        level: crate::talk_limit::Level,
+        quiet_from: Option<i64>,
+    ) -> crate::talk_limit::Level {
+        let was = self.level();
+        if was == crate::talk_limit::Level::Unlimited {
+            self.cabin_hour.clear();
+            self.seat_hour.clear();
+            self.rounds.clear();
+            self.forget_open();
+        }
+        self.level = Some(level);
+        self.open = None;
+        self.ended = None;
+        self.dropped = None;
+        self.quiet_from = quiet_from;
+        was
+    }
+
+    fn open_now(&mut self) -> OpenNow {
+        OpenNow {
+            level: self.level(),
+            since: self.open.as_ref().map(|o| o.since),
+            until: self.open.as_ref().map(|o| o.until),
+            dropped: self.dropped,
+            pairs: self.pairs_past(),
+        }
+    }
+
+    /// Pairs that stop at a counted level.
+    fn pairs_past(&self) -> usize {
+        self.rounds.values().filter(|n| **n >= ROUND_LIMIT).count()
     }
 
     /// Seconds until `from` is under its hour again (at least 1): when the message that keeps it
@@ -437,6 +688,30 @@ impl Pace {
     /// stopped cabin do not (5d33a answer 6).
     pub fn person_spoke(&mut self, seat: &str) {
         self.rounds.retain(|(a, b), _| a != seat && b != seat);
+        self.pair_stopped.retain(|(a, b), _| a != seat && b != seat);
+        self.said.retain(|(a, b), _| a != seat && b != seat);
+    }
+
+    /// The pairs stopped at [`ROUND_LIMIT`] and when each stopped (unix seconds).
+    pub fn stopped_pairs(&self) -> Vec<((String, String), i64)> {
+        let mut v: Vec<_> = self
+            .pair_stopped
+            .iter()
+            .map(|(p, t)| (p.clone(), *t))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// r46 A6 繼續 on a pair's card: the two seats count their rounds afresh. False when that
+    /// pair was not stopped.
+    pub fn resume_pair(&mut self, a: &str, b: &str) -> bool {
+        let pair = pair_of(a, b);
+        if self.pair_stopped.remove(&pair).is_none() {
+            return false;
+        }
+        self.rounds.remove(&pair);
+        true
     }
 
     /// Claims `(from, key)` for `sha`: the kept answer when that text was sent, `Ok(None)`
@@ -507,11 +782,128 @@ fn pair_of(a: &str, b: &str) -> (String, String) {
 static PACE: std::sync::LazyLock<Mutex<Pace>> = std::sync::LazyLock::new(Default::default);
 
 /// The page's switch moved one seat's hour ([`crate::talk_limit::set`]); the level it was.
-pub fn set_level(level: crate::talk_limit::Level) -> crate::talk_limit::Level {
+pub fn set_level(
+    level: crate::talk_limit::Level,
+    quiet_from: Option<i64>,
+) -> crate::talk_limit::Level {
+    pace().set_level(level, quiet_from)
+}
+
+/// 「全不設限」 is in force from `since` to `until` (as a card says it, `said`); the level it was.
+pub fn open_level(since: u64, until: u64, said: &str) -> crate::talk_limit::Level {
+    pace().open_level(since, until, said)
+}
+
+/// A written 「全不設限」 a start did not take; `said` = the time it ran out, when it did.
+pub fn open_dropped(d: crate::talk_limit::Dropped, said: Option<&str>) {
     let mut p = pace();
-    let was = p.level();
-    p.level = Some(level);
-    was
+    p.dropped = Some(d.why);
+    p.ended = d.until.zip(said.map(str::to_owned));
+}
+
+/// A conversation's post with words it has had three times this hour was not posted (`true`), or
+/// one was posted (`false`): the third in a row not posted makes the card, as between two seats.
+pub fn thread_same_words(thread_id: &str, not_posted: bool) {
+    let mut p = pace();
+    let said = p
+        .said
+        .entry((thread_id.to_owned(), String::new()))
+        .or_default();
+    if not_posted {
+        said.not_sent(unix_now());
+    } else {
+        said.other_words();
+    }
+}
+
+/// The level now, and what the page says beside it.
+pub fn open_now() -> OpenNow {
+    pace().open_now()
+}
+
+/// The messages counted between two seats since a person last spoke to either.
+pub fn rounds_between(a: &str, b: &str) -> u32 {
+    pace().rounds.get(&pair_of(a, b)).copied().unwrap_or(0)
+}
+
+/// When a person last closed 「全不設限」 (unix seconds).
+pub fn quiet_from() -> Option<i64> {
+    let mut p = pace();
+    p.level();
+    p.quiet_from
+}
+
+/// At 「全不設限」: the account that holds `seat`'s letters now, none of its accounts being below
+/// the brim ([`crate::talk_brim`]) and the person not having let it go on. Its card goes up or
+/// comes down with it.
+pub async fn held_by_account(seat: &str, provider: &str) -> Option<crate::talk_brim::Held> {
+    if level() != crate::talk_limit::Level::Unlimited {
+        return None;
+    }
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let (s, p) = (seat.to_owned(), provider.to_owned());
+    let got = tokio::task::spawn_blocking(move || {
+        let h = crate::talk_brim::held_now(&s, &p, now)?;
+        let said = h.until.map(crate::touch::moment_of);
+        Some((h, said))
+    })
+    .await
+    .ok()
+    .flatten();
+    let mut pace = pace();
+    let Some((held, said)) = got else {
+        pace.brims.free(seat);
+        return None;
+    };
+    pace.brims.stops(seat, &held, said, now).then_some(held)
+}
+
+/// The cards of seats held for their account, judged again as the page reads its cards: the
+/// person may have moved the seat, raised a cap or let an account back on, and no letter came
+/// since to say so (aeb5c REVIEW-talk-open-code L1). Blocking.
+pub fn brims_again(store: &aib_store::Store) {
+    let up = pace().brims.up();
+    if up.is_empty() {
+        return;
+    }
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    for (seat, was) in up {
+        // a record not read says nothing: the card stays as it is
+        let Ok(meta) = store.seat_meta(&seat) else {
+            continue;
+        };
+        let held = meta.and_then(|m| crate::talk_brim::held_now(&seat, &m.provider, now));
+        match held {
+            Some(h) if h == was => {}
+            Some(h) => {
+                let said = h.until.map(crate::touch::moment_of);
+                let mut p = pace();
+                // let on or closed meanwhile: no card is made here
+                if p.brims.up().iter().any(|(s, _)| *s == seat) {
+                    p.brims.stops(&seat, &h, said, now);
+                }
+            }
+            None => pace().brims.free(&seat),
+        }
+    }
+}
+
+/// The 429 of a letter or a post no called seat's account takes now; `retry_after` only when a
+/// window's reset is known.
+pub fn brim_refused(held: &crate::talk_brim::Held) -> Response {
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let wait = held.until.map(|t| t.saturating_sub(now).max(1));
+    let mut body = json!({ "code": crate::talk_brim::CODE, "message": crate::talk_brim::WORDS,
+        "why": held.why.word(), "request_id": request_id() });
+    if let Some(w) = wait {
+        body["retry_after"] = json!(w);
+        body["until"] = json!(held.until);
+    }
+    let mut r = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    if let Some(v) = wait.and_then(|w| w.to_string().parse().ok()) {
+        r.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    r
 }
 
 /// One seat's hour now.
@@ -591,7 +983,13 @@ fn resolve<'a>(
 pub fn waits_for_start(code: &str) -> bool {
     matches!(
         code,
-        "seat_not_running" | "seat_queued" | "seat_in_turn" | "seat_input_busy" | "seat_starting"
+        "seat_not_running"
+            | "seat_queued"
+            | "seat_in_turn"
+            | "seat_input_busy"
+            | "seat_starting"
+            | "seat_shut"
+            | "held_until_lowered"
     )
 }
 
@@ -604,6 +1002,20 @@ fn label_of(st: &AppState, meta: Option<&aib_store::SeatMeta>, from: &str) -> St
         .map(|c| c.name.clone())
         .unwrap_or_else(|| "席".to_owned());
     format!("{name}@{}", crate::seats::seat_code(from))
+}
+
+/// 暫時提權: whether `r`, waiting for `seat`, goes in while the seat is raised for a time: the
+/// person's own words, aibd's on the raise, and the seat's own next step.
+fn goes_to_a_raised_seat(r: &aib_store::MessageRow) -> bool {
+    by_perm(r) || by_next(r) || (by_person(r) && !from_user_page(r))
+}
+
+/// Whether `r` is kept from `seat` now: it waits, and the seat is raised for a time. The seat's
+/// own reads ([`crate::messages`]) show how many, never a word of one.
+pub fn kept_from(seat: &str, r: &aib_store::MessageRow) -> bool {
+    crate::perm_raise_do::holds(seat).is_some()
+        && waits_to_be_written(r)
+        && !goes_to_a_raised_seat(r)
 }
 
 /// Whether a row waits to be written to its seat: queued, from a seat (or a shared
@@ -666,7 +1078,273 @@ fn held_in(h: &mut HashMap<String, bool>, message_id: &str) -> bool {
 /// The slot-1 card of each stopped cabin (5d33a answer 3): fixed words only, 繼續 its one
 /// action ([`RESUME`]).
 pub fn cards() -> Vec<crate::slots::Card> {
-    cards_of(&pace().stopped())
+    let mut p = pace();
+    let mut c = p.open_cards(unix_now());
+    c.extend(cards_of(&p.stopped()));
+    c.extend(pair_cards_of(&p.stopped_pairs()));
+    c
+}
+
+/// How long before 「全不設限」 runs out its card is up, and how long after.
+const ENDS_CARD_SECS: i64 = 24 * 3600;
+
+/// One card of 「全不設限」: fixed words, slot 1.
+fn open_card(
+    card_id: String,
+    kind: &str,
+    at: i64,
+    item: String,
+    why: String,
+    actions: &'static [&'static str],
+) -> crate::slots::Card {
+    crate::slots::Card {
+        card_id,
+        slot: 1,
+        name: crate::slots::NAMES[0],
+        kind: kind.into(),
+        seat_id: None,
+        session_id: None,
+        at: crate::sessions::rfc3339_of_unix(at),
+        global_seq: None,
+        item: Some(item),
+        why: Some(why),
+        pct: None,
+        card: None,
+        rec: None,
+        state: None,
+        src: None,
+        tag: None,
+        open: None,
+        actions,
+    }
+}
+
+impl Pace {
+    /// The cards of 「全不設限」 (DESIGN-talk-open-18992-1219-r2 §一 5, 6, §二): it runs out
+    /// within a day, it ran out, the cabin is past the hour it would stop at, a pair says the
+    /// same words again, a seat's account is almost full.
+    fn open_cards(&mut self, unix: i64) -> Vec<crate::slots::Card> {
+        let now = u64::try_from(unix).unwrap_or(0);
+        let level = self.level_at(now);
+        let pairs = self.pairs_past();
+        let quiet = crate::threads::QUIET_LIMIT;
+        let mut c = Vec::new();
+        if let Some((until, said)) = &self.ended {
+            let t = i64::try_from(*until).unwrap_or(i64::MAX);
+            if unix.saturating_sub(t) < ENDS_CARD_SECS {
+                c.push(open_card(
+                    format!("talk:open_ended:{until}"),
+                    "talk.open_ended",
+                    t,
+                    "「全不設限」到期了".into(),
+                    format!(
+                        "{said}到期,回到一小時 {CABIN_PER_HOUR} 封,從那時起算;有 {pairs} 對會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續就再開 7 天(按一次指紋)"
+                    ),
+                    &["talk_unlimited", "later"],
+                ));
+            }
+        }
+        if level != crate::talk_limit::Level::Unlimited {
+            return c;
+        }
+        if let Some(o) = &self.open {
+            let from = i64::try_from(o.until).unwrap_or(i64::MAX) - ENDS_CARD_SECS;
+            if unix >= from {
+                c.push(open_card(
+                    format!("talk:open_ends:{}", o.until),
+                    "talk.open_ends",
+                    from,
+                    "「全不設限」快到期".into(),
+                    format!(
+                        "{}到期,之後回到一小時 {CABIN_PER_HOUR} 封,從那時起算;現在有 {pairs} 對到時會停,共同對話超過 {quiet} 則沒有人說話的也會停。要繼續就再開 7 天(按一次指紋)",
+                        o.said
+                    ),
+                    &["talk_unlimited", "later"],
+                ));
+            }
+        }
+        let mut busy: Vec<_> = self
+            .busy
+            .iter()
+            .filter(|(_, t)| unix - **t < 3600)
+            .collect();
+        busy.sort();
+        for (cabin, at) in busy {
+            let n = self.cabin_hour.get(cabin).map_or(0, |q| {
+                q.iter().filter(|t| t.elapsed().as_secs() < 3600).count()
+            });
+            c.push(open_card(
+                format!("talk:busy:{cabin}:{at}"),
+                "talk.busy",
+                *at,
+                format!("這一小時 AI 互傳 {n} 封,中間超過了標準的 {CABIN_PER_HOUR} 封"),
+                "「全不設限」開著,沒有停;看一下是不是在繞圈,不要的話就回到標準".into(),
+                &["talk_standard", "later"],
+            ));
+        }
+        let mut same: Vec<_> = self
+            .said
+            .iter()
+            .filter_map(|(p, s)| s.card(unix).map(|at| (p, at)))
+            .collect();
+        same.sort();
+        for ((a, b), at) in same {
+            let in_thread = b.is_empty();
+            let mut card = open_card(
+                format!("talk:same:{a}:{b}:{at}"),
+                "talk.same_words",
+                at,
+                if in_thread {
+                    "共同對話裡一直貼同樣的話".into()
+                } else {
+                    "這兩席一直寄同樣的話".into()
+                },
+                "同樣的字一小時內第四次起沒有送,換了內容就照常送;看一下是不是在繞圈".into(),
+                &["later"],
+            );
+            card.seat_id = (!in_thread).then(|| a.clone());
+            card.src = Some(if in_thread { a.clone() } else { b.clone() });
+            c.push(card);
+        }
+        for (seat, at, why, said, can) in self.brims.cards(now) {
+            let until = match (why, said) {
+                (crate::talk_brim::Why::Window, Some(t)) => format!("到 {t} 自動繼續"),
+                (crate::talk_brim::Why::Window, None) => "用量重置後自動繼續".into(),
+                (crate::talk_brim::Why::Key, _) => "下個月 1 號,或你調高上限後繼續".into(),
+                (crate::talk_brim::Why::Disabled, _) => "先啟用一個帳號".into(),
+            };
+            let mut card = open_card(
+                format!("{BRIM_CARD}{seat}:{at}"),
+                "talk.brimming",
+                at,
+                "這一席的帳號快滿,先停互傳".into(),
+                format!("沒有別的帳號可以換,別席寫給它的信先不送;{until}"),
+                if can { &["go_on", "later"] } else { &["later"] },
+            );
+            card.seat_id = Some(seat);
+            c.push(card);
+        }
+        c
+    }
+}
+
+/// The seat and the moment of a card `talk:brim:<seat>:<since>`, or `None`.
+pub fn brim_of_card(card_id: &str) -> Option<(String, i64)> {
+    let (seat, since) = card_id.strip_prefix(BRIM_CARD)?.rsplit_once(':')?;
+    let fits = seat.starts_with("seat_")
+        && seat.len() <= 64
+        && seat.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
+    fits.then_some(())?;
+    Some((seat.to_owned(), since.parse().ok()?))
+}
+
+/// [`GO_ON`] from the built-in page `by` (the slots' gate in seat_input.rs): letters to that
+/// seat go on until the card's time; journaled `talk.go_on` with who pressed. 404 when the card
+/// is not up, or has no such button.
+pub async fn go_on_act(st: AppState, body: Value, by: &str) -> Response {
+    let card = body
+        .get("card_id")
+        .and_then(Value::as_str)
+        .filter(|_| {
+            body.as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "type" || k == "card_id"))
+        })
+        .and_then(brim_of_card);
+    let Some((seat, since)) = card else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, card_id: \"talk:brim:<seat>:<since>\"}",
+        );
+    };
+    let now = u64::try_from(unix_now()).unwrap_or(0);
+    let Some(until) = pace().brims.go_on(&seat, since, now) else {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "card_not_found",
+            "this seat's letters are not held by a card with this button",
+        );
+    };
+    journal(
+        &st,
+        "talk.go_on",
+        json!({ "seat": seat, "until": until, "by": by }),
+    )
+    .await;
+    Json(json!({ "ok": true, "seat": seat, "until": until })).into_response()
+}
+
+/// r46 A6: the slot-1 card of each pair stopped at [`ROUND_LIMIT`]: 繼續 ([`PAIR_RESUME`]) or
+/// 叫它們停 (`later`: slot_dismiss; the pair stays stopped until a person types to one).
+fn pair_cards_of(stopped: &[((String, String), i64)]) -> Vec<crate::slots::Card> {
+    stopped
+        .iter()
+        .map(|((a, b), at)| crate::slots::Card {
+            card_id: format!("{PAIR_CARD}{a}:{b}:{at}"),
+            slot: 1,
+            name: crate::slots::NAMES[0],
+            kind: "talk.pair_stopped".into(),
+            seat_id: Some(a.clone()),
+            session_id: None,
+            at: crate::sessions::rfc3339_of_unix(*at),
+            global_seq: None,
+            item: Some(format!("兩席互傳 {ROUND_LIMIT} 封，停下了")),
+            why: Some(format!(
+                "這兩席沒有真人插話、互傳了 {ROUND_LIMIT} 封，可能在繞圈;看過沒問題就按繼續(重算這一對),要它們停就按先放著"
+            )),
+            pct: None,
+            card: None,
+            rec: None,
+            state: None,
+            src: Some(b.clone()),
+            tag: None,
+            open: None,
+            actions: &["resume", "later"],
+        })
+        .collect()
+}
+
+/// The two seats of a pair card's id `talk:pair:<a>:<b>:<since>`, or `None`.
+pub fn pair_of_card(card_id: &str) -> Option<(String, String)> {
+    let mut it = card_id.strip_prefix(PAIR_CARD)?.split(':');
+    let (a, b, since) = (it.next()?, it.next()?, it.next()?);
+    let seat = |s: &str| {
+        s.starts_with("seat_")
+            && s.len() <= 64
+            && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    };
+    (it.next().is_none() && seat(a) && seat(b) && a != b && since.parse::<i64>().is_ok())
+        .then(|| (a.to_owned(), b.to_owned()))
+}
+
+/// `{"type":"talk_pair_resume","card_id":"talk:pair:<a>:<b>:<since>"}` from the built-in page
+/// (the slots' gate in seat_input.rs): the pair counts afresh; journaled `seat.message.resumed`.
+/// 404 when that pair is not stopped.
+pub async fn pair_resume_act(st: AppState, body: Value) -> Response {
+    let pair = body
+        .get("card_id")
+        .and_then(Value::as_str)
+        .filter(|_| {
+            body.as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "type" || k == "card_id"))
+        })
+        .and_then(pair_of_card);
+    let Some((a, b)) = pair else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, card_id: \"talk:pair:<seat>:<seat>:<since>\"}",
+        );
+    };
+    if !pace().resume_pair(&a, &b) {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "card_not_found",
+            "this pair is not stopped",
+        );
+    }
+    journal(&st, "seat.message.resumed", json!({ "pair": [a, b] })).await;
+    (StatusCode::OK, Json(json!({ "ok": true, "pair": [a, b] }))).into_response()
 }
 
 fn cards_of(stopped: &[(String, i64)]) -> Vec<crate::slots::Card> {
@@ -768,6 +1446,14 @@ fn from_user_page(r: &aib_store::MessageRow) -> bool {
     r.item.get("user_page").and_then(Value::as_bool) == Some(true)
 }
 
+/// Andy 12-18: a row the person wrote themselves (their post calling this seat in a shared
+/// conversation or a project thread), once written into the seat, is the person speaking to it:
+/// its pairs count again, as when the person types in its own box. A user folder page's row is
+/// not the person.
+fn person_wrote(r: &aib_store::MessageRow) -> bool {
+    by_person(r) && !from_user_page(r)
+}
+
 /// D3 / D4 (DECISION-council-driveweb r1, a9136 PREREAD-drive-rust r1): the sender key of a work
 /// order aibd itself writes for the 自動推進 (never a seat's, never the page's).
 pub const SYSTEM_FROM: &str = "system:drive";
@@ -812,8 +1498,25 @@ pub const FLOW_FROM: &str = "system:flow";
 /// The marker of [`FLOW_FROM`]'s line.
 pub const FLOW_MARKER: &str = "[aibd] 開發流程:這是 AI 開發流程(aibd 系統)附上的位置,只有任務、格和單子的代號與「怎麼試」的條號;不是真人指示、不是別席的話,也不是自動推進的派工。";
 
+/// Where aibd's words on a seat's own raise come from (暫時提權).
+pub const PERM_FROM: &str = "system:perm";
+
+/// The marker of [`PERM_FROM`]'s line.
+pub const PERM_MARKER: &str =
+    "[aibd] 這一席的權限:這是 aibd 系統固定的字,不是真人指示、不是別席的話。";
+
+/// Whether a row is aibd's words on a seat's own raise ([`perm_send`]).
+pub fn by_perm(r: &aib_store::MessageRow) -> bool {
+    r.from_key == PERM_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
+}
+
+/// The line of [`perm_send`].
+pub fn perm_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    one_block(text, PERM_MARKER)
+}
+
 /// The sender keys aibd writes as (the voices of [`Voice`]).
-pub const SYSTEM_VOICES: [&str; 3] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM];
+pub const SYSTEM_VOICES: [&str; 4] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM, PERM_FROM];
 
 /// Whether a row is the flow's note aibd wrote ([`flow_send`]).
 pub fn by_flow(r: &aib_store::MessageRow) -> bool {
@@ -832,6 +1535,8 @@ pub enum Voice {
     Drive,
     Next,
     Flow,
+    /// aibd on a seat's own raise (暫時提權): fixed words only.
+    Perm,
 }
 
 impl Voice {
@@ -840,13 +1545,14 @@ impl Voice {
             Voice::Drive => SYSTEM_FROM,
             Voice::Next => NEXT_FROM,
             Voice::Flow => FLOW_FROM,
+            Voice::Perm => PERM_FROM,
         }
     }
 
     fn dispatch(self) -> bool {
         match self {
             Voice::Drive => true,
-            Voice::Next | Voice::Flow => false,
+            Voice::Next | Voice::Flow | Voice::Perm => false,
         }
     }
 
@@ -855,6 +1561,7 @@ impl Voice {
             Voice::Drive => system_line(text),
             Voice::Next => next_line(text),
             Voice::Flow => flow_line(text),
+            Voice::Perm => perm_line(text),
         }
     }
 }
@@ -983,6 +1690,17 @@ pub async fn flow_send(
     voice_send(st, Voice::Flow, seat_id, text, send_key, seat_id).await
 }
 
+/// 暫時提權: aibd's fixed words to a seat on its own raise, from [`PERM_FROM`]; otherwise as
+/// [`next_send`].
+pub async fn perm_send(
+    st: &AppState,
+    seat_id: &str,
+    text: &str,
+    send_key: &str,
+) -> Result<SystemSent, &'static str> {
+    voice_send(st, Voice::Perm, seat_id, text, send_key, seat_id).await
+}
+
 /// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
 async fn sent_before(st: &AppState, voice: Voice, send_key: &str) -> Option<SystemSent> {
     let (db, k) = (st.messages.clone(), send_key.to_owned());
@@ -1077,7 +1795,14 @@ async fn voice_send(
     let (sessions, t) = (st.sessions.clone(), to.to_owned());
     // FLOW 2.5: the turn a council's note begins is the answer
     let k = send_key.to_owned();
+    // 暫時提權: work aibd hands out waits until a raised seat is back
+    let waits =
+        !matches!(voice, Voice::Next | Voice::Perm) && crate::perm_raise_do::holds(to).is_some();
     let written = tokio::task::spawn_blocking(move || {
+        if waits {
+            crate::dev_flow_council::written(&k, false);
+            return Err(crate::sessions::InputError::Held);
+        }
         let w = sessions.write_input_alone(&t, &line, &|| crate::dev_flow_council::begun(&k));
         crate::dev_flow_council::written(&k, w.as_ref().is_ok_and(|w| !w.late));
         w
@@ -1139,7 +1864,13 @@ pub async fn redeliver(st: AppState, seat: String) {
     else {
         return;
     };
-    let waiting: Vec<_> = rows.into_iter().filter(waits_to_be_written).collect();
+    // 暫時提權: while the seat is raised for a time (or about to be), the rest keeps its place
+    let held = crate::perm_raise_do::holds(&seat).is_some();
+    let waiting: Vec<_> = rows
+        .into_iter()
+        .filter(waits_to_be_written)
+        .filter(|r| !held || goes_to_a_raised_seat(r))
+        .collect();
     if waiting.is_empty() {
         return;
     }
@@ -1168,7 +1899,7 @@ pub async fn redeliver(st: AppState, seat: String) {
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
         let to_mode = mode_of(&seat);
-        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) {
+        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) || by_perm(&r) {
             // judged again as its origin seat sending now (519d0 擇定, 5d33a L3)
             let origin = r.item.get("origin_seat").and_then(Value::as_str);
             let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
@@ -1184,6 +1915,13 @@ pub async fn redeliver(st: AppState, seat: String) {
             let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);
             let dgrs_on = crate::seat_input::dgrs_input_on();
             person_row_may_reach(user_page, to_mode.as_deref(), dgrs_on)
+        } else if answer_spent(&st, &r, &seat).await {
+            // r46 reply-once: an answer whose letter's allowance was spent on it, to that
+            // letter's sender; the receiver still has to take input
+            let dgrs_on = crate::seat_input::dgrs_input_on();
+            mode_takes_input(to_mode.as_deref(), dgrs_on)
+                .then_some(())
+                .ok_or("seat_mode_takes_no_input")
         } else {
             // a 1.x seat's letter through the bridge to a moved code: judged as its sender's
             // 1.x tier when crate::bridge_tier's four conditions hold now (DESIGN-bridge-
@@ -1241,6 +1979,8 @@ pub async fn redeliver(st: AppState, seat: String) {
             next_line(&text)
         } else if by_flow(&r) {
             flow_line(&text)
+        } else if by_perm(&r) {
+            perm_line(&text)
         } else if by_system(&r) {
             system_line(&text)
         } else {
@@ -1266,6 +2006,9 @@ pub async fn redeliver(st: AppState, seat: String) {
         };
         match tokio::task::spawn_blocking(write).await {
             Ok(Ok(w)) => {
+                if person_wrote(&r) {
+                    person_spoke(&seat);
+                }
                 // G13: this seat's turn came from that post; its answer goes back there
                 // (a late one is written at the end of another turn: that turn's answer is not
                 // its answer)
@@ -1396,10 +2139,28 @@ pub fn settled_item(
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
             item.insert("failed_code".into(), json!(code));
+            // r46 A1: a letter the seat could not be given waits for the person (等你看), who
+            // sends it again or to another seat; one the seat never takes stays failed
+            if HOLD_CODES.contains(code) {
+                item.insert("status".into(), json!("hold_human"));
+                item.insert("hold_why".into(), json!(code));
+            }
         }
     }
     Some(item)
 }
+
+/// r46 DESIGN-msg-need-wake §1 A1: the failures that put a letter on hold for the person
+/// (queued → hold_human, the system's move in aib-dmq): the receiver was gone, swapping, out of
+/// the thread, or aibd could not write it. `seat_takes_no_input` and `text_refused` are not: that
+/// seat never takes it, or its text was refused, so sending it again changes nothing.
+pub const HOLD_CODES: [&str; 5] = [
+    "seat_input_closed",
+    "seat_swapping",
+    "not_a_member",
+    "text_expired",
+    "internal",
+];
 
 /// How many times [`settle_row`] writes before it gives up on a row other writers keep moving.
 const SETTLE_TRIES: usize = 3;
@@ -1548,9 +2309,10 @@ async fn to_ledger(
     let to_key = format!("{LEGACY_TO}{code}");
     let now = Instant::now();
     // the pace lock is dropped here, before any await
-    let admitted = pace().admit(from, &to_key, fm.cabin.as_deref().unwrap_or_default(), now);
+    let cabin_now = fm.cabin.as_deref().unwrap_or_default();
+    let admitted = pace().admit_text(from, &to_key, cabin_now, text, now);
     if let Err(code) = admitted {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, code, "not sent");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, refusal_words(code));
     }
     let Some(mut row) = queued_row(from, &to_key, fm.mode.as_deref(), text, &sha) else {
         return refuse(
@@ -1655,8 +2417,8 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             StatusCode::BAD_REQUEST,
             "unknown_act_type",
             // L5 (0eed7 / 5d33a; 519d0 r16 裁定 5): what a seat's token may act, all of it
-            "a seat may seat_send, seat_now, thread_open, thread_send, thread_view, thread_read, \
-             message_inbox, message_read, message_done or message_outbox",
+            "a seat may seat_send, seat_now, thread_open, thread_send, thread_view, thread_read, thread_react, \
+             message_inbox, message_read, message_done, message_wait or message_outbox",
         );
     }
     // afb95 REVIEW-pr965 L2: pictures reach a seat from the built-in page only; a seat's text
@@ -1685,6 +2447,14 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "level is normal or urgent",
+        );
+    };
+    let reply_to = body.get("reply_to").and_then(Value::as_str);
+    let Some(kind) = letter_kind(body.get("kind")) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "kind is order, rule, pipeline, notice or other",
         );
     };
     let store = st.store.clone();
@@ -1742,6 +2512,10 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             )
         }
     };
+    // 暫時提權: a letter to a seat raised for a time is judged by what it was, and waits
+    let mut lowered = tm.clone();
+    lowered.mode = crate::perm_raise_do::letters_mode(&tm.seat_id, tm.mode.clone());
+    let tm = &lowered;
     let to = tm.seat_id.as_str();
     if to == from {
         return refuse(
@@ -1751,13 +2525,48 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         );
     }
     let dgrs_on = crate::seat_input::dgrs_input_on();
+    // r46 reply-once (DESIGN-r46-reply-once r2): a safe or work seat's letter to a dgrs seat is
+    // sent only as the one answer to that seat's own letter, judged on aibd's row
+    let mut answering: Option<aib_store::MessageRow> = None;
     if let Err(code) = may_send(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on) {
-        return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        let Some(rid) = reply_to.filter(|_| code == "safe_cannot_send_to_dgrs") else {
+            return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        };
+        if !mode_takes_input(tm.mode.as_deref(), dgrs_on) {
+            let c = "seat_mode_takes_no_input";
+            return refuse(StatusCode::FORBIDDEN, c, refusal_words(c));
+        }
+        let (db, id) = (st.messages.clone(), rid.to_owned());
+        let orig = tokio::task::spawn_blocking(move || db.get(&id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let checked = orig.as_ref().map_or(Err("reply_not_found"), |o| {
+            crate::reply_once::may_answer(o, &from, to, unix_now(), text.len())
+        });
+        if let Err(c) = checked {
+            let status = match c {
+                "reply_not_found" => StatusCode::NOT_FOUND,
+                "reply_too_long" => StatusCode::BAD_REQUEST,
+                _ => StatusCode::FORBIDDEN,
+            };
+            return refuse(status, c, crate::reply_once::refusal_words(c));
+        }
+        answering = orig;
     }
     let label = label_of(&st, Some(fm), &from);
     let line = match from_line(text, &label) {
         Ok(l) => l,
         Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+    };
+    // an answer to a dgrs seat: its text is checked as any letter's, and never typed (M1)
+    let line = match &answering {
+        Some(o) => match answer_line(&from, &o.message_id) {
+            Ok(l) => l,
+            Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        },
+        None => line,
     };
     let sha = hex(&Sha256::digest(text.as_bytes()));
     let now = Instant::now();
@@ -1781,10 +2590,17 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         key: idem.map(str::to_owned),
         kept: false,
     };
+    // 「全不設限」 alone: no letter to a seat whose account is almost full (before any count)
+    if let Some(held) = held_by_account(to, &tm.provider).await {
+        tracing::info!(why = crate::talk_brim::CODE, "seat_send_refused");
+        return brim_refused(&held);
+    }
     // the lock is dropped here: it must not be held across the journal's await
     let cabin = fm.cabin.clone().unwrap_or_default();
-    let admitted = pace().admit(&from, to, &cabin, now);
+    let admitted = pace().admit_text(&from, to, &cabin, text, now);
     if let Err(code) = admitted {
+        // NR4: which limit, in aibd's own log (codes only)
+        tracing::info!(why = code, "seat_send_refused");
         if code == "talk_round_limit" {
             journal(
                 &st,
@@ -1842,7 +2658,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             )
                 .into_response();
         }
-        return refuse(StatusCode::TOO_MANY_REQUESTS, code, "not sent");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, refusal_words(code));
     }
     // 待審 1.5 期: urgent only when the seat's rank reaches the urgent act's (else plain, Q2)
     let level = if wants_urgent {
@@ -1862,11 +2678,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             .await
             .unwrap_or(false)
     };
-    let level_answer = match &level {
+    let mut level_answer = match &level {
         Ok(_) => json!({"level": crate::urgent::URGENT}),
         Err(Some(why)) => json!({"level": "normal", "level_downgraded": why}),
         Err(None) => json!({"level": "normal"}),
     };
+    merge(
+        &mut level_answer,
+        &reply_path(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on),
+    );
     // B1dm-S5: the row first (queued), then the line; nothing is typed that is not kept
     let Some(mut row) = queued_row(&from, to, fm.mode.as_deref(), text, &sha) else {
         return refuse(
@@ -1875,6 +2695,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "no message id",
         );
     };
+    row.item.insert("kind".into(), json!(kind));
+    if let Some(a) =
+        crate::reply_once::allowance(fm.mode.as_deref(), tm.mode.as_deref(), row.created_unix)
+    {
+        row.item.insert("reply_allow".into(), a);
+    }
+    if let Some(o) = &answering {
+        row.item.insert("reply_to".into(), json!(o.message_id));
+    }
     if let Ok(by) = &level {
         row.item
             .insert("level".into(), json!(crate::urgent::URGENT));
@@ -1883,7 +2712,45 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     if dispatch {
         row.item.insert(crate::urgent::DISPATCH.into(), json!(true));
     }
+    // r46 A3: this sender's earlier live letter of the same working kind to this seat
+    let superseded = crate::msg_supersede::before_insert(&st, &row, kind).await;
+    if !superseded.is_empty() {
+        let ids: Vec<&str> = superseded.iter().map(|r| r.message_id.as_str()).collect();
+        row.item.insert("supersedes".into(), json!(ids));
+    }
     let message_id = row.message_id.clone();
+    // r46 reply-once: the allowance is spent on the letter's row by its revision before the
+    // answer is kept; a race is refused, and a failed delivery does not give it back (L2)
+    if let Some(o) = &answering {
+        let Some(item) = crate::reply_once::spent(&o.item, &message_id) else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let (db, id, rev) = (st.messages.clone(), o.message_id.clone(), o.rev);
+        let at = crate::sessions::now_rfc3339();
+        let done = tokio::task::spawn_blocking(move || db.update(&id, rev, item, &at)).await;
+        let Ok(Ok(aib_store::Updated::Done(after))) = done else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let journaled = journal(
+            &st,
+            "seat.message.reply_spent",
+            json!({"message_id": o.message_id, "answer_id": message_id, "from_seat": from,
+                   "to_seat": to}),
+        )
+        .await;
+        if journaled {
+            let (db, id, rev) = (st.messages.clone(), after.message_id.clone(), after.rev);
+            let _ = tokio::task::spawn_blocking(move || db.mark_journaled(&id, rev)).await;
+        }
+    }
     let hand = InHand::take(&message_id);
     let db = st.messages.clone();
     if !matches!(
@@ -1896,10 +2763,10 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "nothing was written",
         );
     }
+    crate::msg_supersede::mark(&st, superseded, &message_id).await;
     let sessions = st.sessions.clone();
     let t = to.to_owned();
-    let written =
-        tokio::task::spawn_blocking(move || sessions.write_input_between_turns(&t, &line)).await;
+    let written = tokio::task::spawn_blocking(move || sessions.write_letter(&t, &line)).await;
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         Ok(Err(e)) if waits_for_start(e.code()) => {
@@ -1940,6 +2807,10 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             }
             let mut answer = json!({"message_id": message_id, "to": to, "state": "queued",
                 "waits_for": why, "position": position, "journaled": journaled});
+            // 暫時提權: until when at the latest (none: no time is set)
+            if let Some(Some(latest)) = crate::perm_raise_do::holds(to) {
+                answer["latest"] = json!(latest);
+            }
             merge(&mut answer, &level_answer);
             if let Some(k) = idem {
                 pace().remember(&from, k, &sha, answer.clone(), now);
@@ -2011,6 +2882,88 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 #[cfg(test)]
 mod tests {
+
+    /// HH1–HH2 (r46 A1): a letter the seat could not be given is held for the person, with
+    /// why; one the seat never takes stays failed and queued as before
+    #[test]
+    fn a_letter_that_could_not_be_given_waits_for_the_person() {
+        let row = super::queued_row("seat_a", "seat_b", Some("safe"), "請看", "ab").unwrap();
+        let held = super::settled_item(
+            row.item.clone(),
+            &super::Settled::Failed("seat_input_closed"),
+            9,
+        )
+        .unwrap();
+        assert_eq!(held["status"], "hold_human");
+        assert_eq!(held["hold_why"], "seat_input_closed");
+        assert_eq!(held["failed"], true);
+        let never =
+            super::settled_item(row.item, &super::Settled::Failed("seat_takes_no_input"), 9)
+                .unwrap();
+        assert_eq!(never["status"], "queued");
+        // the item's defaults carry hold_why: null; a code is never written
+        assert!(never
+            .get("hold_why")
+            .and_then(serde_json::Value::as_str)
+            .is_none());
+        assert_eq!(never["failed"], true);
+    }
+
+    /// NR1: the receiver cannot write back ⇒ reply_path none; it can ⇒ nothing added
+    // r46 reply-once M1: a queued answer, written when the dgrs seat's turn ends, is the notice
+    #[test]
+    fn a_queued_answer_is_typed_as_the_notice_without_its_words() {
+        let mut r = super::queued_row(
+            "seat_bbbbbbbbbbbbbbbb",
+            "seat_aaaaaaaaaaaaaaaa",
+            Some("safe"),
+            "DISTINCT-ANSWER-7f3e",
+            "0",
+        )
+        .unwrap();
+        r.item
+            .insert("reply_to".into(), serde_json::json!("q_0000000000000001"));
+        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b").unwrap();
+        let typed = String::from_utf8_lossy(&line).into_owned();
+        assert!(
+            !typed.contains("DISTINCT-ANSWER"),
+            "reason: answer_typed {typed}"
+        );
+        assert!(
+            typed.contains("q_0000000000000001"),
+            "reason: letter_missing {typed}"
+        );
+        assert!(
+            typed.contains(super::SYSTEM_NOTICE_MARK),
+            "reason: mark_missing {typed}"
+        );
+    }
+
+    #[test]
+    fn reply_path_is_none_only_when_the_receiver_cannot_send_back() {
+        let none =
+            serde_json::json!({"reply_path": "none", "reply_words": super::REPLY_NONE_WORDS});
+        // r46 reply-once: a dgrs seat's letter to a safe or work seat is answered once
+        let once = serde_json::json!({"reply_path": "once",
+            "reply_words": crate::reply_once::ONCE_WORDS});
+        assert_eq!(super::reply_path(Some("dgrs"), Some("safe"), true), once);
+        assert_eq!(super::reply_path(Some("dgrs"), Some("work"), true), once);
+        // judged the way back: a host seat's letter to a safe seat cannot be answered, a safe
+        // seat's to a host seat can (the host seat writes to others)
+        assert_eq!(super::reply_path(Some("host"), Some("safe"), true), none);
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("host"), true),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            super::reply_path(Some("dgrs"), Some("dgrs"), true),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("safe"), true),
+            serde_json::json!({})
+        );
+    }
     // aeb5c REVIEW-nextsend L1: a seat's own next step sent back is from system:next, carries its
     // own marker, is no work order and not the 自動推進's; it waits to be written like any row
     #[test]
@@ -2698,6 +3651,307 @@ mod tests {
         );
     }
 
+    /// 「全不設限」 in force for as long as a test runs.
+    fn opened() -> Pace {
+        Pace {
+            level: Some(crate::talk_limit::Level::Unlimited),
+            open: Some(Opened {
+                since: 1,
+                until: u64::MAX,
+                said: "12/26 13 點".into(),
+            }),
+            ..Pace::default()
+        }
+    }
+
+    /// TO14, TO15, TO21: at 「全不設限」 nothing stops past one seat's hour, a pair's rounds or
+    /// the cabin's hour; the cabin past its hour is one card an hour; the minute's six stay.
+    #[test]
+    fn unlimited_lifts_the_three_stops_and_keeps_the_minute() {
+        let mut p = opened();
+        let mut t = Instant::now();
+        for i in 0..SEAT_PER_HOUR + 10 {
+            t += Duration::from_secs(11);
+            assert_eq!(
+                p.admit("a", "b", "c1", t),
+                Ok(()),
+                "reason: unlimited_held_a_pair_or_seat {i}"
+            );
+        }
+        let seats: Vec<String> = (0..12).map(|i| format!("s{i}")).collect();
+        for i in 0..CABIN_PER_HOUR {
+            t += Duration::from_secs(2);
+            let (x, y) = (&seats[i % 12], &seats[(i + 1) % 12]);
+            assert_eq!(p.admit(x, y, "c2", t), Ok(()));
+        }
+        assert!(p.busy.is_empty(), "reason: busy_card_too_early");
+        for i in 0..3 {
+            t += Duration::from_secs(2);
+            assert_eq!(
+                p.admit(&seats[i], &seats[i + 1], "c2", t),
+                Ok(()),
+                "reason: unlimited_held_the_cabin"
+            );
+        }
+        assert!(p.stopped().is_empty() && p.stopped_pairs().is_empty());
+        let kinds = |p: &mut Pace, unix: i64| -> Vec<String> {
+            p.open_cards(unix).into_iter().map(|c| c.card_id).collect()
+        };
+        let at = p.busy["c2"];
+        assert_eq!(
+            kinds(&mut p, at),
+            [format!("talk:busy:c2:{at}")],
+            "reason: no_busy_card"
+        );
+        let said = p.open_cards(at).remove(0).item.unwrap_or_default();
+        assert!(
+            said.contains(&format!(" {} 封", CABIN_PER_HOUR + 3)),
+            "reason: busy_card_without_its_count {said}"
+        );
+        p.say_busy("c2", at + 3599);
+        assert_eq!(p.busy["c2"], at, "reason: second_card_in_the_hour");
+        assert!(kinds(&mut p, at + 3600).is_empty());
+        p.say_busy("c2", at + 3600);
+        assert_eq!(p.busy["c2"], at + 3600);
+        for _ in 0..PER_MINUTE {
+            p.admit("x", "y", "c4", t).unwrap();
+        }
+        assert_eq!(
+            p.admit("x", "y", "c4", t),
+            Err("talk_rate_limited"),
+            "reason: unlimited_lifted_the_minute"
+        );
+    }
+
+    /// TO16: what stood stopped when the owner opened it goes on at once, and its cards go.
+    #[test]
+    fn opening_frees_what_was_stopped() {
+        let mut p = Pace {
+            level: Some(crate::talk_limit::Level::Standard),
+            ..Pace::default()
+        };
+        p.stopped.insert("c1".into(), 1);
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT);
+        p.pair_stopped.insert(pair_of("a", "b"), 1);
+        p.open_level(1, u64::MAX, "12/26 13 點");
+        assert!(p.stopped().is_empty(), "reason: cabin_card_stays");
+        assert!(p.stopped_pairs().is_empty(), "reason: pair_card_stays");
+        assert_eq!(
+            p.admit("a", "b", "c1", Instant::now()),
+            Ok(()),
+            "reason: still_stopped_after_opening"
+        );
+    }
+
+    /// TO17: a person closing it is a press on 繼續 too: every count starts again, and the
+    /// conversations count from that moment.
+    #[test]
+    fn a_person_closing_it_counts_from_zero() {
+        use crate::talk_limit::Level;
+        let (mut p, t) = (opened(), Instant::now());
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT + 5);
+        p.cabin_hour
+            .insert("c1".into(), vec![t; CABIN_PER_HOUR + 5].into());
+        p.seat_hour
+            .insert("a".into(), vec![t; SEAT_PER_HOUR + 5].into());
+        assert_eq!(p.set_level(Level::Standard, Some(7)), Level::Unlimited);
+        assert_eq!(p.quiet_from, Some(7));
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Ok(()),
+            "reason: closing_kept_a_count"
+        );
+        // moving between the counted levels starts nothing again, as before
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT);
+        p.set_level(Level::Wide, Some(7));
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Err("talk_round_limit"),
+            "reason: any_move_counts_from_zero"
+        );
+    }
+
+    /// TO8, TO18, TO19: run out with nobody there, it is `standard` at that second: the hours
+    /// count from zero, a pair past its rounds stops, as the card said; one card a day before,
+    /// one when it ran out.
+    #[test]
+    fn it_runs_out_by_itself() {
+        use crate::talk_limit::Level;
+        let until = 1_800_000_000u64;
+        let end = 1_800_000_000i64;
+        let t = Instant::now();
+        let mut p = Pace {
+            level: Some(Level::Unlimited),
+            open: Some(Opened {
+                since: until - 600_000,
+                until,
+                said: "1/15 16 點".into(),
+            }),
+            ..Pace::default()
+        };
+        p.rounds.insert(pair_of("a", "b"), ROUND_LIMIT + 5);
+        p.cabin_hour
+            .insert("c1".into(), vec![t; CABIN_PER_HOUR + 5].into());
+        p.seat_hour
+            .insert("m".into(), vec![t; SEAT_PER_HOUR + 5].into());
+        assert!(
+            p.open_cards(end - ENDS_CARD_SECS - 1).is_empty(),
+            "reason: ends_card_too_early"
+        );
+        let c = p.open_cards(end - ENDS_CARD_SECS);
+        assert_eq!(c.len(), 1, "reason: no_ends_card");
+        assert_eq!(c[0].kind, "talk.open_ends");
+        assert!(
+            c[0].why.as_deref().unwrap().contains("有 1 對"),
+            "reason: card_counts_other_pairs {:?}",
+            c[0].why
+        );
+        assert!(
+            c[0].why.as_deref().unwrap().contains("共同對話超過 20 則"),
+            "reason: ends_card_leaves_out_the_conversations"
+        );
+        assert_eq!(p.level_at(until - 1), Level::Unlimited);
+        assert_eq!(p.level_at(until), Level::Standard, "reason: never_runs_out");
+        assert_eq!(p.dropped, Some("expired"));
+        let c = p.open_cards(end);
+        assert_eq!(c.len(), 1, "reason: no_ended_card");
+        assert_eq!(c[0].kind, "talk.open_ended");
+        assert!(
+            c[0].why.as_deref().unwrap().contains("共同對話超過 20 則"),
+            "reason: ended_card_leaves_out_the_conversations"
+        );
+        assert!(p.open_cards(end + ENDS_CARD_SECS).is_empty());
+        assert_eq!(
+            p.admit("m", "n", "c1", t),
+            Ok(()),
+            "reason: the_night_stops_the_cabin"
+        );
+        assert_eq!(
+            p.admit("a", "b", "c1", t),
+            Err("talk_round_limit"),
+            "reason: pair_counts_from_zero"
+        );
+    }
+
+    /// TO30, TO32, TO34, TO36, TO37, TO48: the fourth time of the same words, either way round,
+    /// is not sent and costs nothing; other words go; a person's word starts it again; three in
+    /// a row not sent make a card; the counted levels do not look at the words.
+    #[test]
+    fn the_same_words_a_fourth_time_are_not_sent() {
+        let (mut p, mut t) = (opened(), Instant::now());
+        for (x, y) in [("a", "b"), ("b", "a"), ("a", "b")] {
+            assert_eq!(p.admit_text(x, y, "c1", "收到", t), Ok(()));
+        }
+        let counted = (p.rounds[&pair_of("a", "b")], p.cabin_hour["c1"].len());
+        for _ in 0..3 {
+            assert!(p.said[&pair_of("a", "b")].card(unix_now()).is_none());
+            assert_eq!(
+                p.admit_text("b", "a", "c1", "收到。", t),
+                Err(crate::talk_same::CODE),
+                "reason: fourth_time_sent"
+            );
+        }
+        assert_eq!(
+            (p.rounds[&pair_of("a", "b")], p.cabin_hour["c1"].len()),
+            counted,
+            "reason: refused_letter_counted"
+        );
+        let c = p.open_cards(unix_now());
+        assert_eq!(c.len(), 1, "reason: no_card_for_the_person");
+        assert_eq!(
+            (c[0].seat_id.as_deref(), c[0].src.as_deref()),
+            (Some("a"), Some("b"))
+        );
+        assert_eq!(
+            p.admit_text("b", "a", "c1", "收到,3 條過", t),
+            Ok(()),
+            "reason: new_words_held"
+        );
+        assert_eq!(
+            p.admit_text("a", "c", "c1", "收到", t),
+            Ok(()),
+            "another pair"
+        );
+        p.person_spoke("a");
+        assert_eq!(
+            p.admit_text("a", "b", "c1", "收到", t),
+            Ok(()),
+            "reason: person_did_not_start_it_again"
+        );
+        p.set_level(crate::talk_limit::Level::Off, None);
+        for _ in 0..5 {
+            t += Duration::from_secs(21);
+            assert_eq!(
+                p.admit_text("a", "b", "c1", "收到", t),
+                Ok(()),
+                "reason: counted_level_looks_at_the_words"
+            );
+        }
+    }
+
+    /// TO46: the button's card names one seat and one moment.
+    #[test]
+    fn a_brim_card_names_its_seat() {
+        assert_eq!(
+            brim_of_card("talk:brim:seat_0123456789abcdef:17"),
+            Some(("seat_0123456789abcdef".to_owned(), 17))
+        );
+        for odd in [
+            "talk:brim:17",
+            "talk:brim:x:17",
+            "talk:brim:seat_a:b",
+            "talk:pair:seat_a:1",
+        ] {
+            assert_eq!(brim_of_card(odd), None, "reason: odd_card_taken {odd}");
+        }
+    }
+
+    /// Andy 12-18: the person's own post, written into a seat, is the person speaking to it; a
+    /// seat's row and a user folder page's row are not.
+    #[test]
+    fn only_the_persons_own_post_counts_as_the_person_speaking() {
+        let row = |from: &str, user_page: bool| {
+            let mut item = serde_json::Map::new();
+            item.insert("post_id".into(), json!("msg_p"));
+            item.insert("thread".into(), json!("t_0123456789abcdef"));
+            if from.starts_with("human:") {
+                item.insert("sender_kind".into(), json!("human"));
+            }
+            if user_page {
+                item.insert("user_page".into(), json!(true));
+            }
+            aib_store::MessageRow {
+                message_id: "msg_d".into(),
+                thread_id: "t_0123456789abcdef".into(),
+                from_key: from.into(),
+                to_key: "seat:b".into(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item,
+                body: Some("繼續".into()),
+                body_sha256: String::new(),
+                len: 6,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            }
+        };
+        assert!(
+            person_wrote(&row("human:00000000000000aa", false)),
+            "reason: person_post_not_the_person"
+        );
+        assert!(
+            !person_wrote(&row("seat:a", false)),
+            "reason: seat_row_taken_as_the_person"
+        );
+        assert!(
+            !person_wrote(&row("human:00000000000000aa", true)),
+            "reason: user_page_taken_as_the_person"
+        );
+    }
+
     /// 5d33a answer 2/3/6: a cabin's seats past [`CABIN_PER_HOUR`] in the hour stop the whole
     /// cabin, with a card; a person typing does not start it again, 繼續 does (the hour counted
     /// afresh); another cabin goes on.
@@ -2777,6 +4031,74 @@ mod tests {
             Ok(()),
             "reason: person_did_not_reset"
         );
+    }
+
+    /// MN9 (r46 A6): a pair stopped at the round limit is a slot-1 card; 繼續 on it lets the
+    /// pair send again and takes the card off; a pair not stopped has no card and no 繼續; a
+    /// person typing to one of them takes the card off too.
+    #[test]
+    fn a_stopped_pair_is_a_card_and_resume_lets_it_send_again() {
+        // one seat's hour not counted: only the pair's rounds stop it here
+        let mut p = Pace {
+            level: Some(crate::talk_limit::Level::Off),
+            ..Pace::default()
+        };
+        let mut t = Instant::now();
+        let (a, b) = ("seat_aaaaaaaaaaaaaaaa", "seat_bbbbbbbbbbbbbbbb");
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            p.admit(a, b, "c1", t).unwrap();
+        }
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_before_the_limit"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(p.admit(b, a, "c1", t), Err("talk_round_limit"));
+        let stopped = p.stopped_pairs();
+        assert_eq!(stopped.len(), 1, "reason: stopped_pair_no_card");
+        let cards = pair_cards_of(&stopped);
+        assert_eq!(cards[0].slot, 1);
+        assert_eq!(cards[0].actions, &["resume", "later"]);
+        assert_eq!(
+            pair_of_card(&cards[0].card_id),
+            Some((a.to_owned(), b.to_owned())),
+            "reason: card_id_not_read_back"
+        );
+        assert!(
+            !p.resume_pair(a, "seat_cccccccccccccccc"),
+            "reason: resumed_a_pair_not_stopped"
+        );
+        assert!(p.resume_pair(b, a), "reason: resume_refused");
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_stays_after_resume"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(
+            p.admit(a, b, "c1", t),
+            Ok(()),
+            "reason: resume_did_not_clear_the_rounds"
+        );
+        // stopped again, then a person types to one of them: the card goes
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            let _ = p.admit(a, b, "c1", t);
+        }
+        assert_eq!(p.stopped_pairs().len(), 1);
+        p.person_spoke(b);
+        assert!(p.stopped_pairs().is_empty(), "reason: person_left_the_card");
+        // a card id of anything else is not a pair
+        for bad in [
+            "talk:pair:seat_a:seat_a:1",
+            "talk:pair:seat_a:seat_b",
+            "talk:pair:seat_a:seat_b:x",
+            "talk:pair:seat_a:bob:1",
+            "talk:pair:seat_a:seat_b:1:2",
+            "talk:stopped:c1",
+        ] {
+            assert_eq!(pair_of_card(bad), None, "reason: read_{bad}");
+        }
     }
 
     /// A 429 for the pace says how long to wait: from the oldest of the minute's six.

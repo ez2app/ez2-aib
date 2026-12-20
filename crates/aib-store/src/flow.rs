@@ -5429,6 +5429,19 @@ pub const LEVEL_TASK: i64 = 4;
 pub const SPLIT_LEVEL_MAX: i64 = LEVEL_TASK;
 /// [`ItemMark::kind`]: the breakdown version an item is of (its value; 18992 r1 L1).
 pub const MARK_FROM_BREAKDOWN: &str = "from_breakdown";
+/// `item_marks.kind` of a 「對話討論」 item, the one a 遇事不決 started from a thread hangs on
+/// (DESIGN-r40-council-autoitem r4); its value the project it is for, "" for the default
+/// 「共同對話」. Written with the item and its skip in one transaction ([`FlowDb::add_chat_item`]).
+pub const MARK_CHAT_ITEM: &str = "chat_item";
+
+/// A [`MARK_CHAT_ITEM`] mark: its item, that item's project, the mark's value, when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMark {
+    pub item: String,
+    pub project: String,
+    pub value: String,
+    pub at: String,
+}
 /// The key the AI gave the item (a 重拆 keeps a confirmed 怎麼試 under the same key).
 pub const MARK_SPLIT_KEY: &str = "split_key";
 /// More than three lines of 怎麼試: taken and marked (5.1.1 第 4 條, never refused for it).
@@ -7631,7 +7644,78 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
     ) -> Result<Wrote<ItemRow>> {
-        self.add_item_as(it, None, key, keep, answer)
+        self.add_item_as(it, None, None, key, keep, answer)
+    }
+
+    /// [`FlowDb::add_item`] for a 「對話討論」 item (DESIGN-r40-council-autoitem r3): in the same
+    /// transaction it is put aside (`skip_at` now, `skip_why`), so no reader ever sees it as a
+    /// task to take, and marked [`MARK_CHAT_ITEM`] with `chat_of`.
+    pub fn add_chat_item(
+        &self,
+        it: NewItem,
+        chat_of: &str,
+        skip_why: &str,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        let chat = Some((chat_of.to_owned(), skip_why.to_owned()));
+        self.add_item_as(it, None, chat, key, keep, answer)
+    }
+
+    /// The [`MARK_CHAT_ITEM`] marks of `value` ("" the default project's), oldest first.
+    pub fn chat_marks(&self, value: &str) -> Result<Vec<ChatMark>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT m.item, i.project, m.value, m.at FROM item_marks m JOIN items i ON i.id = m.item
+              WHERE m.kind = ?1 AND m.value = ?2 ORDER BY m.rowid",
+        )?;
+        let rows = st.query_map(params![MARK_CHAT_ITEM, value], |r| {
+            Ok(ChatMark {
+                item: r.get(0)?,
+                project: r.get(1)?,
+                value: r.get(2)?,
+                at: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every item and project a [`MARK_CHAT_ITEM`] names: the items, and the projects of the
+    /// default's ("" marks), so a tree or a list leaves them out (9ad07 Q1: r40b draws none).
+    pub fn chat_hidden(&self) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT m.item, i.project, m.value FROM item_marks m JOIN items i ON i.id = m.item
+              WHERE m.kind = ?1",
+        )?;
+        let rows = st.query_map(params![MARK_CHAT_ITEM], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let (mut items, mut projects) = (BTreeSet::new(), BTreeSet::new());
+        for row in rows {
+            let (item, project, value) = row?;
+            items.insert(item);
+            if value.is_empty() {
+                projects.insert(project);
+            }
+        }
+        Ok((items, projects))
+    }
+
+    /// Whether `item` is in its project's tree now ([`current_items_in`]).
+    pub fn in_tree_now(&self, item: &str) -> Result<bool> {
+        let c = self.read()?;
+        let Some(row) = item_in(&c, item)? else {
+            return Ok(false);
+        };
+        Ok(current_items_in(&c, &row.project)?
+            .iter()
+            .any(|i| i.id == item))
     }
 
     /// [`FlowDb::add_item`]; with `small` (FLOW 6.2.1) the task is made in the fast lane in the
@@ -7641,6 +7725,7 @@ impl FlowDb {
         &self,
         it: NewItem,
         small: Option<AssignRow>,
+        chat: Option<(String, String)>,
         key: ReqKey,
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
@@ -7703,6 +7788,14 @@ impl FlowDb {
                 let id = format!("{}:{MARK_SMALL}", it.id);
                 mark_in(&tx, &id, &it.id, MARK_SMALL, "1", &key.at)?;
                 insert_row8(&tx, &Row8::Assign(a.clone()))?;
+            }
+            if let Some((of, why)) = &chat {
+                tx.execute(
+                    "UPDATE items SET skip_at = ?2, skip_why = ?3 WHERE id = ?1",
+                    params![it.id, key.at, why],
+                )?;
+                let id = format!("{}:{MARK_CHAT_ITEM}", it.id);
+                mark_in(&tx, &id, &it.id, MARK_CHAT_ITEM, of, &key.at)?;
             }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
@@ -11438,6 +11531,19 @@ impl FlowDb {
         Ok(at)
     }
 
+    /// Every seat that filed a ticket on `project` (claimed, handed in, reviewed: an AI that
+    /// worked on it), once each with its last ticket's time, the latest first, then by seat
+    /// (39ac5 r40: the board's 「N 位 AI 做過」). The person's tickets are not a seat's.
+    pub fn seats_ever(&self, project: &str) -> Result<Vec<(String, String)>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2
+             GROUP BY who ORDER BY last DESC, who",
+        )?;
+        let rows = st.query_map(params![project, PERSON], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// When a step of any item of `project` last moved; none: no step yet (3.3.6 最後更新).
     pub fn last_step_at(&self, project: &str) -> Result<Option<String>> {
         let c = self.read()?;
@@ -11966,7 +12072,7 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
     ) -> Result<Wrote<ItemRow>> {
-        self.add_item_as(it, Some(assign), key, keep, answer)
+        self.add_item_as(it, Some(assign), None, key, keep, answer)
     }
 
     // ---- FLOW 6.2.3: usage and its limit (做法 r2 §3) ----
@@ -18564,28 +18670,6 @@ mod tests {
         });
         assert_eq!(seen.expect("apply"), Err("already_answered"));
         let c = raw(&p);
-        let ans_sql: String = c
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='council_answers'",
-                [],
-                |r| r.get(0),
-            )
-            .expect("council_answers sql");
-        assert!(
-            ans_sql.contains("UNIQUE (council, member)"),
-            "reason: two_answers_of_a_member_schema"
-        );
-        let mark_sql: String = c
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='council_marks'",
-                [],
-                |r| r.get(0),
-            )
-            .expect("council_marks sql");
-        assert!(
-            mark_sql.contains("UNIQUE (council, member, kind)"),
-            "reason: a_mark_twice_schema"
-        );
         let again = c.execute(
             "INSERT INTO council_answers (id, council, member, text, words, at_ms, at)
              VALUES ('a2', 'c1', 'seat_a', 'x', 1, 1, 't')",
@@ -18614,6 +18698,74 @@ mod tests {
         assert!(refused(
             c.execute("UPDATE councils SET settings_json = '[]'", [])
         ));
+    }
+
+    // DCN-S4 a council row is written once, and two things say so each on its own: the trigger
+    // of its table (append_only) and the table's UNIQUE. With both there the trigger answers
+    // first, so the UNIQUE is asked with the trigger taken away.
+    #[test]
+    fn a_council_row_is_kept_once_by_its_trigger_and_by_its_table() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let p = d.path().join(FLOW_FILE);
+        drop(open_at(&p));
+        let c = raw(&p);
+        // table, what names the row (its first column is the one the UNIQUE speaks of), the rest
+        let rows = [
+            (
+                "council_members",
+                ["council, member", "'c1', 'seat_a'"],
+                ["kind, brand, at", "'seat', 'claude', 't'"],
+            ),
+            (
+                "council_answers",
+                ["council, member", "'c1', 'seat_a'"],
+                ["text, words, at_ms, at", "'x', 1, 1, 't'"],
+            ),
+            (
+                "council_marks",
+                ["council, member, kind", "'c1', '', 'summarizer_called'"],
+                ["by, at_ms, at", "'aibd', 1, 't'"],
+            ),
+            (
+                "council_conclusions",
+                ["council", "'c1'"],
+                ["verdict, body_json, by, at", "'go', '{}', 'seat_a', 't'"],
+            ),
+            (
+                "council_sends",
+                ["council, member", "'c1', 'seat_a'"],
+                [
+                    "brand, text, text_sha256, chars, est_usage, ticket, by, at_ms, at",
+                    "'codex', 'x', 'h', 1, 1, 'k', 'owner', 1, 't'",
+                ],
+            ),
+            (
+                "council_combos",
+                ["name_key", "'c1'"],
+                ["name, members_json, by, at", "'C1', '[]', 'owner', 't'"],
+            ),
+        ];
+        for (t, [key, named], [cols, rest]) in rows {
+            let add = |named: &str, id: &str| {
+                let sql =
+                    format!("INSERT INTO {t} ({key}, id, {cols}) VALUES ({named}, '{id}', {rest})");
+                c.execute(&sql, [])
+            };
+            assert_eq!(add(named, "r1").expect("first"), 1, "{t}");
+            assert!(refused(add(named, "r2")), "reason: trigger_lets_two {t}");
+            c.execute_batch(&format!("DROP TRIGGER {t}_no_reuse;"))
+                .expect("trigger away");
+            let said = match add(named, "r2") {
+                Ok(_) => panic!("reason: table_lets_two {t}"),
+                Err(e) => e.to_string(),
+            };
+            let first = key.split(',').next().unwrap_or_default();
+            let unique = format!("UNIQUE constraint failed: {t}.{first}");
+            assert!(said.contains(&unique), "reason: not_by_unique {t}: {said}");
+            // the same words under another name go in: it was the row's name that was refused
+            let other = named.replace("'c1'", "'c2'");
+            assert_eq!(add(&other, "r3").expect("another name"), 1, "{t}");
+        }
     }
 
     // DDY-2b (18992 2.6 r1 L1, aeb5c 2.6 L3) the tables the version steps write version 1 from

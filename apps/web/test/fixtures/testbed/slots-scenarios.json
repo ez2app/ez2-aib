@@ -1,0 +1,1252 @@
+{
+ "_": "anim 照 aibd page_prefs ANIMS(hover | busy | always,18992 b24f2bc28b)。測試座 自訂格子情境(aeb5c 12-16,DESIGN-r40-ai-slots-9ad07-1216)。at 是秒。介面照給 39ac5 的提案 q_09bfa05718cc6b7a(create / state / prefs / hover / setReduced / setHidden / view)。設計稿沒寫死、先定的兩條:做完立刻回家;3 秒內換狀態從換的那一刻重算。 有圖示的格子 view().cells[格].icon 要說用哪一份(anim / still)。「減少動態」實機驗收要用系統設定，不用 CDP 模擬。",
+ "scenarios": [
+  {
+   "name": "sl1_three_second_threshold",
+   "note": "在家的 AI 開始做事:2.9 秒還在家;3.1 秒搬到狀態格，家裡留影子(不亮)",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "idle"
+    },
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "code"
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.1,
+     "in": {
+      "aaaa0": "gm"
+     },
+     "order_has": [
+      "gm",
+      "empty"
+     ],
+     "order_lacks": [
+      "review"
+     ]
+    },
+    {
+     "at": 2.9,
+     "in": {
+      "aaaa0": "gm"
+     },
+     "not_in": {
+      "aaaa0": "code"
+     },
+     "no_shadow": [
+      "aaaa0"
+     ]
+    },
+    {
+     "at": 3.1,
+     "in": {
+      "aaaa0": "code"
+     },
+     "not_in": {
+      "aaaa0": "gm"
+     },
+     "shadow": {
+      "aaaa0": {
+       "home": "gm",
+       "alert": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl2_a_short_flicker_never_moves",
+   "note": "3 秒內又變回閒置 ⇒ 完全不搬;換成別的狀態 ⇒ 從換的那一刻重算 3 秒",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "code"
+    },
+    {
+     "at": 1,
+     "seat": "aaaa0",
+     "st": "idle"
+    },
+    {
+     "at": 10,
+     "seat": "aaaa0",
+     "st": "code"
+    },
+    {
+     "at": 11.5,
+     "seat": "aaaa0",
+     "st": "think"
+    }
+   ],
+   "checks": [
+    {
+     "at": 5,
+     "in": {
+      "aaaa0": "gm"
+     },
+     "no_shadow": [
+      "aaaa0"
+     ]
+    },
+    {
+     "at": 14.4,
+     "in": {
+      "aaaa0": "gm"
+     },
+     "not_in": {
+      "aaaa0": "think"
+     }
+    },
+    {
+     "at": 14.6,
+     "in": {
+      "aaaa0": "think"
+     },
+     "shadow": {
+      "aaaa0": {
+       "home": "gm",
+       "alert": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl3_done_goes_home",
+   "note": "做完(變閒置)立刻回家，影子收掉",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "code"
+    },
+    {
+     "at": 10,
+     "seat": "aaaa0",
+     "st": "idle"
+    }
+   ],
+   "checks": [
+    {
+     "at": 4,
+     "in": {
+      "aaaa0": "code"
+     }
+    },
+    {
+     "at": 10.1,
+     "in": {
+      "aaaa0": "gm"
+     },
+     "not_in": {
+      "aaaa0": "code"
+     },
+     "no_shadow": [
+      "aaaa0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sl4_waiting_for_you_is_always_first",
+   "note": "prefs 的順序把 you 排到後面也一樣:等你決定永遠第一;家裡的影子亮提醒",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "gm",
+     "code",
+     "you",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "bbbb0",
+     "st": "you"
+    }
+   ],
+   "checks": [
+    {
+     "at": 3.1,
+     "first": "you",
+     "in": {
+      "bbbb0": "you"
+     },
+     "shadow": {
+      "bbbb0": {
+       "home": "dev",
+       "alert": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl5_a_deleted_slot_leaves_its_ai_homeless",
+   "note": "刪掉格子(home 還指著它)⇒ 裡面的 AI 沒有家：不留影子，閒置時回預設排法(閒置中),不回已刪的格",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "code"
+    },
+    {
+     "at": 5,
+     "prefs": {
+      "slots": [
+       {
+        "id": "dev",
+        "name": "開發",
+        "color": 1,
+        "stay": false
+       },
+       {
+        "id": "errand",
+        "name": "跑腿",
+        "color": 2,
+        "stay": true
+       },
+       {
+        "id": "empty",
+        "name": "指揮軍師",
+        "color": 3,
+        "stay": false
+       }
+      ],
+      "order": [
+       "you",
+       "code",
+       "dev",
+       "errand",
+       "empty"
+      ],
+      "home": {
+       "aaaa0": "gm",
+       "bbbb0": "dev",
+       "cccc0": "errand"
+      }
+     }
+    },
+    {
+     "at": 6,
+     "seat": "aaaa0",
+     "st": "idle"
+    }
+   ],
+   "checks": [
+    {
+     "at": 4,
+     "shadow": {
+      "aaaa0": {
+       "home": "gm",
+       "alert": false
+      }
+     }
+    },
+    {
+     "at": 5,
+     "in": {
+      "aaaa0": "code"
+     },
+     "no_shadow": [
+      "aaaa0"
+     ],
+     "order_lacks": [
+      "gm"
+     ]
+    },
+    {
+     "at": 6.1,
+     "in": {
+      "aaaa0": "idle"
+     },
+     "order_lacks": [
+      "gm"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sl6_stay_home_while_working",
+   "note": "「做事時也留在家」:做事不搬;但進「等你決定」時第一格照樣出現一份",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "cccc0",
+     "st": "code"
+    },
+    {
+     "at": 5,
+     "seat": "cccc0",
+     "st": "you"
+    }
+   ],
+   "checks": [
+    {
+     "at": 4,
+     "in": {
+      "cccc0": "errand"
+     },
+     "not_in": {
+      "cccc0": "code"
+     },
+     "no_shadow": [
+      "cccc0"
+     ]
+    },
+    {
+     "at": 8.1,
+     "first": "you",
+     "in": {
+      "cccc0": "errand"
+     },
+     "also_in": {
+      "cccc0": "you"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl7_at_most_three_slots_move",
+   "note": "5 格都設「一直動」⇒ 同時只動 3 格",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [],
+   "checks": [
+    {
+     "at": 0.1,
+     "animating_count": 3
+    }
+   ]
+  },
+  {
+   "name": "sl8_reduced_motion_and_hidden_stop_all",
+   "note": "系統減少動態 ⇒ 0 格動;關掉減少動態 ⇒ 3 格;分頁藏起來 ⇒ 0 格",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [
+    {
+     "at": 2,
+     "reduced": false
+    },
+    {
+     "at": 3,
+     "hidden": true
+    },
+    {
+     "at": 4,
+     "hidden": false
+    }
+   ],
+   "checks": [
+    {
+     "at": 1,
+     "animating_count": 0
+    },
+    {
+     "at": 2.1,
+     "animating_count": 3
+    },
+    {
+     "at": 3.1,
+     "animating_count": 0
+    },
+    {
+     "at": 4.1,
+     "animating_count": 3
+    }
+   ],
+   "reduced": true
+  },
+  {
+   "name": "sl9_default_moves_only_on_hover",
+   "note": "預設「滑過才動」:平常不動，滑過那一格才動",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hover": "gm"
+    },
+    {
+     "at": 2,
+     "hover": null
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.5,
+     "animating": []
+    },
+    {
+     "at": 1.1,
+     "animating": [
+      "gm"
+     ]
+    },
+    {
+     "at": 2.1,
+     "animating": []
+    }
+   ]
+  },
+  {
+   "name": "sl10_moves_while_its_ai_works",
+   "note": "「有 AI 在做事時才動」:跑腿格(留在家)的 AI 閒置不動，做事就動",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true,
+      "icon": "h_err",
+      "anim": "busy"
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "cccc0",
+     "st": "idle"
+    },
+    {
+     "at": 2,
+     "seat": "cccc0",
+     "st": "code"
+    },
+    {
+     "at": 6,
+     "seat": "cccc0",
+     "st": "idle"
+    }
+   ],
+   "checks": [
+    {
+     "at": 1,
+     "animating": []
+    },
+    {
+     "at": 2.1,
+     "animating": [
+      "errand"
+     ]
+    },
+    {
+     "at": 6.1,
+     "animating": []
+    }
+   ]
+  },
+  {
+   "name": "sl11_old_aibd_draws_no_custom_slot",
+   "note": "舊 aibd 沒有 ai_slots(prefs = null):不畫自訂格,「+ 新增格子」說不支援;AI 照現在的排法直接在狀態格",
+   "prefs": null,
+   "steps": [
+    {
+     "at": 0,
+     "seat": "aaaa0",
+     "st": "code"
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.1,
+     "add": "unsupported",
+     "in": {
+      "aaaa0": "code"
+     },
+     "order_lacks": [
+      "gm",
+      "dev",
+      "errand",
+      "empty"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sl12_the_still_icon_whenever_it_should_not_move",
+   "note": "<img> 裡的 SVG 頁面停不了 ⇒ 不該動的時候一律換靜止版(9ad07 12-16 第 3 條):第 4 格以上、沒滑過、分頁藏起來、減少動態。驗收「減少動態」要用系統真的設定(CDP 模擬傳不進 <img> 的 SVG,b58db 12-16)",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hidden": true
+    },
+    {
+     "at": 2,
+     "hidden": false
+    },
+    {
+     "at": 3,
+     "reduced": true
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.1,
+     "icons": {
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "anim",
+      "a3": "still",
+      "a4": "still"
+     }
+    },
+    {
+     "at": 1.1,
+     "icons": {
+      "a0": "still",
+      "a1": "still",
+      "a2": "still",
+      "a3": "still",
+      "a4": "still"
+     }
+    },
+    {
+     "at": 3.1,
+     "icons": {
+      "a0": "still",
+      "a1": "still",
+      "a2": "still",
+      "a3": "still",
+      "a4": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl13_not_hovered_draws_the_still_icon",
+   "note": "預設「滑過才動」:沒滑過畫靜止版，滑過那一格換會動的",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hover": "gm"
+    },
+    {
+     "at": 2,
+     "hover": null
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.5,
+     "icons": {
+      "gm": "still"
+     }
+    },
+    {
+     "at": 1.1,
+     "icons": {
+      "gm": "anim"
+     }
+    },
+    {
+     "at": 2.1,
+     "icons": {
+      "gm": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl14_work_counts_the_ais_whose_home_it_is",
+   "note": "「有 AI 在做事時才動」看的是家在這格的 AI(39ac5 12-16 第 6 點),不是現在站在這格的:開發格不留家，它的 AI 做事搬去 code 格，開發格照樣動",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false,
+      "icon": "h_dev",
+      "anim": "busy"
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true,
+      "icon": "h_err",
+      "anim": "busy"
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "bbbb0",
+     "st": "idle"
+    },
+    {
+     "at": 1,
+     "seat": "bbbb0",
+     "st": "code"
+    },
+    {
+     "at": 8,
+     "seat": "bbbb0",
+     "st": "idle"
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.5,
+     "icons": {
+      "dev": "still"
+     }
+    },
+    {
+     "at": 4.5,
+     "in": {
+      "bbbb0": "code"
+     },
+     "icons": {
+      "dev": "anim"
+     }
+    },
+    {
+     "at": 8.1,
+     "icons": {
+      "dev": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl15_the_hovered_slot_moves_first",
+   "note": "最多 3 格在動時，滑過的那格先算，其餘由左到右(39ac5 12-16 第 6 點)",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hover": "a4"
+    },
+    {
+     "at": 2,
+     "hover": null
+    }
+   ],
+   "checks": [
+    {
+     "at": 1.1,
+     "icons": {
+      "a4": "anim",
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "still",
+      "a3": "still"
+     }
+    },
+    {
+     "at": 2.1,
+     "icons": {
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "anim",
+      "a3": "still",
+      "a4": "still"
+     }
+    }
+   ]
+  }
+ ]
+}

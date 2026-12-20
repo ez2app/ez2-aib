@@ -469,8 +469,43 @@ pub fn version_body_with(
             // W6)", never left out; "on" where it opens now
             "host_mode": host_mode_here(),
             "routes": crate::guard::ROUTES,
+            // R2 (DESIGN-r2-output-bytes §3): a session's output read takes `max_bytes`; a page
+            // that does not see this reads as before
+            "output_max_bytes": true,
+            // DESIGN-seat-plugin-skills r1 (9ad07 12-15): a claude seat this aibd starts is given
+            // the skills turned on, as plugins; the page's Skill words say so only when this is here
+            "seat_plugins": true,
+            // b58db r42 (Token 曲線): GET /api/v1/seats/{id}/usage?by=hour; a page that does
+            // not see this writes 「—」
+            "seat_usage_hourly": true,
+            // DESIGN-attach8-drafts-18992 (9ad07 12-18): how many attachments one text carries
+            // now, its bounds and the byte limits that stay; the page holds a text to this before
+            // it sends and opens the setting on 400 too_many_attachments
+            "attach": crate::attach_limit::status_of(crate::attach_limit::max()),
+            // r43: POST act seat_brand_set (18992 DESIGN-seat-brand-set r1)
+            "seat_brand_set": true,
+            // b58db r46: a /clear typed to a claude seat is aibd's own clear
+            // ([`crate::seat_clear::typed`]); a page that does not see this types as before
+            "typed_clear": true,
+            // DESIGN-model-live r1: a claude seat's model is changed live where its session said its
+            // models (seat_model_set answers {live, restart, at, from, to})
+            "seat_model_live": true,
+            // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
+            // and takes `?history=`
+            "now_rooms": true,
+            // DESIGN-page-perf-backend: the read forms this aibd answers; a page uses one only
+            // when it is named here, an older aibd's page reads the old way (b58db R1 / R2)
+            "reads": READS,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::page_acts(),
+            // b58db r41: what thread_react takes (the eight emoji, then "agree" for 認同); a
+            // page without "agree" here greys its 認同 button
+            "thread_react": crate::threads::react_kinds(),
+            // 39ac5 r41: the page preferences this aibd keeps (`lang` from r41)
+            "prefs": crate::page_prefs::NAMES,
+            // 9ad07 r41 (Andy 「待決裡每則都要有按鈕」): a decide line may carry options, the
+            // answers a page draws as buttons; absent on an older aibd
+            "now_options": {"min": crate::seat_now::OPTIONS_MIN, "max": crate::seat_now::OPTIONS_MAX, "chars": crate::seat_now::MAX_OPTION},
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
             // picks its network words from this, not from the platform
             "net": net_caps(std::env::consts::OS, crate::egress::PROXY_READY),
@@ -482,6 +517,16 @@ pub fn version_body_with(
         "display_tz": crate::display::display_tz(),
     })
 }
+
+/// The read forms `capabilities.reads` names: `thread_after` is `GET /api/v1/threads/{t_…}?after=`;
+/// `events_latest_cursor`, `events_types` and `events_tail` are `GET /api/v1/events`'s
+/// `latest_cursor`, `types=` and `tail=1` (b58db R1).
+pub const READS: &[&str] = &[
+    "thread_after",
+    "events_latest_cursor",
+    "events_types",
+    "events_tail",
+];
 
 pub async fn version(State(st): State<AppState>) -> Response {
     // the login looks read files and may ask the keychain: off the runtime (§六)
@@ -517,12 +562,21 @@ pub async fn version(State(st): State<AppState>) -> Response {
             .filter_map(|b| Some((b.to_owned(), crate::model_list::own_now(b)?)))
             .collect();
         // what seats here said they run (read only: a seat's own saying writes it)
-        (used, own, crate::model_seen::kept(&data))
+        let mut seen = crate::model_seen::kept(&data);
+        // a CLI's list is shown for the account a new seat takes now only (r46 afb95 H2)
+        let hidden = seen.only_account(crate::account_relay::new_seat_account);
+        // 9ad07 12-18: a list left out is never silent (journalled once a reason)
+        crate::model_seen::journal_hidden(&hidden);
+        (used, own, seen)
     })
     .await;
     let (used, own, seen) = got.unwrap_or_default();
     crate::model_list::add_to(&mut body, &crate::default_model::now(), &used, &own);
     crate::model_seen::add_to(&mut body, &seen);
+    // r45 pv8 (9ad07 12-18): the model a seat is set to has a row with its version
+    crate::model_seen::add_set_rows(&mut body, &seen, &used);
+    // r41 (9ad07 12-16): model_id / version_label / alias / latest, and what 預設 runs as
+    crate::model_catalog::add_to(&mut body, &seen);
     // agy is asked for its models off this request; the page hears when they changed
     let agy_open = body["capabilities"]["providers"]
         .as_array()
@@ -554,20 +608,21 @@ pub async fn personas(State(st): State<AppState>) -> Response {
                 c,
                 crate::registry::usual_of(&data, &store),
                 crate::persona_edit::archived_uids(&db, "persona"),
+                store.persona_last_open(),
             )
         })
     })
     .await
     {
         // f163c regarch L3: the archived ones unread ⇒ no list, never one showing them live
-        Ok(Ok((_, _, None))) => (
+        Ok(Ok((_, _, None, _))) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"code": "internal", "reason": "archived_unreadable",
             "message": "the archived personas cannot be read", "request_id": request_id()})),
         )
             .into_response(),
         // A1: an archived card is listed apart (the page's 已封存 with ↺), not in the picker
-        Ok(Ok((cards, usual, Some(gone)))) => {
+        Ok(Ok((cards, usual, Some(gone), last))) => {
             let mut body = personas_body(
                 cards
                     .iter()
@@ -575,6 +630,12 @@ pub async fn personas(State(st): State<AppState>) -> Response {
                     .map(|c| (c.uid.as_str(), c.name.as_str())),
                 &usual,
             );
+            // 9ad07 DESIGN-r40-pick-recent (Andy 12-16 「最近開過」): unread, the key is left out and
+            // the page falls back to its own time; the list itself still goes
+            match last {
+                Ok(last) => with_last_open(&mut body, &last),
+                Err(e) => tracing::warn!(error = %e, "last opens unread"),
+            }
             body["archived"] = json!(cards
                 .iter()
                 .filter(|a| gone.contains(&a.uid))
@@ -596,6 +657,22 @@ pub async fn personas(State(st): State<AppState>) -> Response {
             "message": "persona cards not read", "request_id": request_id()})),
         )
             .into_response(),
+    }
+}
+
+/// Each persona of `body` gets `last_open_at`: when one of its seats last began work
+/// (`Store::persona_last_open`, RFC 3339), `null` when none ever did.
+pub fn with_last_open(body: &mut Value, last: &std::collections::BTreeMap<String, String>) {
+    let Some(list) = body.get_mut("personas").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for p in list {
+        let at = p
+            .get("uid")
+            .and_then(Value::as_str)
+            .and_then(|u| last.get(u))
+            .cloned();
+        p["last_open_at"] = json!(at);
     }
 }
 
@@ -687,6 +764,141 @@ fn disk_at(p: &Path) -> Option<Disk> {
         })
 }
 
+/// One of the busiest processes: its name, pid and share of the whole machine (%, 0–100).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Busy {
+    pub name: String,
+    pub pid: u32,
+    pub pct: f64,
+}
+
+/// The machine's CPU use now (9ad07 12-15: the r40 bar's CPU cell): `used_pct` of all cores and
+/// the [`CPU_TOP`] busiest processes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CpuNow {
+    pub used_pct: f64,
+    pub top: Vec<Busy>,
+}
+
+/// How many of the busiest processes `GET /api/v1/host` lists.
+pub const CPU_TOP: usize = 5;
+/// A read this soon after the last gives the last one again (the page asks every few seconds;
+/// listing every process each time is not needed).
+const CPU_KEEP: std::time::Duration = std::time::Duration::from_secs(2);
+/// A use averaged over more than this since the last read is not "now": none is said and the
+/// read starts again from here.
+const CPU_STALE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Does a read `gap` after the last one give a use? Not before sysinfo's minimum (the counts
+/// have not moved), not after [`CPU_STALE`].
+pub fn cpu_gap_ok(gap: std::time::Duration) -> bool {
+    gap >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL && gap <= CPU_STALE
+}
+
+/// A percentage as said: 0–100, one decimal; not a number: 0.
+pub fn pct_said(x: f64) -> f64 {
+    if x.is_finite() {
+        (x.clamp(0.0, 100.0) * 10.0).round() / 10.0
+    } else {
+        0.0
+    }
+}
+
+/// The busiest `n` of `(name, pid, % of one core)` as shares of `cores` cores, highest first
+/// (the lower pid first on a tie); a process using nothing is not listed.
+pub fn busiest(procs: Vec<(String, u32, f32)>, cores: usize, n: usize) -> Vec<Busy> {
+    let cores = f64::from(u32::try_from(cores.max(1)).unwrap_or(u32::MAX));
+    let mut all: Vec<Busy> = procs
+        .into_iter()
+        .map(|(name, pid, one_core)| Busy {
+            name,
+            pid,
+            pct: pct_said(f64::from(one_core) / cores),
+        })
+        .filter(|b| b.pct > 0.0)
+        .collect();
+    all.sort_by(|a, b| b.pct.total_cmp(&a.pct).then(a.pid.cmp(&b.pid)));
+    all.truncate(n);
+    all
+}
+
+/// What the CPU reads keep between two `GET /api/v1/host`: sysinfo's counts are differences, so
+/// a read gives the use since the read before it, and nothing waits inside a request.
+#[derive(Default)]
+pub struct CpuReads {
+    sys: Option<sysinfo::System>,
+    at: Option<std::time::Instant>,
+    last: Option<(std::time::Instant, CpuNow)>,
+}
+
+/// The use since the last read (`now` is when this one is): the last answer again within
+/// [`CPU_KEEP`]; none on the first read or after [`CPU_STALE`] ([`cpu_gap_ok`]).
+pub fn cpu_read(r: &mut CpuReads, now: std::time::Instant) -> Option<CpuNow> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
+    if let Some((t, v)) = &r.last {
+        if now.saturating_duration_since(*t) < CPU_KEEP {
+            return Some(v.clone());
+        }
+    }
+    if r.sys.is_none() {
+        r.sys = sysinfo::System::new().ok();
+    }
+    let sys = r.sys.as_mut()?;
+    sys.refresh_cpu_usage();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_cpu(),
+    );
+    let prev = r.at.replace(now);
+    let Some(gap) = prev.map(|p| now.saturating_duration_since(p)) else {
+        r.last = None;
+        return None;
+    };
+    if !cpu_gap_ok(gap) {
+        r.last = None;
+        return None;
+    }
+    let procs = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| {
+            (
+                p.name().to_string_lossy().into_owned(),
+                pid.as_u32(),
+                p.cpu_usage(),
+            )
+        })
+        .collect();
+    let v = CpuNow {
+        used_pct: pct_said(f64::from(sys.global_cpu_usage())),
+        top: busiest(procs, sys.cpus().len(), CPU_TOP),
+    };
+    r.last = Some((now, v.clone()));
+    Some(v)
+}
+
+/// This aibd's own reads ([`cpu_read`] at this moment).
+fn cpu_now() -> Option<CpuNow> {
+    static R: std::sync::OnceLock<std::sync::Mutex<CpuReads>> = std::sync::OnceLock::new();
+    let mut r = R
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cpu_read(&mut r, std::time::Instant::now())
+}
+
+/// `cpu` of `GET /api/v1/host`: `{used_pct, top: [{name, pid, pct}]}`; `null` while not read yet
+/// (aibd's first ask, or the last one long ago: the page asks again).
+pub fn cpu_json(c: Option<&CpuNow>) -> Value {
+    c.map_or(Value::Null, |c| {
+        json!({
+            "used_pct": c.used_pct,
+            "top": c.top.iter().map(|b| json!({"name": b.name, "pid": b.pid, "pct": b.pct})).collect::<Vec<_>>(),
+        })
+    })
+}
+
 /// The `GET /api/v1/host` answer.
 pub fn host_body(
     mem: Option<Memory>,
@@ -721,11 +933,15 @@ pub async fn host(State(st): State<AppState>) -> Response {
             memory(),
             dir.as_deref().and_then(disk_of),
             std::thread::available_parallelism().ok().map(usize::from),
+            cpu_now(),
         )
     })
     .await;
-    let (mem, disk, cpus) = read.unwrap_or((None, None, None));
-    Json(host_body(mem, disk, cpus, running, queued)).into_response()
+    let (mem, disk, cpus, cpu) = read.unwrap_or((None, None, None, None));
+    let mut body = host_body(mem, disk, cpus, running, queued);
+    // 9ad07 12-15: the r40 bar's CPU cell
+    body["cpu"] = cpu_json(cpu.as_ref());
+    Json(body).into_response()
 }
 
 // ---------------------------------------------------------------- tree
@@ -908,7 +1124,15 @@ pub async fn tree(
             None => ("file", read_tree(&tree_source_in(&dir))?),
         };
         Ok::<_, TreeError>(t.map(|t| {
-            let picked = select(&t, q.root.as_deref(), q.depth, with_need);
+            let mut picked = select(&t, q.root.as_deref(), q.depth, with_need);
+            // 9ad07 12-16: the projects page; a store that cannot be read leaves the keys out
+            // (the page reads that as an older aibd), never the tree
+            if let (Some(v), Ok((seats, assigned))) =
+                (picked.as_mut(), crate::project_seen::read(&st.store))
+            {
+                let seen = crate::project_seen::seen(&t, &seats, &assigned);
+                crate::project_seen::add_to(v, &t, &seen);
+            }
             (
                 source,
                 t.get("asof").cloned().unwrap_or(Value::Null),
@@ -1308,7 +1532,54 @@ fn tree_in_db() -> Option<Value> {
 /// The tree as aibd knows it now: the node table once filled, else the tree file (`None`
 /// when neither is there or the file does not read). Blocking: call off the async threads.
 pub fn current_tree() -> Option<Value> {
-    tree_in_db().or_else(|| tree_path().and_then(|p| read_tree(&p).ok().flatten()))
+    tree_in_db()
+        .or_else(|| tree_path().and_then(|p| read_tree_kept(&p, std::time::SystemTime::now())))
+}
+
+/// A tree file read kept for the next ones (9ad07 q_00d1ec79, CPU design 3: the slots list read
+/// and parsed it four times a request): its size and mtime then (`None`: not to be used
+/// again), the tree, and how many times the file was read.
+type KeptTree = (u64, Option<std::time::SystemTime>, Value, u64);
+
+fn kept_trees() -> &'static std::sync::Mutex<HashMap<PathBuf, KeptTree>> {
+    static K: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, KeptTree>>> =
+        std::sync::OnceLock::new();
+    K.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// A file read is not kept while the file is younger than this (9ad07 condition a: a write in
+/// the same tick as the read would be missed).
+const TREE_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// [`read_tree`] of `path`, read again only when the file's size or mtime moved; a read of a
+/// file changed under [`TREE_FRESH`] ago at `now` is not kept. `None` as [`current_tree`] says.
+fn read_tree_kept(path: &Path, now: std::time::SystemTime) -> Option<Value> {
+    let Some((len, mtime)) = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    else {
+        return read_tree(path).ok().flatten();
+    };
+    let mut g = kept_trees().lock().unwrap_or_else(|e| e.into_inner());
+    let reads = match g.get(path) {
+        Some((l, m, v, _)) if *l == len && *m == Some(mtime) => return Some(v.clone()),
+        Some((_, _, _, r)) => *r,
+        None => 0,
+    };
+    let v = read_tree(path).ok().flatten();
+    match &v {
+        Some(t) => {
+            let keep = now.duration_since(mtime).is_ok_and(|age| age >= TREE_FRESH);
+            g.insert(
+                path.to_path_buf(),
+                (len, keep.then_some(mtime), t.clone(), reads + 1),
+            );
+        }
+        None => {
+            g.remove(path);
+        }
+    }
+    v
 }
 
 /// At start, with `AIBD_TREE_IN_DB=1` only (off by default: aib-plan still writes the file
@@ -1410,6 +1681,88 @@ pub fn host_mode_here() -> &'static str {
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    fn tree_reads(p: &Path) -> u64 {
+        kept_trees().lock().unwrap().get(p).map_or(0, |k| k.3)
+    }
+
+    fn mtime_of(p: &Path) -> std::time::SystemTime {
+        std::fs::metadata(p).unwrap().modified().unwrap()
+    }
+
+    fn write_at(p: &Path, id: &str, at: std::time::SystemTime) {
+        std::fs::write(p, json!({"nodes": [{"id": id}]}).to_string()).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    /// 9ad07 q_00d1ec79, CPU design 3: the tree file is read again only when its size or mtime
+    /// moved; what it gives is what reading every time gives; a read of a file changed under
+    /// 2 s ago is not kept; a removed file is no tree.
+    #[test]
+    fn the_tree_file_is_read_again_only_when_it_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("tree.json");
+        let t0 = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        write_at(&p, "N-a", t0);
+        let later = |p: &Path| mtime_of(p) + TREE_FRESH;
+        assert_eq!(
+            read_tree_kept(&p, later(&p)),
+            read_tree(&p).unwrap(),
+            "reason: tree_differs"
+        );
+        read_tree_kept(&p, later(&p));
+        read_tree_kept(&p, later(&p));
+        assert_eq!(tree_reads(&p), 1, "reason: unchanged_tree_reread");
+        // written again, the same size: its mtime tells
+        write_at(&p, "N-b", t0 + std::time::Duration::from_secs(7));
+        assert_eq!(
+            read_tree_kept(&p, later(&p)).unwrap()["nodes"][0]["id"],
+            "N-b",
+            "reason: changed_tree_missed"
+        );
+        assert_eq!(tree_reads(&p), 2, "reason: unchanged_tree_reread");
+        // a file changed under 2 s ago: read each time until it is older
+        write_at(&p, "N-c", t0 + std::time::Duration::from_secs(9));
+        let young = mtime_of(&p) + std::time::Duration::from_secs(1);
+        read_tree_kept(&p, young);
+        read_tree_kept(&p, young);
+        assert_eq!(tree_reads(&p), 4, "reason: young_tree_kept");
+        std::fs::remove_file(&p).unwrap();
+        assert!(
+            read_tree_kept(&p, later(d.path())).is_none(),
+            "reason: removed_tree_kept"
+        );
+    }
+
+    /// 9ad07 DESIGN-r40-pick-recent: each persona says when it was last opened, its own; one
+    /// never opened says null (the key is there).
+    #[test]
+    fn each_persona_says_its_own_last_open() {
+        let mut body = personas_body(
+            [("p1", "一"), ("p2", "二")].into_iter(),
+            &std::collections::BTreeMap::new(),
+        );
+        let last: std::collections::BTreeMap<String, String> =
+            [("p2".to_owned(), "2026-12-16T00:07:21Z".to_owned())].into();
+        with_last_open(&mut body, &last);
+        assert!(
+            body["personas"][0]["last_open_at"].is_null(),
+            "reason: never_opened_dated {body}"
+        );
+        assert!(
+            body["personas"][0].get("last_open_at").is_some(),
+            "reason: key_left_out {body}"
+        );
+        assert_eq!(
+            body["personas"][1]["last_open_at"], "2026-12-16T00:07:21Z",
+            "reason: not_its_own {body}"
+        );
+    }
 
     /// A14 (f163c REVIEW-a14 r0 L1): the page's network words for a mode are the words that
     /// mode's seat is told at open, from one place.
@@ -1695,6 +2048,103 @@ mod tests {
         assert_eq!(v["os"], std::env::consts::OS);
     }
 
+    /// 9ad07 12-15 (the r40 bar's CPU cell): the use is the difference between two reads, so the
+    /// first says none, a read within CPU_KEEP gives the last again, one long after says none
+    /// and starts again; the busiest are shares of the whole machine, highest first, at most
+    /// CPU_TOP, none at 0; a percentage is 0–100 with one decimal.
+    #[test]
+    fn the_cpu_use_is_read_between_two_asks_and_the_busiest_are_listed() {
+        let t0 = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        let mut r = CpuReads::default();
+        assert_eq!(cpu_read(&mut r, t0), None, "reason: first_read_guessed");
+        let v = cpu_read(&mut r, t0 + s(5)).expect("reason: second_read_none");
+        assert!((0.0..=100.0).contains(&v.used_pct), "reason: pct_out {v:?}");
+        assert!(v.top.len() <= CPU_TOP, "reason: too_many_top");
+        // what is kept is given as kept (a mark no read of this machine gives)
+        let kept = CpuNow {
+            used_pct: 99.9,
+            top: vec![Busy {
+                name: "kept-mark".into(),
+                pid: u32::MAX,
+                pct: 99.9,
+            }],
+        };
+        r.last = Some((t0 + s(5), kept.clone()));
+        assert_eq!(
+            cpu_read(&mut r, t0 + s(6)),
+            Some(kept),
+            "reason: kept_not_given"
+        );
+        assert_eq!(
+            cpu_read(&mut r, t0 + s(6) + CPU_STALE + s(1)),
+            None,
+            "reason: stale_use_said"
+        );
+        assert!(
+            cpu_read(&mut r, t0 + s(6) + CPU_STALE + s(4)).is_some(),
+            "reason: no_read_after_stale"
+        );
+        assert!(
+            !cpu_gap_ok(std::time::Duration::ZERO),
+            "reason: no_gap_read"
+        );
+        assert!(cpu_gap_ok(s(5)));
+        assert!(!cpu_gap_ok(CPU_STALE + s(1)), "reason: stale_use_said");
+
+        let procs = vec![
+            ("idle".to_owned(), 7, 0.0),
+            ("b".to_owned(), 30, 200.0),
+            ("a".to_owned(), 20, 200.0),
+            ("c".to_owned(), 40, 50.0),
+            ("d".to_owned(), 50, 10.0),
+            ("e".to_owned(), 60, 5.0),
+            ("f".to_owned(), 70, 1.0),
+        ];
+        let top = busiest(procs, 4, CPU_TOP);
+        let said: Vec<(&str, u32, f64)> = top
+            .iter()
+            .map(|b| (b.name.as_str(), b.pid, b.pct))
+            .collect();
+        assert_eq!(
+            said,
+            vec![
+                ("a", 20, 50.0),
+                ("b", 30, 50.0),
+                ("c", 40, 12.5),
+                ("d", 50, 2.5),
+                ("e", 60, 1.3),
+            ],
+            "reason: busiest_wrong"
+        );
+        assert_eq!(pct_said(f64::NAN), 0.0);
+        assert_eq!(pct_said(140.0), 100.0, "reason: pct_over_100");
+        assert_eq!(pct_said(-3.0), 0.0);
+        assert_eq!(pct_said(12.34), 12.3);
+        assert_eq!(cpu_json(None), Value::Null);
+        let j = cpu_json(Some(&CpuNow {
+            used_pct: 37.5,
+            top: vec![Busy {
+                name: "cargo".into(),
+                pid: 9,
+                pct: 20.0,
+            }],
+        }));
+        assert_eq!(
+            j,
+            json!({"used_pct": 37.5, "top": [{"name": "cargo", "pid": 9, "pct": 20.0}]}),
+            "reason: cpu_json_shape"
+        );
+        // the answer carries it
+        let src = include_str!("workspace.rs").replace("\r\n", "\n");
+        let at = src.find("pub async fn host(").expect("reason: host_moved");
+        let host = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(
+            host.contains(concat!("body[\"cpu\"] = cpu_", "json(cpu.as_ref());")),
+            "reason: cpu_not_in_host"
+        );
+    }
+
     #[test]
     fn this_machine_reads_its_memory_and_the_disk_of_a_folder() {
         let m = memory().expect("memory is readable on macOS, Windows and Linux");
@@ -1789,6 +2239,16 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!(crate::guard::TREE)));
+        assert_eq!(
+            v["capabilities"]["reads"],
+            json!([
+                "thread_after",
+                "events_latest_cursor",
+                "events_types",
+                "events_tail"
+            ]),
+            "reason: reads_not_named"
+        );
     }
 
     #[test]

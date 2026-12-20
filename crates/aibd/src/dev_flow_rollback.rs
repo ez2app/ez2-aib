@@ -1842,8 +1842,18 @@ mod tests {
             std::fs::write(f, body).expect("write");
         }
 
+        /// The file's text. On Windows aibd's git now writes the person's line ends (r45 CRLF:
+        /// core.autocrlf, true in a default Git for Windows), so a checkout there is CRLF, as
+        /// the person's own git makes it; the text is compared with LF line ends.
         fn read(&self, rel: &str) -> Option<Vec<u8>> {
-            std::fs::read(self.base.join(rel)).ok()
+            let b = std::fs::read(self.base.join(rel)).ok()?;
+            Some(if cfg!(windows) {
+                String::from_utf8_lossy(&b)
+                    .replace("\r\n", "\n")
+                    .into_bytes()
+            } else {
+                b
+            })
         }
 
         fn commit(&self, msg: &str) -> String {
@@ -1950,6 +1960,13 @@ mod tests {
         assert_eq!(parent, c, "reason: r_not_on_c");
         assert!(r.git(&["merge-base", "--is-ancestor", &h, "HEAD"]).is_ok());
         assert_eq!(r.read("a.txt").as_deref(), Some(&b"one\n"[..]));
+        // afb95 CRLF code review L3: what aibd's git commits is the blob the person's git made
+        // (LF inside, whatever the checkout's line ends), on every platform
+        assert_eq!(
+            r.git(&["rev-parse", "HEAD:a.txt"]),
+            r.git(&["rev-parse", &format!("{b}:a.txt")]),
+            "reason: blob_not_the_persons"
+        );
         assert_eq!(r.read("a2.txt"), None, "reason: task_file_left");
         assert_eq!(
             r.read("c.txt").as_deref(),
@@ -2267,7 +2284,6 @@ mod tests {
         let Some((r, b, _, _)) = task() else {
             return;
         };
-        g(&r.base, &["config", "core.autocrlf", "false"]);
         g(&r.base, &["checkout", "-q", "-b", "side", &b]);
         r.put("side.txt", b"side\n");
         r.commit("side");

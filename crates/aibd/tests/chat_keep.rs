@@ -264,3 +264,75 @@ async fn sent_history_and_favourites_are_there_after_aibd_starts_again() {
     );
     d.shutdown().await;
 }
+
+/// DESIGN-sent-count-autofav r1 (9ad07 12-17): the answer to a person's send says what the sent
+/// history counted; one idem_key counts once; a bad idem_key is refused before anything is sent;
+/// the list gives the count and the seat it went to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_send_is_counted_once_per_idem_key_and_the_answer_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (seat, _) = d.open("safe", &seat_dir(dir.path(), "seat")).await;
+    let cred = d.page(true).await;
+    let send =
+        |k: &str| json!({"type": "seat_input", "seat_id": seat, "text": "再跑一次", "idem_key": k});
+    let r = keep(&d, &cred, send("k-1")).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["history"]["count"], 1,
+        "reason: answer_no_count {}",
+        r.body
+    );
+    assert_eq!(r.json["history"]["auto_fav_added"], false, "{}", r.body);
+    // the page sent it again with the same idem_key: not counted twice
+    let r = keep(&d, &cred, send("k-1")).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        r.json["history"].is_null(),
+        "reason: idem_counted_twice {}",
+        r.body
+    );
+    let r = keep(&d, &cred, send("k-2")).await;
+    assert_eq!(
+        r.json["history"]["count"], 2,
+        "reason: idem_counted_twice {}",
+        r.body
+    );
+    // no idem_key: counted as before
+    let r = d.act(Some(&cred), &seat, "再跑一次").await;
+    assert_eq!(
+        r.json["history"]["count"], 3,
+        "reason: send_not_counted {}",
+        r.body
+    );
+    for bad in [
+        json!(""),
+        json!("有 空白"),
+        json!(7),
+        json!("x".repeat(129)),
+    ] {
+        let r = keep(
+            &d,
+            &cred,
+            json!({"type": "seat_input", "seat_id": seat, "text": "不該送出", "idem_key": bad}),
+        )
+        .await;
+        assert_eq!(r.code, 400, "reason: bad_idem_key_taken {}", r.body);
+    }
+    let r = keep(&d, &cred, json!({"type": "send_history_list"})).await;
+    let rows = r.json["history"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "reason: same_sentence_two_entries {}",
+        r.body
+    );
+    assert_eq!(rows[0]["count"], 3, "{}", r.body);
+    assert_eq!(
+        rows[0]["to"],
+        seat.as_str(),
+        "reason: to_not_kept {}",
+        r.body
+    );
+    d.shutdown().await;
+}

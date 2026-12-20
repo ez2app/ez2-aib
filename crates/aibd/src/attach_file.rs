@@ -65,7 +65,8 @@ pub const DIR: &str = "files";
 pub const SHOWN_MAX: usize = 80;
 /// A file name on the disk: at most this many bytes.
 pub const NAME_MAX: usize = 255;
-/// Files one text carries at most (with pictures and long texts: [`crate::media::ATTACH_MAX`]).
+/// Files one text carries at most whatever the page sets (with pictures and long texts:
+/// [`crate::media::ATTACH_MAX`]; the page's number is held before: [`crate::attach_limit`]).
 pub const ATTACH_MAX: usize = crate::media::ATTACH_MAX;
 
 /// Kinds told as safe by their extension (afb95 Q4: a list of the safe, anything else marked).
@@ -1129,15 +1130,20 @@ mod tests {
     }
 
     #[test]
-    fn media_takes_ids_and_files_four_at_most() {
+    fn media_takes_ids_and_files_twelve_at_most() {
         let v = json!(["md_0123456789abcdef", {"file": "fl_0123456789abcdef", "name": "a.pdf"}]);
         let (ids, files) = parse_media(Some(&v)).unwrap().unwrap();
         assert_eq!(ids, ["md_0123456789abcdef"]);
         assert_eq!(files[0].name, "a.pdf");
         assert!(parse_media(Some(&json!([{"file": "fl_0123456789abcdef"}]))).is_err());
         assert!(parse_media(Some(&json!([{"file": "fl_x", "name": "a"}]))).is_err());
-        let five: Vec<Value> = (0..5).map(|_| json!("md_0123456789abcdef")).collect();
-        assert!(parse_media(Some(&Value::Array(five))).is_err());
+        let twelve: Vec<Value> = (0..12).map(|_| json!("md_0123456789abcdef")).collect();
+        assert_eq!(
+            parse_media(Some(&Value::Array(twelve))).map(|m| m.map(|(i, _)| i.len())),
+            Ok(Some(12))
+        );
+        let thirteen: Vec<Value> = (0..13).map(|_| json!("md_0123456789abcdef")).collect();
+        assert!(parse_media(Some(&Value::Array(thirteen))).is_err());
     }
 
     #[test]

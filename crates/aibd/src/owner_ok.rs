@@ -117,9 +117,10 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 63] = [
+pub const ACTIONS: [(&str, &str); 76] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
+    (crate::rules::OP, "改 AI 資源規矩"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
     (crate::send_back::OP_SEND_BACK, "送回倉"),
@@ -161,6 +162,7 @@ pub const ACTIONS: [(&str, &str); 63] = [
     (crate::session_policy_setup::OP, "允許 AIB 在這台開 AI 程式"),
     (crate::session_policy_add::OP, "補登新找到的 AI 程式"),
     (crate::drive_switch::OP, "打開自動推進派工"),
+    (crate::talk_limit::OP, "AI 互傳全不設限"),
     (crate::persona_propose::OP_WRITE_BACK, "改寫人格卡"),
     (crate::net_card::OP_PRIVATE, "讓 AI 夥伴連內網的一個位址"),
     (
@@ -177,6 +179,10 @@ pub const ACTIONS: [(&str, &str); 63] = [
     (crate::merge_acts::OP_BRAIN, "合併相似的第二大腦"),
     (crate::seat_tick::OP_SET, "設定定時送給一席的話"),
     (crate::seat_tick::OP_RESUME, "讓暫停的定時送話恢復"),
+    (crate::ghost_act::OP_REST, "讓一席先休息(還有事沒做完)"),
+    (crate::ghost_act::OP_REST_ALL, "讓幾席一起先休息"),
+    (crate::ghost_end::OP_END, "請一席留下的程式自己結束"),
+    (crate::ghost_end::OP_END_HARD, "強制結束一席留下的程式"),
     (crate::perm_tpl::OP, "讓權限模板多開項目"),
     (
         crate::perm_apply::OP_OPEN,
@@ -186,6 +192,9 @@ pub const ACTIONS: [(&str, &str); 63] = [
         crate::perm_apply::OP_APPLY,
         "對開著的席套用權限模板(多開項目)",
     ),
+    (crate::perm_switch::OP, "調高一席的權限(重開後生效)"),
+    (crate::perm_raise_do::OP, "暫時提高一席的權限"),
+    (crate::brain_lib::OP_SET, "換第二大腦庫"),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
     // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
     (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
@@ -211,8 +220,15 @@ pub const ACTIONS: [(&str, &str); 63] = [
         "刪除一組 AI 帳號(連登入一起刪)",
     ),
     (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
+    (crate::account_relay::OP_KEY_CAP, "放寬 API Key 的花錢上限"),
+    (crate::seat_brand::OP, "換席位的 AI 品牌"),
     (crate::account_relay::OP_LOGOUT, "登出一組 AI 帳號"),
     (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
+    (
+        crate::account_relay::OP_PIN,
+        "改這一席用的 AI 帳號(算力來源)",
+    ),
+    (crate::host_limits::OP_AUTO_CLEAN, "主機空間不足時自動清理"),
     // AI Dev Flow (FLOW 1.2 做法 r3 §2A)
     (crate::dev_flow_api::OP_ACCEPT, "AI 開發流程:驗收通過"),
     // FLOW 4.1 (做法 r3 §2): the person's 確認草稿 locks one version of a project's draft
@@ -383,6 +399,70 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(params).ok()?;
     let n = |key: &str| v[key].as_u64();
     Some(match operation {
+        // r46 ghost seats (afb95 REVIEW-ghost-seats decision 1): the seat and what is unfinished;
+        // a batch's count, its match code and the safe seats on it
+        crate::ghost_act::OP_REST => {
+            let blocks: Vec<String> = v["blocks"]
+                .as_array()?
+                .iter()
+                .map(|b| b.as_str().and_then(crate::ghost::block_words))
+                .collect::<Option<_>>()?;
+            format!(
+                "讓席 {} 先休息(對話留著)。還沒做完:{}",
+                seat_code(&v)?,
+                blocks.join("、")
+            )
+        }
+        // r46 ghost-end (afb95 REVIEW-r46-ghost-end §4.2, M3): the program's file name, pid,
+        // start and seat, all from aibd's own lookup; force says it does not ask first
+        crate::ghost_end::OP_END | crate::ghost_end::OP_END_HARD => {
+            // whole or not at all: a name is never cut in the window (afb95 M1)
+            let exe = v["exe"].as_str().filter(|e| {
+                !e.is_empty()
+                    && e.chars().count() <= crate::ghost_end::EXE_SHOWN
+                    && !e.contains(['/', '\\'])
+                    && !e.chars().any(char::is_control)
+            })?;
+            let at = v["started_at"].as_str().filter(|t| {
+                t.len() <= 32
+                    && t.bytes().all(|b| {
+                        b.is_ascii_digit() || matches!(b, b'-' | b':' | b'T' | b'Z' | b'+' | b'.')
+                    })
+            });
+            let at = at.map_or(String::new(), |t| format!(",{t} 開始"));
+            let what = format!(
+                "席 {} 留下的程式 {}(pid {}{at})",
+                seat_code(&v)?,
+                exe,
+                n("pid")?
+            );
+            if operation == crate::ghost_end::OP_END_HARD {
+                format!("強制結束{what}。不會先請它自己結束，會直接結束，沒存的東西會不見。只結束這一個，它開的程式不動")
+            } else {
+                format!("請{what}自己結束。只結束這一個，它開的程式不動")
+            }
+        }
+        crate::ghost_act::OP_REST_ALL => {
+            let safe: Vec<String> = v["safe"]
+                .as_array()?
+                .iter()
+                .map(|c| {
+                    c.as_str()
+                        .filter(|c| c.len() == 5 && c.bytes().all(|b| b.is_ascii_alphanumeric()))
+                        .map(str::to_owned)
+                })
+                .collect::<Option<_>>()?;
+            let extra = if safe.is_empty() {
+                String::new()
+            } else {
+                format!("。含安全席 {}", safe.join("、"))
+            };
+            format!(
+                "讓 {} 席先休息(對話留著),對照碼 {}{extra}",
+                n("count")?,
+                piece(&v, "list_sha")?
+            )
+        }
         crate::repos::OP_REGISTER => format!("登記這個資料夾當倉:{}", piece(&v, "name")?),
         // A11: a dgrs open with no repo, and a page's restart of a dgrs seat
         crate::repos::OP_OPEN => match v["kind"].as_str() {
@@ -427,6 +507,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             "降低 {} 個 AIB 自己開的 AI 程式的優先級(只降、不關、不殺)",
             n("n")?
         ),
+        // AI 資源規矩 (afb95 REVIEW r4 M3): every name's old → new, from fixed words only
+        crate::rules::OP => crate::rules::window_words(&v)?,
         crate::send_back::OP_SEND_BACK => format!(
             "把席 {} 的 {} 個提交、{} 個檔送回 {}",
             seat_code(&v)?,
@@ -863,6 +945,10 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         crate::drive_switch::OP if v["to"] == "on" => {
             "打開自動推進派工:aibd 照自動推進的計畫寄派工給網頁席".to_owned()
         }
+        // the window's resource line says until when, what is let go and what stays
+        crate::talk_limit::OP if v["level"] == "unlimited" => {
+            "AI 互傳全不設限 7 天:AI 之間的封數、來回都不擋,用量會增加".to_owned()
+        }
         // stack10: a run's parameters are the plan (its groups), an undo's are {batch_id}; the
         // same operation for both, so the top line says which
         crate::merge_acts::OP_PERSONA | crate::merge_acts::OP_BRAIN => {
@@ -1010,6 +1096,12 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::seat_tick::OP_SET, Idle::Unaudited),
     // AUDIT #9
     (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    // r46 ghost seats: a seat not running, an empty batch ⇒ nothing, before any window
+    (crate::ghost_act::OP_REST, Idle::Checked),
+    (crate::ghost_act::OP_REST_ALL, Idle::Checked),
+    // a program not in the left list now ⇒ 409 changed, before any window
+    (crate::ghost_end::OP_END, Idle::Checked),
+    (crate::ghost_end::OP_END_HARD, Idle::Checked),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
     // every program found named already ⇒ policy_nothing_new before the ask
@@ -1018,6 +1110,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::merge_acts::OP_BRAIN, Idle::Unaudited),
     // AUDIT #10
     (crate::drive_switch::OP, Idle::Unaudited),
+    // pressed again while it holds, it holds seven days from now
+    (crate::talk_limit::OP, Idle::Changes),
     (crate::receipt_runner::OP, Idle::Unaudited),
     (crate::test_host_add::OP_ADD, Idle::Unaudited),
     (crate::test_host_add::OP_REMOVE, Idle::Unaudited),
@@ -1048,6 +1142,11 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::perm_tpl::OP, Idle::Unaudited),
     (crate::perm_apply::OP_OPEN, Idle::Unaudited),
     (crate::perm_apply::OP_APPLY, Idle::Checked),
+    // unchanged is answered before the ask (perm_switch::act)
+    (crate::perm_switch::OP, Idle::Checked),
+    (crate::perm_raise_do::OP, Idle::Checked),
+    // the same library again, or no row to clear: the status before any ask
+    (crate::brain_lib::OP_SET, Idle::Checked),
     (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
     // AUDIT #1 (c2f0b 11-28)
     (crate::skills_page::OP_SAVE, Idle::Checked),
@@ -1059,6 +1158,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::skills_page::OP_VERSION_DELETE, Idle::Changes),
     // AUDIT #8 (c2f0b 11-28)
     (crate::perf_page::OP_APPLY, Idle::Checked),
+    // no change ⇒ answered before the ask (rules::page_act)
+    (crate::rules::OP, Idle::Checked),
     // said already ⇒ nothing asked
     (crate::item_icons::OP, Idle::Checked),
     // AUDIT #7
@@ -1070,10 +1171,18 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
     (crate::account_relay::OP_ORDER, Idle::Unaudited),
+    // tighter or unchanged is done before any ask (account_relay::key_cap_loosens)
+    (crate::account_relay::OP_KEY_CAP, Idle::Checked),
+    // the same brand, a brand not ready or not logged in, and every other refusal before the ask
+    (crate::seat_brand::OP, Idle::Checked),
     // a folder already logged out is logged_out_already before the ask
     (crate::account_relay::OP_LOGOUT, Idle::Checked),
     // the account first already is in_use_already before the ask
     (crate::account_relay::OP_USE, Idle::Checked),
+    // the seat's own one already is pinned_already before the ask
+    (crate::account_relay::OP_PIN, Idle::Checked),
+    // the same limit already is limits_unchanged before the ask
+    (crate::host_limits::OP_AUTO_CLEAN, Idle::Checked),
     // every press is a new plan the gate made; a plan used once or past its time is refused
     // before the ask (site_op_plan_unknown)
     (crate::site_op_web::OP, Idle::Changes),
@@ -1143,6 +1252,10 @@ pub const WIRED: &[&str] = &[
     crate::gh_token::OP,            // repo.gh_token_set (DESIGN-gh-token-card)
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
+    crate::ghost_act::OP_REST,
+    crate::ghost_act::OP_REST_ALL,
+    crate::ghost_end::OP_END,
+    crate::ghost_end::OP_END_HARD,
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,
@@ -1151,6 +1264,7 @@ pub const WIRED: &[&str] = &[
     crate::merge_acts::OP_PERSONA,
     crate::merge_acts::OP_BRAIN,
     crate::drive_switch::OP,
+    crate::talk_limit::OP, // talk.unlimited (DESIGN-talk-open-18992-1219-r2), counted
     // one receipt going to one test machine: asked by aibd's own runner, which checks the
     // ticket itself before anything is sent (receipt_runner::TouchOwner)
     crate::receipt_runner::OP,
@@ -1190,6 +1304,11 @@ pub const WIRED: &[&str] = &[
     crate::perm_tpl::OP,
     crate::perm_apply::OP_OPEN,
     crate::perm_apply::OP_APPLY,
+    // r41 perm.switch: a seat's switches raised (a higher mode or an item turned on)
+    crate::perm_switch::OP,
+    crate::perm_raise_do::OP, // seat.perm_raise (DESIGN-perm-four-18992-1219-r4), counted
+    // r41 #13 aib-brain-lib: the second-brain library set, made or back to the default
+    crate::brain_lib::OP_SET,
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
@@ -1203,6 +1322,8 @@ pub const WIRED: &[&str] = &[
     crate::skills_page::OP_VERSION_DELETE,
     // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
     crate::perf_page::OP_APPLY,
+    // AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13; afb95 REVIEW r4 (3) M3)
+    crate::rules::OP,
     // an item's own SVG icon shown (Andy 09:3x; 3e53b PRE-READ-item-card-git-skill r5)
     crate::item_icons::OP,
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)
@@ -1215,10 +1336,18 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_ADD,
     crate::account_relay::OP_REMOVE,
     crate::account_relay::OP_ORDER,
+    // r43 (Andy 12-17 「照建議」): a key account's budget made looser, counted
+    crate::account_relay::OP_KEY_CAP,
+    // r43 (18992 DESIGN-seat-brand-set r1): another program in the seat's folder, counted
+    crate::seat_brand::OP,
     // r9-3: one account logged out by its provider's own logout (afb95 B), counted
     crate::account_relay::OP_LOGOUT,
     // r9-3: the account next seats open with, the same level as the order (afb95 A), counted
     crate::account_relay::OP_USE,
+    // SPEC A: one seat's own 算力來源 (whose money it spends), counted as acct_use
+    crate::account_relay::OP_PIN,
+    // plugin spec r3 §8: 「AIB 主機」's auto_clean (owner_when), counted
+    crate::host_limits::OP_AUTO_CLEAN,
     // G3: a site opened / archived on an Ez2 host; the key signs the gate's plan bytes
     // ([`ask_signing`]), the window shows the plan's own action and domain
     crate::site_op_web::OP,
@@ -1630,6 +1759,11 @@ pub fn state(ticket: &str, by: &str) -> State {
         Some(o) => o.state(ticket, by),
         None => State::Unavailable(UNAVAILABLE),
     }
+}
+
+/// [`Owner::expires_at`] of this aibd's owner.
+pub fn expires_at(ticket: &str, by: Option<&str>) -> Option<u64> {
+    OWNER.get().and_then(|o| o.expires_at(ticket, by))
 }
 
 /// The bytes the key signs for one ticket.
@@ -2207,6 +2341,17 @@ impl Owner {
         Some(ticket)
     }
 
+    /// When a live ticket ends, unix seconds (39ac5 r41: the page counts down to the ticket's
+    /// own end, a batch's +600 too); none once used, expired or not there. `by`: only the
+    /// page that holds it (`None`: whoever was just handed it, as a 202 body says).
+    pub fn expires_at(&self, ticket: &str, by: Option<&str>) -> Option<u64> {
+        let now = (self.clock)();
+        self.slots()
+            .get(ticket)
+            .filter(|v| by.is_none_or(|b| v.by == b) && !v.rec.used && now < v.rec.expires_at)
+            .map(|v| v.rec.expires_at)
+    }
+
     pub fn state(&self, ticket: &str, by: &str) -> State {
         let now = (self.clock)();
         match self.slots().get(ticket) {
@@ -2395,6 +2540,10 @@ pub async fn ticket_state(
     };
     let by = format!("page:{by}");
     let mut v = state_word(&state(&id, &by));
+    // 39ac5 r41: the ticket's own end while it lives (unix seconds)
+    if let Some(e) = expires_at(&id, Some(&by)) {
+        v["expires_at"] = serde_json::json!(e);
+    }
     // 指紋批次簽: each item's end, in the page's order (r4 §2b)
     if let Some(items) = crate::owner_batch::items_of(&id, &by) {
         v["items"] = items;
@@ -2478,6 +2627,17 @@ pub fn can_sign() -> bool {
 /// Without the switch or a key: never.
 pub fn verify(msg: &[u8], sig: &[u8]) -> bool {
     OWNER.get().is_some_and(|o| o.verify(msg, sig))
+}
+
+/// The SHA-256 (hex) of the public key this aibd signs with now: the one it checked at start
+/// and keeps in memory (never the pin file read again; afb95 #13 appendix 2). The aib-brain-lib
+/// row names it, so a row signed on another machine or with a key since replaced is not this
+/// one's. Without the switch or a key: none.
+pub fn key_sha() -> Option<String> {
+    OWNER
+        .get()
+        .and_then(|o| o.presence.public())
+        .map(|p| params_sha256(&p))
 }
 
 /// [`approved_for`]'s comparison on a record already read.
@@ -3615,6 +3775,37 @@ mod tests {
         }
     }
 
+    /// 39ac5 r41: a live ticket says when it ends (its own end: asked at 1000, 1000 +
+    /// TICKET_SECS), to the page holding it only; nothing once used or past.
+    #[test]
+    fn a_ticket_says_when_it_ends() {
+        let _clock = clock();
+        let o = owner(Ok(()));
+        let x = reg();
+        let t = ticket(o.ask(&x, inline));
+        assert_eq!(
+            o.expires_at(&t, None),
+            Some(1000 + TICKET_SECS),
+            "reason: end_unsaid"
+        );
+        assert_eq!(o.expires_at(&t, Some(&x.by)), Some(1000 + TICKET_SECS));
+        assert_eq!(
+            o.expires_at(&t, Some("page:0000000000000000")),
+            None,
+            "reason: end_told_to_another_page"
+        );
+        assert_eq!(o.expires_at("ot_none", None), None);
+        assert!(o.approved_for(&t, &x));
+        assert_eq!(o.expires_at(&t, None), None, "reason: used_ticket_end_said");
+        let t2 = ticket(o.ask(&x, inline));
+        at(1000 + TICKET_SECS);
+        assert_eq!(
+            o.expires_at(&t2, None),
+            None,
+            "reason: past_ticket_end_said"
+        );
+    }
+
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, serde_json::Value)>>>;
     fn journaled(o: &Owner) -> Seen {
         let seen: Seen = std::sync::Arc::default();
@@ -3882,6 +4073,8 @@ mod tests {
             crate::account_relay::OP_ORDER,
             crate::account_relay::OP_LOGOUT,
             crate::account_relay::OP_USE,
+            crate::account_relay::OP_PIN,
+            crate::host_limits::OP_AUTO_CLEAN,
             crate::repo_push::OP,
             crate::pr_open::OP,
             crate::repos::OP_REGISTER,

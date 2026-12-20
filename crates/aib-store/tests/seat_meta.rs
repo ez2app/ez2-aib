@@ -4,7 +4,7 @@
 //! filled once. Mirrors the Python spec S1–S4 / R8
 //! (aib/tests/test-restart-a11-revive-2240e-1113.py, frozen reference).
 
-use aib_store::{NewEvent, ResumeFill, Seat, SeatCreate, SeatMeta, Store, StoreError};
+use aib_store::{BrandRow, NewEvent, ResumeFill, Seat, SeatCreate, SeatMeta, Store, StoreError};
 use serde_json::json;
 
 fn seat(id: &str, at: &str) -> Seat {
@@ -434,6 +434,50 @@ fn a_seats_model_is_changed_pinned_and_journaled() {
 }
 
 #[test]
+fn a_seats_mode_is_changed_only_from_the_mode_it_has() {
+    // r41 perm.switch (9ad07 12-16): seat_meta.mode written for the seat's next start, only
+    // when nothing changed it meanwhile; one seat.mode_set event
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    open_with_meta(
+        &s,
+        "seat_a",
+        "2026-11-13T00:00:01.000Z",
+        meta("seat_a", Some("r1")),
+    )
+    .unwrap();
+    let was = s.seat_meta("seat_a").unwrap().unwrap().mode.unwrap();
+    let to = if was == "work" { "safe" } else { "work" };
+    assert!(
+        !s.set_mode("seat_a", to, "dgrs-not-it", "ev_d0", "t")
+            .unwrap(),
+        "reason: mode_set_over_another"
+    );
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap().unwrap().mode.as_deref(),
+        Some(was.as_str())
+    );
+    assert!(s
+        .set_mode("seat_a", to, &was, "ev_d1", "2026-11-13T00:00:02.000Z")
+        .unwrap());
+    let m = s.seat_meta("seat_a").unwrap().unwrap();
+    assert_eq!(m.mode.as_deref(), Some(to), "reason: mode_not_set");
+    assert_eq!(
+        m.resume_id.as_deref(),
+        Some("r1"),
+        "reason: conversation_lost"
+    );
+    assert!(
+        !s.set_mode("nope", to, &was, "ev_d2", "t").unwrap(),
+        "reason: unknown_seat_set"
+    );
+    assert!(
+        s.set_mode("seat_a", "", to, "ev_d3", "t").is_err(),
+        "reason: empty_mode_set"
+    );
+}
+
+#[test]
 fn mg17_a_seat_switches_its_persona_and_brain_at_open_and_says_so() {
     // §8 8b-2 (6770f): what a merge set for the seat's next open is written when it opens
     let dir = tempfile::tempdir().unwrap();
@@ -505,4 +549,175 @@ fn mg17_a_seat_switches_its_persona_and_brain_at_open_and_says_so() {
             "reason: empty_switch {p:?} {b:?}"
         );
     }
+}
+
+fn session(id: &str, seat: &str, pid: u32, at: &str) -> (aib_store::SessionRow, NewEvent) {
+    let row = aib_store::SessionRow {
+        session_id: id.into(),
+        seat_id: Some(seat.into()),
+        pid,
+        argv0: Some("sh".into()),
+        argc: 1,
+        state: if pid > 0 { "exited" } else { "failed" }.into(),
+        holds_slot: false,
+        started_at: at.into(),
+        ended_at: Some(at.into()),
+        ended_by: None,
+        exit_code: Some(0),
+        signal: None,
+        stop_status: None,
+        stop_reason: None,
+        updated_at: at.into(),
+    };
+    let ev = NewEvent {
+        event_id: format!("ev_{id}"),
+        aggregate_type: "session".into(),
+        aggregate_id: id.into(),
+        sequence: 1,
+        event_type: "session.started".into(),
+        correlation_id: None,
+        occurred_at: at.into(),
+        payload: json!({"id": id}),
+    };
+    (row, ev)
+}
+
+/// 9ad07 DESIGN-r40-pick-recent (Andy 12-16 「最近開過」): a persona's last open is the newest
+/// start of a session with a process of any of its seats; a spawn that failed (pid 0) is not an
+/// open, however new; a persona that never started is not listed.
+#[test]
+fn a_personas_last_open_is_its_seats_newest_started_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    let with = |id: &str, persona: &str| SeatMeta {
+        persona_uid: Some(persona.into()),
+        ..meta(id, None)
+    };
+    for (id, persona) in [
+        ("seat_a", "persona-1"),
+        ("seat_b", "persona-1"),
+        ("seat_c", "persona-2"),
+        ("seat_d", "persona-3"),
+    ] {
+        open_with_meta(&s, id, "2026-12-01T00:00:00.000Z", with(id, persona)).unwrap();
+    }
+    for (id, seat, pid, at) in [
+        ("s_a1", "seat_a", 11, "2026-12-01T08:00:00.000Z"),
+        ("s_b1", "seat_b", 12, "2026-12-03T09:30:00.000Z"),
+        ("s_b2", "seat_b", 13, "2026-12-02T10:00:00.000Z"),
+        ("s_b3", "seat_b", 0, "2026-12-09T00:00:00.000Z"),
+        ("s_c1", "seat_c", 14, "2026-12-02T07:00:00.000Z"),
+        ("s_d1", "seat_d", 0, "2026-12-05T00:00:00.000Z"),
+    ] {
+        let (row, ev) = session(id, seat, pid, at);
+        s.session_event(row, ev).unwrap();
+    }
+    let got = s.persona_last_open().unwrap();
+    assert_eq!(
+        got.get("persona-1").map(String::as_str),
+        Some("2026-12-03T09:30:00.000Z"),
+        "reason: not_the_newest_or_a_failed_spawn_counted {got:?}"
+    );
+    assert_eq!(
+        got.get("persona-2").map(String::as_str),
+        Some("2026-12-02T07:00:00.000Z"),
+        "reason: another_personas_seat {got:?}"
+    );
+    assert!(
+        !got.contains_key("persona-3"),
+        "reason: never_started_listed {got:?}"
+    );
+    assert_eq!(got.len(), 2, "{got:?}");
+}
+
+/// r43 seat_brand_set (afb95 L4): the brand, model, pin and conversation are written only from
+/// the row as read; going back is the same write the other way, so it reaches only that row.
+#[test]
+fn a_brand_is_set_only_from_the_row_read_and_goes_back_only_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    open_with_meta(&s, "seat_a", "t1", meta("seat_a", Some("conv-1"))).unwrap();
+    let from = BrandRow::of(&meta("seat_a", Some("conv-1")));
+    let to = BrandRow {
+        provider: "codex".into(),
+        model: None,
+        pinned: false,
+        resume_id: Some("conv-2".into()),
+    };
+    // a row that is not the one read (another model meanwhile): nothing written
+    let mut stale = from.clone();
+    stale.model = Some("model-y".into());
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b0", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    let mut stale = from.clone();
+    stale.resume_id = None;
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b1", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    let mut stale = from.clone();
+    stale.pinned = false;
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b2", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap(),
+        Some(meta("seat_a", Some("conv-1")))
+    );
+    assert!(s
+        .set_brand("seat_a", &from, &to, false, "ev_b3", "t3")
+        .unwrap());
+    let now = s.seat_meta("seat_a").unwrap().unwrap();
+    assert_eq!(BrandRow::of(&now), to);
+    assert_eq!(
+        now.mode.as_deref(),
+        Some("dgrs"),
+        "reason: mode_changed_by_brand"
+    );
+    assert_eq!(now.persona_uid.as_deref(), Some("persona-1"));
+    // the same switch again finds the new row: nothing written
+    assert!(!s
+        .set_brand("seat_a", &from, &to, false, "ev_b4", "t4")
+        .unwrap());
+    // back: only from the new row, only to the old one
+    assert!(s
+        .set_brand("seat_a", &to, &from, true, "ev_b5", "t5")
+        .unwrap());
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap().unwrap().resume_id.as_deref(),
+        Some("conv-1")
+    );
+    let evs = s.events_of("seat_a", 0, 10).unwrap();
+    let set: Vec<_> = evs
+        .iter()
+        .filter(|e| e.event_type == "seat.brand_set")
+        .collect();
+    assert_eq!(set.len(), 2, "reason: one_event_per_brand_set");
+    assert_eq!(
+        set[0].payload,
+        json!({"from": "claude", "to": "codex", "back": false})
+    );
+    assert_eq!(
+        set[1].payload,
+        json!({"from": "codex", "to": "claude", "back": true})
+    );
+    assert!(
+        !evs.iter().any(|e| e.payload.to_string().contains("conv-")),
+        "reason: id_in_event"
+    );
+    assert!(!s
+        .set_brand("seat_nope", &from, &to, false, "ev_b6", "t6")
+        .unwrap());
+    let mut empty = to.clone();
+    empty.provider = String::new();
+    assert!(matches!(
+        s.set_brand("seat_a", &from, &empty, false, "ev_b7", "t7"),
+        Err(StoreError::Invalid(_))
+    ));
 }

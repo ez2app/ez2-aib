@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# aib-knives: timeout=60m
 # AI Dev Flow 1.2 (FLOW 1.2 做法 r3; 18992 r1/r2, aeb5c r1, afb95 r1): items, tickets, roles and
 # the verdict, crates/aibd/src/dev_flow_api.rs, and the rules of crates/aib-store/src/flow.rs it
 # answers with. Each knife breaks one protection and must turn its own test red (scripts/knife.py:

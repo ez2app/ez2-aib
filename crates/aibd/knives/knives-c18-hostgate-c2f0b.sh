@@ -57,8 +57,8 @@ sk '    let token = crate::seat_token::tokens().issue_mode(seat_id, mode).map_er
    aibds_own_start_issues_by_mode
 # HG8 a host seat posts in a conversation (its brought-back turn answer lands there)
 ga crates/aibd/src/threads.rs \
-   '    if s.host && !s.is_person() {' \
-   '    if s.host && !s.is_person() && false {' \
+   $'its answers stay in its own window.\n    if s.host && !s.is_person() {' \
+   $'its answers stay in its own window.\n    if s.host && !s.is_person() && false {' \
    a_host_seats_answer_stays_in_its_own_window
 # HG9 the conversation is told nothing where the host seat's answer would have been
 ga crates/aibd/src/reply_back.rs \

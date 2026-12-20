@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run / consent_ticket are macOS only (the approval agent is a LaunchAgent)
-# aib-knives: timeout=60m
 # CT1–CT15, CT33–CT45 (08de5 12-06, PLAN-login-ticket-issue-aibd-08de5-1205 r1 §3 + r2, PLAN-ticket-cap-line; slice 3 commits 3–5′): every rule of the
 # root login run ticket consent issues is bitten by its own test. Each knife must turn its test red. Run from the repo root.
 set -eu

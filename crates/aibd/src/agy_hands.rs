@@ -725,6 +725,8 @@ mod tests {
         assert!(!lock.exists());
     }
 
+    // r44 (R16): runs /bin/bash; aibd only reaches start_and_wait after agy_box::hands_words,
+    // which refuses without a measured macOS sandbox, so off Unix the path does not exist
     #[cfg(unix)]
     #[test]
     fn hands_queue_wait_cap_and_resume() {

@@ -4,14 +4,18 @@
 //!
 //! The API is synchronous on purpose; async callers use `spawn_blocking`.
 
+pub mod alarms;
 mod alive;
+pub mod brain_library;
 pub mod brain_notes;
 pub mod flow;
 mod idem;
 pub mod managed_test;
 mod messages;
 mod migrate;
+pub mod nav_folders;
 pub mod net_allow;
+pub mod perm_raise;
 pub mod perm_templates;
 pub mod ranks;
 pub mod registry_archive;
@@ -28,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+pub use alarms::{Alarm, ALARMS_MAX, ALARM_KINDS, ALARM_TIMES};
 pub use alive::{AliveDown, AliveRow, ALIVE_MIN_AFTER_S};
 pub use brain_notes::{BrainNote, NotesOf, NOTES_LIST_MAX};
 pub use idem::{IdemClaim, IN_PROGRESS};
@@ -37,13 +42,15 @@ pub use messages::{
     MESSAGES_FILE, MESSAGES_SCHEMA, PAGE_MAX, PERSON_WORDS,
 };
 pub use migrate::{Migration, MIGRATIONS};
+pub use nav_folders::{Exists, NavChange, NavFolder, NavItem, NavTree, NavWrite, Place};
+pub use perm_raise::{PermLower, PermRaise, RAISE_STATES};
 pub use perm_templates::{PermTemplate, PermTemplateLog, TplWrite};
 pub use registry_archive::{ArchivedItem, MergeBatch, MergeStep, SeatNext};
-pub use seat_meta::{ResumeFill, SeatMeta};
+pub use seat_meta::{BrandRow, ResumeFill, SeatMeta};
 pub use seat_perm::{PermState, PermWrite, SeatPerm, SeatPermLog, SEAT_PERM_LOG_MAX};
 pub use seats::{IdemKey, Seat, SeatArchive, SeatCreate, ARCHIVED};
 pub use sessions::{seat_sessions_running_at, SessionRow, ENDED_BY_RESTART};
-pub use threads::{Member, Opened, ThreadHit, ThreadRow, CATEGORIES, SEARCH_MAX};
+pub use threads::{Member, Opened, Reaction, ThreadHit, ThreadRow, CATEGORIES, SEARCH_MAX};
 pub use workspace::{
     Added, AssignRow, NodeRow, NodeSet, WorkspaceDb, ASSIGN_PER_NODE_MAX, WORKSPACE_FILE,
     WORKSPACE_SCHEMA,
@@ -243,6 +250,59 @@ impl Store {
              FROM events WHERE global_seq > ?1 ORDER BY global_seq LIMIT ?2",
         )?;
         let rows = st.query_map(params![cursor, limit], |r| {
+            let payload: String = r.get(9)?;
+            Ok(StoredEvent {
+                global_seq: r.get(0)?,
+                event_id: r.get(1)?,
+                aggregate_type: r.get(2)?,
+                aggregate_id: r.get(3)?,
+                sequence: r.get(4)?,
+                event_type: r.get(5)?,
+                schema_version: r.get(6)?,
+                correlation_id: r.get(7)?,
+                occurred_at: r.get(8)?,
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The newest `global_seq` (0 when there is none): one read of the key's end.
+    pub fn latest_seq(&self) -> Result<i64> {
+        let c = self.read()?;
+        Ok(
+            c.query_row("SELECT COALESCE(MAX(global_seq), 0) FROM events", [], |r| {
+                r.get(0)
+            })?,
+        )
+    }
+
+    /// b58db R1 (DESIGN-page-perf-backend): the events with `cursor < global_seq <= upto`, of
+    /// `aggregate_id` and of `types` when given, oldest first, at most `limit`: the first ones,
+    /// or with `tail` the last ones. `type` is not indexed: a filtered read scans (the page asks
+    /// once at a reload).
+    pub fn events_where(
+        &self,
+        cursor: i64,
+        upto: i64,
+        limit: u32,
+        aggregate_id: Option<&str>,
+        types: Option<&[String]>,
+        tail: bool,
+    ) -> Result<Vec<StoredEvent>> {
+        let c = self.read()?;
+        let list = types.map(|t| serde_json::to_string(t).unwrap_or_else(|_| "[]".into()));
+        let order = if tail { "DESC" } else { "ASC" };
+        let mut st = c.prepare(&format!(
+            "SELECT global_seq, event_id, aggregate_type, aggregate_id, sequence, type,
+                    schema_version, correlation_id, occurred_at, payload
+             FROM (SELECT * FROM events WHERE global_seq > ?1 AND global_seq <= ?2
+                   AND (?3 IS NULL OR aggregate_id = ?3)
+                   AND (?4 IS NULL OR type IN (SELECT value FROM json_each(?4)))
+                   ORDER BY global_seq {order} LIMIT ?5)
+             ORDER BY global_seq"
+        ))?;
+        let rows = st.query_map(params![cursor, upto, aggregate_id, list, limit], |r| {
             let payload: String = r.get(9)?;
             Ok(StoredEvent {
                 global_seq: r.get(0)?,

@@ -1,7 +1,9 @@
 //! S89-events-push (a9136 11-18, ORDER-workspace-519d0-1118 第三波 2; ADR 0003): events over
 //! SSE, so a page stops asking every 2 seconds. `GET /api/v1/events/stream[?cursor=N]
-//! [&aggregate_id=…]` (or the `Last-Event-ID` header) answers `text/event-stream`: every stored
-//! event after the cursor, then each new one as it is written. Each SSE message is one event,
+//! [&aggregate_id=…][&types=a,b][&from=now]` (or the `Last-Event-ID` header) answers
+//! `text/event-stream`: every stored event after the cursor, then each new one as it is written.
+//! `types` (b58db 12-16) sends only those types, stored or pushed; `from=now` starts after the
+//! newest stored event (nothing older sent; a reconnect's `Last-Event-ID` still wins). Each SSE message is one event,
 //! `id:` its `global_seq`, `data:` the same object `GET /api/v1/events` lists.
 //!
 //! No timer: the store calls [`woke`] after each write it made ([`aib_store::Store::on_write`]),
@@ -103,10 +105,45 @@ fn grew_due(session: &str, now: std::time::Instant) -> bool {
     true
 }
 
+/// The type of a grew notice.
+pub const GREW_TYPE: &str = "session.output_grew";
+/// The types only pushed, never stored: a stream that names only these reads no stored event.
+pub const PUSHED_ONLY: [&str; 4] = [
+    GREW_TYPE,
+    crate::seat_watch::EVENT,
+    crate::consent_pending::EVENT_PENDING,
+    crate::consent_pending::EVENT_DONE,
+];
+
+/// Which types a stream sends (b58db 12-16): every one, or those `types=` named.
+#[derive(Clone, Debug)]
+pub struct Kinds(Option<Vec<String>>);
+
+impl Kinds {
+    /// `types=` read by the rule `GET /api/v1/events` reads it by; `None` when refused.
+    pub fn of(raw: Option<&str>) -> Option<Self> {
+        match raw.map(crate::api::events_types) {
+            None => Some(Self(None)),
+            Some(Some(t)) => Some(Self(Some(t))),
+            Some(None) => None,
+        }
+    }
+    /// Whether an event of type `t` is sent.
+    pub fn wants(&self, t: &str) -> bool {
+        self.0.as_ref().is_none_or(|v| v.iter().any(|x| x == t))
+    }
+    /// Whether a stored event can be one it sends (not when it names only pushed types).
+    pub fn reads_store(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|v| v.iter().any(|x| !PUSHED_ONLY.contains(&x.as_str())))
+    }
+}
+
 /// A grew notice as SSE: no `id:` (it is not stored and a reconnect does not ask for it).
 fn sse_grew(session: &str, last: i64, seg: u32) -> Event {
     let data = serde_json::json!({
-        "type": "session.output_grew",
+        "type": GREW_TYPE,
         "payload": {"session_id": session, "last": last, "seg": seg},
     });
     Event::default().data(data.to_string())
@@ -125,13 +162,20 @@ pub fn close() {
     woke();
 }
 
+/// b58db / 9ad07 12-16: a parameter this stream does not take is refused (400), so a page can tell
+/// an aibd that reads `types=` / `from=` from an older one that would have sent everything.
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StreamQuery {
     cursor: Option<i64>,
     aggregate_id: Option<String>,
     /// The built-in page asks to be told of the system-wide keys ([`crate::hotkeys`]).
     #[serde(default)]
     keys: u8,
+    /// b58db 12-16: only these types, comma separated ([`Kinds`]).
+    types: Option<String>,
+    /// b58db 12-16: `now` ⇒ after the newest stored event; a cursor with it is refused.
+    from: Option<String>,
 }
 
 /// Where a stream starts: `Last-Event-ID` (a reconnect) wins over `?cursor=`; neither ⇒ 0.
@@ -173,19 +217,71 @@ pub fn sse_of(e: &aib_store::StoredEvent) -> Event {
         .data(data.to_string())
 }
 
+/// Whether the credential that opened a stream still opens it (afb95 REVIEW-r45-relogin appendix
+/// 1, M-backend): a page's pairing still confirmed, a preview's parent pairing still confirmed;
+/// the start-up token and a seat's token are not ended by a pairing. Read the same way as the
+/// guard, changing nothing (a carried pairing is not marked used by it).
+fn opener_holds(c: &crate::guard::Caller, pairing: Option<&crate::pairing::Pairing>) -> bool {
+    use crate::guard::Caller;
+    match c {
+        Caller::Page(p) if p.preview => crate::web_preview::parent_of(&p.digest)
+            .is_some_and(|parent| pairing.is_some_and(|pr| pr.confirmed_digest(parent))),
+        Caller::Page(p) => pairing.is_some_and(|pr| pr.confirmed_digest(p.digest)),
+        Caller::StartupToken | Caller::Seat(_) => true,
+        Caller::Anonymous => false,
+    }
+}
+
 /// `GET /api/v1/events/stream`.
 pub async fn stream(
     State(st): State<AppState>,
     Extension(c): Extension<crate::guard::Caller>,
+    pairing: Option<Extension<std::sync::Arc<crate::pairing::Pairing>>>,
     headers: HeaderMap,
-    Query(q): Query<StreamQuery>,
+    q: Result<Query<StreamQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
+    let pairing = pairing.map(|p| p.0);
     let Some(tick) = TICK.get() else {
         return crate::guard::error_response(
             aib_core::ErrorCode::Internal,
             "event push is not running",
             &crate::guard::request_id(),
         );
+    };
+    let bad = |field: &str| {
+        crate::guard::error_response(
+            aib_core::ErrorCode::InvalidRequest,
+            &format!("{field} is not one this stream takes"),
+            &crate::guard::request_id(),
+        )
+    };
+    // a parameter not taken, or one that does not read (cursor=abc): 400 in the API's shape
+    let Ok(Query(q)) = q else {
+        return bad("a parameter");
+    };
+    let Some(kinds) = Kinds::of(q.types.as_deref()) else {
+        return bad("types");
+    };
+    let from_now = match (q.from.as_deref(), q.cursor) {
+        (None, _) => false,
+        (Some("now"), None) => true,
+        (Some("now"), Some(_)) => return bad("cursor with from"),
+        (Some(_), _) => return bad("from"),
+    };
+    let newest = if from_now {
+        let s = st.store.clone();
+        match tokio::task::spawn_blocking(move || s.latest_seq()).await {
+            Ok(Ok(n)) => Some(n),
+            _ => {
+                return crate::guard::error_response(
+                    aib_core::ErrorCode::Internal,
+                    "the newest event could not be read",
+                    &crate::guard::request_id(),
+                )
+            }
+        }
+    } else {
+        None
     };
     let Some(slot) = Slot::take() else {
         let body = serde_json::json!({
@@ -196,8 +292,36 @@ pub async fn stream(
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, axum::Json(body)).into_response();
     };
     let mut wake = tick.subscribe();
-    let mut grew = GREW.get().map(tokio::sync::broadcast::Sender::subscribe);
-    let mut cursor = start_at(&headers, q.cursor);
+    let mut grew = GREW
+        .get()
+        .filter(|_| kinds.wants(GREW_TYPE))
+        .map(tokio::sync::broadcast::Sender::subscribe);
+    // the stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B): a built-in page's
+    // stream only; listening keeps the minute pass running
+    let (mut watch_rx, listening) =
+        if kinds.wants(crate::seat_watch::EVENT) && crate::seat_watch::reads(&c).await {
+            (
+                Some(crate::seat_watch::subscribe()),
+                Some(crate::seat_watch::Listening::start(&st)),
+            )
+        } else {
+            (None, None)
+        };
+    // 9ad07 12-16 C: the requests waiting for the finger, to the owner's page only; listening
+    // keeps the queue's listing running
+    let (mut consent_rx, consent_listening) = if (kinds
+        .wants(crate::consent_pending::EVENT_PENDING)
+        || kinds.wants(crate::consent_pending::EVENT_DONE))
+        && crate::consent_pending::pushed_to(&c).await
+    {
+        (
+            Some(crate::consent_pending::subscribe()),
+            Some(crate::consent_pending::Listening::start()),
+        )
+    } else {
+        (None, None)
+    };
+    let mut cursor = start_at(&headers, newest.or(q.cursor));
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
     let only = q.aggregate_id;
@@ -209,38 +333,75 @@ pub async fn stream(
     tokio::spawn(async move {
         let _slot = slot;
         let _joined = joined;
+        let _listening = listening;
+        let mut consent_listening = consent_listening;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;
             }
+            // M-backend: a revoked or lapsed credential's stream ends here; a revoke wakes every
+            // stream (crate::pairing), so it ends at once, not when the page goes away
+            if !opener_holds(&c, pairing.as_deref()) {
+                return;
+            }
             // mark seen before reading: a write during the read wakes the next round
             wake.borrow_and_update();
-            loop {
-                let (s, o) = (store.clone(), only.clone());
-                let got = tokio::task::spawn_blocking(move || match o {
-                    Some(id) => s.events_for_after(&id, cursor, PAGE),
-                    None => s.events_after(cursor, PAGE),
-                })
-                .await;
-                let Ok(Ok(evs)) = got else {
-                    return;
-                };
-                let n = evs.len();
-                for e in evs {
-                    cursor = e.global_seq;
-                    // full ⇒ the page is too slow: end, it reconnects and catches up
-                    if tx.try_send(Ok(sse_of(&e))).is_err() {
+            // only pushed types named: nothing stored is read
+            if kinds.reads_store() {
+                loop {
+                    let (s, o) = (store.clone(), only.clone());
+                    let got = tokio::task::spawn_blocking(move || match o {
+                        Some(id) => s.events_for_after(&id, cursor, PAGE),
+                        None => s.events_after(cursor, PAGE),
+                    })
+                    .await;
+                    let Ok(Ok(evs)) = got else {
                         return;
+                    };
+                    let n = evs.len();
+                    for e in evs {
+                        cursor = e.global_seq;
+                        if !kinds.wants(&e.event_type) {
+                            continue;
+                        }
+                        // full ⇒ the page is too slow: end, it reconnects and catches up
+                        if tx.try_send(Ok(sse_of(&e))).is_err() {
+                            return;
+                        }
                     }
-                }
-                if n < PAGE as usize {
-                    break;
+                    if n < PAGE as usize {
+                        break;
+                    }
                 }
             }
             loop {
                 tokio::select! {
                     changed = wake.changed() => if changed.is_err() { return } else { break },
                     () = tx.closed() => return,
+                    w = next_watch(&mut watch_rx) => {
+                        // a full stream drops the fact, never the stream (the page reads them
+                        // all again from GET /api/v1/seat-watch when it reconnects)
+                        if let Some(f) = w {
+                            if only.is_none() {
+                                let _ = tx.try_send(Ok(crate::seat_watch::sse(&f)));
+                            }
+                        }
+                    }
+                    n = next_watch(&mut consent_rx) => {
+                        // a full stream drops the notice, never the stream (the page reads the
+                        // list again from GET /api/v1/consent/pending when it reconnects)
+                        if let Some(n) = n {
+                            let t = n["type"].as_str().unwrap_or_default();
+                            // afb95 N2-a: the pairing as it is now; revoked or no longer the
+                            // owner's ⇒ this stream is told no more of them
+                            if !crate::consent_pending::still_pushed_to(&c, pairing.as_deref()).await {
+                                consent_rx = None;
+                                drop(consent_listening.take());
+                            } else if only.is_none() && kinds.wants(t) {
+                                let _ = tx.try_send(Ok(crate::consent_pending::sse(&n)));
+                            }
+                        }
+                    }
                     g = next_grew(&mut grew) => {
                         let Some((sid, last, seg)) = g else { continue };
                         let wanted = only.as_deref().is_none_or(|o| {
@@ -257,6 +418,24 @@ pub async fn stream(
         }
     });
     Sse::new(Rx(rx)).into_response()
+}
+
+/// The next pushed seat fact ([`crate::seat_watch`]); `None` when one was missed, and never
+/// when the stream is not a built-in page's (it then never answers).
+async fn next_watch(
+    rx: &mut Option<tokio::sync::broadcast::Receiver<serde_json::Value>>,
+) -> Option<serde_json::Value> {
+    match rx {
+        Some(r) => match r.recv().await {
+            Ok(f) => Some(f),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                *rx = None;
+                None
+            }
+        },
+        None => std::future::pending().await,
+    }
 }
 
 /// The next grew notice; `None` when one was missed (the stream fell behind) and never when there
@@ -309,6 +488,37 @@ mod tests {
         assert_eq!(start_at(&h, Some(-3)), 0);
         h.insert("last-event-id", "42".parse().unwrap());
         assert_eq!(start_at(&h, Some(7)), 42);
+    }
+
+    /// b58db 12-16: `types=` keeps those types, stored or pushed; one naming only pushed types
+    /// reads no stored event; a name the events read refuses is refused.
+    #[test]
+    fn a_stream_sends_only_the_types_it_named() {
+        let all = Kinds::of(None).unwrap();
+        assert!(all.wants("seat.opened") && all.wants(GREW_TYPE) && all.reads_store());
+        let watch = Kinds::of(Some("seat.watch")).unwrap();
+        assert!(watch.wants("seat.watch"), "reason: named_type_dropped");
+        assert!(
+            !watch.wants("seat.opened") && !watch.wants(GREW_TYPE),
+            "reason: other_type_sent"
+        );
+        assert!(!watch.reads_store(), "reason: pushed_only_reads_store");
+        let both = Kinds::of(Some("seat.watch,seat.opened")).unwrap();
+        assert!(both.reads_store(), "reason: stored_type_not_read");
+        assert!(both.wants("seat.opened") && !both.wants("seat.closed"));
+        assert!(
+            Kinds::of(Some("Seat.Watch")).is_none(),
+            "reason: bad_types_taken"
+        );
+        assert!(Kinds::of(Some("")).is_none(), "reason: bad_types_taken");
+        // the pushed ones are only listened to when named
+        let src = include_str!("events_push.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains(concat!(".filter(|_| kinds.wants(", "GREW_TYPE))"))
+                && code.contains(concat!("if kinds.wants(crate::seat_watch::", "EVENT)")),
+            "reason: unnamed_pushed_type_listened"
+        );
     }
 
     /// N1: at most STREAMS_MAX open at once; one closing frees its place.

@@ -1,0 +1,222 @@
+// r40 停著的 AI(39ac5 12-16,9ad07 轉 Andy 急件 A / C):換版後全部席都停了,新畫面找不到、也沒地方再啟動。
+//   左欄「共同對話」底下一列「停著的 AI · N 位」(沒有停著的就不畫);按了開一個窗,列出每一位停著的席(不限幾位,窗內捲動),
+//   每位一顆「再啟動」:走 r40owner 的本人驗證送 seat_restart(完全權限席要指紋,跟舊畫面同一個 act)。
+//   送出後不寫「已再啟動」:在 2 / 5 / 10 秒各讀一次 sessions,看它這次開的那一段:
+//     在跑且撐過 3 秒 = 開起來了(放進左欄,跟一進來就在跑的席一樣);一開就結束 = 開不起來 + 白話原因;還在排隊 = 排隊中;
+//     10 秒都沒看到 = 還沒看到它開起來。只在按了之後讀這三次,平常不輪詢(R2 / R13)。
+//   資料:GET seats?all=1(封存、舊式席不算)+ sessions(新到舊)+ personas(名字)。停著 = 最後一段不是 running / pending,或從來沒有一段。
+(function () {
+  'use strict';
+  // 18992 q 12-16:一段結束了沒有看 ended_at(秒退的那段 state = stop_unconfirmed,不是 exited);ended_at 是 null 才算還在(在跑或排隊)
+  const alive = (x) => !!x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state);
+  const five = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MODE = { dgrs: '完全權限', safe: '安全模式', host: '管主機' };
+  // 一段開了就結束的原因(aibd sessions 的 state / ended_by / exit_code;18992 之後給的 start_failed 字碼放在 why 表)
+  const WHY = { session_in_use: '它上一段的對話還被占著,接不回去', resume_in_use: '它上一段的對話還被占著,接不回去' };
+  function failWhy(x) {
+    const w = x && (x.start_failed || x.why);
+    const code = w && typeof w === 'object' ? w.code : w;
+    if (code && WHY[code]) return WHY[code];
+    if (x && x.ended_by === 'spawn_failed') return 'AI 程式沒能啟動';
+    if (x && x.state === 'failed') return '排到了但沒能啟動';
+    const quick = x && Date.parse(x.ended_at || '') - Date.parse(x.started_at || '') < 10000;
+    const c = x && x.exit_code != null && x.exit_code !== 0 ? '(結束碼 ' + x.exit_code + ')' : '';
+    return (quick || !x || !x.ended_at ? '一啟動就結束了' : '跑了一下就停了') + c;
+  }
+  // 停著的席,最近有動靜的排前面
+  function stoppedOf(seats, sessions, personas) {
+    const S = Array.isArray(sessions) ? sessions : [], P = {};
+    for (const p of Array.isArray(personas) ? personas : []) if (p && p.uid != null) P[String(p.uid)] = String(p.display_name || p.uid);
+    const lastOf = (id) => S.find((x) => x && x.seat_id === id) || null;
+    return (Array.isArray(seats) ? seats : []).filter((s) => {
+      if (!s || !s.seat_id || String(s.state || '').toLowerCase() === 'archived' || s.origin === 'legacy' || s.legacy === true) return false;
+      const x = lastOf(s.seat_id); return !alive(x);
+    }).map((s) => {
+      const x = lastOf(s.seat_id), uid = s.persona && s.persona.uid != null ? String(s.persona.uid) : '';
+      return { id: s.seat_id, code: five(s.seat_id), uid, name: P[uid] || (s.persona && s.persona.display_name) || five(s.seat_id), brand: s.provider || '', model: s.model || '', mode: s.mode || '', at: String((x && (x.ended_at || x.started_at)) || s.updated_at || s.created_at || '') };
+    }).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  }
+  // 按了再啟動之後讀到的那一段 → up / fail / queue / wait(t0 = 按下的時間,毫秒;容 5 秒時鐘差)
+  function verdict(sessions, seatId, t0, now, sid) {
+    const A = Array.isArray(sessions) ? sessions : [];
+    const x = sid ? A.find((y) => y && y.id === sid) : A.find((y) => y && y.seat_id === seatId && Date.parse(y.started_at || '') >= t0 - 5000);
+    if (!x) return { kind: 'wait', say: '還沒看到它開起來' };
+    if (x.ended_at != null) return { kind: 'fail', say: '開不起來:' + failWhy(x), sid: x.id };
+    if (x.state === 'pending') return { kind: 'queue', say: '排隊中:同時開著的 AI 滿了,前面有一席停下它就開始' };
+    return now - Date.parse(x.started_at) >= 3000 ? { kind: 'up', say: '開起來了' } : { kind: 'wait', say: '啟動中' };
+  }
+  // aibd 先擋下、根本沒開的(restart_refused):原因字詞在 message;白話和 ws.js RESTART_WHY / OPEN_WHY 同一套,表外照寫「(字詞)」(D9)
+  const REFUSED = {
+    start_failed: 'AI 程式沒能啟動', version_unread: 'AI 程式沒有回答自己是哪一版;重開 AIB 一次,還不行請聯絡我們',
+    brand_unrecognised: '登記的路徑指到的程式,AIB 認不出是哪一家', folder_refused: '原本的資料夾不在了,或裡面有自己的 Claude 專案設定',
+    persona_missing: '這一席的人格卡已經不在名單上', persona_text_unreadable: '這一席的人格卡讀不到', no_conversation_id: '找不到上一段對話的編號',
+    provider_cannot_resume: '這個品牌不能接回上一段對話', no_mode: '這一席沒有記下模式', stop_unconfirmed: '上一段還沒確認停乾淨',
+    dgrs_input_off: '這台還沒開「能改程式」的開關', host_seat_waits_for_owner: '這一席要在主機那邊再啟動', seat_mode_unknown_waits: '讀不到這一席的模式',
+    // 工作資料夾不合(18992 work_folder.rs);英日韓在 r40-i18n.js「開不起來:…」整句
+    work_cwd_outside_root: '它的工作資料夾不是 AIB 建的,開發的席不能用;要開發請另開一席',
+    codex_work_own_folder: '它不在自己的資料夾,Codex 的開發席只能用自己的資料夾;要開發請另開一席',
+    work_cwd_gone: '它的資料夾現在不在,開不起來;請先把資料夾放回來',
+    seat_not_read: '剛才讀不到它的紀錄,什麼都沒改;等一下再試一次',
+    work_cwd_unread: '這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次',
+  };
+  function refusedWhy(m) { const r = String(m || '').trim(); return Object.prototype.hasOwnProperty.call(REFUSED, r) ? REFUSED[r] : r ? 'AIB 擋下了(' + r + ')' : 'AIB 擋下了,沒說原因'; }
+  // 那一段自己寫的第一行錯誤(stderr;例「Session ID … is already in use」):照原文、一行、最多 200 字
+  const errLine = (out) => { const L0 = (out && Array.isArray(out.output) ? out.output : []).map((o) => o && o.payload).find((p) => p && p.stream === 'stderr' && String(p.line || '').trim()); return L0 ? String(L0.line).trim().slice(0, 200) : ''; };
+  // 左欄收合(b58db 12-17 r44,Andy 18:1x「左上的停著的 AI 與共同對話要能收合、或不顯示…或者能對停著的 AI 關閉」;9ad07 派):
+  //   F = aibd page_prefs leftcol {shared, stopped: 'open'|'fold', quiet: [按 ✕ 那時停著的五碼]}
+  //   停著那張卡怎麼畫:沒有停著 ⇒ 不畫;收合 ⇒ 一行;按過 ✕ 而且現在停著的都在那時的名單裡 ⇒ 一行;有新的一席停下來 ⇒ 整張展開
+  const EMPTY = { shared: 'open', stopped: 'open', quiet: [] };
+  function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? [...new Set(o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)))].slice(0, 200) : [] }; } // aibd 18992 d91107c16:重複或多的會 400
+  function stopLook(list, F) { const c = (Array.isArray(list) ? list : []).map((x) => x.code); if (!c.length) return 'none'; if (F.stopped === 'fold') return 'slim'; return F.quiet.length && c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'; }
+  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine, leftNorm, stopLook };
+  if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+
+  const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
+  const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+  async function get(path) {
+    const r = await fetch(path, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' });
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+    return r.json();
+  }
+  let L = [], open = false, busy = '';
+  const note = {}; // 席 → {kind, say}
+  let drawn = null; // 上次畫在畫面上的停著名單:一樣就不重畫(R15)
+  const redraw = (force) => {
+    const k = L.map((s) => s.id).join(',');
+    if (k !== drawn || force === true) {
+      drawn = k;
+      try {
+        if (document.querySelector('#app .who')) { if (typeof sdDraw === 'function') sdDraw(); } // eslint-disable-line no-undef
+        else if (document.querySelector('#app .empty') && typeof draw === 'function') draw(); // eslint-disable-line no-undef
+      } catch (e) { /* 畫面還沒好:下次讀到再畫 */ }
+    }
+    if (open) paint();
+  };
+  async function load() {
+    const [se, ss, pe] = await Promise.all([get('/api/v1/seats?all=1'), get('/api/v1/sessions'), get('/api/v1/personas').catch(() => null)]);
+    L = stoppedOf(se && se.seats, ss && ss.sessions, pe && pe.personas);
+    try { if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions); } catch (e) { /* 卡片下次讀到 */ }
+    return ss && ss.sessions;
+  }
+  // 左欄收合的設定:讀 / 存 aibd page_prefs leftcol(不寫瀏覽器);舊 aibd 沒有這個名字(404)⇒ 這一頁照樣收得起來，重整就忘了，旁邊寫一句
+  let F = { ...EMPTY }, FREV = null, FOLD_OLD = false;
+  async function fLoad() { try { const j = await get('/api/v1/prefs/leftcol'); FREV = Number(j.revision) || 0; F = leftNorm(j.value); FOLD_OLD = false; } catch (e) { if (e && (e.status === 404 || e.status === 400)) FOLD_OLD = true; } }
+  async function fSave(next) {
+    F = leftNorm(next); redraw(true);
+    if (FOLD_OLD || FREV == null) return;
+    const put = (rev) => fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify({ type: 'prefs_set', name: 'leftcol', expected_revision: rev, value: F }), cache: 'no-store', credentials: 'omit' });
+    try { let r = await put(FREV); if (r.status === 409) { await fLoad(); F = leftNorm(next); r = await put(FREV); } const j = await r.json().catch(() => ({})); if (r.ok) FREV = Number(j.revision) || FREV + 1; else if (r.status === 404) FOLD_OLD = true; }
+    catch (e) { /* 存不進去:這一頁照樣收著 */ }
+    redraw(true);
+  }
+  const shFold = () => F.shared === 'fold';
+  const oldNote = () => (FOLD_OLD ? '<small class="dim r40foldold">這版 AIB 還不能記住收合，重整後會展開</small>' : '');
+  function row() {
+    const look = stopLook(L, F);
+    if (look === 'none') return oldNote();
+    if (look === 'slim') return `<div class="r40slim r40stops"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="停著的 AI:按這裡看全部、一位一位再啟動"><b>停著</b><small>${L.length}</small></button><button type="button" class="r40fold" data-r40stopfold aria-expanded="false" title="展開停著的 AI">▸</button></div>${oldNote()}`;
+    return `<div class="r40stopw2"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="停著的 AI:按這裡看全部、一位一位再啟動"><span class="r40stop-n" aria-hidden="true">${L.length}</span><span class="an"><b>停著的 AI</b><small>${L.length} 位 · 按這裡再啟動</small></span></button>`
+      + '<button type="button" class="r40fold" data-r40stopfold aria-expanded="true" title="收合停著的 AI">▾</button><button type="button" class="r40quiet" data-r40stopquiet title="先不提醒:有新的一席停下來才再展開">✕</button></div>' + oldNote();
+  }
+  // S37:一位 AI 都沒開時(換版後就是這樣),「還沒有開 AI」那頁直接放這張卡
+  function big() {
+    if (!L.length) return '';
+    return `<button type="button" class="r40stopbig" data-r40stop aria-haspopup="dialog"><b>${L.length} 位 AI 停著</b><span>這幾位沒有自己回來。按這裡看全部、一位一位開回來</span></button>`;
+  }
+  const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' || n.kind === 'arch' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
+  // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格的每一席都列出來,各自的狀態;停著的有自己的再啟動(跟上面的窗同一個 go)
+  //   a = r40 people 的一位(a.s = 這位全部的席,{id 五碼, on, old, m, ai, at});full = 五碼 → 完整席 id
+  // 排隊中(aeb5c REVIEW-r42n3 N):只有 chat 那一框的 ws.js __seatQueued 知道;跟 shell 的 qd 同一個來源(席的五碼)
+  const queued = (id) => { const F = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('iframe') : []; for (const f of F) { try { const q = f.contentWindow && f.contentWindow.__seatQueued; if (typeof q === 'function' && q(id)) return true; } catch (e) { /* 別的來源的框 */ } } return false; };
+  function seats(a, full) {
+    const S0 = (a && Array.isArray(a.s) ? a.s : []); if (!S0.length) return '';
+    const li = S0.map((x) => { const id = (full && full[x.id]) || '', st = L.find((y) => y.id === id), n = note[id];
+      const tag = x.on && queued(x.id) ? '<span class="dim">排隊中</span>' : x.on ? '<span class="ok">在跑</span>' : x.old ? '<span class="dim">已封存</span>' : '<span class="bad">停著</span>';
+      const btn = st ? `<button class="s g" type="button" data-r40go="${esc(id)}" ${busy ? 'disabled' : ''}>${busy === id ? '再啟動中…' : '再啟動'}</button>` : '';
+      return `<li><div><b class="num">${esc(x.id)}</b> ${tag}<br><small class="dim">${esc([x.ai, x.m, x.at].filter(Boolean).join(' · '))}</small>${say(n)}</div>${btn}</li>`; }).join('');
+    return `<div class="r40seats" data-r40seats><h4>這位的席位 · ${S0.length} 席</h4><ul class="r40stopl">${li}</ul></div>`;
+  }
+  // AI 頁的側欄開著:清單或某一席的結果變了 ⇒ 重畫(按了才會變,R15)
+  const side = () => { try { if (document.querySelector('#app [data-r40seats]') && typeof draw === 'function') draw(); } catch (e) { /* 下次畫 */ } }; // eslint-disable-line no-undef
+  function item(s) {
+    const n = note[s.id], m = MODE[s.mode] || '';
+    return `<li><div><b>${esc(s.name)}</b> <span class="dim num">${esc(s.code)}</span><br><small class="dim">${esc([s.brand, s.model, m].filter(Boolean).join(' · '))}</small>`
+      + say(n) + '</div>'
+      + `<span class="r40stopb"><button class="s g" type="button" data-r40go="${esc(s.id)}" ${busy ? 'disabled' : ''}>${busy === s.id ? '再啟動中…' : '再啟動'}</button>`
+      + `<button class="s" type="button" data-r40arch="${esc(s.id)}" ${busy ? 'disabled' : ''} title="收進封存:不刪資料，在 AI 頁找得回來;刪除只能在封存之後">${ask === s.id ? '確定封存?' : busy === 'arch:' + s.id ? '封存中…' : '封存'}</button></span></li>`;
+  }
+  function paint() {
+    const box = document.getElementById('over'); if (!box) return;
+    if (box.querySelector('[data-r40v]')) return; // 本人驗證窗在上面:等它收
+    const up = Object.keys(note).filter((k) => note[k].kind === 'up' && !L.some((s) => s.id === k)), ar = Object.keys(note).filter((k) => note[k].kind === 'arch' && !L.some((s) => s.id === k));
+    // 9ad07 12-16:跟 r40 其他深色窗同一套(設計稿的 .box.sp:深底、金邊、header 右上關閉);換版不關席、席會自己回來(Andy 新規),這裡只放沒回來的
+    box.innerHTML = `<div class="ov"><div class="box sp r40stopw" role="dialog" aria-modal="true" aria-labelledby="r40st"><header><div><h2 id="r40st">停著的 AI · ${L.length} 位</h2>`
+      + '<span class="dim sm">這幾位沒有自己回來,按再啟動把它開回來;完全權限的要你按指紋</span></div><button class="s" type="button" data-r40stopx>關閉</button></header>'
+      + (L.length ? `<ul class="r40stopl">${L.map(item).join('')}</ul>` : '<p>沒有停著的 AI 了。</p>')
+      + (up.length ? `<p class="ok sm">剛開起來:${up.map((k) => esc(five(k))).join('、')}(在左欄)</p>` : '')
+      + (ar.length ? `<p class="ok sm">已封存:${ar.map((k) => esc(five(k))).join('、')}(在 AI 頁找得回來)</p>` : '')
+      + '</div></div>';
+  }
+  async function show() { open = true; paint(); try { await load(); } catch (e) { /* 讀不到就用上次的 */ } paint(); const b = document.querySelector('#over [data-r40go]:not([disabled]),#over [data-r40stopx]'); if (b) b.focus(); }
+  function shut() { open = false; const box = document.getElementById('over'); if (box && box.querySelector('.r40stopw')) box.innerHTML = ''; }
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // 回這一次的結果 {kind, say}(AI 頁「開 AI」選了停著的舊席也走這裡,9ad07 12-16 aeb5c Low 附帶):
+  //   清單裡沒有它 ⇒ 先讀一次;還是沒有 = 它沒停著(在跑)⇒ up
+  async function go(id, sent) {
+    if (busy) return { kind: 'fail', say: '另一位正在再啟動,等它好了再按' };
+    let s = L.find((x) => x.id === id);
+    if (!s) { try { await load(); } catch (e) { /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s) return { kind: 'up', say: '在跑' }; }
+    busy = id; delete note[id]; paint(); side();
+    const t0 = Date.now();
+    let sid = '';
+    try {
+      const r = await window.r40owner.act('seat_restart', { seat_id: id, idem_key: 'r40stop-' + five(id) + '-' + t0.toString(36) }, '再啟動 ' + s.name + '(' + s.code + ')', [['之後', '同一席開新的一段;Claude 席接回原本的對話']]);
+      sid = (r && r.session_id) || '';
+      note[id] = { kind: 'wait', say: '啟動中' };
+    } catch (e) {
+      const said = window.r40owner && window.r40owner.said(e);
+      const RS = { seat_running: '這一席已經在跑了', seat_archived: '這一席已封存,不能再啟動', seat_not_found: '找不到這一席' };
+      note[id] = { kind: 'fail', say: said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
+      busy = ''; paint(); side(); return note[id];
+    }
+    busy = ''; paint(); side();
+    if (typeof sent === 'function') sent(); // 送出去了:一起開啟時下一位可以送了(r40-data rsGo;aeb5c L3)
+    for (const ms of [2000, 3000, 5000]) {
+      await wait(ms);
+      let ss = null; try { ss = await load(); } catch (e) { continue; }
+      const v = verdict(ss, id, t0, Date.now(), sid);
+      if (v.kind === 'fail' && v.sid) { try { v.err = errLine(await get('/api/v1/sessions/' + encodeURIComponent(v.sid) + '/output?after=0&limit=200')); } catch (e) { /* 讀不到就只寫白話 */ } }
+      note[id] = v;
+      if (v.kind === 'up') { try { if (typeof window.R40_LIVE === 'function') window.R40_LIVE(id, s.uid, s.brand, s.model); } catch (e) { /* 左欄下次讀到 */ } }
+      redraw(); side();
+      if (v.kind === 'up' || v.kind === 'fail') return v;
+    }
+    return note[id] || { kind: 'wait', say: '還沒看到它開起來' };
+  }
+  // 封存(Andy「能對停著的 AI 關閉」;9ad07:走現有封存，在 AI 頁找得回來、不刪資料):按一次變「確定封存?」,再按才送
+  let ask = '';
+  async function arch(id) {
+    if (busy) return;
+    if (ask !== id) { ask = id; paint(); return; }
+    const s = L.find((x) => x.id === id); ask = ''; if (!s || !window.r40owner) return;
+    busy = 'arch:' + id; paint();
+    try { await window.r40owner.act('seat_archive', { seat_id: id, idem_key: 'r40arch-' + five(id) + '-' + Date.now().toString(36) }, '封存 ' + s.name + '(' + s.code + ')', [['之後', '不再算進停著;在 AI 頁找得回來，資料不刪']]);
+      note[id] = { kind: 'arch', say: '已封存' }; } // 封存不是開起來(aeb5c r44 L1 f-22):自己一種，不算進「剛開起來」
+    catch (e) { const said = window.r40owner.said && window.r40owner.said(e); note[id] = { kind: 'fail', say: '沒有封存:' + (said || (e && e.code) || '讀不到原因') }; }
+    busy = ''; try { await load(); } catch (e) { /* 用上次的 */ } redraw(true);
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('[data-r40stopfold]')) { e.preventDefault(); e.stopImmediatePropagation(); { const op = F.stopped === 'fold' || stopLook(L, F) === 'slim'; fSave({ ...F, stopped: op ? 'open' : 'fold', quiet: op ? [] : F.quiet }); } return; }
+    if (t.closest('[data-r40stopquiet]')) { e.preventDefault(); e.stopImmediatePropagation(); fSave({ ...F, quiet: L.map((x) => x.code) }); return; }
+    if (t.closest('[data-r40shfold]')) { e.preventDefault(); e.stopImmediatePropagation(); fSave({ ...F, shared: F.shared === 'fold' ? 'open' : 'fold' }); return; }
+    { const a = t.closest('[data-r40arch]'); if (a) { e.preventDefault(); e.stopImmediatePropagation(); arch(a.dataset.r40arch); return; } }
+    if (t.closest('[data-r40stop]')) { e.preventDefault(); e.stopImmediatePropagation(); show(); return; }
+    const g = t.closest('[data-r40go]'); if (g) { e.preventDefault(); e.stopImmediatePropagation(); go(g.dataset.r40go); return; }
+    if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
+  window.r40stop = { row, big, seats, go, show, shFold, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
+  Promise.all([load(), fLoad()]).then(() => redraw(true), () => {});
+})();

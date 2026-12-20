@@ -9,11 +9,11 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # FK1 render 改回整塊 innerHTML(有焦點的框每次重畫都被換掉)
-k '    const fkKept = fkSet(el, `${pvBar()}${aqGone()}' '    const fkKept = ((r, h) => { r.innerHTML = h; return false; })(el, `${pvBar()}${aqGone()}'
+k '    const fkKept = fkSet(el, pgHtml, fkF, fkT)' '    const fkKept = ((r, h) => { r.innerHTML = h; return false; })(el, pgHtml)'
 # FK2 留住了仍跑 7 處還焦點(重新 focus + 設選取範圍,Firefox 會把組字的字母上字)
 k '    if (!fkKept) { // 節點留著' '    if (true) { // 節點留著'
 # FK3 祖先那層把框也拿掉再放回(框離開頁面一次，焦點與組字都斷)
-k 'for (const c of [...op.childNodes]) if (!map.has(c)) c.remove();' 'for (const c of [...op.childNodes]) { c.remove(); if (map.has(c)) op.appendChild(c); }'
+k 'for (const c of [...op.childNodes]) if (!map.has(c) && !same.has(c) && !fo.has(c)) c.remove();' 'for (const c of [...op.childNodes]) if (map.has(c)) { c.remove(); op.appendChild(c); } else if (!same.has(c) && !fo.has(c)) c.remove();'
 # FK4 鍵不算 data-*(兩個回答框分不出來，留錯框)
 k "if (at.name.slice(0, 5) === 'data-') a.push" "if (false) a.push"
 # FK5 同鍵兩個仍硬留第一個
@@ -32,9 +32,9 @@ k '.filter((k) => k && k.x.isConnected && root.contains(k.x))' '.filter((k) => k
 k ' || (k === F && hits[0].value !== F.x.value)) continue;' ') continue;'
 # (FK12 不設:「兩條路對到不同的新節點」那一道拿掉後,那一層的新節點序列會出現同一個舊節點兩次,下一道「留下的順序變了」(FK14)一定擋下、一樣整塊換;
 #  兩道擋的是同一件事,拿掉其一結果不變。測試 fk_two_paths_split_rebuilds 照留。39ac5 12-08)
-# FK13 留下的節點裡面還有另一個要留的仍照留
-k "    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; }" "    void leaf;"
-# FK14 留下的順序變了仍照留(要搬節點)
-k "      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false;" "      void kept; void now;"
+# FK13 留下的節點裡面還有另一個要留的仍照留(001c4 12-15 重錨:4246baf410 整塊換時也清 root.__kids)
+k "    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; root.__kids = null; return false; }" "    void leaf;"
+# FK14 留下的順序變了仍照留(要搬節點)(001c4 12-15 重錨:4246baf410 把這道檢查改成比「路上的節點」pathNow / pathNew;紅在 fk_order_changed_rebuilds)
+k "      if (pathNow.length !== pathNew.length || pathNow.some((c, i) => c !== pathNew[i])) return false;" "      void pathNew;"
 # FK15 捲動節點沒對上也說留住了(render 不寫回位置,搬了位置的對話框停在最上面)
 k "    fkSet.t = plans.some((P) => P.k === T);" "    fkSet.t = !!T;"

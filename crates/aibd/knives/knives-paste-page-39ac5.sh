@@ -26,15 +26,15 @@ k 'if (typed && u8len(typed) > SEND_MAX' 'if (false && typed && u8len(typed) > S
 # P8 檔名沒跳脫
 k "esc(t.name || '貼上的長文')" "(t.name || '貼上的長文')"
 # P9 圖和長文分開算上限
-k 'if (CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) { CT.note' 'if (CT.txt.length >= ATT_MAX) { CT.note'
+k 'if (CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) { attOver(1); return false; }' 'if (CT.txt.length >= attMax()) { attOver(1); return false; }'
 # P10 拖檔副檔名只比開頭(a.txt.exe 也收)
 k 'const TXT_FILE = /\.(txt|md|markdown|html?)$/i;' 'const TXT_FILE = /\.(txt|md|markdown|html?)/i;'
 # P11 NUL 沒先去掉(aibd 會 400 text_has_nul)
 k "    text = String(text).replace(/\\u0000/g, '');" '    text = String(text);'
 # P12 加圖只算圖(先附長文再加圖,長文被默默丟掉;aeb5c REVIEW-b42 M1)
-k 'if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) {' 'if (ANN.slot == null && CT.att.length >= ATT_MAX) {'
+k 'if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) {' 'if (ANN.slot == null && CT.att.length >= attMax()) {'
 # P13 超過 4 個不擋、照截(aeb5c M1)
-k "if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); " ''
+k "if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) {" 'if (false) {'
 # P14 aibd 沒有 text_put 也轉附件(8–32 KB 原本送得出的變送不出;aeb5c M2)
 k "const txtOk = (kind) => ctHas('text_put') && kind === 'seat' &&" 'const txtOk = (kind) => kind === '"'"'seat'"'"' &&'
 # P15 共同對話 / 討論串 / 舊席也轉附件(附件送不出、字也不在框裡;aeb5c M2)

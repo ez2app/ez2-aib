@@ -154,6 +154,10 @@ pub struct Manifest {
     pub paid: bool,
     /// The switch when the user has not set it.
     pub default_on: bool,
+    /// `"default": "auto"` (AIB plugin spec v1 r2 §1.1): a built-in plugin's switch aibd decides
+    /// once by that plugin's own rule while the user has not set it; off until then. A plugin
+    /// from a folder may not say it.
+    pub default_auto: bool,
     pub commands: Vec<Command>,
     /// `bin` path ⇒ the sum of the executable that was installed.
     pub sha256: BTreeMap<String, String>,
@@ -208,9 +212,10 @@ fn parse_with(text_json: &str, folder: &str, builtin: bool) -> Result<Manifest, 
         .get("paid")
         .and_then(Value::as_bool)
         .ok_or("\"paid\" is not true or false")?;
-    let default_on = match o.get("default").and_then(Value::as_str) {
-        Some("on") => true,
-        Some("off") => false,
+    let (default_on, default_auto) = match o.get("default").and_then(Value::as_str) {
+        Some("on") => (true, false),
+        Some("off") => (false, false),
+        Some("auto") if builtin => (false, true),
         other => return Err(format!("\"default\" {other:?} is not \"on\" or \"off\"")),
     };
     let none: Vec<Value> = Vec::new();
@@ -257,6 +262,7 @@ fn parse_with(text_json: &str, folder: &str, builtin: bool) -> Result<Manifest, 
         summary: text(o, "summary")?,
         paid,
         default_on,
+        default_auto,
         commands,
         sha256,
         info: info::read(o)?,

@@ -146,6 +146,19 @@ pub fn is_unread(item: &Map<String, Value>) -> bool {
     )
 }
 
+/// Whether a message is still open to its receiver: what its seat_inbox lists
+/// (aib_store `open_to`: queued, delivered or read, and not failed). Read is open: a seat that
+/// looked at its inbox has not closed its letters (9ad07 12-15: 27 open, the page said 0).
+pub fn is_open(item: &Map<String, Value>) -> bool {
+    let listed = matches!(
+        item.get("status")
+            .and_then(Value::as_str)
+            .and_then(Status::parse),
+        Some(Status::Queued | Status::Delivered | Status::Read)
+    );
+    listed && item.get("failed").and_then(Value::as_bool) != Some(true)
+}
+
 /// The message object of interface r1; `body` only when `with_body`; `unread` for `me`.
 pub fn object(row: &MessageRow, me: &str, with_body: bool) -> Value {
     let st = status_of(row);
@@ -388,7 +401,10 @@ pub fn reconcile(db: &MessageDb, store: &Store) -> aib_store::Result<usize> {
         store.append(vec![ev])?;
         db.mark_journaled(&r.message_id, r.rev)?;
     }
-    let _ = db.drop_bodies_before(now_unix() - aib_store::BODY_KEEP_DAYS * 86_400);
+    let before = now_unix() - aib_store::BODY_KEEP_DAYS * 86_400;
+    let _ = db.drop_bodies_before(before);
+    // r40 已讀時間 §5: the read moves are kept as long as the texts
+    let _ = db.drop_read_moves_before(before);
     Ok(rows.len())
 }
 
@@ -713,6 +729,8 @@ pub(crate) fn read_one_now(
                 extra,
                 std::slice::from_ref(&*after),
             );
+            // r46 A2: a notice read is put away by the sweep
+            crate::msg_sweep::poke();
             Ok(*after)
         }
         Ok(Updated::Stale(cur)) if matches!(status_of(&cur), Some(Status::Read)) => Ok(*cur),
@@ -762,6 +780,8 @@ pub(crate) fn done_one_now(
         json!({ "by": me }),
         std::slice::from_ref(&after),
     );
+    // r46 A2: a closed letter is put away 12 hours on
+    crate::msg_sweep::poke();
     // a row the 1.x ledger brought (`dm_id`) is closed there too; no other row reads the ledger
     let imported = after.item.contains_key("dm_id");
     let root = imported
@@ -779,6 +799,12 @@ pub(crate) fn done_one_now(
         }
     }
     Ok(after)
+}
+
+/// 暫時提權: whether `r` is kept from the seat `me` (`seat:<id>`) while it is raised for a time.
+fn kept_from_seat(me: &str, r: &MessageRow) -> bool {
+    me.strip_prefix("seat:")
+        .is_some_and(|s| crate::seat_send::kept_from(s, r))
 }
 
 /// [`read`] for the receiver `me` (a page key or `seat:<seat id>`).
@@ -814,11 +840,13 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             .get(&u)?
             .filter(|r| r.thread_id == t && (!shared || r.to_key == m))
             .filter(|r| !host || host_reads_row(r))
+            .filter(|r| !kept_from_seat(&m, r))
         else {
             return Ok(None);
         };
         let mut rows = db.to_reader_upto(&t, &m, &last)?;
         rows.retain(|r| !host || host_reads_row(r));
+        rows.retain(|r| !kept_from_seat(&m, r));
         Ok(Some((last, rows)))
     })
     .await;
@@ -889,6 +917,7 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             moved.clone(),
         )
         .await;
+    crate::msg_sweep::poke();
     let last = now_row.unwrap_or(last);
     Json(json!({
         "message": object(&last, &me, with_body),
@@ -979,6 +1008,24 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         tokio::task::spawn_blocking(move || evidence::classify(&me2, ev2.as_deref(), &probe))
             .await
             .unwrap_or((None, None));
+    // r46 A4: a work order or pipeline letter is not closed by a reason alone; a seat gives
+    // evidence aibd can place (a reply it sent, a PR url). A page's button is the person's
+    // own. Text given as evidence that is neither does not count.
+    let kind = row
+        .item
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("other");
+    if !me.starts_with("human:")
+        && evidence_ref.0.is_none()
+        && crate::seat_send::CLOSE_NEEDS_EVIDENCE.contains(&kind)
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "evidence_needed",
+            "a work order is closed with evidence: the id of a reply you sent, or a PR url",
+        );
+    }
     let item = match move_row(&row, &me, Status::Done, why, evidence, evidence_ref.clone()) {
         Ok(i) => i,
         Err(r) => return *r,
@@ -1030,6 +1077,7 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         vec![after.clone()],
     )
     .await;
+    crate::msg_sweep::poke();
     // DESIGN-web-inbox-aibd-7ebca-1121 r1 C: a letter from a moved code's ledger is closed
     // there too, one way; a failure is said, the close here stands
     let ledger_closed = match crate::seat_move::ledger().and_then(|q| {
@@ -1067,9 +1115,14 @@ pub const INBOX: &str = "message_inbox";
 /// words is still open until its redeliver fails it; and whatever else writes a row for a host
 /// seat one day is not read by it either). A user folder page's row is not the owner's.
 pub fn host_inbox_shows(r: &MessageRow) -> bool {
-    r.from_key.starts_with("human:")
-        && r.item.get("sender_kind").and_then(Value::as_str) == Some("human")
-        && r.item.get("user_page").and_then(Value::as_bool) != Some(true)
+    host_inbox_shows_of(&r.from_key, &r.item)
+}
+
+/// [`host_inbox_shows`] of a message's sender and item (the counts read facts, not rows).
+pub fn host_inbox_shows_of(from_key: &str, item: &Map<String, Value>) -> bool {
+    from_key.starts_with("human:")
+        && item.get("sender_kind").and_then(Value::as_str) == Some("human")
+        && item.get("user_page").and_then(Value::as_bool) != Some(true)
 }
 
 /// Whether a host seat reads this row by its id (`message_read` gives the text back; 3e53b
@@ -1107,14 +1160,23 @@ pub async fn inbox_as(st: AppState, me: String, body: Value) -> Response {
         });
     let (db, m) = (st.messages.clone(), me.clone());
     match tokio::task::spawn_blocking(move || db.open_to(&m, limit)).await {
-        Ok(Ok(rows)) => Json(json!({
-            "messages": rows
-                .iter()
-                .filter(|r| !host || host_inbox_shows(r))
-                .map(|r| object(r, &me, true))
-                .collect::<Vec<_>>(),
-        }))
-        .into_response(),
+        Ok(Ok(rows)) => {
+            // 暫時提權: how many wait until the seat is back, and never a word of them
+            let kept = |r: &MessageRow| kept_from_seat(&me, r);
+            let mut out = json!({
+                "messages": rows
+                    .iter()
+                    .filter(|r| !host || host_inbox_shows(r))
+                    .filter(|r| !kept(r))
+                    .map(|r| object(r, &me, true))
+                    .collect::<Vec<_>>(),
+            });
+            let n = rows.iter().filter(|r| kept(r)).count();
+            if n > 0 {
+                out["held"] = json!(n);
+            }
+            Json(out).into_response()
+        }
         _ => internal("messages not read"),
     }
 }
@@ -1180,7 +1242,7 @@ pub async fn outbox_as(st: AppState, me: String, body: Value) -> Response {
 pub fn is_seat_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(INBOX | READ | DONE | OUTBOX)
+        Some(INBOX | READ | DONE | OUTBOX | crate::msg_wait::WAIT)
     )
 }
 
@@ -1191,6 +1253,8 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     match body.get("type").and_then(Value::as_str) {
         Some(READ) => read_as(st, me, true, body).await,
         Some(DONE) => done_as(st, me, true, body).await,
+        // r46 A5: the seat says what it waits for; the letter stays read
+        Some(crate::msg_wait::WAIT) => crate::msg_wait::wait_as(st, me, body).await,
         Some(OUTBOX) => outbox_as(st, me, body).await,
         _ => inbox_as(st, me, body).await,
     }
@@ -1199,9 +1263,10 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
 #[derive(Debug, Default, Deserialize)]
 pub struct ThreadQuery {
     cursor: Option<String>,
+    after: Option<String>,
 }
 
-/// `GET /api/v1/threads/{thread_id}?cursor=`: `{thread_id, read_upto?, messages, next?}`,
+/// `GET /api/v1/threads/{thread_id}?cursor=` (or `?after=` on a `t_` thread): `{thread_id, read_upto?, messages, next?}`,
 /// oldest first, at most [`aib_store::PAGE_MAX`]; a page reads only its own threads.
 pub async fn thread(
     State(st): State<AppState>,
@@ -1218,7 +1283,7 @@ pub async fn thread(
     };
     if thread_id.starts_with("t_") {
         let s = crate::threads::page_sender(&page).await;
-        return crate::threads::view_as(st, s, &thread_id, q.cursor).await;
+        return crate::threads::view_as(st, s, &thread_id, q.cursor, q.after).await;
     }
     let me = page_key(&page);
     let mine = ends(&thread_id).is_some_and(|(a, b)| a == me || b == me);

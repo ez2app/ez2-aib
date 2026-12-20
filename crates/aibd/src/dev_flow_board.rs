@@ -11,7 +11,8 @@
 //! - `GET /api/v1/dev-flow/board`: every project as `GET /api/v1/dev-flow/projects` gives it,
 //!   with its tab (`waiting` first, then `running`, `done`, `cancelled`), its station, the
 //!   stations it has been through, tasks done of tasks, the AIs working now, its last step's
-//!   time and what waits for the person.
+//!   time and what waits for the person, and every AI that ever filed a ticket on it
+//!   (`ai_ever`: seat, persona's name, last time; the latest first; 39ac5 r40).
 //! - `GET /api/v1/dev-flow/projects/{id}/waiting`: what the board counts of one project, each
 //!   thing listed ([`crate::dev_flow_waiting`], 3.3.5 r3 M2).
 //!
@@ -108,6 +109,26 @@ pub(crate) fn ai_json(store: &Store, seat: &str) -> Value {
         }
     };
     json!({ "seat": seat, "brand": brand })
+}
+
+/// Persona uid → its name now (the cards as the page shows them); empty: each seat's own name.
+pub(crate) type Names = HashMap<String, String>;
+
+/// One AI that worked on a project: its seat, its persona's name now (else the seat's name, the
+/// persona's when it opened; null when neither is known: never the seat id, R23) and its last
+/// ticket's time.
+fn ai_ever_json(store: &Store, names: &Names, seat: &str, at: &str) -> Value {
+    let uid = match store.seat_meta(seat) {
+        Ok(m) => m.and_then(|m| m.persona_uid),
+        Err(e) => {
+            tracing::warn!(error = %e, "dev-flow: a seat's persona not read");
+            None
+        }
+    };
+    let name = uid
+        .and_then(|u| names.get(&u).cloned())
+        .or_else(|| store.seat(seat).ok().flatten().map(|s| s.name));
+    json!({ "seat": seat, "persona_name": name, "at": at })
 }
 
 /// The dot of a task from its progress: waiting of any kind is gold, a span at work or a step
@@ -299,7 +320,15 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
             "no such project",
         ));
     };
-    let rows = rows_of(&db, &t.items, &t.broken).map_err(read_failed)?;
+    // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): a 「對話討論」 item is not in the tree read
+    let (chat, _) = db.chat_hidden().map_err(read_failed)?;
+    let items: Vec<ItemRow> = t
+        .items
+        .iter()
+        .filter(|i| !chat.contains(&i.id))
+        .cloned()
+        .collect();
+    let rows = rows_of(&db, &items, &t.broken).map_err(read_failed)?;
     let snap = db.snapshot().map_err(read_failed)?;
     let mut came = crate::dev_flow_not_run::Came::new(&db, &snap);
     let mut out = Vec::with_capacity(rows.len());
@@ -351,6 +380,7 @@ fn board_row(
     r: &Reads<'_>,
     p: &ProjectRow,
     open: &[SpanRow],
+    names: &Names,
 ) -> aib_store::Result<(Value, Result<Vec<Waiting>, Unread>)> {
     let (db, store) = (r.db, r.store);
     let tree = db.tree(&p.id)?.map(|t| (t.items, t.broken));
@@ -402,6 +432,13 @@ fn board_row(
     v["done"] = json!(done);
     v["total"] = json!(total);
     v["ai"] = json!(ai);
+    // 39ac5 r40: every AI that ever filed a ticket here, the latest first
+    let ever: Vec<Value> = db
+        .seats_ever(&p.id)?
+        .iter()
+        .map(|(seat, at)| ai_ever_json(store, names, seat, at))
+        .collect();
+    v["ai_ever"] = json!(ever);
     match &list {
         Ok(all) => {
             v["waiting"] = counts(all);
@@ -431,7 +468,7 @@ pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) 
     };
     let reads = Reads::new(&db, store).map_err(read_failed)?;
     let open = db.open_spans().map_err(read_failed)?;
-    let (row, list) = board_row(&reads, p, &open).map_err(read_failed)?;
+    let (row, list) = board_row(&reads, p, &open, &Names::new()).map_err(read_failed)?;
     let mut v = match list {
         Ok(all) => list_json(&all),
         Err(e) => json!({ "unreadable": e.kind }),
@@ -494,14 +531,23 @@ fn board_order(a: &Value, b: &Value) -> std::cmp::Ordering {
 
 /// `GET /api/v1/dev-flow/board`'s answer, in [`board_order`]. A project that cannot be read is a
 /// row that says so, and the others are listed as ever (3.3.5 r3a).
+#[cfg(test)]
 pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
+    board_answer_named(on, opened, store, &Names::new())
+}
+
+/// [`board_answer`] with the personas' names now (`ai_ever`'s `persona_name`).
+pub(crate) fn board_answer_named(on: bool, opened: Opened, store: &Store, names: &Names) -> Said {
     let db = gate(on, opened)?;
-    let projects = db.projects().map_err(read_failed)?;
+    // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): the default 「共同對話」 is not on the board
+    let (_, hidden) = db.chat_hidden().map_err(read_failed)?;
+    let mut projects = db.projects().map_err(read_failed)?;
+    projects.retain(|p| !hidden.contains(&p.id));
     let open = db.open_spans().map_err(read_failed)?;
     let reads = Reads::new(&db, store).map_err(read_failed)?;
     let mut all = Vec::with_capacity(projects.len());
     for p in &projects {
-        all.push(match board_row(&reads, p, &open) {
+        all.push(match board_row(&reads, p, &open, names) {
             Ok((row, _)) => row,
             Err(e) => {
                 tracing::warn!(error = %e, "dev-flow: a project of the board not read");
@@ -538,8 +584,14 @@ pub async fn waiting(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -
 
 /// `GET /api/v1/dev-flow/board`.
 pub async fn board(State(st): State<AppState>) -> Response {
-    let store = st.store.clone();
-    let read = move || board_answer(plugin_on(), opened(), &store);
+    let (store, personas) = (st.store.clone(), st.personas.clone());
+    let read = move || {
+        let names: Names = crate::personas::shown_cards(personas.as_ref())
+            .into_iter()
+            .map(|c| (c.uid, c.name))
+            .collect();
+        board_answer_named(plugin_on(), opened(), &store, &names)
+    };
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))
 }

@@ -223,6 +223,7 @@ pub fn exists_answer(n: u64) -> Response {
 fn words(reason: &str) -> &'static str {
     match reason {
         "pr_open_off" => "opening pull requests is off on this machine (pr_open in bridge.json)",
+        "preview_no_push" => "a preview opens no pull request",
         "pr_open_unavailable" => {
             "this machine has no way to open a pull request yet (no GitHub token)"
         }
@@ -302,6 +303,10 @@ struct Raw {
 
 /// `pr_open`, for the built-in page `by` (`page:<pair>`).
 pub async fn act(st: AppState, body: Value, by: String) -> Response {
+    // r41 #8 (afb95 REVIEW-r41-code N4): a preview opens no pull request with this user's token
+    if crate::preview::is_preview() {
+        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));
+    }
     let Ok(req) = serde_json::from_value::<Raw>(body) else {
         return refuse(&no(StatusCode::BAD_REQUEST, "pr_fields"));
     };

@@ -1,0 +1,14 @@
+{
+  "schema": "aib-plugin/v1",
+  "name": "aib-host",
+  "version": "1.0.0",
+  "kind": "bundle",
+  "titles": { "zh-TW": "AIB 主機", "en": "AIB Hosts", "ja": "AIB ホスト", "ko": "AIB 호스트" },
+  "summary": "其他主機的 CPU、記憶體、空間、溫度與誰在用;空間門檻與清理(先列再刪)",
+  "default": "auto",
+  "compute_tier": null,
+  "first_party": true,
+  "entry": { "web": "widgets/aib-host/aib-host.js#aib-host", "service": "host-sampler" },
+  "slots": [{ "slot": "hostbar", "per": "host" }, { "slot": "panel", "for": "hostbar" }, { "slot": "rail", "opens": "page" }],
+  "permissions": { "acts": ["host_limits_get", "host_limits_set", "host_clean_plan"], "data": ["host.samples@1"], "hosts": ["lease", "managed", "ez2:status"], "net": [], "files": [], "words": ["hosts.read"] }
+}

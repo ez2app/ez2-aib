@@ -8,8 +8,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# ID1 標註框 Enter 改回只看 isComposing / 229
-k "      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN" "      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN"
+# ID1 標註框 Enter 改回只看 isComposing / 229(錨點跟著 r45 截圖標註那行換;b58db 12-17)
+k "      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target, v = t.value.trim();" "      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); const t = e.target, v = t.value.trim();"
 # ID2 核准卡(只看事件那條)組字中照樣重建
 k "      if (html !== dlgHtml) { if (imeHold(dlg)) { cardHeld = true; return; } fkSet(" "      if (html !== dlgHtml) { fkSet("
 # ID3 核准卡改回整塊 innerHTML

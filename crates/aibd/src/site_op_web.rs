@@ -687,7 +687,10 @@ pub(crate) fn asked(a: &crate::owner_ok::Ask, msg: Vec<u8>) -> Response {
     match crate::owner_ok::ask_signing(a, msg) {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
-            Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
+            Json(
+                json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                "expires_at": crate::owner_ok::expires_at(&t, None)}),
+            ),
         )
             .into_response(),
         crate::owner_ok::Asked::Unavailable(why) => {

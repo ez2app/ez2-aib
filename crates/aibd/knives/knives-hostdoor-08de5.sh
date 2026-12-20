@@ -43,10 +43,10 @@ hi crates/aibd/src/messages.rs \
    '                .filter(|r| !host || host_inbox_shows(r))' \
    '                .filter(|r| !host || true || host_inbox_shows(r)) // knife' \
    another_seats_words_do_not_reach_a_host_seat_and_the_owners_do
-# HD8 a user folder page's row is shown in a host seat's inbox
+# HD8 a user folder page's row is shown in a host seat's inbox (re-anchored 18992 12-15: the rule is host_inbox_shows_of, which the open-letter counts share)
 hl crates/aibd/src/messages.rs \
-   '        && r.item.get("user_page").and_then(Value::as_bool) != Some(true)' \
-   '        && (true || r.item.get("user_page").and_then(Value::as_bool) != Some(true)) // knife' \
+   '        && item.get("user_page").and_then(Value::as_bool) != Some(true)' \
+   '        && (true || item.get("user_page").and_then(Value::as_bool) != Some(true)) // knife' \
    a_host_seats_inbox_shows_the_owners_rows_alone
 # HD9 a move goes on when the seat's mode could not be read
 hl crates/aibd/src/seat_move.rs \

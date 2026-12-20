@@ -223,8 +223,9 @@ async fn a_provider_that_stops_reading_gets_busy_not_a_hang() {
     let cred = d.page(true).await;
     assert_eq!(d.act(Some(&cred), &seat, "stall").await.code, 200);
     assert_eq!(log_with(&cwd, 1).len(), 1);
-    // 32 KiB texts until the pipe (64 KiB on macOS) is full and a write cannot finish
-    let big = "x".repeat(32 * 1024 - 64);
+    // 32 KiB texts until the pipe (64 KiB on macOS) is full and a write cannot finish (words,
+    // not one run of letters: that would look like a token and never be counted at all)
+    let big = "ab ".repeat((32 * 1024 - 64) / 3);
     let mut busy = None;
     for _ in 0..8 {
         let t0 = std::time::Instant::now();
@@ -238,6 +239,12 @@ async fn a_provider_that_stops_reading_gets_busy_not_a_hang() {
     assert_eq!(r.code, 202, "{}", r.body);
     assert_eq!(r.json["delivery"], "pending", "{}", r.body);
     assert_eq!(r.json["journaled"], true, "{}", r.body);
+    // DESIGN-sent-count-autofav r1 §2-3: not counted until it reached the seat
+    assert!(
+        r.json["history"].is_null(),
+        "reason: late_counted {}",
+        r.body
+    );
     assert!(
         took < std::time::Duration::from_secs(15),
         "bounded: {took:?}"

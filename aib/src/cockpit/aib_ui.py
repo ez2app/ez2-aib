@@ -122,18 +122,38 @@ def find_browser(exists=os.path.exists):
     return None, None
 
 
+def app_bundle(binary):
+    """`/Applications/X.app/Contents/MacOS/X` 的 `/Applications/X.app`;不在 .app 裡回 None。"""
+    i = binary.find(".app/")
+    return binary[:i + 4] if i > 0 else None
+
+
 def open_app_window(url, env=None, popen=subprocess.Popen, exists=os.path.exists, run=subprocess.run):
     """回 (how, detail):app = 應用程式視窗;browser = 退回預設瀏覽器;none = 都開不了。"""
     name, binary = find_browser(exists)
     if binary:
         profile = state_root(env) / "captain-room" / "browser-profile"
         profile.mkdir(parents=True, exist_ok=True)
-        argv = [binary, "--app=" + url, "--user-data-dir=" + str(profile), "--no-first-run", "--no-default-browser-check"]
-        try:
-            popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            return "app", name
-        except OSError:
-            pass
+        args = ["--app=" + url, "--user-data-dir=" + str(profile), "--no-first-run", "--no-default-browser-check"]
+        bundle = app_bundle(binary)
+        if sys.platform == "darwin":  # macOS 一律經 LaunchServices,任何情形都不 exec
+            # 12-17 r41 換版(18992):從席的殼裡直接 exec 的視窗留在 aibd 的 coalition,停席時被列成讀不到的候選,
+            # 6 席換版後回不來。macOS 交給 LaunchServices 開，視窗在自己的 coalition;不在 .app 裡(afb95 N1)或
+            # open -na 失敗 ⇒ 下面退回 open <url>
+            if bundle:
+                try:
+                    r = run(["open", "-na", bundle, "--args"] + args, stdin=subprocess.DEVNULL, timeout=20)
+                    if r.returncode == 0:
+                        return "app", name
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        else:
+            try:
+                popen([binary] + args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                      start_new_session=True)
+                return "app", name
+            except OSError:
+                pass
     if sys.platform == "darwin":
         try:
             run(["open", url], stdin=subprocess.DEVNULL, timeout=20)

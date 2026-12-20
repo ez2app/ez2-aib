@@ -24,7 +24,7 @@ async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
 
 /// Every act type a seat token can name today except the host seat's six (listed one by one,
 /// not sampled; 3e53b 20:29 condition 3), and one nobody has named yet.
-const REFUSED: [&str; 35] = [
+const REFUSED: [&str; 36] = [
     "seat_send",
     "message_send",
     "message_done",
@@ -32,6 +32,7 @@ const REFUSED: [&str; 35] = [
     "thread_open",
     "thread_send",
     "thread_read",
+    "thread_react",
     "seat_now",
     "seat_now_check",
     "seat_now_mine",

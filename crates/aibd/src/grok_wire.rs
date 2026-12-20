@@ -582,13 +582,11 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|w| w == ["--permission-mode", "dontAsk"]));
-        let want_sock = Path::new("/tmp/grok-state")
-            .join("leader.sock")
-            .to_string_lossy()
-            .into_owned();
-        assert!(args
-            .windows(2)
-            .any(|w| w == ["--leader-socket", want_sock.as_str()]));
+        assert!(args.windows(2).any(|w| w[0] == "--leader-socket"
+            && w[1]
+                == Path::new("/tmp/grok-state")
+                    .join("leader.sock")
+                    .to_string_lossy()));
 
         let mut env = vec![("GROK_AUTH_PATH".to_owned(), "/bad".to_owned())];
         work_env(&mut env, Path::new("/tmp/grok-state/auth.json"), 19001);

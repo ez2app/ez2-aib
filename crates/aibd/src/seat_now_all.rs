@@ -340,6 +340,7 @@ mod tests {
                 why: Some("WHY-WORDS".into()),
                 idea: Some("IDEA-WORDS".into()),
                 next: Some("NEXT-WORDS".into()),
+                options: None,
                 updated_at: "2026-11-21T00:00:00.000Z".into(),
             },
         );

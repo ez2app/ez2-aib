@@ -231,8 +231,8 @@ async fn the_act_route_takes_a_picture_up_to_twelve_mb_of_the_four_kinds_only() 
     d.shutdown().await;
 }
 
-/// MP3: a picture that is not there, or a body that names more than four or a name not aibd's,
-/// sends nothing to the seat.
+/// MP3: a picture that is not there, or a body that names more than the page's number (8 by
+/// default, `attach_limit`) or a name not aibd's, sends nothing to the seat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_picture_that_is_not_there_sends_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -251,7 +251,8 @@ async fn a_picture_that_is_not_there_sends_nothing() {
     assert_eq!(r.json["code"], "not_found");
     for media in [
         json!([]),
-        json!([id, id, id, id, id]),
+        // one past the number: 9 where it is 8
+        json!(vec![id.as_str(); aibd::attach_limit::DEFAULT + 1]),
         json!(["../../etc/passwd"]),
         json!(["md_0000000000000000.png"]),
         json!([id.to_uppercase()]),

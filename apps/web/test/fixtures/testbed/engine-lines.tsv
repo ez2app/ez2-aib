@@ -1,0 +1,15 @@
+# 測試座(aeb5c 12-16):程式真的印過的撞上限 / 429 / 400 / 連線錯誤，一行一筆，給卡住提醒與帳號換手用。
+# 欄位:usage(account_relay::is_usage_limit_text 該回 1/0)	rate(is_rate_limit_line)	engine	從哪裡錄的	原文
+# 加新的一行要真的錄到的原文，不准自己編;測試 crates/aibd/tests/testbed_engine_lines.rs 逐行核。
+1	1	claude	this Mac seat transcripts 12-15	You've hit your weekly limit · resets Dec 18 at 8pm (Asia/Taipei) · out of usage credits
+1	1	claude	this Mac seat transcripts 12-15	You've hit your weekly limit · resets 12pm (Asia/Taipei)
+1	1	claude	account_relay.rs test (r40o screenshot)	You've hit your limit · resets 3pm (Asia/Taipei)
+1	1	codex	account_relay.rs test (this Mac)	You've hit your usage limit … try again at Oct 27th, 2026 3:21 PM
+1	1	claude-api	this Mac seat transcripts (SHOP 12-15)	API Error: 400 You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.
+1	1	claude-api	this Mac seat transcripts	API Error: 400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.
+0	1	claude	this Mac seat transcripts	API Error: 429 Too Many Requests
+0	0	claude	this Mac seat transcripts	API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check https://status.claude.com.
+0	0	claude	this Mac seat transcripts	API Error: The response stopped arriving. The response above may be incomplete.
+0	0	claude	this Mac seat transcripts	API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)
+0	0	claude	this Mac seat transcripts	API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)
+0	0	claude	this Mac seat transcripts	API Error: Connection dropped (ECONNRESET). A VPN, firewall, or security software can cause this. Check those or switch networks, then try again.

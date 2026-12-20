@@ -95,12 +95,30 @@ pub struct Started {
     pub run_info_path: PathBuf,
 }
 
+/// A seat's turn is over (or it was started): what waited for that, in this order.
+async fn turn_end(st: AppState, seat: String) {
+    // 暫時提權: a raise that waits for this turn's end comes before what waits for it
+    crate::perm_raise_do::turn_over(&st, &seat).await;
+    crate::seat_send::redeliver(st.clone(), seat.clone()).await;
+    // N-webonly-c32: then its open messages that are due are named once more
+    crate::mail_nudge::nudge(st, seat.clone()).await;
+    // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
+    crate::dev_flow_notes::turn_over(seat).await;
+}
+
 pub async fn run(
     cfg: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
     on_started: impl FnOnce(Started) + Send,
 ) -> Result<(), StartError> {
     let dirs = platform::OsDirs(cfg.data_dir.clone());
+    // DESIGN-keychain-once L2: aibd holds the API keys in use; no core file is ever written of
+    // it, whatever the shell's limit says (unix; Windows writes no minidump of its own)
+    #[cfg(unix)]
+    {
+        use nix::sys::resource::{setrlimit, Resource};
+        let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
+    }
     // N-web-dmbridge: <data>/bridge.json is where legacy_send reads its switch
     crate::bridge_cfg::set_dir(&cfg.data_dir);
     // Andy 12-08 16:5x: the whole machine's next_auto_limit (0 = off), as last set on the page
@@ -176,6 +194,13 @@ pub async fn run(
         Ok(Err(e)) => tracing::warn!(error = %e, "slot dismissals not replayed"),
         Err(e) => tracing::warn!(error = %e, "slot dismissals not replayed"),
     }
+    // DESIGN-ai-rooms 2.2: the rooms' moves journaled as `seat.now`, back (state only)
+    let st1 = store.clone();
+    match tokio::task::spawn_blocking(move || crate::rooms::reload(&st1)).await {
+        Ok(Ok(n)) => tracing::info!(moves = n, "room moves replayed"),
+        Ok(Err(e)) => tracing::warn!(error = %e, "room moves not replayed"),
+        Err(e) => tracing::warn!(error = %e, "room moves not replayed"),
+    }
     // S89-talk-2a: the message library is its own file (never a migration of aibd.sqlite,
     // so an older aibd still starts); rows a stop left without their event get one now
     let msg_path = dirs.data_dir().join(aib_store::MESSAGES_FILE);
@@ -220,6 +245,8 @@ pub async fn run(
     .map_err(|e| std::io::Error::other(e.to_string()))??;
     platform::restrict_db_sidecars(&msg_path)?;
     let messages = Arc::new(messages);
+    // r41 #13: where the owner's library row is read (brain_root checks it at each read)
+    crate::brain_lib::init(messages.clone(), dirs.data_dir());
     crate::person::set(keys);
     // N-workspace second wave: the assignments are their own file too; one that will not
     // open leaves aibd running and those routes answering 503 (logged here)
@@ -333,6 +360,29 @@ pub async fn run(
     // a preview takes the passes its parent hands down stdin (Andy 11-19 08:5x)
     if crate::preview::is_preview() {
         crate::preview::read_passes(pairing.clone());
+        // 用量上限 §3: the parent's accounts, when it handed a snapshot that reads
+        let took = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .and_then(|h| crate::account_relay::take_parent_accounts(&h))
+        })
+        .await
+        .ok()
+        .flatten();
+        tracing::info!(took = took.is_some(), "preview: the parent's accounts");
+    }
+    // Andy 12-15 18:2x 「可歸零」: the key spend the old way counted, cleared once (not in a
+    // preview: its book is its own and holds no key)
+    if !crate::preview::is_preview() {
+        let reset = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .map(|h| crate::account_relay::reset_spend_once(&h, None))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(r) = reset {
+            tracing::info!(reset = ?r, "account book: the key spend reset of 12-15");
+        }
     }
     if channel == crate::pairing::ConfirmChannel::TouchId {
         // every start checks the key (stored public key, asks for the owner, own files); a key
@@ -358,6 +408,10 @@ pub async fn run(
             Err(_) => tracing::warn!("fingerprint pairing is refused: the key check did not end"),
         }
     }
+    // 「全不設限」 the owner signed, once the owner check above is settled whichever way it went
+    // (DESIGN-talk-open-18992-1219-r2 §一 4); the three other levels are read on first use
+    let turn = crate::talk_limit::turn().await;
+    let _ = tokio::task::spawn_blocking(move || crate::talk_limit::open_at_start(&turn)).await;
     // SPEC §19d: each pairing step's outcome in the event journal (the tab may close); the
     // owner check's answers and the acts done with its tickets too (3e53b
     // READ-spinit-owner-audit-3e53b-1126: who approved what, when, what Windows answered)
@@ -543,6 +597,29 @@ pub async fn run(
         state.messages.clone(),
         state.store.clone(),
     )));
+    // 問答 (DESIGN-qa-pair-aibd r4): the person's questions and the answers of their turns
+    let qa = Arc::new(crate::qa_pairs::QaPairs::new(
+        state.contacts.folder(),
+        crate::docs::doc_root("pending"),
+        Some(state.store.clone()),
+    ));
+    // 問答 `by` (the owner 12-18): who a seat is when its turn answers; its code as the seat's
+    // own AIB_SEAT_CODE says it (a moved seat's old code, else its own)
+    {
+        let (store, db) = (state.store.clone(), state.messages.clone());
+        qa.set_who(Arc::new(move |seat| {
+            let name = store.seat(seat).ok().flatten()?.name;
+            let provider = store.seat_meta(seat).ok().flatten()?.provider;
+            let code = crate::seat_dm::moved_code(&db, seat)
+                .unwrap_or_else(|| crate::seats::seat_code(seat));
+            Some(crate::qa_pairs::Who {
+                code,
+                name,
+                provider,
+            })
+        }));
+    }
+    sessions.set_qa(qa);
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
     // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again
@@ -565,8 +642,14 @@ pub async fn run(
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
     crate::account_relay::ensure_started(Some(state.clone()));
+    // DESIGN-auto-relay r5 F1: idle seats move when the accounts change
+    crate::account_relay::start_recompute(state.clone());
+    // DESIGN-model-live r1: a late error answer to a set_model puts the old model back
+    crate::model_live::install(state.store.clone());
     // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
     crate::disk_clean::patrol_start(&state);
+    // r46 A2: closed letters and read notices put away (nothing waiting: no thread)
+    crate::msg_sweep::ensure_started(&state);
     // 6770f 12-04: the owner-approval agent is there after a restart (macOS)
     crate::platform::consent_agent_start(&dirs.data_dir());
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again
@@ -582,11 +665,12 @@ pub async fn run(
     let redeliver_state = state.clone();
     tokio::spawn(async move {
         while let Some(seat) = started_rx.recv().await {
-            crate::seat_send::redeliver(redeliver_state.clone(), seat.clone()).await;
-            // N-webonly-c32: then its open messages that are due are named once more
-            crate::mail_nudge::nudge(redeliver_state.clone(), seat.clone()).await;
-            // FLOW 3.3.3: then, still idle, it is told of the person's notes that wait for it
-            crate::dev_flow_notes::turn_over(seat).await;
+            // a raise of this seat may stop and start it here: no other seat waits for that
+            if crate::perm_raise_do::waits_for_turn(&seat) {
+                tokio::spawn(turn_end(redeliver_state.clone(), seat));
+            } else {
+                turn_end(redeliver_state.clone(), seat).await;
+            }
         }
     });
     // 5d33a REVIEW-d3wake L1: every seat looked at once, a look-again lost with the stop
@@ -597,6 +681,8 @@ pub async fn run(
             crate::mail_nudge::at_start(&ids);
         }
     });
+    // 暫時提權: what a raise left is settled before any seat starts
+    crate::perm_raise_do::boot(&state).await;
     // N-revive: seats running when aibd last stopped on purpose start again, conversation kept
     if rejoin {
         let st = state.clone();
@@ -617,6 +703,7 @@ pub async fn run(
     // the models seats say they run are kept in aibd's data folder (the page's model picker)
     let private = state.sessions.private_dir();
     crate::model_seen::install(state.store.clone(), private.parent().unwrap_or(private));
+    let closing = state.clone();
     let app = api::router(state, guard_cfg);
     tracing::info!(%addr, "aibd listening");
     on_started(Started {
@@ -658,6 +745,8 @@ pub async fn run(
         crate::events_push::close();
         let _ = tokio::task::spawn_blocking(crate::hotkeys::stop).await;
         let _ = tokio::task::spawn_blocking(move || sweep.shutdown_all()).await;
+        // 暫時提權: every raised seat's permission is written back before aibd is gone
+        crate::perm_raise_do::close(&closing).await;
         // §20: the preview build goes with this aibd
         let _ = tokio::task::spawn_blocking(crate::preview::shutdown).await;
     };

@@ -678,6 +678,7 @@ pub fn push(
 fn words(reason: &str) -> &'static str {
     match reason {
         "repo_push_off" => "pushing is off on this machine (repo_push in bridge.json)",
+        "preview_no_push" => "a preview pushes no branch",
         "push_fields" => "body must be {type, repo, branch, ticket?}",
         "push_branch" => "only a web/<code>-<MMDD>-<n> branch is pushed",
         "push_repo_unknown" => "no repo is registered by that name",
@@ -735,6 +736,11 @@ struct Raw {
 
 /// `repo_push`, for the built-in page `by` (`page:<pair>`).
 pub async fn act(st: AppState, body: Value, by: String) -> Response {
+    // r41 #8 (afb95 REVIEW-r41-code N4): ssh here names no key, so it would take this user's
+    // own; a preview pushes nothing (a hint, not a wall: the preview is the same user)
+    if crate::preview::is_preview() {
+        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));
+    }
     let Ok(req) = serde_json::from_value::<Raw>(body) else {
         return refuse(&no(StatusCode::BAD_REQUEST, "push_fields"));
     };

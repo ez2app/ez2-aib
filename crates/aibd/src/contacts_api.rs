@@ -81,6 +81,22 @@ pub struct ListQuery {
     all: Option<u8>,
 }
 
+/// Where a seat stands by one of its sessions: `running`, `queued`, or `None` (stopped).
+/// 9ad07 12-16 (Andy 「還有什麼沒修的全修」): a session that has ended (`ended_at` set) is
+/// stopped whatever its state says: a root that exited by itself reads `stop_unconfirmed` on
+/// macOS (a process of its coalition could not be read), and the seat showed as running.
+/// `stop_unconfirmed` without an end (none is written today) still counts as running.
+fn presence_now(state: &str, ended: bool) -> Option<&'static str> {
+    if ended {
+        return None;
+    }
+    match state {
+        "running" | "stop_unconfirmed" => Some("running"),
+        "pending" => Some("queued"),
+        _ => None,
+    }
+}
+
 /// Every seat this aibd has, as the list shows it (`presence` measured from the sessions).
 fn seat_facts(st: &AppState) -> Result<Vec<SeatFacts>, Fail> {
     let seats = st.store.seats().map_err(|_| Fail::Internal)?;
@@ -102,10 +118,8 @@ fn seat_facts(st: &AppState) -> Result<Vec<SeatFacts>, Fail> {
         let Some(seat) = s.seat_id.clone() else {
             continue;
         };
-        let presence = match s.state {
-            "running" | "stop_unconfirmed" => "running",
-            "pending" => "queued",
-            _ => continue,
+        let Some(presence) = presence_now(s.state, s.ended_at.is_some()) else {
+            continue;
         };
         let position = if presence == "queued" {
             st.sessions
@@ -255,6 +269,21 @@ pub async fn flows(State(st): State<AppState>, Q(q): Q<FlowQuery>) -> Response {
 
 /// `GET /api/v1/prefs/{name}`: only `contacts_fx` (defaults at revision 0 until set).
 pub async fn prefs(State(st): State<AppState>, Path(name): Path<String>) -> Response {
+    // 9ad07 DESIGN-r40-pick-recent: the pick pages' pins, kept apart from the contacts file
+    if let Some(n) = crate::page_prefs::NAMES
+        .iter()
+        .find(|n| **n == name)
+        .copied()
+    {
+        let data = crate::registry::data_of(&st);
+        return match tokio::task::spawn_blocking(move || crate::page_prefs::get(&data, n)).await {
+            Ok(Ok((value, revision))) => {
+                Json(json!({"name": n, "value": value, "revision": revision})).into_response()
+            }
+            Ok(Err(e)) => prefs_error(&e),
+            Err(_) => internal(),
+        };
+    }
     if name != contacts::FX {
         return refuse(404, "pref_not_found", "the only preference is contacts_fx");
     }
@@ -263,6 +292,44 @@ pub async fn prefs(State(st): State<AppState>, Path(name): Path<String>) -> Resp
             Json(json!({"name": contacts::FX, "value": fx, "revision": revision})).into_response()
         }
         Ok(Err(e)) => book_error(&e),
+        Err(_) => internal(),
+    }
+}
+
+/// The page settings file unread or unwritten: 503 when it is there and broken (left as it is).
+fn prefs_error(e: &BookError) -> Response {
+    match e {
+        BookError::Unreadable(why) => {
+            tracing::error!(%why, "page settings file unreadable; left as it is");
+            refuse(
+                503,
+                "store_unreadable",
+                "the page settings file cannot be read; it was left as it is",
+            )
+        }
+        BookError::Io(e) => {
+            tracing::error!(error = %e, "page settings file io");
+            internal()
+        }
+    }
+}
+
+/// act `prefs_set` of a pin list (9ad07 DESIGN-r40-pick-recent; the caller checked it is the
+/// built-in page in this pairing).
+pub async fn pins_set(st: AppState, body: Value) -> Response {
+    let (name, expected, value) = match crate::page_prefs::parse_set(&body) {
+        Ok(p) => p,
+        Err(r) => return refused(r),
+    };
+    let (data, v2) = (crate::registry::data_of(&st), value.clone());
+    match tokio::task::spawn_blocking(move || crate::page_prefs::set(&data, name, expected, v2))
+        .await
+    {
+        Ok(Ok(Ok(revision))) => {
+            Json(json!({"name": name, "value": value, "revision": revision})).into_response()
+        }
+        Ok(Ok(Err(r))) => refused(r),
+        Ok(Err(e)) => prefs_error(&e),
         Err(_) => internal(),
     }
 }
@@ -325,5 +392,31 @@ pub async fn prefs_set(st: AppState, body: Value) -> Response {
         Ok(Ok(Err(r))) => refused(r),
         Ok(Err(e)) => book_error(&e),
         Err(_) => internal(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 9ad07 12-16: an ended session is stopped, `stop_unconfirmed` too; one not ended is
+    /// running or queued as before.
+    #[test]
+    fn an_ended_session_is_stopped_whatever_its_state() {
+        for (state, ended, want) in [
+            ("stop_unconfirmed", true, None),
+            ("running", true, None),
+            ("exited", true, None),
+            ("stop_unconfirmed", false, Some("running")),
+            ("running", false, Some("running")),
+            ("pending", false, Some("queued")),
+            ("exited", false, None),
+        ] {
+            assert_eq!(
+                presence_now(state, ended),
+                want,
+                "reason: presence_{state}_{ended}"
+            );
+        }
     }
 }

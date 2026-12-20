@@ -457,11 +457,15 @@ mod from_an_author {
         let author = d.path().join("author");
         std::fs::create_dir_all(&author).unwrap();
         g(&author, &["init", "-q"]);
+        // aibd's git on Windows takes the line ends the repo says (seat_worktree::author_autocrlf):
+        // said in the repos themselves, so a user-wide true changes nothing here (9ad07 12-18)
+        g(&author, &["config", "core.autocrlf", "false"]);
         let claim = commit(&author, "a.txt");
         let copy = d.path().join("wt01").join("author");
         let hooks = d.path().join("hooks");
         let off = "seat_aaaa1111";
         crate::seat_worktree::open_clone(&author, &copy, "seat/wt01-1212", off, &hooks).unwrap();
+        g(&copy, &["config", "core.autocrlf", "false"]);
         World {
             _d: d,
             author,
@@ -684,6 +688,7 @@ mod tests {
         let repo = d.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         g(&repo, &["init", "-q"]);
+        g(&repo, &["config", "core.autocrlf", "false"]);
         std::fs::write(repo.join("a.txt"), "a").unwrap();
         g(&repo, &["add", "-A"]);
         g(&repo, &["commit", "-qm", "a"]);
@@ -697,6 +702,7 @@ mod tests {
                 copy.to_str().unwrap(),
             ],
         );
+        g(&copy, &["config", "core.autocrlf", "false"]);
         // a commit only a hidden ref names (as 送回倉 leaves objects in the repo)
         std::fs::write(repo.join("b.txt"), "b").unwrap();
         g(&repo, &["add", "-A"]);

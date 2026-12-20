@@ -314,6 +314,18 @@ impl Writer {
     /// Write one record; its `n`, or `None` when it was not stored (the disk is nearly full, or
     /// the write failed: it then has no `n`).
     pub fn append(&mut self, kind: &str, payload: Value) -> Option<i64> {
+        self.append_then(kind, payload, |_| ())
+    }
+
+    /// [`Self::append`], `before` told the record's `n` just before the record is written (b58db
+    /// 12-15: what goes beside a record is there before any reader can see the record). Not told
+    /// when the record is not stored at all (paused, no segment).
+    pub fn append_then(
+        &mut self,
+        kind: &str,
+        payload: Value,
+        before: impl FnOnce(i64),
+    ) -> Option<i64> {
         self.check_disk();
         if self.paused {
             return None;
@@ -334,6 +346,7 @@ impl Writer {
         .to_string();
         rec.push('\n');
         let o = self.open.as_mut()?;
+        before(n);
         match o.file.write_all(rec.as_bytes()) {
             Ok(()) => {
                 o.sha.update(rec.as_bytes());
@@ -782,6 +795,31 @@ mod tests {
             crate::session_output::LINE,
             json!({"stream": "stdout", "line": t, "cut": false}),
         )
+    }
+
+    /// b58db 12-15: what goes beside a record is written before the record, so a reader that
+    /// sees the record finds it; told the `n` the record then has.
+    #[test]
+    fn what_goes_beside_a_record_is_there_before_the_record() {
+        let (_d, store) = a_store();
+        let mut w = writer(&store, plenty());
+        assert_eq!(line(&mut w, "one"), Some(1));
+        let mut told = None;
+        let n = w.append_then(
+            crate::session_output::LINE,
+            json!({"stream": "stdout", "line": "two", "cut": false}),
+            |n| {
+                let (_, recs) = read_all(&store, true);
+                told = Some((n, texts(&recs)));
+            },
+        );
+        assert_eq!(n, Some(2));
+        let (at, seen) = told.expect("reason: not_told");
+        assert_eq!(at, 2, "reason: told_another_n");
+        // texts() says each as "<n> <line>" (001c4 r40t4)
+        assert_eq!(seen, vec!["1 one"], "reason: told_after_the_record");
+        let (_, recs) = read_all(&store, true);
+        assert_eq!(texts(&recs), vec!["1 one", "2 two"]);
     }
 
     fn plenty() -> Arc<AtomicU64> {

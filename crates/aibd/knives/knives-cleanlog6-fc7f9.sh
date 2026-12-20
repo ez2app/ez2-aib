@@ -60,8 +60,8 @@ k '    facts.push('\''只有現在這個帳號用完才換;換的時候照順序
 k '${esc(st.w)}</span>${soUse(a, nowS)}</div>`;' '${esc(st.w)}</span></div>`;'
 # SOP20 API Key 那列沒寫可能另計費
 k '${a.method === '\''api_key'\'' ? '\''<em class="sobill">可能另計費</em>'\'' : '\'''\''}' '${'\'''\''}'
-# SOP21 沒量的帳號不說為什麼
-k '${soHasUse(a) ? '\'''\'' : '\''<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'\''}' '${'\'''\''}'
+# SOP21 沒量的帳號不說為什麼(001c4 12-15 重錨:5fc2e8915b 在有量那邊加了 acStale,只拿掉沒量那句)
+k '${soHasUse(a) ? acStale(a.usage) : '\''<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'\''}' '${soHasUse(a) ? acStale(a.usage) : '\'''\''}'
 # SOP22 不寫幾點重置
 k 'return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : ' 'return false ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '
 # SOP18 開席拒絕不讀 reason(IFACE r2:400 invalid_request + reason)

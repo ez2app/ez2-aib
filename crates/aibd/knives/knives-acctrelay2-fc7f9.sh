@@ -41,8 +41,8 @@ k 'bad_acct_remove: '\''這組帳號' 'bad_acct_removex: '\''這組帳號'
 k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'',' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'','
 # AR45 開席 key_helper 沒白話
 k 'if (e.code === '\''key_helper'\'') return' 'if (e.code === '\''key_helperx'\'') return'
-# AR76 框內又畫用量條
-k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span>${arSlot(a, '\''5h'\'', nowS)}${relog ?'
+# AR76 框內又畫用量條(reason: ar_usage_bars_in_box)—— b58db 12-18 接手:12-15 起 arSlot 要用 achPick,achPick 不在 ar 那段測試切片裡,呼叫 arSlot 整支 vm 當掉、沒點名(引擎 NOT-FALLEN mutant_no_build);改成直接塞一條用量條的字,要咬的斷言不變
+k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span><span class="acq"><i>5小時</i><span class="acmb"><u class="on"></u></span><b>40%</b></span>${relog ?'
 # AR77 動作沒收進 ⋯(常駐)
 k 'const menu = A.menu === key && m.length ?' 'const menu = m.length ?'
 # AR78 ⋯ 鈕不出
@@ -57,8 +57,8 @@ k 'S.ar.info = S.ar.info === b.dataset.arinfo ? '\'''\'' : b.dataset.arinfo;' 'S
 k 'inUse && inUse.id === a.id ? { w: '\''使用中'\'', dot: '\''hg'\'' }' 'true ? { w: '\''使用中'\'', dot: '\''hg'\'' }'
 # AR47 使用中不跳過到上限的
 k 'return L.find((a) => a.state === '\''ok'\'') || null;' 'return L[0] || null;'
-# AR48 到上限沒寫幾點恢復
-k 'return { w: '\''到上限'\'' + (r ? '\'' '\'' + arHm(r) + '\'' 恢復'\'' : '\'''\''), dot: '\''hr'\'' };' 'return { w: '\''到上限'\'', dot: '\''hr'\'' };'
+# AR48 到上限沒寫幾點恢復(001c4 12-15 重錨:5fc2e8915b 改成 · 與跨日 M/D HH:MM)
+k 'return { w: '\''到上限'\'' + (r ? '\'' · '\'' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + '\'' 恢復'\'' : '\'''\''), dot: '\''hr'\'' };' 'return { w: '\''到上限'\'', dot: '\''hr'\'' };'
 # AR49 恢復時間取最早(兩格都滿要等最晚那格)
 k 'return t.length ? Math.max(...t) : 0; }' 'return t.length ? Math.min(...t) : 0; }'
 # AR50 恢復時間算進沒滿的那格

@@ -117,8 +117,9 @@ async fn a_seat_writes_only_its_own_line_and_only_a_page_reads_the_board() {
     let r = d.call("POST", "/api/v1/act", Some(&tok), Some(clear)).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    // the seat's lines only: its room history stays (DESIGN-ai-rooms 2.2)
     assert!(
-        !r.body.contains(seat),
+        !r.json["now"].to_string().contains(seat),
         "reason: clear_kept_the_line {}",
         r.body
     );
@@ -157,7 +158,9 @@ async fn a_stopped_seat_leaves_the_board() {
     let mut gone = String::new();
     for _ in 0..100 {
         let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
-        if !r.body.contains(&seat) {
+        // the seat's lines only: a stopped seat keeps its room history (DESIGN-ai-rooms 2.2)
+        let lines = format!("{}{}", r.json["now"], r.json["handoffs"]);
+        if !lines.contains(&seat) {
             gone.clear();
             break;
         }
@@ -210,6 +213,162 @@ async fn a_seat_says_its_handoff_is_written_and_only_the_hash_is_journaled() {
     assert!(
         !r.body.contains("秘密交接"),
         "reason: path_in_journal {}",
+        r.body
+    );
+    d.shutdown().await;
+}
+
+/// DESIGN-ai-rooms (afb95 REVIEW-ai-rooms-r1): `/now` gives each seat's room, kind, err and,
+/// with `?history=`, its moves; codes and times only: a tool's name, its input and an MCP
+/// server's name never come out. A seat token reads none of it; a query it does not take is 400.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_rooms_say_codes_and_times_never_a_tool_or_its_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let seat = "seat_rooms_e2e";
+    let tok = aibd::seat_token::tokens().issue(seat).unwrap();
+    let cred = d.page(true).await;
+    let busy = r#"{"type":"seat_now","item":"x","done":1,"total":2,"state":"busy"}"#;
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(busy)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    // a stand-in of the seat's own stdout: an MCP tool and a shell command, a second apart
+    // and after the line's second (moves in one second are one move)
+    let now = aibd::rooms::now_unix() + 1;
+    let mcp = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "mcp__secret_server__x", "input": {"q": "look-for-the-key"}}]}});
+    aibd::rooms::board().heard(seat, mcp.to_string().as_bytes(), now);
+    let bash = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.very-secret-file"}}]}});
+    aibd::rooms::board().heard(seat, bash.to_string().as_bytes(), now + 1);
+
+    let r = d
+        .call(
+            "GET",
+            "/api/v1/now?history=2000-01-01T00:00:00Z",
+            Some(&cred),
+            None,
+        )
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    for w in [
+        "secret_server",
+        "look-for-the-key",
+        "very-secret-file",
+        "mcp__",
+        "Bash",
+    ] {
+        assert!(!r.body.contains(w), "reason: tool_in_rooms {w} {}", r.body);
+    }
+    let row = r.json["rooms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["seat_id"] == seat)
+        .cloned()
+        .unwrap();
+    assert_eq!(row["room"], "run", "{}", r.body);
+    assert_eq!(row["kind"], "run", "{}", r.body);
+    assert_eq!(row["reviewer"], false, "{}", r.body);
+    assert_eq!(row["err"], serde_json::Value::Null, "{}", r.body);
+    let rooms: Vec<&str> = row["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["room"].as_str())
+        .collect();
+    assert_eq!(rooms, ["idle", "look", "run"], "reason: moves {}", r.body);
+
+    // no history asked: none given
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        !r.body.contains("\"history\""),
+        "reason: history_unasked {}",
+        r.body
+    );
+    // a query it does not take, or one that does not read
+    for q in [
+        "?historyz=2000-01-01T00:00:00Z",
+        "?history=yesterday",
+        "?history=2000-01-01T00:00:00+08:00",
+    ] {
+        let r = d
+            .call("GET", &format!("/api/v1/now{q}"), Some(&cred), None)
+            .await;
+        assert_eq!(r.code, 400, "reason: bad_query_taken {q} {}", r.body);
+        assert_eq!(r.json["code"], "invalid_request", "{q} {}", r.body);
+    }
+    // a seat token never reads the rooms
+    let r = d
+        .call(
+            "GET",
+            "/api/v1/now?history=2000-01-01T00:00:00Z",
+            Some(&tok),
+            None,
+        )
+        .await;
+    assert_eq!(r.code, 403, "reason: seat_reads_rooms {}", r.body);
+    assert!(!r.body.contains("\"rooms\""), "{}", r.body);
+    d.shutdown().await;
+}
+
+/// 9ad07 r41 (Andy 「待決裡每則都要有按鈕」): a decide line carries options the page draws as
+/// buttons; `GET /api/v1/now` brings them, a line without them has no `options`, a busy line
+/// with them is refused, the next write clears them, the journal keeps lengths and hashes only,
+/// and version capabilities.now_options says this aibd takes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decide_line_brings_its_answers_to_the_page_and_only_a_decide_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let seat = "seat_now_options";
+    let tok = aibd::seat_token::tokens().issue(seat).unwrap();
+    let cred = d.page(true).await;
+
+    let r = d.call("GET", "/api/v1/version", Some(&cred), None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["capabilities"]["now_options"]["max"], 6,
+        "reason: capabilities_no_options {}",
+        r.body
+    );
+
+    let busy =
+        serde_json::json!({"type":"seat_now","item":"x","state":"busy","options":["甲","乙"]})
+            .to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&busy)).await;
+    assert_eq!(r.code, 400, "reason: busy_options_taken {}", r.body);
+
+    let ask = serde_json::json!({"type":"seat_now","item":"要換版嗎","done":1,"total":2,
+        "state":"decide","options":["換秘密版","先不換"]})
+    .to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&ask)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    let rows = r.json["now"].as_array().unwrap();
+    let mine = rows.iter().find(|x| x["seat_id"] == seat).unwrap();
+    assert_eq!(
+        mine["now"]["options"],
+        serde_json::json!(["換秘密版", "先不換"]),
+        "reason: options_not_on_board {}",
+        r.body
+    );
+
+    let r = d.call("GET", "/api/v1/events?limit=500", None, None).await;
+    assert!(
+        !r.body.contains("換秘密版"),
+        "reason: options_words_in_journal {}",
+        r.body
+    );
+
+    let next = serde_json::json!({"type":"seat_now","item":"換好了","state":"busy"}).to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&next)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    let rows = r.json["now"].as_array().unwrap();
+    let mine = rows.iter().find(|x| x["seat_id"] == seat).unwrap();
+    assert!(
+        mine["now"].get("options").is_none(),
+        "reason: options_kept_after_state_change {}",
         r.body
     );
     d.shutdown().await;

@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::api::AppState;
@@ -236,18 +236,188 @@ fn utc_stamp(s: &str) -> &str {
 /// read (a list without suggestions still answers). Blocking.
 pub fn usual_of(data: &Path, store: &aib_store::Store) -> BTreeMap<String, Usual> {
     let r = match load(data) {
-        Ok(r) => r,
+        Ok(r) => with_library(r, &listing_now(data)),
         Err(e) => {
             tracing::warn!(why = %e, "usual brains: registry unreadable");
             return BTreeMap::new();
         }
     };
-    match store.seat_metas() {
+    let mut usual = match store.seat_metas() {
         Ok(m) => usual_brains(&r, &m),
         Err(e) => {
             tracing::warn!(error = %e, "usual brains: seats unreadable");
             BTreeMap::new()
         }
+    };
+    // r41 #9: a persona no 2.0 seat opened with a brain takes the one its 1.x cards named
+    if let Some(home) = crate::plugins_page::home_now() {
+        let old = route_keys_1x(&home.join("identity").join("agents"));
+        with_1x(&mut usual, &r, &old);
+    }
+    usual
+}
+
+/// r41 #9 (9ad07 12-16, ledger #9): the 1.x cards' brains (`<ez2 home>/identity/agents/*.json`,
+/// read only: R9) — each persona (`persona_card`) to the route key most of its cards name
+/// (`brain_route_key`); on a tie the newest card's (`created_wall_ms`), then the smaller key.
+/// A file that is a link, larger than [`OLD_CARD_MAX`] or not read is skipped; at most
+/// [`OLD_CARDS_MAX`] files.
+pub fn route_keys_1x(dir: &Path) -> BTreeMap<String, String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return BTreeMap::new();
+    };
+    // (persona, route) -> (cards, newest)
+    let mut tally: BTreeMap<(String, String), (usize, i64)> = BTreeMap::new();
+    for e in rd.flatten().take(OLD_CARDS_MAX) {
+        let p = e.path();
+        let plain =
+            std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= OLD_CARD_MAX);
+        if !plain || p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(v) = std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        else {
+            continue;
+        };
+        let (Some(who), Some(route)) = (
+            v.get("persona_card").and_then(Value::as_str),
+            v.get("brain_route_key").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if who.is_empty() || route.is_empty() {
+            continue;
+        }
+        let at = v
+            .get("created_wall_ms")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let t = tally
+            .entry((who.to_string(), route.to_string()))
+            .or_insert((0, 0));
+        t.0 += 1;
+        t.1 = t.1.max(at);
+    }
+    let mut best: BTreeMap<String, (String, usize, i64)> = BTreeMap::new();
+    for ((who, route), (n, at)) in tally {
+        let better = match best.get(&who) {
+            None => true,
+            Some((_, bn, bat)) => (n, at) > (*bn, *bat),
+        };
+        if better {
+            best.insert(who, (route, n, at));
+        }
+    }
+    best.into_iter().map(|(w, (r, _, _))| (w, r)).collect()
+}
+
+/// Personas with no [`Usual`] brain take their 1.x route key's brain, only when the library
+/// (or the registry) has that route key: one it does not have preselects nothing (9ad07 12-16:
+/// core.site_ops is not in the index; never another brain instead).
+pub fn with_1x(usual: &mut BTreeMap<String, Usual>, r: &Registry, old: &BTreeMap<String, String>) {
+    for (who, route) in old {
+        if usual.contains_key(who) {
+            continue;
+        }
+        if let Some(e) = r
+            .brains
+            .iter()
+            .find(|e| e.route_key.as_deref() == Some(route.as_str()))
+        {
+            usual.insert(
+                who.clone(),
+                Usual {
+                    brain: e.uid.clone(),
+                    seats: 0,
+                },
+            );
+        }
+    }
+}
+
+/// At most this many 1.x card files are read.
+pub const OLD_CARDS_MAX: usize = 2000;
+/// A 1.x card file larger than this is skipped.
+pub const OLD_CARD_MAX: u64 = 256 * 1024;
+
+/// The uid a library brain is listed under: `brk_` + 8 hex of its route key's sha256 (stable
+/// across starts and machines; the route key itself is never served).
+pub fn library_uid(route_key: &str) -> String {
+    let id = candidate_id(route_key);
+    format!("brk_{}", id.trim_start_matches("cand_"))
+}
+
+/// The registry's brains, then one entry for each brain the listing names that the registry
+/// does not have (r41 #9: the library's own index lists the brains; nothing is written).
+pub fn with_library(mut r: Registry, l: &Listing) -> Registry {
+    let clash = collided(&r, l);
+    for c in l.list() {
+        if r.brains
+            .iter()
+            .any(|e| e.route_key.as_deref() == Some(c.route_key.as_str()))
+            || clash.contains(&library_uid(&c.route_key))
+        {
+            continue;
+        }
+        let name = if c.title.is_empty() {
+            c.route_key.clone()
+        } else {
+            c.title.clone()
+        };
+        r.brains.push(Entry {
+            uid: library_uid(&c.route_key),
+            name,
+            what: String::new(),
+            route_key: Some(c.route_key.clone()),
+            added_at: 0,
+        });
+    }
+    r
+}
+
+/// afb95 REVIEW-r41-plans B3: the library uids two or more of the listing's route keys share
+/// (8 hex of a sha256 can be made to clash) and the registry does not already have; none of
+/// them is listed or opened (the binding keeps the whole route key, never the uid).
+pub fn collided(r: &Registry, l: &Listing) -> BTreeSet<String> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    for c in l.list() {
+        if r.brains
+            .iter()
+            .any(|e| e.route_key.as_deref() == Some(c.route_key.as_str()))
+        {
+            continue;
+        }
+        *seen.entry(library_uid(&c.route_key)).or_insert(0) += 1;
+    }
+    seen.into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(u, _)| u)
+        .collect()
+}
+
+/// The listing as this aibd's environment finds it.
+pub fn listing_now(data: &Path) -> Listing {
+    listing(data, |k| std::env::var(k).ok())
+}
+
+/// `library` of `GET /api/v1/brains`: why the list may be short (the page says it).
+pub fn library_word(l: &Listing) -> &'static str {
+    match l {
+        Listing::File(_) | Listing::Library(_) => "ok",
+        Listing::Unset(_) => "unset",
+        Listing::Unusable(_) => "unusable",
+        Listing::IndexUnreadable => "index_unreadable",
+    }
+}
+
+/// `library_why` beside [`library_word`]: the fixed word saying why there is no library
+/// (`default_missing`, `root_is_link`, ...), never its path; none when there is one.
+pub fn library_why(l: &Listing) -> Option<&'static str> {
+    match l {
+        Listing::Unset(w) | Listing::Unusable(w) => Some(*w),
+        Listing::File(_) | Listing::Library(_) | Listing::IndexUnreadable => None,
     }
 }
 
@@ -344,20 +514,31 @@ pub async fn brains(State(st): State<AppState>, Query(q): Query<BrainQuery>) -> 
     let (data, store, messages) = (data_dir(&st), st.store.clone(), st.messages.clone());
     let read = tokio::task::spawn_blocking(move || {
         load(&data).map(|r| {
+            let l = listing_now(&data);
+            let word = (library_word(&l), library_why(&l), collided(&r, &l));
+            let r = with_library(r, &l);
             let u = usual_of(&data, &store);
             let gone = crate::persona_edit::archived_uids(&messages, "brain");
-            (r, u, gone)
+            (r, u, gone, word)
         })
     })
     .await;
     match read {
-        Ok(Ok((r, u, Some(gone)))) => Json(split_archived(
-            brains_body(&r, q.q.as_deref(), &u),
-            "brains",
-            &gone,
-        ))
-        .into_response(),
-        Ok(Ok((_, _, None))) => internal("archived brains unreadable"),
+        Ok(Ok((r, u, Some(gone), word))) => {
+            let mut b = brains_body(&r, q.q.as_deref(), &u);
+            // r41 #9: why the list is short, never a stand-in; afb95 B3: the library brains
+            // left out because two share a uid
+            b["library"] = json!(word.0);
+            b["library_why"] = json!(word.1);
+            b["library_skipped"] = json!(word
+                .2
+                .iter()
+                .map(|u| json!({"uid": u, "why": "uid_collision"}))
+                .collect::<Vec<_>>());
+            b["demo"] = json!(false);
+            Json(split_archived(b, "brains", &gone)).into_response()
+        }
+        Ok(Ok((_, _, None, _))) => internal("archived brains unreadable"),
         Ok(Err(e)) => internal(&e),
         Err(_) => internal("brains read did not end"),
     }
@@ -366,6 +547,11 @@ pub async fn brains(State(st): State<AppState>, Query(q): Query<BrainQuery>) -> 
 /// A brain uid the page picked ⇒ its route key (what the seat's meta stores), or why not.
 pub fn brain_route(data: &Path, uid: &str) -> Result<String, &'static str> {
     let r = load(data).map_err(|_| "registry_unreadable")?;
+    let r = if uid.starts_with("brk_") {
+        with_library(r, &listing_now(data))
+    } else {
+        r
+    };
     r.brains
         .iter()
         .find(|e| e.uid == uid)
@@ -376,11 +562,15 @@ pub fn brain_route(data: &Path, uid: &str) -> Result<String, &'static str> {
 /// All brain uids registered for `route_key`.
 pub fn brain_uids_for_route(data: &Path, route_key: &str) -> Result<Vec<String>, &'static str> {
     let r = load(data).map_err(|_| "registry_unreadable")?;
-    Ok(r.brains
+    let mut uids: Vec<String> = r
+        .brains
         .into_iter()
         .filter(|e| e.route_key.as_deref() == Some(route_key))
         .map(|e| e.uid)
-        .collect())
+        .collect();
+    // r41 #9: the uid a library brain is listed under is archived as any other
+    uids.push(library_uid(route_key));
+    Ok(uids)
 }
 
 /// One second brain a person may register (043dd 05:13: the add form picks one of these,
@@ -409,51 +599,96 @@ pub fn candidate_id(route_key: &str) -> String {
     )
 }
 
-/// Where the second-brain library is (c12, Andy 11-19 22:2x: 「這個路徑 ~/Ez2/Vault-uid 也應該是
-/// 不寫死的」). The same order as AIB 1.x `configured_vault`, with no guessed folder at the end:
-/// `AIBD_BRAIN_ROOT` > `EZ2_VAULT_DIR` > `EZ2_VAULT_ROOT` > the one line of
-/// `<home>/.ez2-aib/vault-dir` (home = `AIBD_SEAT_HOME` when absolute, else `HOME`, else
-/// `USERPROFILE`). The first one that is set decides: a bad one (not absolute, not a folder) is
-/// `Unusable`, never a reason to look further (Codex OPINION-c12-codex-1120).
+/// Where the second-brain library is. Andy 12-16 23:3x (9ad07 q_8cf9226d4c11615a), replacing
+/// 11-19's 「不寫死」: 「~/Ez2/Vault-uid 應該是我們自已的，是符合 obs 格式，但沒有要放在obs裡面，並且改
+/// 預設成 ~/Ez2/Vault 這是所有的存放庫預設路徑，但之後可以讓用戶透過外掛(還沒寫)設定」. So the
+/// default is written in ([`LIBRARY_DEFAULT`] under this aibd's own home, reviewed code) and
+/// the owner may set another later through a plugin, fingerprinted ([`owner_set`]: r41 only
+/// reserves it, always none). No environment variable and no `~/.ez2-aib/vault-dir` decides
+/// it (afb95 REVIEW-r41-plans-8-9-10 B1 and q_6720c2a3765f85ed (a): any seat can write
+/// those and point the library at `~/.ssh`). home = `HOME`, else `USERPROFILE`: this aibd's
+/// own, never `AIBD_SEAT_HOME` (a preview's home holds the copy it is given, r41 #10). The
+/// root is looked at without following a link: a real folder this user owns, else
+/// [`BrainRoot::Unusable`] with why; the default not there is `default_missing`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrainRoot {
+    /// No home to find the default under.
     Unset,
     Unusable(&'static str),
     At(&'static str, PathBuf),
 }
 
+/// The library's default place under this aibd's home (Andy 12-16).
+pub const LIBRARY_DEFAULT: [&str; 2] = ["Ez2", "Vault"];
+/// The owner operation the aib-brain-lib plugin sets the library with (r41 #13,
+/// [`crate::brain_lib`]): on the owner's page, the full path in the window, signed.
+pub const LIBRARY_SET_OP: &str = "brain.library_set";
+
+/// The library the owner set through the plugin ([`crate::brain_lib::owner_set`]): none when
+/// no row is there; a row that does not check out (its signature, this machine's key, the
+/// places a library may not be) is why, never the default instead (afb95 #13 M2).
+pub fn owner_set() -> Option<Result<PathBuf, &'static str>> {
+    crate::brain_lib::owner_set()
+}
+
 pub fn brain_root(lookup: impl Fn(&str) -> Option<String>) -> BrainRoot {
-    let checked = |from: &'static str, v: &str| {
-        let p = PathBuf::from(v);
-        if p.is_absolute() && p.is_dir() {
-            BrainRoot::At(from, p)
-        } else {
-            BrainRoot::Unusable(from)
+    brain_root_from(owner_set(), lookup)
+}
+
+/// [`brain_root`] with the owner's setting given: that one first, else the default under home.
+pub fn brain_root_from(
+    set: Option<Result<PathBuf, &'static str>>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> BrainRoot {
+    let (from, p) = match set {
+        Some(Err(why)) => return BrainRoot::Unusable(why),
+        Some(Ok(p)) => ("owner_set", p),
+        None => {
+            let abs = |h: &String| Path::new(h).is_absolute();
+            let Some(home) = lookup("HOME")
+                .filter(abs)
+                .or_else(|| lookup("USERPROFILE").filter(abs))
+            else {
+                return BrainRoot::Unset;
+            };
+            let p = LIBRARY_DEFAULT
+                .iter()
+                .fold(PathBuf::from(home), |p, s| p.join(s));
+            ("default", p)
         }
     };
-    for var in ["AIBD_BRAIN_ROOT", "EZ2_VAULT_DIR", "EZ2_VAULT_ROOT"] {
-        if let Some(v) = lookup(var).filter(|v| !v.is_empty()) {
-            return checked(var, &v);
+    match root_checked(&p) {
+        Ok(()) => BrainRoot::At(from, p),
+        Err("root_missing") if from == "default" => BrainRoot::Unusable("default_missing"),
+        Err(why) => BrainRoot::Unusable(why),
+    }
+}
+
+/// `p` as a library's root: absolute, there, a folder and not a link (looked at without
+/// following one), owned by this user (unix).
+pub fn root_checked(p: &Path) -> Result<(), &'static str> {
+    if !p.is_absolute() {
+        return Err("root_not_absolute");
+    }
+    let m = match std::fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err("root_missing"),
+        Err(_) => return Err("root_unreadable"),
+    };
+    if m.file_type().is_symlink() {
+        return Err("root_is_link");
+    }
+    if !m.is_dir() {
+        return Err("root_not_folder");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if m.uid() != nix::unistd::geteuid().as_raw() {
+            return Err("root_not_owned");
         }
     }
-    let home = lookup(crate::platform::session::SEAT_HOME_ENV)
-        .filter(|h| Path::new(h).is_absolute())
-        .or_else(|| lookup("HOME").filter(|h| !h.is_empty()))
-        .or_else(|| lookup("USERPROFILE").filter(|h| !h.is_empty()));
-    let Some(home) = home else {
-        return BrainRoot::Unset;
-    };
-    let line = std::fs::read_to_string(Path::new(&home).join(".ez2-aib").join("vault-dir"))
-        .ok()
-        .and_then(|t| t.lines().next().map(|l| l.trim().to_string()))
-        .filter(|l| !l.is_empty());
-    match line {
-        None => BrainRoot::Unset,
-        Some(l) => match l.strip_prefix("~/") {
-            Some(rest) => checked("vault-dir", &Path::new(&home).join(rest).to_string_lossy()),
-            None => checked("vault-dir", &l),
-        },
-    }
+    Ok(())
 }
 
 /// The brains the library's own index lists (`<root>/.ez2/index/folder-id-index.json`): every
@@ -490,8 +725,21 @@ pub fn brain_folder(root: &Path, route_key: &str) -> Result<String, &'static str
 }
 
 pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
-    let b = std::fs::read(root.join(".ez2").join("index").join("folder-id-index.json")).ok()?;
+    // afb95 r42bc N2: read as the library card reads it (not through a link, size bounded)
+    let b = crate::brain_lib::read_plain(
+        &root.join(".ez2").join("index").join("folder-id-index.json"),
+    )?;
     let v: Value = serde_json::from_slice(&b).ok()?;
+    let mut out = index_brains(&v)?;
+    out.truncate(LIST_MAX);
+    Some(out)
+}
+
+/// The brains a library's index lists that aibd uses: active, with a route key, the first of
+/// each route key, inside the library. The brain list and the library card
+/// ([`crate::brain_lib::index_at`]) both count these (aeb5c L3 12-17: the card said 7 brains,
+/// the list had 5). `None`: no `items` list.
+pub fn index_brains(v: &Value) -> Option<Vec<Candidate>> {
     let mut out: Vec<Candidate> = Vec::new();
     for i in v.get("items")?.as_array()? {
         if i.get("status").and_then(Value::as_str) != Some("active") {
@@ -507,6 +755,16 @@ pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
         if out.iter().any(|c| c.route_key == key) {
             continue;
         }
+        // afb95 B2: a brain whose folder is not inside the library is not listed (brain_folder
+        // refuses it again at each write)
+        let inside = i
+            .get("folderPath")
+            .and_then(Value::as_str)
+            .is_some_and(aib_store::brain_notes::rel_path_ok);
+        if !inside {
+            tracing::warn!("brain list: a folder outside the library left out");
+            continue;
+        }
         out.push(Candidate {
             route_key: key.to_string(),
             title: i
@@ -517,7 +775,6 @@ pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
             notes: None,
         });
     }
-    out.truncate(LIST_MAX);
     Some(out)
 }
 
@@ -526,8 +783,12 @@ pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
 pub enum Listing {
     File(Vec<Candidate>),
     Library(Vec<Candidate>),
-    Unset,
-    Unusable,
+    /// No library to read, and why (`default_missing`: the default place is not there).
+    Unset(&'static str),
+    /// The library's place is not one to read, and why ([`root_checked`]).
+    Unusable(&'static str),
+    /// r41 #9: the library is set and a folder, but its index cannot be read.
+    IndexUnreadable,
 }
 
 pub fn listing(data: &Path, lookup: impl Fn(&str) -> Option<String>) -> Listing {
@@ -535,10 +796,11 @@ pub fn listing(data: &Path, lookup: impl Fn(&str) -> Option<String>) -> Listing 
         return Listing::File(v);
     }
     match brain_root(lookup) {
-        BrainRoot::Unset => Listing::Unset,
-        BrainRoot::Unusable(_) => Listing::Unusable,
+        BrainRoot::Unset => Listing::Unset("no_home"),
+        BrainRoot::Unusable("default_missing") => Listing::Unset("default_missing"),
+        BrainRoot::Unusable(why) => Listing::Unusable(why),
         BrainRoot::At(_, root) => {
-            index_candidates(&root).map_or(Listing::Unusable, Listing::Library)
+            index_candidates(&root).map_or(Listing::IndexUnreadable, Listing::Library)
         }
     }
 }
@@ -547,7 +809,7 @@ impl Listing {
     pub fn list(&self) -> &[Candidate] {
         match self {
             Listing::File(v) | Listing::Library(v) => v,
-            Listing::Unset | Listing::Unusable => &[],
+            Listing::Unset(_) | Listing::Unusable(_) | Listing::IndexUnreadable => &[],
         }
     }
 }
@@ -596,9 +858,11 @@ pub fn listing_body(l: &Listing) -> Value {
     b["root"] = json!(match l {
         Listing::File(_) => "file",
         Listing::Library(_) => "library",
-        Listing::Unset => "unset",
-        Listing::Unusable => "unusable",
+        Listing::Unset(_) => "unset",
+        Listing::Unusable(_) => "unusable",
+        Listing::IndexUnreadable => "index_unreadable",
     });
+    b["why"] = json!(library_why(l));
     b
 }
 
@@ -702,7 +966,10 @@ pub async fn fingerprinted_add(kind: &'static str, body: Value, by: String) -> R
     match crate::owner_ok::ask(&ask) {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
-            Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
+            Json(
+                json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                "expires_at": crate::owner_ok::expires_at(&t, None)}),
+            ),
         )
             .into_response(),
         crate::owner_ok::Asked::Unavailable(why) => {
@@ -1014,69 +1281,96 @@ mod tests {
         move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
     }
 
+    /// Andy 12-16 (9ad07 q_8cf9226d4c11615a; afb95 q_6720c2a3765f85ed (a)): the library is
+    /// `<home>/Ez2/Vault` under this aibd's own HOME; no environment variable, no vault-dir
+    /// line and not the seat home decide it; the root is a real folder, never a link; the
+    /// owner's setting (reserved) comes first.
     #[test]
-    fn the_brain_library_is_found_in_order_and_never_guessed() {
-        let a = tempfile::tempdir().unwrap();
-        let b = tempfile::tempdir().unwrap();
+    fn the_brain_library_is_the_default_under_home_and_nothing_else_decides() {
         let s = |p: &Path| p.to_string_lossy().into_owned();
-        // nothing set: unset, no folder guessed
-        assert_eq!(
-            brain_root(env_of(vec![])),
-            BrainRoot::Unset,
-            "reason: guessed_root"
-        );
-        // a home with no vault-dir line: still unset (no ~/Ez2/Vault-uid, no ~/Desktop/Obsidian/Ez2)
-        assert_eq!(
-            brain_root(env_of(vec![("HOME", s(a.path()))])),
-            BrainRoot::Unset,
-            "reason: guessed_root_under_home"
-        );
-        // AIBD_BRAIN_ROOT > EZ2_VAULT_DIR > EZ2_VAULT_ROOT
-        assert_eq!(
-            brain_root(env_of(vec![
-                ("AIBD_BRAIN_ROOT", s(a.path())),
-                ("EZ2_VAULT_DIR", s(b.path()))
-            ])),
-            BrainRoot::At("AIBD_BRAIN_ROOT", a.path().to_path_buf()),
-            "reason: brain_root_env_not_first"
-        );
-        assert_eq!(
-            brain_root(env_of(vec![
-                ("EZ2_VAULT_DIR", s(a.path())),
-                ("EZ2_VAULT_ROOT", s(b.path()))
-            ])),
-            BrainRoot::At("EZ2_VAULT_DIR", a.path().to_path_buf())
-        );
-        assert_eq!(
-            brain_root(env_of(vec![("EZ2_VAULT_ROOT", s(b.path()))])),
-            BrainRoot::At("EZ2_VAULT_ROOT", b.path().to_path_buf())
-        );
-        // a bad first one stops there, it never falls through to the next
-        assert_eq!(
-            brain_root(env_of(vec![
-                ("AIBD_BRAIN_ROOT", s(&a.path().join("missing"))),
-                ("EZ2_VAULT_DIR", s(b.path()))
-            ])),
-            BrainRoot::Unusable("AIBD_BRAIN_ROOT"),
-            "reason: bad_root_fell_through"
-        );
-        assert_eq!(
-            brain_root(env_of(vec![("EZ2_VAULT_DIR", "rel/vault".to_string())])),
-            BrainRoot::Unusable("EZ2_VAULT_DIR"),
-            "reason: relative_root_taken"
-        );
-        // the vault-dir line under the real home (the seat home first), `~/` from that home
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join(".ez2-aib")).unwrap();
-        std::fs::create_dir_all(home.path().join("Lib")).unwrap();
-        std::fs::write(home.path().join(".ez2-aib").join("vault-dir"), "~/Lib\n").unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let lib = home.path().join("Ez2").join("Vault");
+        let elsewhere = other.path().join("Ez2").join("Vault");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        // no home: unset
+        assert_eq!(brain_root(env_of(vec![])), BrainRoot::Unset);
         assert_eq!(
-            brain_root(env_of(vec![
-                ("HOME", s(&a.path().join("scratch"))),
-                ("AIBD_SEAT_HOME", s(home.path()))
-            ])),
-            BrainRoot::At("vault-dir", home.path().join("Lib")),
-            "reason: vault_dir_not_read"
+            brain_root(env_of(vec![("HOME", "rel".to_string())])),
+            BrainRoot::Unset
+        );
+        // the default not there: default_missing; env vars, a vault-dir line and the seat
+        // home (each naming a library that is there) never stand in
+        std::fs::create_dir_all(home.path().join(".ez2-aib")).unwrap();
+        std::fs::write(
+            home.path().join(".ez2-aib").join("vault-dir"),
+            s(&elsewhere),
+        )
+        .unwrap();
+        let env = vec![
+            ("HOME", s(home.path())),
+            ("AIBD_BRAIN_ROOT", s(&elsewhere)),
+            ("EZ2_VAULT_DIR", s(&elsewhere)),
+            ("EZ2_VAULT_ROOT", s(&elsewhere)),
+            ("AIBD_SEAT_HOME", s(other.path())),
+        ];
+        assert_eq!(
+            brain_root(env_of(env.clone())),
+            BrainRoot::Unusable("default_missing"),
+            "reason: another_place_read"
+        );
+        let data = tempfile::tempdir().unwrap();
+        let l = listing(data.path(), env_of(env.clone()));
+        assert_eq!(
+            (library_word(&l), library_why(&l)),
+            ("unset", Some("default_missing"))
+        );
+        // the default there: that one
+        std::fs::create_dir_all(&lib).unwrap();
+        assert_eq!(
+            brain_root(env_of(env.clone())),
+            BrainRoot::At("default", lib.clone()),
+            "reason: default_not_read"
+        );
+        assert_eq!(
+            brain_root(env_of(vec![("USERPROFILE", s(home.path()))])),
+            BrainRoot::At("default", lib.clone())
+        );
+        // the owner's setting first; it is checked the same way
+        assert_eq!(
+            brain_root_from(Some(Ok(elsewhere.clone())), env_of(env.clone())),
+            BrainRoot::At("owner_set", elsewhere.clone())
+        );
+        assert_eq!(
+            brain_root_from(Some(Ok(PathBuf::from("rel"))), env_of(env.clone())),
+            BrainRoot::Unusable("root_not_absolute")
+        );
+        assert_eq!(
+            brain_root_from(Some(Ok(other.path().join("none"))), env_of(env.clone())),
+            BrainRoot::Unusable("root_missing")
+        );
+        // a row that does not check out is why, never the default (afb95 #13 M2)
+        assert_eq!(
+            brain_root_from(Some(Err("owner_set_unverified")), env_of(env.clone())),
+            BrainRoot::Unusable("owner_set_unverified")
+        );
+        // a link as the root (to a real library) and a file: refused
+        std::fs::remove_dir_all(&lib).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&elsewhere, &lib).unwrap();
+            assert_eq!(
+                brain_root(env_of(env.clone())),
+                BrainRoot::Unusable("root_is_link"),
+                "reason: root_link_followed"
+            );
+            std::fs::remove_file(&lib).unwrap();
+        }
+        std::fs::write(&lib, "x").unwrap();
+        assert_eq!(
+            brain_root(env_of(env)),
+            BrainRoot::Unusable("root_not_folder"),
+            "reason: file_root_taken"
         );
     }
 
@@ -1088,11 +1382,14 @@ mod tests {
         std::fs::write(
             idx.join("folder-id-index.json"),
             br#"{"items": [
-                {"routeKey": "proj.core", "title": "Core", "kind": "group", "status": "active"},
-                {"routeKey": "proj.sub", "title": "Sub", "kind": "sub", "status": "active"},
-                {"routeKey": "proj.old", "title": "Old", "kind": "group", "status": "archived"},
-                {"routeKey": "", "title": "Plain", "kind": "sub", "status": "active"},
-                {"routeKey": "proj.core", "title": "Core again", "kind": "route", "status": "active"}
+                {"routeKey": "proj.core", "title": "Core", "kind": "group", "status": "active", "folderPath": "f/core"},
+                {"routeKey": "proj.sub", "title": "Sub", "kind": "sub", "status": "active", "folderPath": "f/sub"},
+                {"routeKey": "proj.old", "title": "Old", "kind": "group", "status": "archived", "folderPath": "f/old"},
+                {"routeKey": "", "title": "Plain", "kind": "sub", "status": "active", "folderPath": "f/plain"},
+                {"routeKey": "proj.core", "title": "Core again", "kind": "route", "status": "active", "folderPath": "f/core2"},
+                {"routeKey": "proj.out", "title": "Out", "kind": "sub", "status": "active", "folderPath": "../out"},
+                {"routeKey": "proj.abs", "title": "Abs", "kind": "sub", "status": "active", "folderPath": "/etc"},
+                {"routeKey": "proj.none", "title": "None", "kind": "sub", "status": "active"}
             ]}"#,
         )
         .unwrap();
@@ -1102,9 +1399,20 @@ mod tests {
             .map(|c| c.route_key)
             .collect();
         assert_eq!(keys, vec!["proj.core", "proj.sub"], "reason: index_filter");
+        // afb95 B2: a folder outside the library (../, absolute, none) is not listed
+        assert!(
+            !keys
+                .iter()
+                .any(|k| k == "proj.out" || k == "proj.abs" || k == "proj.none"),
+            "reason: outside_listed"
+        );
         let data = tempfile::tempdir().unwrap();
         let rs = root.path().to_string_lossy().into_owned();
-        let l = listing(data.path(), env_of(vec![("AIBD_BRAIN_ROOT", rs.clone())]));
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Ez2")).unwrap();
+        std::fs::rename(root.path(), home.path().join("Ez2").join("Vault")).unwrap();
+        let hs = home.path().to_string_lossy().into_owned();
+        let l = listing(data.path(), env_of(vec![("HOME", hs.clone())]));
         let b = listing_body(&l);
         assert_eq!(b["root"], "library");
         assert_eq!(b["demo"], false);
@@ -1118,7 +1426,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            listing_body(&listing(data.path(), env_of(vec![("AIBD_BRAIN_ROOT", rs)])))["root"],
+            listing_body(&listing(data.path(), env_of(vec![("HOME", hs)])))["root"],
             "file"
         );
         // none set / a bad one: no demo, says which
@@ -1129,22 +1437,21 @@ mod tests {
             (json!("unset"), json!(false)),
             "reason: unset_is_demo"
         );
-        let bad = listing_body(&listing(
-            empty.path(),
-            env_of(vec![("EZ2_VAULT_DIR", "rel".to_string())]),
-        ));
-        assert_eq!(bad["root"], "unusable");
-        // a library folder with no index is unusable, not empty
         let noidx = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(noidx.path().join("Ez2")).unwrap();
+        std::fs::write(noidx.path().join("Ez2").join("Vault"), "x").unwrap();
+        let nh = || vec![("HOME", noidx.path().to_string_lossy().into_owned())];
+        let bad = listing_body(&listing(empty.path(), env_of(nh())));
         assert_eq!(
-            listing(
-                empty.path(),
-                env_of(vec![(
-                    "AIBD_BRAIN_ROOT",
-                    noidx.path().to_string_lossy().into_owned()
-                )])
-            ),
-            Listing::Unusable
+            (bad["root"].clone(), bad["why"].clone()),
+            (json!("unusable"), json!("root_not_folder"))
+        );
+        // a library folder with no index says so (r41 #9), not empty
+        std::fs::remove_file(noidx.path().join("Ez2").join("Vault")).unwrap();
+        std::fs::create_dir_all(noidx.path().join("Ez2").join("Vault")).unwrap();
+        assert_eq!(
+            listing(empty.path(), env_of(nh())),
+            Listing::IndexUnreadable
         );
     }
 
@@ -1166,5 +1473,174 @@ mod tests {
             assert_eq!(v["reason"], crate::owner_ok::UNAVAILABLE, "{kind}: {v}");
             assert!(v.get("ticket").is_none(), "{kind}: {v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    fn cand(route: &str, title: &str) -> Candidate {
+        Candidate {
+            route_key: route.into(),
+            title: title.into(),
+            notes: None,
+        }
+    }
+
+    /// r41 #9: each persona's 1.x brain is the route key most of its cards name (the newest
+    /// card's on a tie); a link or a non-json file is not read.
+    #[test]
+    fn a_personas_1x_brain_is_what_most_of_its_cards_name() {
+        let d = tempfile::tempdir().expect("dir");
+        let w = |f: &str, v: Value| std::fs::write(d.path().join(f), v.to_string()).expect("w");
+        w(
+            "a.json",
+            json!({"persona_card": "p1", "brain_route_key": "proj.a", "created_wall_ms": 1}),
+        );
+        w(
+            "b.json",
+            json!({"persona_card": "p1", "brain_route_key": "proj.a", "created_wall_ms": 2}),
+        );
+        w(
+            "c.json",
+            json!({"persona_card": "p1", "brain_route_key": "core.x", "created_wall_ms": 9}),
+        );
+        w(
+            "d.json",
+            json!({"persona_card": "p2", "brain_route_key": "core.x", "created_wall_ms": 1}),
+        );
+        w(
+            "e.json",
+            json!({"persona_card": "p2", "brain_route_key": "core.y", "created_wall_ms": 5}),
+        );
+        w(
+            "f.txt",
+            json!({"persona_card": "p3", "brain_route_key": "core.z"}),
+        );
+        let old = route_keys_1x(d.path());
+        assert_eq!(
+            old.get("p1").map(String::as_str),
+            Some("proj.a"),
+            "reason: not_most"
+        );
+        assert_eq!(
+            old.get("p2").map(String::as_str),
+            Some("core.y"),
+            "reason: tie_not_newest"
+        );
+        assert!(!old.contains_key("p3"), "reason: non_json_read");
+        assert!(route_keys_1x(&d.path().join("none")).is_empty());
+    }
+
+    /// r41 #9 (9ad07 12-16): the library's brains are listed beside the registry's; a persona
+    /// with no usual brain takes its 1.x one only when the library has it, never another.
+    #[test]
+    fn a_1x_brain_the_library_lacks_preselects_nothing() {
+        let l = Listing::Library(vec![cand("proj.a", "A"), cand("core.handoff", "")]);
+        let r = with_library(Registry::default(), &l);
+        assert_eq!(r.brains.len(), 2);
+        assert_eq!(r.brains[0].uid, library_uid("proj.a"));
+        assert_eq!(r.brains[1].name, "core.handoff");
+        let mut usual: BTreeMap<String, Usual> = BTreeMap::new();
+        usual.insert(
+            "p0".into(),
+            Usual {
+                brain: library_uid("core.handoff"),
+                seats: 3,
+            },
+        );
+        let old: BTreeMap<String, String> =
+            [("p0", "proj.a"), ("p1", "proj.a"), ("p2", "core.site_ops")]
+                .iter()
+                .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+                .collect();
+        with_1x(&mut usual, &r, &old);
+        assert_eq!(
+            usual["p0"].brain,
+            library_uid("core.handoff"),
+            "reason: 2x_usual_replaced"
+        );
+        assert_eq!(
+            usual["p1"].brain,
+            library_uid("proj.a"),
+            "reason: 1x_not_preselected"
+        );
+        assert!(
+            !usual.contains_key("p2"),
+            "reason: missing_route_preselected_another"
+        );
+    }
+
+    #[test]
+    fn the_list_says_why_it_is_short() {
+        assert_eq!(library_word(&Listing::Library(vec![])), "ok");
+        assert_eq!(library_word(&Listing::File(vec![])), "ok");
+        assert_eq!(library_word(&Listing::Unset("default_missing")), "unset");
+        assert_eq!(
+            library_why(&Listing::Unset("default_missing")),
+            Some("default_missing")
+        );
+        assert_eq!(library_word(&Listing::Unusable("root_is_link")), "unusable");
+        assert_eq!(library_why(&Listing::Library(vec![])), None);
+        assert_eq!(library_word(&Listing::IndexUnreadable), "index_unreadable");
+        assert_ne!(library_uid("proj.a"), library_uid("proj.b"));
+        assert_eq!(library_uid("proj.a").len(), 12);
+    }
+
+    /// afb95 B3: two route keys whose library uids clash (8 hex of a sha256) are both left
+    /// out of the list and neither opens; a key the registry has is not a clash.
+    #[test]
+    fn two_library_brains_sharing_a_uid_are_both_left_out() {
+        let (a, b) = ("proj.c100089", "proj.c111982");
+        assert_eq!(library_uid(a), library_uid(b), "the test's pair clashes");
+        let cand = |k: &str| Candidate {
+            route_key: k.to_string(),
+            title: k.to_string(),
+            notes: None,
+        };
+        let l = Listing::Library(vec![cand(a), cand(b), cand("proj.ok")]);
+        let r = with_library(Registry::default(), &l);
+        let keys: Vec<_> = r
+            .brains
+            .iter()
+            .filter_map(|e| e.route_key.clone())
+            .collect();
+        assert_eq!(keys, vec!["proj.ok".to_string()], "reason: clash_listed");
+        assert_eq!(
+            collided(&Registry::default(), &l)
+                .into_iter()
+                .collect::<Vec<_>>(),
+            vec![library_uid(a)]
+        );
+        assert_eq!(
+            collided(
+                &Registry::default(),
+                &Listing::Library(vec![cand(a), cand("proj.ok")])
+            )
+            .len(),
+            0,
+            "reason: no_clash_flagged"
+        );
+    }
+
+    /// A library brain's uid opens it: brain_route finds its route key; one no brain has is
+    /// refused.
+    #[test]
+    fn a_library_brains_uid_finds_its_route_key() {
+        let d = tempfile::tempdir().expect("dir");
+        std::fs::write(
+            d.path().join("brain-candidates.json"),
+            json!([{"route_key": "proj.a", "title": "A"}]).to_string(),
+        )
+        .expect("w");
+        assert_eq!(
+            brain_route(d.path(), &library_uid("proj.a")).as_deref(),
+            Ok("proj.a")
+        );
+        assert_eq!(brain_route(d.path(), "brk_00000000"), Err("brain_unknown"));
+        assert!(brain_uids_for_route(d.path(), "proj.a")
+            .expect("uids")
+            .contains(&library_uid("proj.a")));
     }
 }
