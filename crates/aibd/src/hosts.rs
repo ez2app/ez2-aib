@@ -248,10 +248,14 @@ pub async fn list(Extension(c): Extension<Caller>) -> Response {
 
 /// The answer kept, while it is younger than [`CACHE`], with its age.
 fn kept(last: Option<&(Instant, Value)>) -> Option<Value> {
-    let (at, v) = last.filter(|(at, _)| at.elapsed() < CACHE)?;
-    let mut v = v.clone();
-    v["age_s"] = json!(at.elapsed().as_secs());
-    Some(v)
+    if let Some((at, v)) = last {
+        if at.elapsed() < CACHE {
+            let mut v = v.clone();
+            v["age_s"] = json!(at.elapsed().as_secs());
+            return Some(v);
+        }
+    }
+    None
 }
 
 fn none_answer(now: &str) -> Value {

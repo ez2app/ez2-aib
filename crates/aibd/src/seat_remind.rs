@@ -201,21 +201,41 @@ pub fn wake_due(
         .find(|k| !done.contains(k))
 }
 
-/// The wake line a bot seat is posted.
-pub fn wake_text(hm: &str, unanswered: usize) -> String {
-    let open = if unanswered == 0 {
-        "目前沒有還沒回的訊息".to_owned()
-    } else {
-        format!("你有 {unanswered} 則訊息還沒回,請先看那些")
-    };
-    format!(
-        "[aibd 排程喚醒 {hm}] 這是 aibd 依本人設定的時間送的喚醒信,不是真人當場打的字。{open};有新進度請在這裡回報。"
-    )
+/// The bot reminder's words before the owner's own (`{minutes}`; glossary `ui.remind.bot`).
+pub const BOT_ZH: &str =
+    "[aibd 卡住提醒] 這則訊息已 {minutes} 分鐘以上沒有回覆。以下是本人事先寫好的提醒:";
+pub const BOT_EN: &str = "[aibd stuck reminder] This message has had no reply for {minutes} minutes or more. The owner's reminder, written beforehand:";
+pub const BOT_JA: &str = "[aibd 停滞リマインダー] このメッセージには {minutes} 分以上返信がありません。本人があらかじめ書いたリマインダー:";
+pub const BOT_KO: &str =
+    "[aibd 멈춤 알림] 이 메시지에 {minutes}분 이상 답이 없습니다. 본인이 미리 써 둔 알림:";
+
+/// The wake line (`{time}`, `{n}`: lines not answered; glossary `ui.remind.wake`).
+pub const WAKE_ZH: &str = "[aibd 排程喚醒 {time}] 依本人設定的時間送出，不是真人當場打的字。還沒回的訊息:{n} 則;有新進度請在這裡回報。";
+pub const WAKE_EN: &str = "[aibd scheduled wake {time}] Sent at a time the owner set, not typed by a person just now. Messages not answered yet: {n}. Report any progress here.";
+pub const WAKE_JA: &str = "[aibd 定時起動 {time}] 本人が設定した時刻に送信、人がいま打った文ではありません。未返信のメッセージ:{n} 件。進捗があればここで報告してください。";
+pub const WAKE_KO: &str = "[aibd 예약 깨우기 {time}] 본인이 정한 시간에 보낸 것이며, 사람이 지금 친 글이 아닙니다. 아직 답하지 않은 메시지: {n}건. 진행이 있으면 여기에 알려 주세요.";
+
+fn pick(lang: &str, w: [&'static str; 4]) -> &'static str {
+    match lang {
+        "en" => w[1],
+        "ja" => w[2],
+        "ko" => w[3],
+        _ => w[0],
+    }
 }
 
-/// The reminder line a bot seat is posted: aibd's mark, then the owner's words.
-pub fn bot_text(owner_words: &str, minutes: i64) -> String {
-    format!("[aibd 卡住提醒] 這則訊息已 {minutes} 分鐘以上沒有回覆。以下是本人事先寫好的提醒:\n\n{owner_words}")
+/// The wake line a bot seat is posted, in the page's language (`lang`, else zh-TW).
+pub fn wake_text(lang: &str, hm: &str, unanswered: usize) -> String {
+    pick(lang, [WAKE_ZH, WAKE_EN, WAKE_JA, WAKE_KO])
+        .replace("{time}", hm)
+        .replace("{n}", &unanswered.to_string())
+}
+
+/// The reminder line a bot seat is posted: aibd's words, then the owner's own.
+pub fn bot_text(lang: &str, owner_words: &str, minutes: i64) -> String {
+    let head =
+        pick(lang, [BOT_ZH, BOT_EN, BOT_JA, BOT_KO]).replace("{minutes}", &minutes.to_string());
+    format!("{head}\n\n{owner_words}")
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -504,7 +524,7 @@ fn remind_bots(st: &AppState, rt: &tokio::runtime::Handle, mem: &mut Memory, c: 
             .get(&k)
             .filter(|s| s.key == key)
             .map_or(0, |s| s.sent);
-        let text = bot_text(&c.text, c.minutes);
+        let text = bot_text(&crate::alarm::lang_of(st), &c.text, c.minutes);
         if post_blocking(
             st,
             rt,
@@ -572,7 +592,7 @@ fn wake_bots(
             continue; // never talked to: no conversation to wake it in
         };
         let unanswered = open_of(st, &seat).iter().filter(|o| !o.reminder).count();
-        let text = wake_text(&at, unanswered);
+        let text = wake_text(&crate::alarm::lang_of(st), &at, unanswered);
         if post_blocking(st, rt, &thread.thread_id, None, &text, AUTO_WAKE, &seat) {
             journal(st, WAKE_EVENT, json!({"seat": seat, "at": at}));
         }
@@ -747,8 +767,12 @@ mod tests {
             bot_stuck(&[o("q_x", 0, false)], T0, 20).is_none(),
             "reason: undated"
         );
-        let t = bot_text("請回報", 20);
-        assert!(t.starts_with("[aibd 卡住提醒]") && t.ends_with("請回報"));
+        let t = bot_text("zh-TW", "請回報", 20);
+        assert!(t.starts_with("[aibd 卡住提醒] 這則訊息已 20 分鐘") && t.ends_with("\n\n請回報"));
+        assert!(
+            bot_text("en", "x", 30).contains("for 30 minutes"),
+            "reason: en"
+        );
     }
 
     /// Wake times: `HH:MM` list, each kept 10 minutes, once a day.
@@ -766,8 +790,9 @@ mod tests {
         assert_eq!(wake_due(&t, 545, "12-20", &done), None, "reason: twice");
         assert_eq!(wake_due(&t, 550, "12-20", &done), None, "reason: late");
         assert_eq!(wake_due(&t, 540, "12-21", &done).unwrap(), "12-21@09:00");
-        assert!(wake_text("09:00", 2).contains("2 則"));
-        assert!(wake_text("09:00", 0).starts_with("[aibd 排程喚醒 09:00]"));
+        assert!(wake_text("zh-TW", "09:00", 2).contains(":2 則"));
+        assert!(wake_text("xx", "09:00", 0).starts_with("[aibd 排程喚醒 09:00]"));
+        assert!(wake_text("ko", "09:00", 1).contains("1건"), "reason: ko");
     }
 
     /// A reminder to a bot is a post of aibd's own and one queued line to the bot, which the
@@ -797,7 +822,7 @@ mod tests {
         let call = crate::threads::SeatCall {
             thread_id: "th_1",
             reply_to: Some("q_asked"),
-            text: &bot_text("請回報", 20),
+            text: &bot_text("zh-TW", "請回報", 20),
             auto: AUTO_STUCK,
             seat: "seat_bot1",
             mode: None,
@@ -827,5 +852,25 @@ mod tests {
         let (p2, l2) = wake.rows("q_p2".into(), "q_l2".into(), &rfc(T0), T0);
         assert!(p2.item.get("reply_to").is_none());
         assert_eq!(l2.item["post_id"], "q_p2", "reason: wake_answers_nothing");
+    }
+
+    /// R22: the fixed words exist in the four languages, as the glossary has them.
+    #[test]
+    fn the_fixed_words_are_the_glossarys() {
+        let g: Value =
+            serde_json::from_str(include_str!("../../../docs/i18n/GLOSSARY-aib2.json")).unwrap();
+        let terms = g["terms"].as_array().unwrap();
+        for (key, words) in [
+            ("ui.remind.bot", [BOT_ZH, BOT_EN, BOT_JA, BOT_KO]),
+            ("ui.remind.wake", [WAKE_ZH, WAKE_EN, WAKE_JA, WAKE_KO]),
+        ] {
+            let t = terms
+                .iter()
+                .find(|t| t["key"] == key)
+                .unwrap_or_else(|| panic!("reason: not_in_glossary {key}"));
+            for (lang, w) in crate::alarm::LANGS.iter().zip(words) {
+                assert_eq!(t[*lang], w, "reason: differs {key} {lang}");
+            }
+        }
     }
 }

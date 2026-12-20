@@ -1567,7 +1567,7 @@ impl SeatCall<'_> {
         let mut post_item = item_of(&post_id, "delivered");
         post_item.insert("to".into(), json!([to]));
         if let Some(r) = self.reply_to {
-            post_item.insert("reply_to".into(), json!(r));
+            post_item.insert("reply_to".to_owned(), json!(r));
         }
         let mut line_item = item_of(&line_id, "queued");
         // the bot's answer goes under the post it did not answer, else under this one

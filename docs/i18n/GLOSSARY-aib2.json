@@ -15332,6 +15332,28 @@
       "scope_note": "aibd 叫醒席:它在對話串被點名 30 分沒回;{thread} 對話串編號，只帶代碼(afb95 §5-3)"
     },
     {
+      "key": "ui.remind.bot",
+      "zh-TW": "[aibd 卡住提醒] 這則訊息已 {minutes} 分鐘以上沒有回覆。以下是本人事先寫好的提醒:",
+      "en": "[aibd stuck reminder] This message has had no reply for {minutes} minutes or more. The owner's reminder, written beforehand:",
+      "ja": "[aibd 停滞リマインダー] このメッセージには {minutes} 分以上返信がありません。本人があらかじめ書いたリマインダー:",
+      "ko": "[aibd 멈춤 알림] 이 메시지에 {minutes}분 이상 답이 없습니다. 본인이 미리 써 둔 알림:",
+      "source": "batch7",
+      "date": "2026-12-20",
+      "status": "pending_andy",
+      "scope_note": "aibd 卡住自動提醒送給 bot 席的開頭(計畫 §13,第 7 批);{minutes} 卡住門檻，後面接本人自己寫的提醒"
+    },
+    {
+      "key": "ui.remind.wake",
+      "zh-TW": "[aibd 排程喚醒 {time}] 依本人設定的時間送出，不是真人當場打的字。還沒回的訊息:{n} 則;有新進度請在這裡回報。",
+      "en": "[aibd scheduled wake {time}] Sent at a time the owner set, not typed by a person just now. Messages not answered yet: {n}. Report any progress here.",
+      "ja": "[aibd 定時起動 {time}] 本人が設定した時刻に送信、人がいま打った文ではありません。未返信のメッセージ:{n} 件。進捗があればここで報告してください。",
+      "ko": "[aibd 예약 깨우기 {time}] 본인이 정한 시간에 보낸 것이며, 사람이 지금 친 글이 아닙니다. 아직 답하지 않은 메시지: {n}건. 진행이 있으면 여기에 알려 주세요.",
+      "source": "batch7",
+      "date": "2026-12-20",
+      "status": "pending_andy",
+      "scope_note": "aibd 排程喚醒 bot 席的固定句(計畫 §8,第 7 批);{time} 喚醒時間 HH:MM,{n} 還沒回的訊息數"
+    },
+    {
       "key": "ui.msg.hold.seat_input_closed",
       "zh-TW": "收件的 AI 已經關了，信送不進去",
       "en": "The receiving AI was closed; the letter could not be given to it",
