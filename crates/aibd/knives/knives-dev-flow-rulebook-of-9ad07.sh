@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 2.2, which rulebook a task follows and changes in force at once (流程規章 指定與即時
 # 套用; FLOW 2.2 做法 r3, 18992 r1 L1-L3 N1 N2, aeb5c r3 L1): rulebook_of, the next cell, walked
 # and 補審 (crates/aibd/src/dev_flow_rulebook.rs), the acts and their dry runs

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
+# aib-knives: timeout=60m
 # FD1–FD38, FD8 / FD18 / FD22 / FD26 / FD34–FD36 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown

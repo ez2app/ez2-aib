@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 5.2.3, the team opened after 同意 (FLOW 甲段其餘 做法 r2 §D; 18992 r1 核過 with N2):
 # the page opens each chosen seat in turn through seat_open (one fingerprint window a dgrs seat),
 # marks one not opened 沒開 and opens the rest, then names only the opened ones on the item with

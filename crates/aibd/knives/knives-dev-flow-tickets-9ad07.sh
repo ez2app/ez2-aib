@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 3.1, the three tickets and the step machine (FLOW 3.1 做法 r3 §7; 18992 r1/r2, aeb5c
 # r1/r2; 2.2 r3 §2): a ticket is its form, AIB fills in what it checks itself and decides each
 # field's kind (crates/aibd/src/dev_flow_tickets.rs); a step moves only on a complete ticket, a

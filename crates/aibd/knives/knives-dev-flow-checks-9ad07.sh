@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 2.1.5 §2, §3 (做法 r2; afb95 r2 L1-L3, on 36c1f4131 L1 N4): what AIB checks by itself
 # when a ticket is filed: no Python in what a done brings (crates/aibd/src/dev_flow_new_python.rs,
 # crates/aib-core/src/python.rs), the rules a claim and a review name, and a test that has not

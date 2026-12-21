@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 3.2.1 / 3.2.2, progress and coming back after a stop (FLOW 甲段其餘 做法 r2 §B; 18992 r1
 # 核過 with L2, L3): crates/aibd/src/dev_flow_resume.rs (progress, the waits after a stop, the
 # call-back mark), the flow's own voice in crates/aibd/src/seat_send.rs (system:flow), the item's

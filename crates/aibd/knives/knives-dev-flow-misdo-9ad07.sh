@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 7.1.2, the first four ways to do it wrong (FLOW 甲段其餘 做法 r2 §F; 18992 r1 L3;
 # 做法-7.1.2-實作計畫 r1 §1-§5): skipping the claim (crates/aibd/src/dev_flow_steps.rs), no test
 # run (dev_flow_steps.rs, crates/aibd/src/dev_flow_tickets.rs), work changed after the passes

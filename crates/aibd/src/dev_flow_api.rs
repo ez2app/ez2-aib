@@ -9353,6 +9353,17 @@ mod tests {
             );
         }
         assert!(h.shown().is_empty(), "reason: window_asked");
+        // DRO10: a review already before the task in `before` is not counted again on a later version bump.
+        let mut s_before = h.db.snapshot().expect("snapshot");
+        s_before.moves.retain(|m| m.to != REVIEW);
+        let mut s_after = s_before.clone();
+        for rb in &mut s_after.latest {
+            rb.version += 1;
+        }
+        assert!(
+            crate::dev_flow_rulebook::backfills(&s_before, &s_after).is_empty(),
+            "reason: a_review_before_already_counted"
+        );
     }
 
     /// A 補審 asked for while a rollback held every step, the rollback ended and nothing walked

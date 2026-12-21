@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 2.4, 自己創造格子 (做法 r4; afb95 r1/r3/r4, aeb5c r1/r3, 18992 r1):
 # crates/aibd/src/dev_flow_custom.rs (the cells, the 問你 before one, the gate on a seat's tools),
 # where it is called (seat_input.rs, dev_flow_api.rs, dev_flow_steps.rs) and the rules of

@@ -88,16 +88,18 @@ fn this_machines_class(v: &serde_json::Value) {
     ];
     let said = all.iter().find(|(c, _)| v["class"] == c.word());
     assert!(said.is_some(), "reason: class_not_one_of_the_six {v}");
-    let (class, part) = said.unwrap();
+    let (class, _) = said.unwrap();
     assert_eq!(
         v["words"],
         class.words(),
         "reason: not_this_classes_words {v}"
     );
-    assert!(
-        class.words().contains(part),
-        "reason: words_of_another_class {v}"
-    );
+    for &(c, part) in &all {
+        assert!(
+            c.words().contains(part),
+            "reason: words_of_another_class {c:?} {v}"
+        );
+    }
     assert_eq!(
         *class != WinClass::NotAtDesk,
         aib_sys::hello::interactive_session().is_ok(),

@@ -18670,6 +18670,28 @@ mod tests {
         });
         assert_eq!(seen.expect("apply"), Err("already_answered"));
         let c = raw(&p);
+        let ans_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='council_answers'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("council_answers sql");
+        assert!(
+            ans_sql.contains("UNIQUE (council, member)"),
+            "reason: two_answers_of_a_member_schema"
+        );
+        let mark_sql: String = c
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='council_marks'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("council_marks sql");
+        assert!(
+            mark_sql.contains("UNIQUE (council, member, kind)"),
+            "reason: a_mark_twice_schema"
+        );
         let again = c.execute(
             "INSERT INTO council_answers (id, council, member, text, words, at_ms, at)
              VALUES ('a2', 'c1', 'seat_a', 'x', 1, 1, 't')",

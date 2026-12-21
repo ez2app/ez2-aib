@@ -2284,6 +2284,7 @@ mod tests {
         let Some((r, b, _, _)) = task() else {
             return;
         };
+        g(&r.base, &["config", "core.autocrlf", "false"]);
         g(&r.base, &["checkout", "-q", "-b", "side", &b]);
         r.put("side.txt", b"side\n");
         r.commit("side");

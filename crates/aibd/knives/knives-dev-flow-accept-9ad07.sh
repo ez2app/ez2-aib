@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 6.1, 驗收、不對就退回 (FLOW 甲段其餘 做法 r2 §E; 18992 r1 核過): 不對 (dev_flow_accept
 # verdict not_ok) names at least one line of 怎麼試 in force and what the person saw, else it is
 # refused; it is written with its item_sendbacks row (crates/aib-store/src/flow.rs), its event

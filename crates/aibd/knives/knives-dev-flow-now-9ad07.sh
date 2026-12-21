@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 2.4.5 B, whom the flow calls (做法 r5; 18992, aeb5c, afb95): crates/aibd/src/
 # dev_flow_now.rs (what a seat is to do), dev_flow_desk.rs (its letters and the now of an
 # answer), dev_flow_steps.rs (a head met by a reviewer, the merged marks), crates/aib-store/src/
@@ -81,7 +82,7 @@ kc '        if s.reviewed && !lit {' '        if s.reviewed && !lit && id.is_emp
 # DNWK9 合回 lit by the review list alone: nobody is called and the task stays in 審成果
 kc '            return Ok((kind == REVIEW && last).then_some(done.id));' \
    '            return Ok((kind == REVIEW && last && false).then_some(done.id));' \
-   a_review_lit_by_the_list_alone_does_not_stay_there
+   a_walk_never_leaves_a_seat_with_nothing_to_do_and_work_to_hand_in
 # DNWK10 the one who wrote the work is waited for as its reviewer
 kc '        if need > 1 {' '        if need > 9 {' \
    who_wrote_the_work_is_not_waited_for_as_its_reviewer

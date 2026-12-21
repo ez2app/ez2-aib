@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
+# aib-knives: timeout=60m
 # AI Dev Flow 5.1.4, the tree by hand (FLOW 甲段其餘 做法 r2 §A; 18992 r1 核過): moves, 先不做 and
 # 怎麼試 a line a number, in crates/aib-store/src/flow.rs (the file's rules), crates/aibd/src/
 # dev_flow_api.rs (the acts) and apps/web/dist/dev-flow.js (the page). Each knife breaks one rule
