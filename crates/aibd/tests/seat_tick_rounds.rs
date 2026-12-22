@@ -181,8 +181,41 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
         before,
         "reason: written_with_the_plugin_off"
     );
+    // on again with an entry left: it stands until its owner has seen it and lets it go; pressed a
+    // second time, the switch holds nothing
+    let list = dir.path().join("data").join("seat_ticks.json");
+    let left = std::fs::read(&list).unwrap();
+    std::fs::remove_file(&list).unwrap();
+    std::fs::create_dir(&list).unwrap();
+    let r = act(&d, &cred, &switch(true)).await;
+    assert_eq!(r.code, 200, "reason: a_list_unread_stops_the_switch");
+    assert!(list.is_dir(), "reason: a_list_unread_was_written");
+    act(&d, &cred, &switch(false)).await;
+    std::fs::remove_dir(&list).unwrap();
+    std::fs::write(&list, left).unwrap();
     let r = act(&d, &cred, &switch(true)).await;
     assert_eq!(r.code, 200, "{}", r.body);
+    look(400).await;
+    let stands = || async {
+        let r = act(&d, &cred, &json!({"type": "seat_tick_list"})).await;
+        (r.json["paused"].clone(), r.json["look"].clone())
+    };
+    assert_eq!(
+        (times(&wa, "tick-plum"), stands().await),
+        (3, (json!(true), json!(true))),
+        "reason: sent_before_its_owner_looked"
+    );
+    let go = json!({"type": "seat_tick_pause", "on": false});
+    let r = act(&d, &cred, &go).await;
+    assert_eq!(r.code, 202, "reason: let_go_with_no_owner {}", r.body);
+    set(&d, &cred, go).await;
+    let r = act(&d, &cred, &switch(true)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        stands().await,
+        (json!(false), json!(false)),
+        "reason: held_a_second_time"
+    );
     look(1).await;
     assert_eq!(times(&wa, "tick-plum"), 3, "reason: off_time_made_up");
     // stopped by itself, and let go again by its owner: what came meanwhile is not made up
@@ -211,6 +244,7 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     );
     let r = act(&d, &cred, &switch(true)).await;
     assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(stands().await.0, json!(false), "reason: nothing_held");
 
     // its turn fails on the account's limit: it waits and is not called done, then goes once more
     let (b, _) = d.open_as("codex", "safe", &wb).await;

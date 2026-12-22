@@ -20866,7 +20866,8 @@ lateChecks.push((async () => {
   // 停一個:停不用指紋，繼續要;同意剩 3 天給按;要處理的數字照 aibd，全部停著不算
   { const o = pg(L({ off: true })), n = pg(L({})), e3 = pg(L({ until: now + 86400 * 2.5 }));
     ok(o.includes('這一個先停著') && o.includes('data-r40s="on1"') && !o.includes('data-r40s="off1"') && o.includes('現在不會送') && n.includes('data-r40s="off1"') && e3.includes('你的同意剩 3 天') && e3.includes('data-r40s="again"') && !n.includes('data-r40s="again"') && /off1: \(b\) => \{ run\('seat_tick_pause', \{ seat_id: b\.dataset\.seat, on: true \}, tr\('先停著了。'\)\)/.test(src), 'reason: r40_sched_stop_one');
-    ok(SC.needs({ ticks: [{ needs_you: true }, { needs_you: false }, {}] }) === 1 && SC.needs({ paused: true, ticks: [{ needs_you: true }] }) === 0, 'reason: r40_sched_count'); }
+    ok(SC.needs({ ticks: [{ needs_you: true }, { needs_you: false }, {}] }) === 1 && SC.needs({ paused: true, ticks: [{ needs_you: true }] }) === 0, 'reason: r40_sched_count');
+    const lk = pg(L({}, { paused: true, look: true })); ok(SC.needs({ paused: true, look: true, ticks: [{}, { off: true }, {}] }) === 2 && lk.includes('先停著等你看過') && lk.includes('data-r40s="allon"') && !lk.includes('全部先停了') && off.includes('打開後先停著') && /look: r\.look === true/.test(src), 'reason: r40_sched_left_ones_not_shown ' + lk.slice(0, 600)); }
   // 清單檔壞掉:說清楚，有出路，先問一次;一時讀不到留著舊的，寫是什麼時候的
   { const b1 = pg({ L: { ticks: [], unreadable: true } }), b2 = pg({ L: { ticks: [], unreadable: true }, ask: '*' }), sl = pg({ stale: now - 600 });
     ok(!b1.includes('seat_ticks.json') && b1.includes('data-r40s="aside"') && !b1.includes('data-r40s="asideyes"') && b2.includes('data-r40s="asideyes"') && b2.includes('不會刪掉') && sl.includes('剛剛沒讀到，這是 10 分鐘前的') && !pg({}).includes('剛剛沒讀到'), 'reason: r40_sched_broken_list_way_out'); }

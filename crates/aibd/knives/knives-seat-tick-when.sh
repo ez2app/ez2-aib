@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # When a timed sentence is due, what is made up, when it is done, and the plugin's switch
-# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33 and TW55 to TW59 build a test of
+# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33, TW55 to TW59, TW76 and TW77 build a test of
 # the whole way (tests/seat_tick_rounds.rs, tests/seat_tick.rs); the others the lib alone.
 set -euo pipefail
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked "${@:5}"; }
@@ -73,8 +73,8 @@ tk '    let late = late.map(|l| format!("{l}\n")).unwrap_or_default();' '    let
 # TW30 the plugin is off and the sentences go all the same
 k crates/aibd/src/seat_tick.rs '    if !plugin_on() {' '    if false && !plugin_on() { // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
-# TW31 switched on again, the time it was off is made up
-k crates/aibd/src/seat_tick.rs '        when::rest(&ticks, &mut all, at.now, at.local);' '        when::rest(&ticks, &mut all, at.now - 90_000, at.local); // knife' \
+# TW31 switched on again and let go, the time it was off is made up
+k crates/aibd/src/seat_tick.rs '            when::rest(&list, &mut all, at.now, at.local);' '            when::rest(&list, &mut all, at.now - 90_000, at.local); // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
 # TW32 typed before the mark is on disk
 k crates/aibd/src/seat_tick.rs '        if !mark(&t.seat_id, Some(hand.clone())) {' '        if !mark(&t.seat_id, Some(hand.clone())) && at.now < 0 { // knife' \
@@ -166,3 +166,9 @@ wh '            let call = !seen.told && called(t, seen, now);' '            let
 # TW71 what waits for its owner to allow money is not marked
 tk '            || [when::COSTS, when::BACK].contains(&s.waits.as_str())' '            || [when::COSTS, when::BACK].contains(&"") // knife' \
    what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not
+# TW76 switched on again, those left go before their owner has seen them
+k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name.is_empty() && on && !builtin_on(home, &name) { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW77 pressed on while it is on, a list that goes is held
+k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name == crate::seat_tick::PLUGIN && on { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds

@@ -5,7 +5,8 @@
 //! - It is a plugin of its own, 「AIB 排程」 ([`PLUGIN`], built in, off until the user turns it on;
 //!   Andy 12-23 00:49). Off: every act but a clear answers 409 `plugin_off` (with `kept`, how many
 //!   entries the list still has), nothing is sent and nothing written. The list from before there was a switch
-//!   stays as it is; on again, the rounds are counted from then ([`switched`]).
+//!   stays as it is. On again, a list with entries that go is paused first (`look`,
+//!   [`hold_for_a_look`]): its owner sees them and lets them go; the rounds are counted from then.
 //! - The list is `<data>/seat_ticks.json`, written only by the built-in page a person paired
 //!   (`seat_tick_set` / `seat_tick_clear`; `seat_tick_list` reads it). One entry per seat.
 //! - Setting a sentence and letting a paused list go again need the owner's fingerprint
@@ -690,6 +691,8 @@ struct List {
     ticks: Vec<Tick>,
     #[serde(default)]
     paused: bool,
+    #[serde(default)]
+    look: bool,
 }
 
 /// The list as it is on disk.
@@ -697,6 +700,8 @@ struct List {
 pub struct OnDisk {
     pub ticks: Vec<Tick>,
     pub paused: bool,
+    /// Paused by [`hold_for_a_look`], not by its owner: they have not let it go yet.
+    pub look: bool,
     /// It is there and does not read ([`LIST_UNREAD`]).
     pub unread: bool,
 }
@@ -715,12 +720,19 @@ fn own_file(p: &std::path::Path) -> Result<Option<Vec<u8>>, ()> {
 pub fn list_of(read: Result<Option<Vec<u8>>, ()>) -> OnDisk {
     match read {
         Ok(None) => OnDisk::default(),
-        Ok(Some(b)) if serde_json::from_slice::<List>(&b).is_ok() => OnDisk {
-            ticks: parse(&b),
-            paused: parse_paused(&b),
-            unread: false,
+        Ok(Some(b)) => match serde_json::from_slice::<List>(&b) {
+            Ok(l) => OnDisk {
+                ticks: parse(&b),
+                paused: l.paused,
+                look: l.paused && l.look,
+                unread: false,
+            },
+            Err(_) => OnDisk {
+                unread: true,
+                ..OnDisk::default()
+            },
         },
-        _ => OnDisk {
+        Err(()) => OnDisk {
             unread: true,
             ..OnDisk::default()
         },
@@ -875,11 +887,14 @@ fn still(t: &Tick) -> bool {
         .any(|x| x.id == t.id && x.seat_id == t.seat_id && !x.off)
 }
 
-fn save(list: &[Tick], paused: bool) -> Result<(), String> {
+fn save(list: &[Tick], paused: bool, look: bool) -> Result<(), String> {
     let p = path().ok_or("no data folder")?;
     let tmp = p.with_extension("json.tmp");
-    let body = serde_json::to_vec_pretty(&json!({ "ticks": list, "paused": paused }))
-        .map_err(|e| e.to_string())?;
+    let mut all = json!({ "ticks": list, "paused": paused });
+    if look {
+        all["look"] = json!(true);
+    }
+    let body = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
     // flushed before it takes the old one's place: a power cut leaves one of the two, whole
     std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
     crate::platform::replace_file(&tmp, &p).map_err(|e| e.to_string())
@@ -1428,6 +1443,17 @@ fn seen() -> std::sync::MutexGuard<'static, HashMap<String, Seen>> {
 /// The state of this aibd, for [`switched`]: the plugin area has none.
 static STATE: std::sync::Mutex<Option<AppState>> = std::sync::Mutex::new(None);
 
+/// Before the plugin is switched on: a list with entries left in it is paused, so that its owner sees
+/// them before one is sent; "resume all", with their fingerprint, lets it go. One with nothing
+/// that goes, one paused already and one that does not read are left as they are.
+pub fn hold_for_a_look() -> Result<(), String> {
+    let l = load_all();
+    if l.unread || l.paused || l.ticks.iter().all(|t| t.off) {
+        return Ok(());
+    }
+    save(&l.ticks, true, true)
+}
+
 /// The plugin was switched. On: what came while it was off is no missed round, and the pass runs
 /// again. Off: the pass ends by itself at its next look ([`load`] is empty); nothing is written.
 pub fn switched(on: bool) {
@@ -1757,6 +1783,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     let OnDisk {
         ticks: list,
         paused,
+        look,
         unread,
     } = load_all();
     // stopping one for good is the safe way and is taken with the plugin off too
@@ -1817,7 +1844,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     if kind == PAUSE {
         let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
         if !seat_id.is_empty() {
-            return pause_one(&st, list, paused, &seat_id, on, ticket, by);
+            return pause_one(&st, list, (paused, look), &seat_id, on, ticket, by);
         }
         // stopping is the safe way and needs no one; going again is the owner's, unless the list
         // is empty (建議 #8 #9: nothing would start sending)
@@ -1835,7 +1862,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
                 }
             }
         }
-        if let Err(e) = save(&list, on) {
+        if let Err(e) = save(&list, on, false) {
             tracing::warn!(error = %e, "seat ticks not written");
             return refuse(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1869,9 +1896,11 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             let book = crate::plugins_page::home_now()
                 .map(|h| crate::account_relay::read_book(&h))
                 .unwrap_or_default();
-            return Json(json!({"ticks": listed(&list), "paused": paused,
+            return Json(
+                json!({"ticks": listed(&list), "paused": paused, "look": look,
                 "key_seats": key_seats(&book), "key_brands": crate::bot::caps::paid_brands(),
-                "can_sign": crate::owner_ok::can_sign()}))
+                "can_sign": crate::owner_ok::can_sign()}),
+            )
             .into_response();
         }
         CLEAR => {
@@ -2066,7 +2095,12 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             }
         }
     };
-    if let Err(e) = save(&next, paused) {
+    // the last of those held for a look is taken off: nothing is left to look at
+    let (paused, look) = (
+        paused && !(look && next.is_empty()),
+        look && !next.is_empty(),
+    );
+    if let Err(e) = save(&next, paused, look) {
         tracing::warn!(error = %e, "seat ticks not written");
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2097,7 +2131,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
                "text_sha12": one.map(|t| entry_sha(t).chars().take(12).collect::<String>())}),
     );
     ensure_started(st);
-    Json(json!({ "ticks": listed(&next), "paused": paused })).into_response()
+    Json(json!({ "ticks": listed(&next), "paused": paused, "look": look })).into_response()
 }
 
 /// `seat_tick_pause {seat_id, on}`: one entry stopped by itself, or let go again (the owner's, like
@@ -2105,7 +2139,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
 fn pause_one(
     st: &AppState,
     mut list: Vec<Tick>,
-    paused: bool,
+    (paused, look): (bool, bool),
     seat_id: &str,
     on: bool,
     ticket: Option<&str>,
@@ -2130,7 +2164,7 @@ fn pause_one(
     }
     t.off = on;
     let one = [t.clone()];
-    if let Err(e) = save(&list, paused) {
+    if let Err(e) = save(&list, paused, look) {
         tracing::warn!(error = %e, "seat ticks not written");
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -2152,7 +2186,7 @@ fn pause_one(
     if !on {
         ensure_started(st.clone());
     }
-    Json(json!({ "ticks": listed(&list), "paused": paused })).into_response()
+    Json(json!({ "ticks": listed(&list), "paused": paused, "look": look })).into_response()
 }
 
 /// Whether `kind` is one of this module's acts.
@@ -2637,6 +2671,11 @@ mod tests {
             "reason: pause_not_read"
         );
         assert!(!parse_paused(b"not json") && !parse_paused(br#"{"ticks":[]}"#));
+        // held for a look only while it is paused; a file from before does not say
+        let look = |b: &[u8]| list_of(Ok(Some(b.to_vec()))).look;
+        assert!(look(br#"{"ticks":[],"paused":true,"look":true}"#));
+        assert!(!look(br#"{"ticks":[],"paused":false,"look":true}"#));
+        assert!(!look(br#"{"ticks":[],"paused":true}"#));
         let many: Vec<Value> = (0..MAX_TICKS + 3)
             .map(|i| json!({"seat_id": format!("s{i}"), "every_min": 20, "text": "x"}))
             .collect();

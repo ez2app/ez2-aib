@@ -377,6 +377,11 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     {
         return Err((StatusCode::NOT_FOUND, "no_such_plugin"));
     }
+    // entries left from before wait for their owner's look, and before the switch: none goes between
+    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {
+        crate::seat_tick::hold_for_a_look()
+            .map_err(|_| (StatusCode::CONFLICT, "switch_not_written"))?;
+    }
     aib_plugin::set_switch(&aib_plugin::switches_file(home), &name, on)
         .map_err(|_| (StatusCode::CONFLICT, "switch_not_written"))?;
     if name == crate::dev_flow::PLUGIN {
