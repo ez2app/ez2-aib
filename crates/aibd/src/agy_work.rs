@@ -220,9 +220,141 @@ fn forward_to_aibd_mcp(
         .ok_or_else(|| "empty mcp response".to_owned())
 }
 
-fn emit_line(out: &mut std::io::PipeWriter, v: &Value) {
+fn emit_line(out: &mut impl Write, v: &Value) {
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+/// How one turn of a [`Talk`] ended.
+enum Turn {
+    /// Over, answered or not.
+    Over,
+    /// The program takes nothing more.
+    Closed,
+    /// The guard ended the program's whole run: nothing more is said to it.
+    Stopped,
+}
+
+/// The one conversation a work seat's program keeps for all its turns.
+struct Talk {
+    session: String,
+    next_id: u64,
+    /// Its mode and persona ([`crate::seat_pack`]), until a turn that carried them was heard.
+    first: crate::seat_pack::FirstWords,
+}
+
+impl Talk {
+    /// Say `words` to the program (`sin`), read its turn to the end (`reader`) and write what the
+    /// page is shown to `out_w`; `failed` is given the words of its error before the page is.
+    fn turn(
+        &mut self,
+        words: &str,
+        (sin, reader): (&mut impl Write, &mut impl BufRead),
+        out_w: &mut impl Write,
+        guard: &Mutex<TurnGuard>,
+        failed: impl Fn(&str),
+    ) -> Turn {
+        let full_prompt = self.first.before(words);
+        if let Ok(mut g) = guard.lock() {
+            *g = TurnGuard::default();
+        }
+        let pid = self.next_id;
+        self.next_id += 1;
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": pid,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": self.session,
+                "prompt": text_only_prompt(&full_prompt)
+            }
+        });
+        if writeln!(sin, "{req}").is_err() || sin.flush().is_err() {
+            return Turn::Closed;
+        }
+
+        let mut reply_buf = String::new();
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                let method = v.get("method").and_then(Value::as_str);
+                if method == Some("session/request_permission") {
+                    // it asks for a tool: it has read what it was told
+                    self.first.turn_over(true);
+                    let req_id = v.get("id").cloned().unwrap_or(Value::Null);
+                    let res = guard
+                        .lock()
+                        .map(|mut g| g.on_permission_request(&v["params"]))
+                        .unwrap_or_else(|_| Ok(json!({"outcome":{"outcome":"cancelled"}})));
+                    match res {
+                        Ok(ans) => {
+                            let resp = json!({"jsonrpc":"2.0","id":req_id,"result":ans});
+                            let _ = writeln!(sin, "{resp}");
+                            let _ = sin.flush();
+                        }
+                        Err(stop_why) => {
+                            let resp = json!({"jsonrpc":"2.0","id":req_id,"result":{"outcome":{"outcome":"cancelled"}}});
+                            let _ = writeln!(sin, "{resp}");
+                            let _ = sin.flush();
+                            emit_line(
+                                out_w,
+                                &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
+                            );
+                            return Turn::Over;
+                        }
+                    }
+                } else if method == Some("session/update") {
+                    let upd = &v["params"]["update"];
+                    if let Some(txt) = upd["content"]["text"].as_str() {
+                        if upd["sessionUpdate"].as_str() == Some("agent_message_chunk") {
+                            reply_buf.push_str(txt);
+                        }
+                    }
+                    if let Ok(mut g) = guard.lock() {
+                        if let Err(stop_why) = g.on_update(&v["params"]) {
+                            emit_line(
+                                out_w,
+                                &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
+                            );
+                            return Turn::Stopped;
+                        }
+                    }
+                } else if v.get("id").and_then(Value::as_u64) == Some(pid) {
+                    if !reply_buf.is_empty() {
+                        emit_line(
+                            out_w,
+                            &json!({
+                                "type": "assistant",
+                                "message": {"role": "assistant", "content": [{"type": "text", "text": reply_buf}]}
+                            }),
+                        );
+                    }
+                    let is_err = v.get("error").is_some();
+                    // told only once the turn that carried it was answered
+                    self.first.turn_over(!is_err);
+                    let res_text = if is_err {
+                        v["error"]["message"]
+                            .as_str()
+                            .unwrap_or("agy acp error")
+                            .to_owned()
+                    } else {
+                        reply_buf.clone()
+                    };
+                    if is_err {
+                        failed(&res_text);
+                    }
+                    emit_line(
+                        out_w,
+                        &json!({"type":"result","subtype": if is_err { "error" } else { "success" },"is_error":is_err,"result":res_text,"session_id":self.session}),
+                    );
+                    return Turn::Over;
+                }
+            }
+            line.clear();
+        }
+        // its output closed before the turn's answer: the next words find that out
+        Turn::Over
+    }
 }
 
 /// Spawn an Antigravity (`agy`) `work` seat using macOS `sandbox-exec` + `agy acp` + ToolGate.
@@ -510,113 +642,25 @@ pub fn spawn(
                 line.clear();
             }
 
-            let mut is_first = true;
+            let mut talk = Talk {
+                session: acp_session_id,
+                next_id: rpc_id,
+                first: crate::seat_pack::FirstWords::new(persona),
+            };
             while let Ok(raw_in) = in_rx.recv() {
                 if st.stopping.load(Ordering::SeqCst) {
                     break;
                 }
-                let Some(prompt_raw) = crate::turn_wire::user_text(&raw_in) else {
+                let Some(words) = crate::turn_wire::user_text(&raw_in) else {
                     continue;
                 };
-                let full_prompt =
-                    crate::turn_wire::turn_prompt(persona.as_deref(), &prompt_raw, is_first);
-                is_first = false;
-                if let Ok(mut g) = guard.lock() {
-                    *g = TurnGuard::default();
-                }
-                let pid = rpc_id;
-                rpc_id += 1;
-                let req = json!({
-                    "jsonrpc": "2.0",
-                    "id": pid,
-                    "method": "session/prompt",
-                    "params": {
-                        "sessionId": acp_session_id,
-                        "prompt": text_only_prompt(&full_prompt)
-                    }
-                });
-                if writeln!(sin, "{req}").is_err() || sin.flush().is_err() {
-                    break;
-                }
-
-                let mut reply_buf = String::new();
-                line.clear();
-                while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                    if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                        let method = v.get("method").and_then(Value::as_str);
-                        if method == Some("session/request_permission") {
-                            let req_id = v.get("id").cloned().unwrap_or(Value::Null);
-                            let res = guard
-                                .lock()
-                                .map(|mut g| g.on_permission_request(&v["params"]))
-                                .unwrap_or_else(|_| Ok(json!({"outcome":{"outcome":"cancelled"}})));
-                            match res {
-                                Ok(ans) => {
-                                    let resp = json!({"jsonrpc":"2.0","id":req_id,"result":ans});
-                                    let _ = writeln!(sin, "{resp}");
-                                    let _ = sin.flush();
-                                }
-                                Err(stop_why) => {
-                                    let resp = json!({"jsonrpc":"2.0","id":req_id,"result":{"outcome":{"outcome":"cancelled"}}});
-                                    let _ = writeln!(sin, "{resp}");
-                                    let _ = sin.flush();
-                                    emit_line(
-                                        &mut out_w,
-                                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
-                                    );
-                                    break;
-                                }
-                            }
-                        } else if method == Some("session/update") {
-                            let upd = &v["params"]["update"];
-                            if let Some(txt) = upd["content"]["text"].as_str() {
-                                if upd["sessionUpdate"].as_str() == Some("agent_message_chunk") {
-                                    reply_buf.push_str(txt);
-                                }
-                            }
-                            if let Ok(mut g) = guard.lock() {
-                                if let Err(stop_why) = g.on_update(&v["params"]) {
-                                    emit_line(
-                                        &mut out_w,
-                                        &json!({"type":"result","subtype":"error","is_error":true,"result":format!("guard stop: {stop_why:?}")}),
-                                    );
-                                    return;
-                                }
-                            }
-                        } else if v.get("id").and_then(Value::as_u64) == Some(pid) {
-                            if !reply_buf.is_empty() {
-                                emit_line(
-                                    &mut out_w,
-                                    &json!({
-                                        "type": "assistant",
-                                        "message": {"role": "assistant", "content": [{"type": "text", "text": reply_buf}]}
-                                    }),
-                                );
-                            }
-                            let is_err = v.get("error").is_some();
-                            let res_text = if is_err {
-                                v["error"]["message"]
-                                    .as_str()
-                                    .unwrap_or("agy acp error")
-                                    .to_owned()
-                            } else {
-                                reply_buf.clone()
-                            };
-                            if is_err {
-                                crate::account_relay::saw_rate_limit(
-                                    Some(&seat_name),
-                                    "agy",
-                                    &res_text,
-                                );
-                            }
-                            emit_line(
-                                &mut out_w,
-                                &json!({"type":"result","subtype": if is_err { "error" } else { "success" },"is_error":is_err,"result":res_text,"session_id":acp_session_id}),
-                            );
-                            break;
-                        }
-                    }
-                    line.clear();
+                let failed = |why: &str| {
+                    crate::account_relay::saw_rate_limit(Some(&seat_name), "agy", why);
+                };
+                match talk.turn(&words, (&mut sin, &mut reader), &mut out_w, &guard, failed) {
+                    Turn::Over => {}
+                    Turn::Closed => break,
+                    Turn::Stopped => return,
                 }
             }
 
@@ -642,4 +686,64 @@ pub fn spawn(
         }),
         join: Some(join),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One turn of the program: what it was sent, given that it answers `says`.
+    fn turn(talk: &mut Talk, words: &str, says: &[Value]) -> (String, String) {
+        let guard = Mutex::new(TurnGuard::default());
+        let said: String = says.iter().map(|v| format!("{v}\n")).collect();
+        let (mut sin, mut out) = (Vec::new(), Vec::new());
+        let mut reader = std::io::Cursor::new(said.into_bytes());
+        talk.turn(words, (&mut sin, &mut reader), &mut out, &guard, |_| {});
+        let sent = String::from_utf8(sin).unwrap();
+        let first: Value = serde_json::from_str(sent.lines().next().unwrap()).unwrap();
+        assert_eq!(first["method"], "session/prompt");
+        assert_eq!(first["params"]["sessionId"], "s1");
+        let text = first["params"]["prompt"][0]["text"].as_str().unwrap();
+        (text.to_owned(), String::from_utf8(out).unwrap())
+    }
+
+    fn talk(words: Option<&str>) -> Talk {
+        Talk {
+            session: "s1".into(),
+            next_id: 7,
+            first: crate::seat_pack::FirstWords::new(words.map(str::to_owned)),
+        }
+    }
+
+    /// What the seat is told first (crate::seat_pack) goes with its words until a turn heard it.
+    #[test]
+    fn a_work_seat_is_told_its_rules_until_a_turn_heard_them() {
+        let mut t = talk(Some("RULES"));
+        let failed = json!({"id": 7, "error": {"message": "not signed in"}});
+        let (sent, out) = turn(&mut t, "one", &[failed]);
+        assert_eq!(sent, "RULES\n\none", "reason: rules_not_sent");
+        assert!(out.contains("not signed in"), "{out}");
+        // its output closed with no answer at all
+        assert_eq!(turn(&mut t, "two", &[]).0, "RULES\n\ntwo", "reason: lost");
+        let chunk = json!({"method": "session/update", "params": {"update":
+            {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "OK"}}}});
+        let (sent, out) = turn(&mut t, "three", &[chunk, json!({"id": 9, "result": {}})]);
+        assert_eq!(sent, "RULES\n\nthree", "reason: lost");
+        assert!(
+            out.contains("\"assistant\"") && out.contains("\"success\""),
+            "{out}"
+        );
+        assert_eq!(turn(&mut t, "four", &[]).0, "four", "reason: said_again");
+        assert_eq!(turn(&mut talk(None), "one", &[]).0, "one");
+    }
+
+    /// A turn that asks for a tool has read them, however it ends.
+    #[test]
+    fn a_turn_that_asked_for_a_tool_heard_its_rules() {
+        let mut t = talk(Some("RULES"));
+        let asks = json!({"id": 1, "method": "session/request_permission",
+            "params": {"toolCall": {"name": "unknown_tool", "toolCallId": "c"}, "options": []}});
+        assert_eq!(turn(&mut t, "one", &[asks]).0, "RULES\n\none");
+        assert_eq!(turn(&mut t, "two", &[]).0, "two", "reason: said_again");
+    }
 }

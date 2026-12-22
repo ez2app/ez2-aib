@@ -1153,7 +1153,7 @@ pub struct Sessions {
     /// G1 (c2f0b 12-06 乙): the old code the library holds for a seat now, asked again when a
     /// seat's session leaves the queue. Set once by the server; unset = the env as queued.
     seat_code: std::sync::OnceLock<SeatCode>,
-    /// S89-live-2: persona text for a codex seat's next session ([`Sessions::set_persona`]).
+    /// S89-live-2: what a seat's next session is told first ([`Sessions::set_persona`]).
     personas: Mutex<std::collections::HashMap<String, String>>,
     me: std::sync::Weak<Sessions>,
 }
@@ -1647,10 +1647,16 @@ impl Sessions {
         self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun), None)
     }
 
-    /// S89-live-2: the persona card a codex seat's session hands over in thread/start, set by
-    /// seats/open just before the session starts and taken once by it.
+    /// S89-live-2: what a seat's session is told first ([`crate::seat_pack::rules`]: its mode and
+    /// persona), handed over by codex in thread/start and by grok, copilot and agy with the first
+    /// message; set just before the session starts and taken once by it.
     pub fn set_persona(&self, seat_id: &str, text: String) {
         lock_map(&self.personas).insert(seat_id.to_owned(), text);
+    }
+
+    /// The words kept for a start that did not come.
+    pub fn forget_persona(&self, seat_id: &str) {
+        self.take_persona(seat_id);
     }
 
     fn take_persona(&self, seat_id: &str) -> Option<String> {

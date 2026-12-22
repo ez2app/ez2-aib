@@ -442,6 +442,10 @@ fn tool_call(line: &Value) -> Option<String> {
 #[derive(Default)]
 struct Grok {
     text: String,
+    /// The conversation is there: a turn of it said something. Until then a turn begins one.
+    made: bool,
+    /// Its id, when it is not the one the seat was started with.
+    id: Option<String>,
 }
 
 impl Brand for Grok {
@@ -455,12 +459,27 @@ impl Brand for Grok {
         let file = file
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        turn_args(base, turn, &file)
+        // a first turn that said nothing may or may not have left its conversation behind: `-r`
+        // of one that is not there fails, and so does `-s` of one that is. A new id is neither
+        if turn > 0 && !self.made {
+            self.id = crate::seats::new_uuid().ok().or(self.id.take());
+        }
+        let mut words = base.to_vec();
+        if let Some(id) = &self.id {
+            if let Some(at) = words.iter().position(|w| w == "-s").map(|i| i + 1) {
+                if at < words.len() {
+                    words[at].clone_from(id);
+                }
+            }
+        }
+        turn_args(&words, usize::from(self.made), &file)
     }
     fn lines(&mut self, raw: &str) -> Vec<String> {
         let mut out = Vec::new();
         if let Ok(v) = serde_json::from_str::<Value>(raw.trim()) {
-            if matches!(v.get("type").and_then(Value::as_str), Some("end" | "error")) {
+            let kind = v.get("type").and_then(Value::as_str);
+            self.made |= matches!(kind, Some("text" | "tool_call" | "end"));
+            if matches!(kind, Some("end" | "error")) {
                 out.extend(assistant_line(&self.text));
             }
         }
@@ -472,6 +491,12 @@ impl Brand for Grok {
     }
     fn tool_used(&self) -> fn(&Value) -> Option<String> {
         tool_call
+    }
+    fn in_talk(&self) -> bool {
+        self.made
+    }
+    fn stopped_for_a_tool(&mut self) {
+        self.made = true;
     }
     fn finish(&mut self) -> Vec<String> {
         assistant_line(&std::mem::take(&mut self.text))
@@ -670,6 +695,33 @@ mod tests {
             .windows(2)
             .any(|w| w == ["-r", "0f1e2d3c-4b5a-4968-8776-655443322110"]));
         assert!(!t1.iter().any(|w| w == "-s"));
+    }
+
+    /// A turn that said nothing leaves no conversation to go on with: the next begins one, under
+    /// an id of its own; after one that said something (or used a tool) it is picked up.
+    #[test]
+    fn a_conversation_is_picked_up_only_once_it_is_there() {
+        let id = "0f1e2d3c-4b5a-4968-8776-655443322110";
+        let base: Vec<String> = ["grok", "-s", id].map(str::to_owned).into();
+        let args = |g: &mut Grok, turn: usize| {
+            let a = g.turn_args(&base, turn, Some(Path::new("/tmp/p")));
+            (a[0].clone(), a[1].clone())
+        };
+        let own = |flag: &str| (flag.to_owned(), id.to_owned());
+        let mut g = Grok::default();
+        assert_eq!(args(&mut g, 0), own("-s"));
+        g.lines(r#"{"type":"error","message":"not signed in"}"#);
+        assert!(!g.in_talk(), "reason: a_failed_turn_made_one");
+        let (flag, second) = args(&mut g, 1);
+        assert_eq!(flag, "-s", "reason: picked_up_what_is_not_there");
+        assert_ne!(second, id, "reason: the_same_id_begun_twice");
+        g.lines(r#"{"type":"text","data":"OK"}"#);
+        assert!(g.in_talk());
+        assert_eq!(args(&mut g, 2), ("-r".to_owned(), second), "reason: lost");
+        let mut g = Grok::default();
+        args(&mut g, 0);
+        g.stopped_for_a_tool();
+        assert_eq!(args(&mut g, 1), own("-r"), "reason: lost_after_a_tool");
     }
 
     /// grok 1.0.70 `inspect --json` on andymini-class Mac (08de5 11-25, trimmed to the keys read).
