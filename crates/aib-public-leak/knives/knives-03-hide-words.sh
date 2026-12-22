@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# aib-public-leak --hide-words (12-22, the Rust check that replaced scripts/check-hide-words.py).
+# aibd.yml runs every crates/*/knives/*.sh in name order; aib-xtask knife-anchors reads them.
+# Run from the repo root. Each knife, put in, must turn its own test red.
+set -eo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+hl() { python3 -I scripts/knife.py crates/aib-public-leak/src/hide_words.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-public-leak --locked --lib "hide_words::tests::$3"; }
+hw() { python3 -I scripts/knife.py crates/aib-public-leak/src/hide_words.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-public-leak --locked --test hide_words "unix::$3"; }
+# HW1 the character before the hit is not looked at
+hl '            if (s > 0 && letter(b.get(s - 1))) || letter(b.get(e)) {' '            if letter(b.get(e)) {' a_hit_is_a_whole_word_and_case_does_not_matter
+# HW2 only the first place of a word on a line is looked at
+hl '        from += k + step;' '        from = text.len() + step;' a_hit_is_a_whole_word_and_case_does_not_matter
+# HW3 a dotless i counts as an ASCII letter
+hl "        } else if c == 'ı' {" "        } else if c == 'ı' && false {" letters_of_other_scripts_fold_like_the_1x_check
+# HW4 an allowed phrase anywhere on the line covers every hit
+hl '            !spans.iter().any(|(a, z)| *a <= s && e <= *z)' '            !spans.iter().any(|(a, z)| *a <= s || e <= *z)' an_allowed_phrase_covers_only_a_hit_wholly_inside_it
+# HW5 a line one parent already had counts in a merge
+hl "        if marks.bytes().all(|c| c == b'+') {" "        if marks.contains('+') {" a_combined_diff_counts_only_lines_no_parent_has
+# HW6 a list others can read is used
+hw '    if mode & 0o077 != 0 {' '    if mode & 0o077 != 0 && false {' a_loose_list_is_refused_without_its_content
+# HW7 a path that hits is printed
+hw '                    let shown = if path_terms(p).is_empty() {' '                    let shown = if path_terms(p).is_empty() || true {' a_path_and_a_message_that_hit_never_print_the_entry
+# HW8 commit messages are not read
+hw "        for (i, text) in msg.split('\n').enumerate() {" "        for (i, text) in msg.split('\n').enumerate().skip(9999) {" a_path_and_a_message_that_hit_never_print_the_entry
+# HW9 a deleted path blocks (taking a leak away could not be pushed)
+hw '                "--diff-filter=d",' '                "--no-renames",' deleting_a_file_that_hit_passes
+# HW10 commits the remote already has are read again
+hw '        args.push(&remotes);' '        let _ = &remotes;' only_commits_the_remote_lacks_are_read
+# HW11 a hit is printed but the push goes on
+hw 'const HIT: u8 = 1;' 'const HIT: u8 = 0;' a_hit_blocks_and_names_only_file_line_and_entry_number

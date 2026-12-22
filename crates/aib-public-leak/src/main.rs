@@ -6,6 +6,7 @@
 //!   aib-public-leak --local-sources (--pre-push [--remote NAME] | --base REV [--head REV] | --text-file FILE) [--repo DIR]
 //!                   [--denylist-file FILE] [--hosts-json FILE] [--full-read]
 //!   aib-public-leak --install-hook [--repo DIR]
+//!   aib-public-leak --hide-words (--pre-push REMOTE [URL] | --range BASE..HEAD)   (hide_words.rs)
 //!
 //! Checks the added lines of `git diff BASE...HEAD`, the messages of `git log BASE..HEAD` and,
 //! with --github-event (a pull_request event payload, e.g. $GITHUB_EVENT_PATH), the PR title
@@ -66,6 +67,7 @@ struct Args {
 
 const USAGE: &str = "usage: aib-public-leak --base REV [--head REV] [--repo DIR] [--github-event FILE] [--require-denylist] [--full-read]
        aib-public-leak --install-hook [--repo DIR]
+       aib-public-leak --hide-words (--pre-push REMOTE [URL] | --range BASE..HEAD)
        aib-public-leak --local-sources (--pre-push [--remote NAME] | --base REV [--head REV] | --text-file FILE) [--repo DIR] [--denylist-file FILE] [--hosts-json FILE] [--full-read]";
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -511,6 +513,9 @@ fn install_hook(a: &Args) -> Result<PathBuf, String> {
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().collect();
+    if argv.get(1).is_some_and(|a| a == "--hide-words") {
+        return ExitCode::from(aib_public_leak::hide_words::run(&argv[2..]));
+    }
     let a = match parse_args(&argv) {
         Ok(a) => a,
         Err(e) => {

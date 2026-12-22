@@ -354,6 +354,7 @@ name = "aib-public-leak"
 version = "0.2.0-preview.25"
 dependencies = [
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

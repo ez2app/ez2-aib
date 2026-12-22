@@ -23,6 +23,7 @@ mod aibd_spawn;
 mod ci_scope;
 mod deps;
 mod docs_only_ci;
+mod ip_literals;
 mod knife_affected;
 mod knife_anchors;
 mod knife_baseline;
@@ -452,6 +453,7 @@ fn main() -> ExitCode {
             ExitCode::from(aibd_spawn::run(Path::new("."), rest))
         }
         [cmd, rest @ ..] if cmd == "docs-only-ci" => ExitCode::from(docs_only_ci::run(rest)),
+        [cmd, rest @ ..] if cmd == "ip-literals" => ExitCode::from(ip_literals::run(rest)),
         [cmd, rest @ ..] if cmd == "release-wf" => ExitCode::from(release_wf::run(rest)),
         [cmd, rest @ ..] if cmd == "no-new-python" => {
             ExitCode::from(no_new_python::run(Path::new("."), rest))

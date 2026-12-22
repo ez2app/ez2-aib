@@ -110,6 +110,7 @@ pub struct Finding {
     pub rule: Rule,
 }
 
+pub mod hide_words;
 pub mod local;
 pub mod tree_words;
 
