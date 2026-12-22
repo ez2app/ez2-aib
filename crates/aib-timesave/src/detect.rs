@@ -1917,6 +1917,8 @@ pub fn items(seen: &Seen) -> Vec<Item> {
             if let What::Command { hidden, .. } = &mut i.what {
                 hidden.clone_from(&c.hidden);
             }
+            let mut lines = c.script.iter().chain(&c.around);
+            i.cached |= lines.any(|l| crate::item::keeps(l));
             i.ask.needs.extend(f.wants.iter().map(|w| Need::Path {
                 path: below(&f.dir, w),
             }));

@@ -82,7 +82,7 @@ fn lie() -> i32 {
         let o: Vec<String> = ids.iter().map(|i| f(i)).collect();
         format!(r#"{{"v":{V},"opinions":[{}]}}"#, o.join(","))
     };
-    let rank = |i: &str| format!(r#"{{"id":"{i}","rank":0,"why":"last_red"}}"#);
+    let rank = |i: &str| format!(r#"{{"id":"{i}","rank":0,"why":"touched"}}"#);
     let text = match how.trim() {
         "stuck" | "deaf" => {
             wait(60_000);
@@ -128,7 +128,7 @@ fn lie() -> i32 {
             let o: Vec<String> = ids
                 .iter()
                 .enumerate()
-                .map(|(k, i)| format!(r#"{{"id":"{i}","rank":{},"why":"last_red"}}"#, n - k))
+                .map(|(k, i)| format!(r#"{{"id":"{i}","rank":{},"why":"touched"}}"#, n - k))
                 .collect();
             format!(r#"{{"v":{V},"opinions":[{}]}}"#, o.join(","))
         }

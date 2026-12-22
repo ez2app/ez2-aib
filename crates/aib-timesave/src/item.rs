@@ -89,11 +89,47 @@ pub struct Item {
     /// For people.
     pub label: String,
     pub what: What,
+    /// Its tool keeps what it built and is quick when nothing changed: that is the tool's merit,
+    /// no plugin's.
+    pub cached: bool,
+}
+
+/// Tools that build, and keep what they built.
+const KEEPS: &[&str] = &[
+    "go",
+    "cargo",
+    "gradle",
+    "gradlew",
+    "mvn",
+    "mvnw",
+    "dotnet",
+    "swift",
+    "xcodebuild",
+    "flutter",
+    "make",
+    "cmake",
+    "ctest",
+    "bazel",
+    "turbo",
+    "nx",
+    "tsc",
+];
+
+/// Is a tool that keeps what it built named in this line?
+pub fn keeps(line: &str) -> bool {
+    line.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|w| KEEPS.contains(&w))
 }
 
 impl Item {
     pub fn id(&self) -> &str {
         &self.ask.id
+    }
+
+    /// It ran the last time and did not pass: the base runs it first, whatever a plugin says.
+    pub fn red_before(&self) -> bool {
+        let last = self.ask.last.as_ref();
+        last.is_some_and(|l| !matches!(l.state.as_str(), "bit" | "unsure"))
     }
 
     pub fn command(stage: u32, label: String, argv: Vec<String>, dir: String, test: bool) -> Item {
@@ -118,6 +154,8 @@ impl Item {
                 last: None,
             },
             label,
+            // types and builds, and tests that build first
+            cached: !test || argv.iter().any(|a| keeps(a)),
             what: What::Command {
                 argv,
                 dir,
@@ -144,6 +182,7 @@ impl Item {
             },
             label,
             what: What::Cannot { why, text },
+            cached: false,
         }
     }
 
@@ -171,6 +210,7 @@ impl Item {
             },
             label: k.name.clone(),
             what: What::Knife(Box::new(k)),
+            cached: false,
         }
     }
 }

@@ -38,6 +38,8 @@ sm() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" -
          -- cargo test -p aib-timesave --locked --test samples "$3"; }
 rc() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test cli "$3"; }
+sv() { python3 -I scripts/knife.py crates/aib-timesave/src/saved.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
 # TB1 what ② would hold back is not run
 ro '        .filter(|n| state(*n) == State::Wait)' \
    '        .filter(|n| state(*n) == State::Wait && !said.cannot.contains_key(items[*n].id())) // knife' \
@@ -136,7 +138,7 @@ lt '            past.tree = None;' '            // knife' \
 rc '    if complete && failed.is_none() && !aib_sys::stop::asked() {' '    if complete && failed.is_none() { // knife' \
    a_round_stopped_by_hand_goes_on_where_it_was
 # TB33 what was red the last time is not one batch
-ru '        out[at..].sort_by_key(|n| !o.red_first.contains(items[*n].id()));' '        let _ = at; // knife' \
+ru '        out[at..].sort_by_key(|n| !items[*n].red_before());' '        let _ = at; // knife' \
    what_was_red_is_one_batch_at_the_front_of_its_stage
 # TB34 a test that may watch for ever is not told that nobody looks
 en '            env.push(("CI".into(), "true".into()));' '            // knife' something_that_did_not_run_is_never_all_well
@@ -313,3 +315,34 @@ dd '        (shell && l.ends_with("not found")' '        (l.ends_with("not found
 # TB99 a red one shows the sums, not what went wrong
 ru '    let told: Vec<&String> = lines.iter().filter(|l| !is_sum(l)).collect();' '    let told: Vec<&String> = lines.iter().filter(|l| !l.is_empty()).collect(); // knife' \
    the_end_of_what_it_said_speaks_of_what_went_wrong
+# TB100 what did not pass the last time is first only when ① is on
+ro '        out[at..].sort_by_key(|n| !items[*n].red_before());' \
+   '        out[at..].sort_by_key(|n| !(items[*n].red_before() && !o.rank.is_empty())); // knife' \
+   every_combination_runs_every_item_and_ends_as_without_plugins
+# TB101 seconds that would not run are added up, though others ran beside them
+sv '            let lane = (1..free.len()).fold(0, |a, l| if free[l] < free[a] { l } else { a });' '            let lane = 0; // knife' \
+   what_would_have_been_over_anyway_saves_nothing
+# TB102 what is shown of ④ is counted from the start, not after ③
+sv '            (two - all, len(true, true, false) - all),' '            (none - len(false, false, true), len(true, true, false) - all), // knife' \
+   two_that_help_each_other_are_not_counted_twice
+# TB103 one that both would leave out counts for ② too
+sv '            (one - two, len(true, false, true) - all),' '            (one - two, len(true, false, true) - all + 1.0), // knife' \
+   one_that_both_would_leave_out_counts_once_and_a_batch_waits_for_the_one_before
+# TB104 what never got its turn is taken as well
+sv '    Some((first(without, true)? - is, first(without, false)? - is))' '    Some((first(without, false)? - is, first(without, false)? - is)) // knife' \
+   sooner_is_only_about_a_new_red_and_says_both_ends
+# TB105 what a tool keeps is a merit of ③
+sv '    let fit = past.iter().filter(|(_, again)| *again || !cached);' '    let fit = past.iter().filter(|(_, again)| *again || !cached || true); // knife' \
+   a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted
+# TB106 one peak is the usual time
+sv '    let mut v: Vec<f64> = fit.take(3).map(|(s, _)| *s).collect();' '    let mut v: Vec<f64> = fit.take(1).map(|(s, _)| *s).collect(); // knife' \
+   a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted
+# TB107 a round in which ③ could know nothing is one in which it saved nothing
+sv '                SHADOW if !t.knows => Saved::none(p, cost, "no-data"),' '                SHADOW if !t.knows => Saved::of(p, cost, 0.0), // knife' \
+   what_is_not_known_is_said_and_never_nought
+# TB108 an answer that was not used is a merit
+sv '                _ if !taken => Saved::of(p, cost, 0.0),' '                // knife' \
+   what_is_not_known_is_said_and_never_nought
+# TB109 one that took its time and was dropped cost nothing
+at '            if matches!(h, Heard::Taken(_) | Heard::Dropped(..)) {' '            if matches!(h, Heard::Taken(_)) { // knife' \
+   stuck_plugins_cost_the_budget_once_and_no_more

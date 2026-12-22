@@ -80,6 +80,8 @@ pub struct Past {
     pub spots: Vec<Spot>,
     /// What was built, as it lay right after this one ran.
     pub built: Option<String>,
+    /// Nothing had changed since its run before.
+    pub again: bool,
 }
 
 /// What the kept rounds say.
@@ -90,6 +92,9 @@ pub struct History {
     pub newest: Option<Round>,
     /// Rows that were not read or are from the future.
     pub bad_rows: usize,
+    /// How long each item took when it ran to its end, newest first, and whether nothing had
+    /// changed since its run before.
+    pub took: BTreeMap<String, Vec<(f64, bool)>>,
 }
 
 /// `<milliseconds, 15 digits>-<process>.jsonl`; anything else in the folder is not ours.
@@ -257,6 +262,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                             .collect(),
                         spots: list(o, "at_line").filter_map(spot).collect(),
                         built: None,
+                        again: o.get("again").and_then(Value::as_bool) == Some(true),
                     };
                     let id = text(o, "id")?;
                     ended.push(id.clone());
@@ -264,7 +270,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                 }
                 "close" => w.closed = true,
                 "go-on" => w.closed = false,
-                "asked" | "mended" => {}
+                "asked" | "mended" | "saved" => {}
                 _ => return None,
             }
             Some(())
@@ -280,6 +286,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
     for past in w.items.values_mut() {
         if moved {
             past.tree = None;
+            past.again = false;
         }
         // it was at it when the round broke off
         if matches!(past.state, State::Base | State::Run) {
@@ -302,6 +309,12 @@ pub fn history(dir: &Path, now: i64) -> History {
         h.bad_rows += w.bad;
         for (id, past) in &w.items {
             h.last.entry(id.clone()).or_insert_with(|| past.clone());
+            // one that did not run to its end says nothing of how long it takes
+            let whole = !matches!(past.state, State::NoRun | State::Reused);
+            let secs = past.secs.filter(|s| whole && s.is_finite() && *s >= 0.0);
+            if let Some(s) = secs {
+                h.took.entry(id.clone()).or_default().push((s, past.again));
+            }
         }
         if n == 0 {
             h.newest = Some(w);

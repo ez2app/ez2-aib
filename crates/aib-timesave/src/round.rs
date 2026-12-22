@@ -11,6 +11,7 @@ use crate::decide::without_command;
 use crate::item::{twice, Item, State, What, STATES};
 use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
 use crate::said::is_sum;
+use crate::saved::{sooner, tell, usual, Day, Job, Red, Saved, Told};
 use crate::tree::{look, look_again, Mark};
 use crate::wrong::{spots, Spot};
 use aib_timesave_api as api;
@@ -52,6 +53,10 @@ pub trait Engine {
     fn run(&self, items: &[&Item], stop_at_red: bool, tell: Tell<'_>) -> Result<(), String>;
     /// It is quick to start: given one at a time, so the round can stop after any of them.
     fn one_by_one(&self) -> bool;
+    /// How many of a batch run at the same time.
+    fn at_once(&self) -> usize {
+        1
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -86,6 +91,8 @@ pub struct Row {
     pub cannot: Option<String>,
     /// ③ would not run it again.
     pub same: bool,
+    /// Nothing changed since its last run.
+    pub again: bool,
     /// ④ would run it there.
     pub host: Option<String>,
     /// Of what it printed, the last lines that speak of what went wrong.
@@ -133,6 +140,10 @@ pub struct Summary {
     pub bad_rows: usize,
     /// How many computers there are to share out over.
     pub hosts: usize,
+    /// What each plugin that was asked would save and what it cost: only written down.
+    pub saved: Vec<Saved>,
+    /// Why this round is none to judge a plugin by, if so: a fixed word.
+    pub not_counted: Option<&'static str>,
     /// Whole outputs, one file per item.
     pub out: PathBuf,
 }
@@ -172,6 +183,8 @@ impl Summary {
             // this version runs in the folder as it is, never in a clean copy
             "release_ok": false,
             "exit": self.exit(),
+            "saved": self.saved.iter().map(Saved::json).collect::<Vec<_>>(),
+            "not_counted": self.not_counted,
             "plugins": self.heard.iter()
                 .map(|(n, h)| json!({"name": n, "said": h.word(), "detail": h.detail()}))
                 .collect::<Vec<_>>(),
@@ -237,8 +250,8 @@ pub fn order(items: &[Item], o: &Opinions) -> Vec<usize> {
             Some(_) => ranked.next().unwrap_or(*n),
             None => *n,
         }));
-        // together, so that they can be one batch
-        out[at..].sort_by_key(|n| !o.red_first.contains(items[*n].id()));
+        // the base's own, with or without a plugin; together, so that they can be one batch
+        out[at..].sort_by_key(|n| !items[*n].red_before());
     }
     out
 }
@@ -343,6 +356,12 @@ pub fn run(
         .go_on
         .then(|| goes_on(past.newest.as_ref(), &head, here, now));
     let not_gone_on = go_on.and_then(Result::err);
+    // the very same project as the last time: what is saved now is no measure of a day's work
+    let known = |a: &Option<String>, b: &Option<String>| a.is_some() && a == b;
+    let again = past
+        .newest
+        .as_ref()
+        .is_some_and(|r| known(&r.head.tree, &here.tree) && known(&r.head.env, &here.env));
     let (mut ledger, really) = match past.newest.filter(|_| go_on == Some(Ok(()))) {
         Some(r) => (Ledger::go_on(dir, held, &r.name)?, r.items),
         None => {
@@ -399,6 +418,8 @@ pub fn run(
                 failed: Vec::new(),
                 cannot: said.cannot.get(i.id()).map(|n| need(&i.ask.needs[*n])),
                 same: kept.is_none() && said.same.contains_key(i.id()),
+                again: matches!(past.last.get(i.id()), Some(p)
+                    if known(&p.tree, &here.tree) && known(&p.env, &here.env)),
                 last_lines: Vec::new(),
                 left_out: 0,
                 host: said.host.get(i.id()).cloned(),
@@ -436,16 +457,17 @@ pub fn run(
     };
     let state = |n: usize| going.lock().unwrap_or_else(|e| e.into_inner()).rows[n].state;
 
-    let order: Vec<usize> = order(&items, &said)
+    let run_order: Vec<usize> = order(&items, &said)
         .into_iter()
         .filter(|n| state(*n) == State::Wait)
         .collect();
+    let planned = batches(&items, &run_order, engine.one_by_one());
     let mut failed: Option<String> = None;
     let mut moved: Vec<String> = Vec::new();
     // what a link leads to outside is not looked at: whether it changed is not known
     let mut unwatched = !here.of_commit && !now.is_some_and(|m| m.whole);
-    for batch in batches(&items, &order, &said, engine.one_by_one()) {
-        for n in &batch {
+    for batch in &planned {
+        for n in batch {
             if let What::Cannot { why, text } = &items[*n].what {
                 let mut now = Now::at(without_command(why));
                 now.why = Some((*why).into());
@@ -467,7 +489,7 @@ pub fn run(
         let ran = |n: &&usize| !matches!(items[**n].what, What::Cannot { .. });
         let red = opts.stop_at_red && batch.iter().filter(ran).any(|n| state(*n).red());
         let stop = aib_sys::stop::asked();
-        for n in &batch {
+        for n in batch {
             // not started because it was to stop: it still waits
             if state(*n) == State::Wait && failed.is_none() && (red || stop) {
                 continue;
@@ -506,6 +528,42 @@ pub fn run(
     if complete && failed.is_none() && !aib_sys::stop::asked() {
         g.ledger.row("close", json!({"counts": counts}))?;
     }
+    let of = Over {
+        items: &items,
+        rows: &g.rows,
+        planned: &planned,
+        said: &said,
+        heard: &heard,
+        past: &past.took,
+        engine,
+        hosts: opts.hosts.len(),
+        again,
+    };
+    let saved = of.saved();
+    let not_counted = if opts.release {
+        Some("release")
+    } else if failed.is_some() || aib_sys::stop::asked() {
+        Some("broken-off")
+    } else if !moved.is_empty() || unwatched {
+        Some("files-moved")
+    } else if past.bad_rows > 0 {
+        Some("record-damaged")
+    } else if past.last.is_empty() {
+        Some("first")
+    } else if again {
+        Some("again")
+    } else if !complete {
+        // counted together with the round that comes to its end
+        Some("stopped-at-red")
+    } else {
+        None
+    };
+    if !saved.is_empty() {
+        let v: Vec<Value> = saved.iter().map(Saved::json).collect();
+        // the round is written and over: that this could not be is no trouble of it
+        let row = json!({"plugins": v, "at_once": engine.at_once(), "not_counted": not_counted});
+        let _ = g.ledger.row("saved", row);
+    }
     let ran = |r: &Row| r.state.ended() && r.why.as_deref() != Some("this-round");
     // it went red: for want of just that, as likely as not
     let cannot_wrong = |r: &Row| ran(r) && r.cannot.is_some() && r.state == State::Bit;
@@ -533,15 +591,112 @@ pub fn run(
             .collect(),
         bad_rows: past.bad_rows,
         hosts: opts.hosts.len(),
+        saved,
+        not_counted,
         out,
     })
+}
+
+/// A round that is over, for [`crate::saved`].
+struct Over<'a> {
+    items: &'a [Item],
+    rows: &'a [Row],
+    planned: &'a [Vec<usize>],
+    said: &'a Opinions,
+    heard: &'a [(&'static str, Heard)],
+    past: &'a std::collections::BTreeMap<String, Vec<(f64, bool)>>,
+    engine: &'a dyn Engine,
+    hosts: usize,
+    again: bool,
+}
+
+impl Over<'_> {
+    fn saved(&self) -> Vec<Saved> {
+        let asked: Vec<(&'static str, f64, bool)> = self
+            .heard
+            .iter()
+            .filter_map(|(n, h)| {
+                let cost = self.said.spent.get(n)?.as_secs_f64();
+                Some((*n, cost, matches!(h, Heard::Taken(_))))
+            })
+            .collect();
+        if asked.is_empty() {
+            return Vec::new();
+        }
+        let runs = |n: &&usize| !matches!(self.items[**n].what, What::Cannot { .. });
+        let ran = |n: usize| self.rows[n].state.ended();
+        let usually = |n: usize| {
+            let i = &self.items[n];
+            let past = self.past.get(i.id()).map_or(&[][..], Vec::as_slice);
+            // never measured: nothing is made up
+            usual(past, i.cached).unwrap_or(0.0)
+        };
+        let secs = |n: usize| self.rows[n].secs.unwrap_or(0.0);
+        // where a round stops at a red one, it stops there with and without them
+        let day = |secs: &dyn Fn(usize) -> f64| Day {
+            batches: self
+                .planned
+                .iter()
+                .map(|b| {
+                    let b = b.iter().filter(runs).filter(|n| ran(**n));
+                    b.map(|&n| {
+                        let r = &self.rows[n];
+                        let bit = r.state == State::Bit;
+                        Job {
+                            n,
+                            secs: secs(n),
+                            // a guess that was wrong saves nothing
+                            same: r.same && bit,
+                            cannot: r.cannot.is_some() && !bit,
+                        }
+                    })
+                    .collect()
+                })
+                .collect(),
+            lanes: self.engine.at_once(),
+            // nothing went to another computer yet, so its times there are not known
+            spread: None,
+        };
+        let laid = |b: &[Vec<usize>]| -> Vec<Vec<(usize, f64)>> {
+            let one = |n: &usize| (*n, if ran(*n) { secs(*n) } else { usually(*n) });
+            let of = |b: &Vec<usize>| b.iter().filter(runs).map(one).collect();
+            b.iter().map(of).collect()
+        };
+        let own: Vec<usize> = order(self.items, &Opinions::default())
+            .into_iter()
+            // taken over from before it broke off
+            .filter(|n| self.planned.iter().any(|b| b.contains(n)))
+            .collect();
+        let own = batches(self.items, &own, self.engine.one_by_one());
+        let red = |n: usize| match self.rows[n].state {
+            // red already the last time: the base runs those first by itself
+            _ if self.items[n].red_before() => Red::No,
+            State::Miss | State::Wrong => Red::New,
+            s if !s.ended() => Red::Unknown,
+            _ => Red::No,
+        };
+        let told = Told {
+            day: &day(&secs),
+            usual: &day(&usually),
+            sooner: sooner(
+                &laid(self.planned),
+                &laid(&own),
+                self.engine.at_once(),
+                &red,
+            ),
+            // it can only tell when nothing at all changed
+            knows: self.again || self.rows.iter().any(|r| r.same),
+            hosts: self.hosts,
+        };
+        tell(&asked, &told)
+    }
 }
 
 /// The order cut into what the engine is given at once. Those
 /// red last time are a batch of their own at the front of their stage; a stage is never mixed
 /// with the next.
-fn batches(items: &[Item], order: &[usize], o: &Opinions, single: bool) -> Vec<Vec<usize>> {
-    let key = |n: usize| (items[n].ask.stage, o.red_first.contains(items[n].id()));
+fn batches(items: &[Item], order: &[usize], single: bool) -> Vec<Vec<usize>> {
+    let key = |n: usize| (items[n].ask.stage, items[n].red_before());
     let mut out: Vec<Vec<usize>> = Vec::new();
     for n in order {
         match out.last_mut() {
@@ -625,7 +780,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
             "label": aib_ledger::events::clean_text(&item.label),
             "failed": r.failed, "left_out": r.left_out,
             "at_line": r.spots.iter().map(|s| json!([s.file, s.line])).collect::<Vec<_>>(),
-            "would_same": r.same, "would_not_run": r.cannot,
+            "again": r.again, "would_same": r.same, "would_not_run": r.cannot,
         }),
     );
     if let (Err(e), None) = (written, &g.broken) {
@@ -841,6 +996,14 @@ mod tests {
     fn item(name: &str, stage: u32) -> Item {
         Item::command(stage, name.into(), vec![name.into()], String::new(), false)
     }
+    fn red_last_time(i: &mut Item) {
+        i.ask.last = Some(api::Last {
+            state: "miss".into(),
+            row: "r:1".into(),
+            tree: None,
+            env: None,
+        });
+    }
 
     #[test]
     fn a_rank_never_takes_a_test_ahead_of_its_build_and_one_without_stays() {
@@ -872,16 +1035,18 @@ mod tests {
 
     #[test]
     fn what_was_red_is_one_batch_at_the_front_of_its_stage() {
-        let items = [item("a", 0), item("b", 0), item("c", 0), item("d", 0)];
-        let mut o = Opinions::default();
+        let mut items = [item("a", 0), item("b", 0), item("c", 0), item("d", 0)];
         for n in [1, 3] {
-            o.red_first.insert(items[n].id().into());
+            red_last_time(&mut items[n]);
         }
-        // whatever ranks a plugin gave
+        // with no plugin at all, and whatever ranks one gave
+        let own = order(&items, &Opinions::default());
+        assert_eq!(batches(&items, &own, false)[0], [1, 3]);
+        let mut o = Opinions::default();
         o.rank.insert(items[0].id().into(), 0);
         o.rank.insert(items[3].id().into(), 9);
         let order = order(&items, &o);
-        assert_eq!(batches(&items, &order, &o, false)[0], [1, 3]);
+        assert_eq!(batches(&items, &order, false)[0], [1, 3]);
     }
 
     #[test]
@@ -899,6 +1064,9 @@ mod tests {
         let text = "a\nError: no such module\nb\n===\nsee the log";
         assert_eq!(end_of(text), ["Error: no such module"]);
         assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
+        // the sums at the end are no reason
+        let sums = "boom at the door\n Tests  1 failed (1)\n Test Files  1 failed (1)";
+        assert_eq!(end_of(sums), ["boom at the door"]);
         assert!(end_of("").is_empty());
         assert_eq!(
             end_of("error at db://me:s3cret@host/x a@b:c http://h/@x"),
@@ -930,6 +1098,7 @@ mod tests {
             failed: Vec::new(),
             spots: Vec::new(),
             built: None,
+            again: false,
         };
         let now = here(Some("t"), "e");
         let green = past(State::Bit, None, Some("t"));
@@ -981,11 +1150,10 @@ mod tests {
 
     #[test]
     fn a_batch_never_mixes_stages_nor_red_first_with_the_rest() {
-        let items = [item("a", 0), item("b", 0), item("c", 0), item("d", 1)];
-        let mut o = Opinions::default();
-        o.red_first.insert(items[0].id().into());
-        let b = batches(&items, &[0, 1, 2, 3], &o, false);
+        let mut items = [item("a", 0), item("b", 0), item("c", 0), item("d", 1)];
+        red_last_time(&mut items[0]);
+        let b = batches(&items, &[0, 1, 2, 3], false);
         assert_eq!(b, [vec![0], vec![1, 2], vec![3]]);
-        assert_eq!(batches(&items, &[0, 1, 2, 3], &o, true).len(), 4);
+        assert_eq!(batches(&items, &[0, 1, 2, 3], true).len(), 4);
     }
 }

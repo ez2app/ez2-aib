@@ -8,8 +8,9 @@ fn main() {
     std::process::exit(serve(think));
 }
 
-/// Red last time, then what this change touches, then what never ran, then the rest; inside each
-/// the quick ones first, and those of the same length as they were listed.
+/// What this change touches, then what never ran, then the rest; inside each the quick ones first,
+/// and those of the same length as they were listed. What did not pass the last time is not ours:
+/// the base puts it in front with or without us.
 fn think(ask: &Ask) -> Vec<Rank> {
     let changed: BTreeSet<&str> = ask.changed.iter().map(String::as_str).collect();
     let mut order: Vec<(u8, u64, usize, RankWhy)> = ask
@@ -18,16 +19,14 @@ fn think(ask: &Ask) -> Vec<Rank> {
         .enumerate()
         .map(|(n, i)| {
             let why = match &i.last {
-                Some(l) if !matches!(l.state.as_str(), "bit" | "unsure") => RankWhy::LastRed,
                 _ if i.files.iter().any(|f| changed.contains(f.as_str())) => RankWhy::Touched,
                 None => RankWhy::New,
                 Some(_) => RankWhy::Rest,
             };
             let first = match why {
-                RankWhy::LastRed => 0,
-                RankWhy::Touched => 1,
-                RankWhy::New => 2,
-                RankWhy::Rest => 3,
+                RankWhy::Touched => 0,
+                RankWhy::New => 1,
+                RankWhy::Rest => 2,
             };
             // milliseconds; not known counts as long
             let long = i
@@ -71,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn red_last_time_comes_first_then_touched_then_new_then_quick() {
+    fn what_a_change_touches_comes_first_then_new_then_quick_and_last_time_is_not_ours() {
         let ask = Ask {
             v: V,
             root: "/p".into(),
@@ -90,9 +89,9 @@ mod tests {
         };
         let r = think(&ask);
         let ids: Vec<&str> = r.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["stuck", "red", "touched", "new", "quick", "slow"]);
-        assert_eq!(r[0].why, RankWhy::LastRed);
-        assert_eq!(r[2].why, RankWhy::Touched);
+        assert_eq!(ids, ["touched", "new", "quick", "stuck", "slow", "red"]);
+        assert_eq!(r[0].why, RankWhy::Touched);
+        assert_eq!(r[5].why, RankWhy::Rest);
         // every item, once
         assert_eq!(r.len(), ask.items.len());
     }

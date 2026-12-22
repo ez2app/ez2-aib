@@ -120,8 +120,6 @@ pub struct Rank {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RankWhy {
-    /// It did not pass the last time.
-    LastRed,
     /// A changed file is one it is about.
     Touched,
     /// It never ran here.
@@ -204,11 +202,11 @@ mod tests {
 
     #[test]
     fn an_answer_with_anything_more_than_its_form_does_not_read() {
-        let ok = br#"{"v":1,"opinions":[{"id":"a","rank":3,"why":"last_red"}]}"#;
+        let ok = br#"{"v":1,"opinions":[{"id":"a","rank":3,"why":"touched"}]}"#;
         let a: Answer<Rank> = read(ok).unwrap();
         assert_eq!(
             (a.opinions[0].rank, a.opinions[0].why),
-            (3, RankWhy::LastRed)
+            (3, RankWhy::Touched)
         );
         for bad in [
             // a command, a name, another plugin's word

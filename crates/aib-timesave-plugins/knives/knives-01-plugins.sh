@@ -13,9 +13,9 @@ ph() { python3 -I scripts/knife.py crates/aib-timesave-plugins/src/bin/timesave-
          -- cargo test -p aib-timesave-plugins --locked --bin timesave-hosts "$3"; }
 pa() { python3 -I scripts/knife.py crates/aib-timesave-api/src/lib.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave-api --locked --lib "$3"; }
-# TP1 one that did not run the last time does not come first
-pg '                Some(l) if !matches!(l.state.as_str(), "bit" | "unsure") => RankWhy::LastRed,' '                Some(l) if l.state == "miss" => RankWhy::LastRed, // knife' \
-   red_last_time_comes_first_then_touched_then_new_then_quick
+# TP1 what a change touches does not come first
+pg '                RankWhy::Touched => 0,' '                RankWhy::Touched => 3, // knife' \
+   what_a_change_touches_comes_first_then_new_then_quick_and_last_time_is_not_ours
 # TP2 a text that is there twice is no trouble
 pp '                    .is_some_and(|t| t.matches(text.as_str()).count() != 1),' '                    .is_some_and(|t| t.matches(text.as_str()).count() == 0), // knife' \
    what_is_missing_is_said_by_its_place_and_what_is_not_known_is_not

@@ -63,7 +63,8 @@ impl World {
     /// Seven: a build, tests that pass, fail and find nothing, and one whose program is not here.
     fn items(&self) -> Vec<Item> {
         let mut v = vec![
-            self.check("t-pass", 2, "pass", 0),
+            // the slow one of those that pass: ① puts it behind the quick ones
+            self.check("t-pass", 2, "pass", 200),
             self.check("build", 1, "pass", 0),
             self.check("t-none", 2, "none", 0),
             self.check("t-pass2", 2, "pass", 0),
@@ -208,6 +209,41 @@ fn all_ran(w: &World, what: &str) {
     assert_eq!(ran, want, "reason: not_every_item_once with {what}");
 }
 
+/// Of each that was asked, and of no other: what it would save and what it cost; in the record too.
+fn written_down(w: &World, s: &Summary, on: [bool; 4]) {
+    let names: Vec<&str> = s.saved.iter().map(|x| x.plugin).collect();
+    let want: Vec<&str> = PLUGINS
+        .into_iter()
+        .zip(on)
+        .filter(|(_, on)| *on)
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(names, want, "reason: others_written_down");
+    assert_eq!(s.not_counted, Some("again"));
+    for x in &s.saved {
+        assert!(x.cost > 0.0, "reason: no_cost {}", x.plugin);
+        match x.plugin {
+            GRADE => assert_eq!((x.saves, x.why), (None, Some("no-new-red"))),
+            // the one of 200 ms among them, and it ran again all the same
+            SHADOW => assert!(x.saves.unwrap() > 0.15 && x.alone == x.saves, "{x:?}"),
+            // its program is not here: it was over at once
+            PRECHECK => assert_eq!(x.saves, Some(0.0)),
+            _ => assert_eq!((x.saves, x.why), (None, Some("no-data"))),
+        }
+    }
+    let file = w.dir.join("rounds").join(format!("{}.jsonl", s.round));
+    let text = std::fs::read_to_string(file).unwrap();
+    let rows = text
+        .lines()
+        .filter(|l| l.contains(r#""ev":"saved""#))
+        .count();
+    assert_eq!(
+        rows,
+        usize::from(!want.is_empty()),
+        "reason: not_in_the_record"
+    );
+}
+
 #[test]
 fn every_combination_runs_every_item_and_ends_as_without_plugins() {
     let w = world();
@@ -223,7 +259,14 @@ fn every_combination_runs_every_item_and_ends_as_without_plugins() {
         let on: [bool; 4] = std::array::from_fn(|k| n & (1 << k) != 0);
         w.switch(&on);
         let (s, ends) = w.go(w.items(), &World::opts());
-        let first = ends[1].0.clone();
+        let at = |name: &str| ends.iter().position(|(n, _)| n == name).unwrap();
+        // what did not pass the last time is first in its stage with any of them and with none
+        let red: Vec<usize> = ["t-none", "t-fail", "t-gone"].map(at).to_vec();
+        assert!(
+            red.iter().all(|n| *n < 4),
+            "reason: red_not_first with {on:?}"
+        );
+        let slow_first = at("t-pass") < at("t-pass2").min(at("t-pass3"));
         assert_eq!(sorted(ends), truth(), "reason: other_result with {on:?}");
         all_ran(&w, &format!("{on:?}"));
         assert_eq!(s.count(State::Reused), 0);
@@ -240,12 +283,9 @@ fn every_combination_runs_every_item_and_ends_as_without_plugins() {
             };
             assert_eq!(*h, want, "{name}");
         }
-        // ① alone moves what did not pass to the front of its stage
-        if on[0] {
-            assert_ne!(first, "t-pass", "reason: rank_not_used with {on:?}");
-        } else {
-            assert_eq!(first, "t-pass", "reason: moved_without_rank with {on:?}");
-        }
+        // ① alone changes the order of the rest
+        assert_ne!(slow_first, on[0], "reason: rank_not_used with {on:?}");
+        written_down(&w, &s, on);
     }
 }
 
@@ -332,6 +372,9 @@ fn stuck_plugins_cost_the_budget_once_and_no_more() {
         "{words:?}"
     );
     assert_eq!(words.iter().filter(|w| **w == "no-time").count(), 2);
+    // the two that were waited for cost their time, though nothing of theirs was used
+    let cost: Vec<f64> = s.saved.iter().map(|x| x.cost).collect();
+    assert!(cost.len() == 2 && cost.iter().all(|c| *c > 0.5), "{cost:?}");
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
 }
 
@@ -443,7 +486,6 @@ fn before_a_release_what_could_hold_back_is_not_even_asked() {
 #[test]
 fn what_failed_runs_first_and_the_round_stops_there_until_it_is_right() {
     let w = world();
-    w.install(&[GRADE]);
     let list = |how: &str| {
         let mut v = vec![
             w.check("a", 2, "pass", 0),

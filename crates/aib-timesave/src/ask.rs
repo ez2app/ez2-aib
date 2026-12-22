@@ -11,7 +11,7 @@ use aib_timesave_api::{self as api, About, Answer, Ask, Cannot, Need, Place, Ran
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const GRADE: &str = "timesave-grade";
 pub const PRECHECK: &str = "timesave-precheck";
@@ -66,13 +66,13 @@ impl Heard {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Opinions {
     pub rank: BTreeMap<String, u32>,
-    /// Items ranked first because they were red the last time.
-    pub red_first: BTreeSet<String>,
     /// It would not run it; the need that is missing (looked at again here).
     pub cannot: BTreeMap<String, usize>,
     /// It would not run it again; the row it would stand for (judged again here).
     pub same: BTreeMap<String, String>,
     pub host: BTreeMap<String, String>,
+    /// What each that was started cost: from its start to the end of our look at its answer.
+    pub spent: BTreeMap<&'static str, Duration>,
 }
 
 /// Where the plugins are, read once at the start of a round: a switch turned during it counts
@@ -123,9 +123,19 @@ impl Area {
         let bytes = serde_json::to_vec(ask).unwrap_or_default();
         let list = List::of(ask, items);
         let mut heard = Vec::new();
+        let mut clock = Instant::now();
+        let mut spent = BTreeMap::new();
+        let mut put = |name: &'static str, h: Heard| {
+            // one that was not started cost nothing
+            if matches!(h, Heard::Taken(_) | Heard::Dropped(..)) {
+                spent.insert(name, clock.elapsed());
+            }
+            clock = Instant::now();
+            heard.push((name, h));
+        };
         let say = |r: Result<usize, Heard>| r.map_or_else(|h| h, Heard::Taken);
         let skip = || Heard::Release;
-        heard.push((
+        put(
             SHADOW,
             if release {
                 skip()
@@ -138,8 +148,8 @@ impl Area {
                         o.same.len()
                     }))
             },
-        ));
-        heard.push((
+        );
+        put(
             PRECHECK,
             if release {
                 skip()
@@ -152,20 +162,17 @@ impl Area {
                         o.cannot.len()
                     }))
             },
-        ));
-        heard.push((
+        );
+        put(
             GRADE,
             say(self.one::<Rank>(GRADE, &bytes, &list).map(|a| {
                 for r in a {
-                    if r.why == api::RankWhy::LastRed && list.was_red(&r.id) {
-                        o.red_first.insert(r.id.clone());
-                    }
                     o.rank.insert(r.id, r.rank);
                 }
                 o.rank.len()
             })),
-        ));
-        heard.push((
+        );
+        put(
             HOSTS,
             say(self
                 .one::<Place>(HOSTS, &bytes, &list)
@@ -174,7 +181,8 @@ impl Area {
                     o.host = m;
                     o.host.len()
                 })),
-        ));
+        );
+        o.spent = spent;
         heard.sort_by_key(|(n, _)| PLUGINS.iter().position(|p| p == n));
         (o, heard)
     }
@@ -273,13 +281,6 @@ impl<'a> List<'a> {
             }
         }
         Ok(())
-    }
-
-    fn was_red(&self, id: &str) -> bool {
-        self.items
-            .get(id)
-            .and_then(|i| i.last.as_ref())
-            .is_some_and(|l| !matches!(l.state.as_str(), "bit" | "unsure"))
     }
 
     /// ② A need that is not in the item's list drops the answer; one that is there after all
