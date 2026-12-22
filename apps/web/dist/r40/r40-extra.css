@@ -585,3 +585,8 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .r40rpc{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
 .r40rpc:has(input:disabled){opacity:.45;cursor:default}
 .r40rpt{margin:12px 0;padding:12px 14px;max-height:50vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#r40br{margin-top:18px;padding-top:14px;border-top:1px solid var(--line2)}
+#r40br p,#r40br details{margin:10px 0}
+.r40brl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0}
+.r40brl dd{margin:0}
+.r40brf{display:grid;gap:8px;margin:12px 0;padding:0;border:0}

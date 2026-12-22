@@ -14,7 +14,7 @@ use harness::{data_path, log_with, read_log, work_dir, Daemon, Reply};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-/// aibd's own claude folder for this binary, logged in.
+/// aibd's own claude folder for this binary, logged in; its HOME too, with one second brain.
 fn claude_dir() -> &'static Path {
     static D: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     D.get_or_init(|| {
@@ -24,6 +24,24 @@ fn claude_dir() -> &'static Path {
         std::env::set_var("CLAUDE_CONFIG_DIR", &d);
         // a page opens a work seat on a machine with this switch only (read once)
         std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
+        let home = tempfile::tempdir().unwrap().keep();
+        for (d, f) in [(".claude", ".credentials.json"), (".codex", "auth.json")] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+            std::fs::write(home.join(d).join(f), "{}").unwrap();
+        }
+        let lib = home.join("Ez2/Vault");
+        std::fs::create_dir_all(lib.join(".ez2/index")).unwrap();
+        std::fs::create_dir_all(lib.join("fld_g/fld_a")).unwrap();
+        let index = json!({"items": [{"status": "active", "routeKey": "proj.alpha",
+            "title": "Alpha", "folderPath": "fld_g/fld_a"}]});
+        std::fs::write(
+            lib.join(".ez2/index/folder-id-index.json"),
+            index.to_string(),
+        )
+        .unwrap();
+        std::env::set_var("HOME", &home);
+        std::env::set_var("USERPROFILE", &home);
+        std::env::remove_var("CODEX_HOME");
         d
     })
 }
@@ -105,7 +123,7 @@ async fn a_seat_is_branched_with_a_summary_and_the_old_one_is_as_it_was() {
         &old,
         aibd::seat_now::Handoff {
             path: w.join("交接.md").to_str().unwrap().into(),
-            sha256: None,
+            sha256: Some("0".repeat(64)),
             at: "2026-12-23T01:00:00.000Z".into(),
         },
     );
@@ -179,6 +197,10 @@ async fn a_seat_is_branched_with_a_summary_and_the_old_one_is_as_it_was() {
     assert!(got.contains("還在跑"), "reason: not_told_it_runs {got}");
     // the person saw the very same words before
     assert!(got.contains(&shown), "reason: told_other_than_shown {got}");
+    assert!(
+        got.contains("(這份寫好之後又改過)"),
+        "reason: changed_note_not_said {got}"
+    );
     for l in [
         "│ 登入頁做到一半,下一步補按鈕的字",
         "│ 登入頁的按鈕為什麼不動",
@@ -268,6 +290,37 @@ async fn what_the_old_seat_had_off_is_off_and_only_the_built_in_page_branches() 
     let x = act(&d, &cred, &ask("seat_0000000000000000", "safe", "n")).await;
     assert_eq!(x.code, 404, "{}", x.body);
 
+    // another seat's note in the folder all seats write to is not this seat's to give
+    let pending = aibd::docs::root().unwrap();
+    std::fs::create_dir_all(&pending).unwrap();
+    let theirs = pending.join("HANDOFF-0000000000000000-1.md");
+    std::fs::write(&theirs, "別席的交接").unwrap();
+    let mine = Path::new(&store(dir.path()).seat_meta(&old).unwrap().unwrap().cwd).join("n.md");
+    let key = format!("sk-ant-{}", "aB3".repeat(12));
+    std::fs::write(&mine, format!("自己的交接\n{key}")).unwrap();
+    let said = |p: &Path| {
+        aibd::seat_now::board().set_handoff(
+            &old,
+            aibd::seat_now::Handoff {
+                path: p.to_str().unwrap().into(),
+                sha256: None,
+                at: "2026-12-23T01:00:00.000Z".into(),
+            },
+        );
+    };
+    said(&theirs);
+    let x = act(&d, &cred, &look).await;
+    assert_eq!(
+        (
+            &x.json["summary"]["note_at"],
+            x.json["summary"]["note_unread"].as_bool()
+        ),
+        (&Value::Null, Some(true)),
+        "reason: another_seats_note {}",
+        x.body
+    );
+    said(&mine);
+
     let x = act(&d, &cred, &ask(&old, "work", "w")).await;
     assert_eq!(x.code, 201, "{}", x.body);
     let new = x.json["seat"]["seat_id"].as_str().unwrap();
@@ -277,6 +330,107 @@ async fn what_the_old_seat_had_off_is_off_and_only_the_built_in_page_branches() 
         items.unwrap().keys_on(),
         ["chat", "code", "own", "cmd"],
         "reason: turned_on_again"
+    );
+    // the note is in the new seat's own folder, whole, with no key in it
+    let cwd = store(dir.path()).seat_meta(new).unwrap().unwrap().cwd;
+    let note = Path::new(&cwd).join(".aib").join(format!(
+        "HANDOFF-{}-branch.md",
+        aibd::seats::seat_code(&old)
+    ));
+    let note = std::fs::read_to_string(note).expect("reason: note_not_carried");
+    assert!(
+        note.contains("自己的交接") && !note.contains(&key),
+        "reason: note_as_it_was {note}"
+    );
+    d.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_brain_and_model_go_along_and_what_is_gone_is_said() {
+    let home = {
+        claude_dir();
+        PathBuf::from(std::env::var_os("HOME").unwrap())
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cred = d.page(true).await;
+    let r = act(
+        &d,
+        &cred,
+        &json!({"type": "seat_open", "persona_uid": "un0eba", "provider": "claude", "mode": "safe",
+            "model": "opus", "brain": aibd::registry::library_uid("proj.alpha"), "idem_key": "o"}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let old = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let look = act(
+        &d,
+        &cred,
+        &json!({"type": "seat_branch_look", "seat_id": old}),
+    )
+    .await;
+    assert_eq!(look.json["source"]["brain"], true, "{}", look.body);
+    let branch = |key: &str, more: Value| {
+        let mut b = json!({"type": "seat_branch", "seat_id": old, "how": "summary",
+            "seen_tag": look.json["tag"], "mode": "safe", "idem_key": key});
+        for (k, v) in more.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let meta = |r: &Reply| {
+        assert_eq!(r.code, 201, "{}", r.body);
+        store(dir.path())
+            .seat_meta(r.json["seat"]["seat_id"].as_str().unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    let r = act(&d, &cred, &branch("same", json!({}))).await;
+    let m = meta(&r);
+    assert_eq!(
+        (m.brain_route.as_deref(), m.model.as_deref()),
+        (Some("proj.alpha"), Some("opus")),
+        "reason: not_along {}",
+        r.body
+    );
+    let m = meta(&act(&d, &cred, &branch("none", json!({"brain": "none"}))).await);
+    assert_eq!(m.brain_route, None, "reason: brain_not_left_out");
+    // another brand: its own model, and it is told the same way once it can be
+    let r = act(&d, &cred, &branch("codex", json!({"provider": "codex"}))).await;
+    let m = meta(&r);
+    assert_eq!(
+        (m.provider.as_str(), m.model_pinned),
+        ("codex", false),
+        "reason: a_claude_model_on_codex {}",
+        r.body
+    );
+    let told = |cwd: &str| {
+        let l = read_log(Path::new(cwd));
+        l.iter()
+            .filter(|(_, l)| String::from_utf8_lossy(l).contains("你是新的一席"))
+            .count()
+    };
+    for _ in 0..100 {
+        if told(&m.cwd) > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(told(&m.cwd), 1, "reason: codex_not_told_once");
+
+    // the brain is not in the library any more: opened without it, and said
+    std::fs::write(
+        home.join("Ez2/Vault/.ez2/index/folder-id-index.json"),
+        json!({"items": []}).to_string(),
+    )
+    .unwrap();
+    let r = act(&d, &cred, &branch("gone", json!({}))).await;
+    assert_eq!(meta(&r).brain_route, None);
+    assert_eq!(
+        r.json["branch"]["left_out"],
+        json!(["brain"]),
+        "reason: gone_brain_not_said {}",
+        r.body
     );
     d.shutdown().await;
 }

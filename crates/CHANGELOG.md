@@ -5,6 +5,9 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: a new seat branched from an old one with a summary (`seat_branch_look`, `seat_branch`), for every brand: its
+  first line gives the old seat's status line, handoff note and last turns as data. No right goes along, what the old
+  seat had off stays off, and the old seat is neither stopped nor changed. In the seat's settings window, four languages.
 - aibd: a problem report the user reads before deciding to keep or send it (`support_preview` for the page,
   `aibd support` in a terminal): versions, plugins and the self-check's results, no conversation, key, address or path;
   AIB never sends it. On the page it is the last part of the settings, in four languages.

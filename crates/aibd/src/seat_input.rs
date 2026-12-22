@@ -1652,7 +1652,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // what a seat branched from this one would carry: read only, the built-in page in this
         // pairing only (it says where the persona may connect)
         Some(crate::seat_branch::LOOK) => {
-            if page.carried || held_as_user_page(&page).await {
+            let own_page = !page.carried && !held_as_user_page(&page).await;
+            if !own_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",

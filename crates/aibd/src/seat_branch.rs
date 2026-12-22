@@ -1010,10 +1010,15 @@ mod tests {
         let sha = "bb2c34ebce4f23017624e407ad61ef21aaddb885";
         let name = "the_page_clears_a_seat_onto_a_new_conversation_that_reads_its_handoff";
         let line = "-".repeat(60);
+        // too short to be a long run: only its known shape tells it
+        let short = format!("AIza{}", "aB3_x".repeat(7));
         let t = plain(&format!(
-            "用 {key} 登入\n值是 {odd} 喔\n提交 {sha}。\n測試 {name}\n{line}\n甲\0乙\u{200b}丙\t丁"
+            "{short}\n用 {key} 登入\n值是 {odd} 喔\n提交 {sha}。\n測試 {name}\n{line}\n甲\0乙\u{200b}丙\t丁"
         ));
-        assert!(!t.contains(&key), "reason: known_key_kept {t}");
+        assert!(
+            !t.contains(&key) && !t.contains(&short),
+            "reason: known_key_kept {t}"
+        );
         assert!(!t.contains(odd), "reason: long_run_kept {t}");
         assert!(t.contains("值是 ") && t.contains(" 喔"), "{t}");
         assert!(t.contains(sha), "reason: commit_dropped {t}");

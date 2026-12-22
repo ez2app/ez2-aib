@@ -367,6 +367,10 @@
     const bd = document.createElement('script');
     bd.src = 'r40-brand.js';
     document.body.append(bd);
+    // 席位設定窗最下面:從這裡分出新席,只帶摘要(r40-branch.js;aibd 沒有 seat_branch 就不畫)
+    const br = document.createElement('script');
+    br.src = 'r40-branch.js';
+    document.body.append(br);
     // 左欄「停著的 AI」與再啟動(r40-stop.js,39ac5 12-16 Andy 急件:換版後席都停了,新畫面找不到、開不回來;也用上面的本人驗證)
     const st = document.createElement('script');
     st.src = 'r40-stop.js';
@@ -417,7 +421,7 @@
 
   /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
   // 9ad07 12-16:換版延續的配對被擋(403 pair_carried)⇒ 跟 r40owner.act 同一條:就地按指紋重新確認,成功就同一個 act 再送一次(開 AI 是換版後最常用的)
-  const ACT_WHAT = { seat_open: '開 AI', prefs_set: '存釘選', dev_flow_project_create: '建專案' }; // R22:值是 tr 的鍵
+  const ACT_WHAT = { seat_open: '開 AI', seat_branch: '開 AI', prefs_set: '存釘選', dev_flow_project_create: '建專案' }; // R22:值是 tr 的鍵
   const act = async (b, again) => {
     const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
     const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
@@ -689,6 +693,8 @@
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
     const reportHook = () => window.r40report.init({ act, ver: () => api._ver });
     if (window.r40report) reportHook(); else window.__r40reportHook = reportHook;
+    const branchHook = () => window.r40branch.init({ act, ver: () => api._ver });
+    if (window.r40branch) branchHook(); else window.__r40branchHook = branchHook;
     const talkHook = () => { if (!window.r40talk || window.r40talk.__r40) return; window.r40talk.__r40 = 1; window.r40talk.init({ act, get, ver: () => api._ver }); };
     if (window.r40talk) talkHook(); else window.__r40talkHook = talkHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code) /* R22:鍵在 主控台(給開發看) */);
