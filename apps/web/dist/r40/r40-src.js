@@ -275,6 +275,8 @@
   const heldNow = (code, t0) => (D && at / 1000 > t0 + 2 && Array.isArray(D.relay_held) ? D.relay_held.includes(seatKey(code)) : null);
   window.r40src = {
     full, when, heldNow,
+    /** 這一席現在用的是哪一個帳號(只拿來把同一個帳號的登入過期併成一張);不知道 = '' */
+    acctKey(code) { const k = D && SR() ? seatKey(code) : ''; return k ? String(SR()[k] || '') : ''; },
     acct: () => load(), // LOGO 小卡滑過才讀,一分鐘內用同一份
     /** 要在這一家開新的:{full 額度用完, at 幾點恢復(秒,0 = 不知道), say 用量一句};沒讀到 = null。接力沒開只看第一組 */
     brand(pv) {

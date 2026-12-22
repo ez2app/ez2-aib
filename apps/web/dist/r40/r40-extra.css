@@ -651,3 +651,32 @@ small[data-st][data-r=unk]:before{background:none;border:1.5px dotted var(--dim)
 .r40ai:focus-visible,.r40pm button:focus-visible,.r40cf:focus-visible,.r40cvb:focus-visible,.r40dpb:focus-visible,.r40dpl:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 @media(max-width:900px){.r40ais,.r40dp .r40tr .fds{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.r40ais,.r40dp .r40tr .fds{grid-template-columns:minmax(0,1fr)}.box.r40dp{padding-inline:14px}.r40dp .acts{margin-inline:-14px;padding-inline:14px}.r40say{width:100%}.r40dp .acts .g{flex:1}.r40pm{grid-template-columns:minmax(0,1fr)}.r40dpw{margin:8px 0}.who.rail .rb.r40dpr{flex:none}}
+/* 5A 待決收齊(r40-need.js、ws.js needTabV):左欄、收起的分類、「工作台」旁邊的數字(沒有就不畫) */
+.ndn{display:inline-grid;place-items:center;flex:none;min-width:20px;height:20px;box-sizing:border-box;padding:0 5px;border:0;border-radius:10px;background:var(--gold);color:var(--gold-ink,#1a1406);font:700 12px/20px sans-serif;font-style:normal;vertical-align:1px}
+.ndn[hidden]{display:none}
+.pr .t>.ndn{margin-right:6px}.clm>.ndn{margin-right:7px}
+.rw>.ndn{position:absolute;right:6px;top:50%;z-index:2;min-width:26px;height:26px;border-radius:13px;transform:translateY(-50%);cursor:pointer}
+.rw>.ndn:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.rw:has(>.ndn:not([hidden]))>.wr.air{padding-right:40px}.rw:has(>.ndn:not([hidden]))>.rx{right:36px}
+.rb>.ndn{position:absolute;left:-3px;top:-3px;z-index:1;min-width:18px;height:18px;padding:0 4px;font-size:11px;line-height:18px}
+@media (hover:none){.rw>.ndn{min-width:34px;height:34px;border-radius:17px}.rw:has(>.ndn:not([hidden]))>.wr.air{padding-right:48px}.rw:has(>.ndn:not([hidden]))>.rx{right:44px}}
+/* 「待決」裡的卡:誰、哪一種、等多久或還剩多久;下面照舊是那一種本來的卡 */
+.ndc{padding:9px 11px 11px;border:1px solid var(--line2);border-radius:12px}
+.ndc .nwho,.ndc .dcd>.dh{display:none}
+.ndh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;margin-bottom:6px;font-size:13px}
+.ndh .ndp{min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left}
+.ndh button.ndp{cursor:pointer}.ndh button.ndp:hover{text-decoration:underline;text-underline-offset:4px}
+.ndh .ndk{color:var(--gold);font-weight:600}
+.ndh time{margin-left:auto;color:var(--dim)}.ndh time.hot{color:var(--red);font-weight:700;font-variant-numeric:tabular-nums}
+.ndq{font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.ndy{margin-top:4px;color:var(--dim);font-size:13px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.ndb .dopt{margin-top:9px}
+.ndf{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px 0}
+.ndc1,.ndm{min-height:32px;padding:0 11px;border:1px solid var(--line2);border-radius:16px;background:none;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.ndc1[aria-pressed=true]{border-color:var(--gold);color:var(--gold);font-weight:700}.ndc1 i{font-style:normal}
+.ndm{display:flex;gap:8px;align-items:center;justify-content:center;border-radius:10px}.ndm span{color:var(--dim)}
+.ndc1:hover,.ndm:hover{border-color:var(--gold)}.ndc1:focus-visible,.ndm:focus-visible,.ndp:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.ndw{padding:10px 12px;border:1.5px solid var(--red);border-radius:12px;font-size:13.5px}.ndw b{color:var(--red)}.ndw i{font-style:normal}.ndw p{margin:3px 0 8px}
+.ndg{padding-top:8px;border-top:1px solid var(--line);font-size:13px}.ndg h4{margin:0 0 3px;color:var(--dim);font-size:13px;font-weight:600}.ndg p{display:flex;gap:8px;margin:0;padding:3px 0}
+.ndz{margin:0;color:var(--dim);font-size:13px}
+@media (hover:none){.ndc1,.ndm,.ndh .ndp{min-height:44px}}

@@ -151,7 +151,7 @@
     if (sum) rows.push({ id: code(k.by), at: hmOf(k.at), text: sum, kind: 'sum' });
     // 結論之後(you_review,thread_council 一律開):waiting_you = 等你按「照結論走 / 退回重問」(dev_flow_council_review);you_ok / you_back = 你已經選了
     const rv = { waiting_you: 'ask', you_ok: 'ok', you_back: 'back' }[String(c.state || '')] || '';
-    return { cid: String(c.id || ''), q, rv, exit: String(c.exit || ''), title: '遇事不決:' + (q.replace(/^\s*遇事不決[:：\s]*/, '') || q).slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end };
+    return { cid: String(c.id || ''), q, rv, exit: String(c.exit || ''), title: '遇事不決:' + (q.replace(/^\s*遇事不決[:：\s]*/, '') || q).slice(0, 60), summary: sum || String(c.exit || ''), since: (k && k.at) || '', people, rows, end };
   }
   function meetOf(cid) {
     if (cid in MT) return MT[cid] || null;
@@ -191,6 +191,7 @@
     const ck = p.auto === 'council' ? String(p.council_kind || '') : '';
     if (ck && p.council) {
       m.t = String(p.council);
+      if (ck === 'review' && MT[m.t] && MT[m.t].rv === 'ask' && !RV_BUSY.has(m.t)) { RV_OLD.add(m.t); delete MT[m.t]; } // 別的分頁決定過了:這一頁手上那份是舊的,重讀
       if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
       // 你按了「照結論開工 / 再討論」之後 aibd 貼的那一則(18992 6da491997,council_kind review):畫成系統的一行小字(chat-group40 C35),不當泡泡
       else if (ck === 'review') { m.kind = 'review'; m.from_seat = 'system'; m.sender_kind = 'system'; }
@@ -475,13 +476,17 @@
     return `<div class="r40rv done"><span>已決定:再討論</span><button type="button" data-r40rvagain="${c}">再問一次</button></div>`;
   };
   const RV_BUSY = new Set();
+  const RV_OLD = new Set(), RV_SAID = {}; // RV_OLD:別的分頁已經決定過(串裡有那一則),這一頁手上的是舊的;RV_SAID:沒送出去的原因,寫在待決那張卡上
+  // 待決(ws.js needView):等你決定的結論。bad = 有幾場現在讀不到
+  window.__r40Reviews = () => { const L = Object.values(MT); return { list: L.filter((t) => t && t.cid && t.rv === 'ask' && !RV_OLD.has(t.cid)).map((t) => ({ cid: t.cid, title: t.title, summary: t.summary, since: t.since, meeting: t, err: RV_SAID[t.cid] || '' })), bad: L.filter((t) => t === false).length }; };
   async function rvGo(cid, choice) {
-    if (RV_BUSY.has(cid)) return; RV_BUSY.add(cid);
+    if (RV_BUSY.has(cid)) return; RV_BUSY.add(cid); delete RV_SAID[cid];
     try {
       await act({ type: 'dev_flow_council_review', council: cid, choice, idem_key: 'r40rv-' + cid + '-' + choice });
       wsSay(choice === 'you_ok' ? '已決定:照結論開工' : '已決定:再討論;按「再問一次」可以重開一場');
-    } catch (e) { const c = (e && e.code) || ''; wsSay((RV_WHY[c] || '沒送出') + (RV_WHY[c] ? '' : ':' + (c || (e && e.message) || '連不上')), 'err'); }
+    } catch (e) { const c = (e && e.code) || ''; if (c === 'already_reviewed') RV_OLD.add(cid); else RV_SAID[cid] = RV_WHY[c] || '沒送出:' + (c || (e && e.message) || '連不上'); wsSay(c === 'already_reviewed' ? '已經處理過了' : (RV_WHY[c] || '沒送出') + (RV_WHY[c] ? '' : ':' + (c || (e && e.message) || '連不上')), 'err'); }
     finally { RV_BUSY.delete(cid); delete MT[cid]; sig = ''; pull(); }
+    if (typeof window.__needPoke === 'function') window.__needPoke();
   }
   document.addEventListener('click', (e) => {
     const b = e.target && e.target.closest && e.target.closest('[data-r40rv],[data-r40rvagain]'); if (!b) return;

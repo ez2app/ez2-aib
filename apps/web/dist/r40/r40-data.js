@@ -401,6 +401,10 @@
     const cs = document.createElement('script');
     cs.src = 'r40-consent.js';
     document.body.append(cs);
+    // 待決收齊:一份清單的規則、左欄和「工作台」旁邊的數字(r40-need.js)。shell.js 畫的時候叫它,要先載
+    const nd = document.createElement('script');
+    nd.src = 'r40-need.js';
+    document.body.append(nd);
     const bg = document.createElement('script');
     bg.src = 'widgets/r40-badge.js';
     document.body.append(bg);
@@ -721,6 +725,8 @@
     };
     const csHook = () => { if (!window.r40consent) return; window.r40consent.init({ get, sse }); };
     if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
+    const needHook = () => { if (!window.r40need || window.r40need.__r40) return; window.r40need.__r40 = 1; window.r40need.init({ get }); };
+    if (window.r40need) needHook(); else window.__r40needHook = needHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
     const dpHook = () => { if (window.r40dispatch) window.r40dispatch.init({ act, get, ver: () => api._ver, refresh: api.verRefresh }); };

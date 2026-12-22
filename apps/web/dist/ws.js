@@ -650,6 +650,7 @@
     S.qv = S.qv || {};
     for (const x of S.sessions) if (x.state === 'pending' && x.id) soft(get('/api/v1/sessions/' + encodeURIComponent(x.id), opt)).then((r) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; const q = r && (r.queue || (r.session && r.session.queue)); if (q) { S.qv[x.id] = q; if (Number(q.slots) > 0) S.maxRun = Number(q.slots); } }).catch(() => {});
     S.now = (now && now.now) || [];
+    if (now && Array.isArray(now.rooms)) { S.rooms = now.rooms; S.roomsAt = Date.now(); } // 哪一席還在出錯(待決那張卡看它收不收)
     if (typeof ntSeats === 'function') ntSeats();
     // 1a93b d756e6d3b3(GAP §6):席用 seat_handoff 工具報的交接單 [{seat_id, path, at}];舊 aibd 沒這欄 ⇒ 空
     S.handoffs = (now && Array.isArray(now.handoffs)) ? now.handoffs : [];
@@ -675,6 +676,7 @@
         S.slotsDone = true;
         if (hosts) S.hosts = Array.isArray(hosts.hosts) ? hosts.hosts : null;
         if (slotsR || (res[4] && res[4].status === 'fulfilled')) slotsTake(slotsR);
+        if (typeof needsRead === 'function') needsRead(); // 待決合好的那一份(有這條的 aibd)
         if (usage) S.usage = Array.isArray(usage.usage) ? usage : null;
         if (thermal !== null) S.thermal = thermal;
         if (metrics !== null) S.metrics = metrics;
@@ -1976,7 +1978,7 @@
   function ntToNeed() {
     if (!NT.slot) return false; // 18992 #967 L1:這個畫面沒有「待決」分頁(搜尋結果、分類清單)⇒ 留在右下,不搬到看不見的地方
     const L = NT.items.filter(ntStay); if (!L.length) return false;
-    for (const m of L) { NT.items.splice(NT.items.indexOf(m), 1); if (m.el) { m.el.remove(); m.el = null; } m.nid = m.nid || ++NT.seq; if (!NT.need.includes(m)) NT.need.push(m); }
+    for (const m of L) { NT.items.splice(NT.items.indexOf(m), 1); if (m.el) { m.el.remove(); m.el = null; } m.nid = m.nid || ++NT.seq; if (!NT.need.includes(m)) NT.need.push(m); m.needAt = m.needAt || Date.now(); }
     while (NT.wait.length && NT.items.length < NT_MAX) ntSortIn(NT.items, NT.wait.splice(0, 1)[0]); // 等候區最舊的先補
     if (!NT.items.length && NT.timer) { clearInterval(NT.timer); NT.timer = 0; }
     setTimeout(() => (typeof renderSoft === 'function' ? renderSoft() : render()), 0); return true;
@@ -2264,6 +2266,7 @@
   function tabFlPaint() { if (typeof document === 'undefined' || !document.querySelectorAll) return; for (const b of document.querySelectorAll('[data-fld]')) b.style.animationDelay = -(Date.now() - Number(b.dataset.fld)) + 'ms'; }
   function tabBtn(k, word, n) { const f = tabFl(k === 'need' ? k : k + ':' + (S.mode || ''), n), on = S.tabPop === k; return `<button type="button" class="bt tab t${k} ${n ? 'has' : 'zero'}${on ? ' on' : ''}${f.c}"${f.s} data-tabpop="${k}" aria-expanded="${on}" aria-haspopup="dialog">${esc(word)}<i class="tbn">${n}</i></button>`; }
   function needTab() {
+    const V = typeof needView === 'function' ? needView() : null; if (V) return needTabV(V); // 外框有 r40-need.js:收齊的那一份;沒有(舊頁)⇒ 照舊
     const L = needCards(), n = L.filter((c) => !c.quiet).length, on = S.tabPop === 'need';
     const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="待決"><div class="tph"><b>待決 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>' + L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('')}</div></div>` : '';
     return `<span class="tabw">${tabBtn('need', '待決', n)}${pop}</span>`; // r10 改名(12-09:等你決定 → 待決)
@@ -6779,7 +6782,7 @@
   setInterval(() => { spinI = (spinI + 1) % 4; titleNow(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) S.doneDot = false; });
   setInterval(() => { for (const b of document.querySelectorAll('[data-netexp]')) b.textContent = netLeft(Number(b.dataset.netexp)); }, 1000); // 網路例外卡倒數每秒一格
-  setInterval(() => { for (const b of document.querySelectorAll('[data-since]')) { const t = Date.parse(b.dataset.since); if (t) b.textContent = durS(Date.now() - t); } }, 1000);
+  setInterval(() => { for (const b of document.querySelectorAll('[data-since]')) { const t = Date.parse(b.dataset.since); if (t) b.textContent = durS(Date.now() - t); } if (typeof needTick === 'function') needTick(); }, 1000);
   // ebab8 11-29 06:06(n=61 實測 Antigravity 429):回合出錯是供應商帳號額度用完時,aibd 在 result 行給固定字詞 why;頁面寫白話 + 官方頁鈕,程式印的原始行收進可展開的細節
   const TURN_WHY = { provider_quota: (nm) => nm + ' 帳號額度用完了(供應商回報);等重算或到官方頁處理', tool_not_allowed: (nm) => nm + ' 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次', turn_time_limit: (nm) => nm + ' 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次' };
   function turnWhy(w, nm) { return typeof w === 'string' && Object.prototype.hasOwnProperty.call(TURN_WHY, w) ? TURN_WHY[w](nm) : ''; }
@@ -7217,7 +7220,7 @@
     } catch (er) {
       const lost = R && !(er && (er.code === 'look_only' || (er.status > 0 && (er.status < 500 || (er.code && er.code !== 'internal'))))); // aibd 沒有明確回話:可能已經送到,鈕不還原、不自動重送
       if (lost) R.st = 'unsure'; else if (R && er.code === 'already_answered') R.st = 'gone'; else if (R) delete S.askRec[card];
-      say(lost ? needW('unsure') : er && er.code === 'decision_changed' ? '那一席換了題目,看新的那張' : er && er.code === 'already_answered' ? '已經答過了' : errText(er), 'err');
+      say(lost ? needW('unsure') : er && er.code === 'decision_changed' ? '那一席換了題目,看新的那張' : er && er.code === 'already_answered' ? '已經處理過了' : errText(er), 'err');
     }
     S.sending = false; return tick(true);
   }
@@ -9872,14 +9875,145 @@
   function needCards() {
     const L = [], W = ASK_WORD[askLang()], lf = typeof lift === 'function' && lift() ? lift().cards() : null;
     if (lf) L.push(...lf.first); // r47 暫時提權:排在一般題目上面
-    for (const x of pendingAsks()) L.push({ k: 'ask', h: `<div class="askbar">${askRow(x, W)}</div>` });
+    for (const x of pendingAsks()) L.push({ k: 'ask', id: x.card, seat: x.seat, since: x.t, h: `<div class="askbar">${askRow(x, W)}</div>` });
     // 卡裡已有「等你決定」標題,這裡只標是哪一席
-    for (const s of present()) { const h = decideBox(s); if (h) L.push({ k: 'decide', seat: s.seat_id, h: `<div class="nwho">@${esc(seatShort(s))}</div>${h}` }); }
-    if (typeof ppDqCard === 'function') { const P = S.pp || {}; for (const p of (P.items || []).filter((q) => !(Number(q.expires_at) > 0) || Number(q.expires_at) * 1000 > Date.now())) L.push({ k: 'pp', seat: String(p.seat_id || ''), h: ppDqCard(p) }); }
-    if (typeof swWaiting === 'function') for (const w of swWaiting()) L.push({ k: 'push', seat: w.seat, h: swCardHtml(w) }); // 推程式到網站:對外、要指紋
-    for (const m of NT.need) L.push({ k: m.res, seat: m.seat, h: needNextHtml(m) });
+    for (const s of present()) { const h = decideBox(s); if (h) L.push({ k: 'decide', id: (decideBox(s, true) || {}).card, seat: s.seat_id, h: `<div class="nwho">@${esc(seatShort(s))}</div>${h}` }); }
+    if (typeof ppDqCard === 'function') { const P = S.pp || {}; for (const p of (P.items || []).filter((q) => !(Number(q.expires_at) > 0) || Number(q.expires_at) * 1000 > Date.now())) L.push({ k: 'pp', id: 'pp:' + p.request_id, seat: String(p.seat_id || ''), deadline: p.expires_at, h: ppDqCard(p) }); }
+    if (typeof swWaiting === 'function') for (const w of swWaiting()) L.push({ k: 'push', id: 'site:' + w.id, seat: w.seat, since: w.at, h: swCardHtml(w) }); // 推程式到網站:對外、要指紋
+    for (const m of NT.need) L.push({ k: m.res, id: 'next:' + m.nid, seat: m.seat, since: m.needAt, h: needNextHtml(m) });
     if (lf) L.push(...lf.last); // 最近沒成的那一行(quiet):放最下面,不算件數
     return L;
+  }
+  // ---------- 待決收齊(uiux 5A)----------
+  // 規則(去重、排序、件數)都在外框的 r40-need.js;這裡只把這一頁手上的東西交過去、把清單畫進本來就有的「待決」。沒有外框那一支 ⇒ needView 回 null,全部照舊。
+  const needApi = () => { try { const p = window.parent; return (p && p !== window && p.r40need) || null; } catch (e) { return null; } };
+  const NEED_K = { ask: 'ask', decide: 'decide', pp: 'persona', push: 'site', held: 'next', person: 'next', lift: 'raise' };
+  const NEED_BROKE = ['seat.turn_failed', 'seat.rejoin_failed', 'session.exited', 'session.spawn_failed', 'session.spawn_rejected', 'session.timeout'];
+  const needFp = (t) => (typeof fpSay === 'function' ? fpSay(t) : t), needLb = (N, k) => needFp(N.label(k)); // Windows 沒有指紋的字照 fpSay
+  const needBtn = (t, d, g) => `<button type="button" class="k${g ? ' g' : ''}" ${d}>${esc(t)}</button>`;
+  const needLater = (card) => needBtn(needW('later'), `data-later="${esc(card)}" title="${esc(needW('laterT'))}"`);
+  const needBox = (q, why, btn, own) => `<div class="dcd ndb"><div class="ndq"${own ? ' data-no-t' : ''}>${esc(q)}</div>${why ? `<div class="ndy">${why}</div>` : ''}${btn ? `<div class="dopt">${btn}</div>` : ''}</div>`;
+  const needWake = (s, card) => (!present().includes(s) ? needBtn('再啟動', `data-restart="${esc(s.seat_id)}" data-rcard="${esc(card)}"`, true) : needBtn('到它的對話', `data-needseat="${esc(s.seat_id)}"`, true)) + needLater(card);
+  // aibd 給的 why 是代號(只有 decide 是那一席自己寫的理由):認得的寫成一句,不認得的不寫出來
+  const NEED_WHY = {
+    'merge:conflict': '有檔案兩邊都改過,要你說怎麼合。', 'merge:settings': '這次會改到設定檔,要你先看過。',
+    'next:person': '下一步要你做,或要你先回一句。', 'next:held': '自動接著做的次數到上限了,你說一聲它才會再做。',
+    'council:conclusion': '結論出來了,等你選。', 'council:too_few': '回答的 AI 不夠,會停住了。', 'council:summarizer_failed': '寫總結的那一位沒寫出來,會停住了。', 'council:summarizer_is_author': '寫總結的不能是提案的那一位,會停住了。', 'council:usage_limit': '額度用完,會停住了。',
+    'broken:start_failed': '它沒有開起來。', 'broken:timeout': '跑太久,被停下來了。', 'broken:stop_unconfirmed': '已經叫它停,還不確定停乾淨了沒。', 'broken:exited': '它自己停了,沒有正常結束。', 'broken:turn_error': '上一次回覆做到一半出錯。',
+    'login:payment': '這個帳號的付款沒過,要到那一家 AI 的網站處理。',
+  };
+  const needWhy = (x) => (!x.why ? '' : x.kind === 'decide' ? `<span data-no-t>${esc(x.why)}</span>` : esc(Object.prototype.hasOwnProperty.call(NEED_WHY, x.kind + ':' + x.why) ? NEED_WHY[x.kind + ':' + x.why] : ''));
+  // 同一件的其他編號(這一頁的卡和 aibd 的清單各有一個):收起來要兩邊都說,不然下一次又回來。要在記「收起」之前問
+  const needAlso = (card) => { const V = needView(), x = V && V.list.find((y) => (y.ids || []).includes(card)); return x ? x.ids.filter((i) => i !== card && !/^(next|pp):\d+$/.test(i)) : []; };
+  async function needOff(ids, calm) {
+    for (const i of ids) S.dismissed.add(i); if (!calm) render();
+    try { for (const i of ids) await act('slot_dismiss', { card_id: i }); } catch (er) { for (const i of ids) S.dismissed.delete(i); if (!calm) say(errText(er), 'err'); }
+  }
+  // 到那一位的對話。找不到(關掉了、清單裡沒有)⇒ 留在現在這個對話、說一句;框換到共同對話去 ⇒ 換回來。回有沒有到
+  function needGo(c) {
+    const id = String(c).replace(/^seat_/, '').slice(0, 5), D = window.__dlg, R = window.__SEATS, no = () => { say('找不到這一位,可能已經關掉了。你還在原本的對話。', 'warn'); return false; };
+    if (!D || !S.seats.some((s) => String(s.seat_id).replace(/^seat_/, '').slice(0, 5) === id) || (Array.isArray(R) && !R.some((s) => s && s.id === id))) return no();
+    const was = D.cur; D.go(id); if (D.cur === id) return true;
+    if (D.cur !== was) D.go(was || ''); return no();
+  }
+  // 出錯、登入過期的卡是「那一刻」的事件,aibd 不會自己收:那一席之後又開過、又做過事、被關掉、封存了 ⇒ 不再列
+  function needStill(c) {
+    const N = needApi(), s = seatById(c.seat_id), t = N.ms(c.since || c.at); if (!s || isLegacy(s) || String(s.state || '').toLowerCase() === 'archived') return false;
+    const se = lastSession(c.seat_id); if (se && N.ms(se.started_at) > t) return false;
+    if (c.kind !== 'seat.turn_failed') return true;
+    if (!present().includes(s)) return false;
+    const r = (S.rooms || []).find((x) => x && x.seat_id === c.seat_id); if (!r || !(S.roomsAt > t)) return true;
+    return r.err ? r.err.why !== 'provider_limit' : !(N.ms(r.room_since) > t + 5000);
+  }
+  // 這一頁手上的:本來就在待決的,加上現在漏掉的四種(開會結論、簽核單、出錯、登入)。un = 這一次讀不到的種類。
+  // 想連網址、額度恢復、別頁的指紋:來源還沒接上,只有 aibd 的清單給了才會有
+  function needMine() {
+    const N = needApi(), at = new Map((S.aslots || []).map((c) => [c.card_id, c.since || c.at])), un = [], C = needCards();
+    const L = C.filter((c) => !c.quiet).map((c, i) => { const n = c.k === 'decide' && !c.id ? nowOf(c.seat) : null, id = c.id || (n ? 'now:' + c.seat + ':' + n.updated_at : c.k + ':' + (c.seat || i)), R = (S.askRec || {})[id]; return Object.assign({}, c, { kind: NEED_K[c.k] || 'decide', id, since: c.since || at.get(id) || (n && n.updated_at) || 0, n: R && /^(done|late)$/.test(R.st) ? 0 : 1 }); });
+    if (S.aslots) S.needSl = true; else if (S.needSl) un.push('decide'); // 這台有卡槽、這一次沒讀到(舊 aibd 從來沒有 ⇒ 不寫讀不到)
+    const raw = new Map((S.aslots || []).map((c) => [c.card_id, c]));
+    for (const x of S.aslots ? aibdCards() : []) {
+      const c = raw.get(x.card), s = x.seat && seatById(x.seat); if (!c || !s) continue;
+      if (x.lv === 3 && c.why === '登入' && needStill(c)) {
+        const pv = String(s.provider || 'claude').toLowerCase(), src = window.parent.r40src; let acct = ''; try { acct = src && src.acctKey ? src.acctKey(x.seat) : ''; } catch (e) { /* 不知道是哪個帳號 */ }
+        L.push({ kind: 'login', id: x.card, seat: x.seat, since: c.since || c.at, acct: acct || pv, pv });
+      } else if (x.lv === 2 && NEED_BROKE.includes(c.kind) && needStill(c)) {
+        L.push({ kind: 'broken', id: x.card, seat: x.seat, since: c.since || c.at, h: needBox(x.text, x.st ? esc(stateText(x.st)) : '', needWake(s, x.card)) });
+      }
+    }
+    const rv = typeof window.__r40Reviews === 'function' ? window.__r40Reviews() : { list: [], bad: 0 }; if (rv.bad) un.push('council');
+    for (const t of rv.list) L.push({ kind: 'council', id: 'council:' + t.cid, since: t.since, err: t.err, h: needBox(t.title, t.summary ? `<span data-no-t>${esc([...t.summary].slice(0, 400).join(''))}</span>` : '', '', true) + window.__r40Review(t) });
+    const cs = N.consent(); un.push(...cs.unread);
+    for (const x of cs.list) L.push(Object.assign(x, { h: needBox(x.title || '還有 ' + x.n + ' 張', (typeof fpSay === 'function' ? fpSay : (t) => t)('這張只能在這台的指紋視窗同意。先看全文,再對短碼。'), needBtn('看全文', 'data-needsign="1"', true), !!x.title) }));
+    return { L, un, quiet: C.filter((c) => c.quiet) };
+  }
+  function needView() { try { return needBuild(); } catch (e) { return null; } } // 收齊壞了 ⇒ 照舊的待決,不擋畫面
+  function needBuild() {
+    const N = needApi(); if (!N || !S.slotsDone) return null;
+    const m = needMine(), srv = S.needs || null, bad = !!S.needsBad, now = Date.now(), list = N.list({ cards: m.L, srv, bad, now, gone: (id) => S.dismissed.has(id) || !!S.askDone[id] });
+    const calm = (S.aslots || []).filter((c) => (c.level || c.slot) === 1 && (c.kind === 'idea.consent' || c.kind === 'andy.review_list') && !S.dismissed.has(c.card_id)).length;
+    return { N, now, list, quiet: m.quiet, unread: N.unread(srv, bad, m.un), n: N.count(list), calm };
+  }
+  const needNames = (x) => x.seats.map((c) => { const s = S.seats.find((y) => String(y.seat_id).replace(/^seat_/, '').slice(0, 5) === c); return s ? { id: s.seat_id, n: seatShort(s) } : { id: '', n: c }; });
+  const needAgo = (t, now) => { const m = Math.floor((now - t) / 60000); return !t || m < 0 ? '' : m < 1 ? '剛剛' : m < 60 ? '等了 ' + m + ' 分鐘' : m < 1440 ? '等了 ' + Math.floor(m / 60) + ' 小時' : '等了 ' + Math.floor(m / 1440) + ' 天'; };
+  const needLeft = (x, now) => { const s = Math.max(0, Math.ceil((x.deadline - now) / 1000)), t = needApi().left(x.deadline, now); return x.kind === 'net' ? '還剩 ' + s + ' 秒,沒選就不讓它連' : t ? '還剩 ' + t : '還剩 ' + Math.floor(s / 3600) + ' 小時'; };
+  function needOne(x, V) {
+    const W = needNames(x), one = W.length === 1 && W[0].id, who = !W.length ? '' : one ? `<button type="button" class="ndp" data-needseat="${esc(W[0].id)}" title="到它的對話" data-no-t>@${esc(W[0].n)}</button>` : `<b class="ndp" data-no-t>${esc(W.map((w) => '@' + w.n).join('、'))}</b>`;
+    const t = x.deadline ? `<time class="hot" data-ndl="${x.deadline}" data-ndk="${esc(x.kind)}">${esc(needLeft(x, V.now))}</time>` : `<time>${esc(needAgo(x.since, V.now))}</time>`;
+    const b = x.about || {}, net = x.kind === 'net' && b.dest_name ? String(b.dest_name) + (b.dest_port ? ':' + b.dest_port : '') : '', q = x.title || net, pay = x.kind === 'login' && x.why === 'payment', many = W.length > 1 ? esc('影響 ' + W.length + ' 位') : '', s1 = one ? seatById(W[0].id) : null;
+    const say1 = x.kind === 'owner' ? (typeof fpSay === 'function' ? fpSay : (t) => t)('要在跳出來的那一頁按指紋,這裡不能按。') : x.kind === 'council' ? '這場會還沒讀進這一頁。到開會的那個對話看,讀到了這裡就有按鈕。' : '';
+    const btn = x.kind === 'net' ? needBtn('打開「+ AI 夥伴」', 'data-add="need"', true) : !one ? '' : x.kind === 'broken' && s1 ? needWake(s1, x.id) : needBtn('到它的對話', `data-needseat="${esc(W[0].id)}"`, true) + (['next', 'login'].includes(x.kind) ? needLater(x.id) : '');
+    const h = x.kind === 'login' && !pay && (!x.far || x.relog) ? needBox('登入好以後,再請它接著做。', many, relogHtml(x.pv) + (W.length > 1 ? '' : needLater(x.id)))
+      : (!pay && x.h) || needBox(q || needLb(V.N, x.kind), [needWhy(x), many, say1].filter(Boolean).join('<br>'), btn, !!q);
+    const err = x.err || (S.needErr || {})[x.id];
+    return `<div class="ncard ndc n${esc(x.k || x.kind)}"><div class="ndh">${who}<span class="ndk">${esc(needLb(V.N, x.kind))}</span>${t}</div>${h}${err ? `<div class="aerr" role="alert">${esc(err)}</div>` : ''}</div>`;
+  }
+  function needTabV(V) {
+    const N = V.N, n = V.n, off = V.unread.length > 0, on = S.tabPop === 'need', tx = N.text(n, off) || '0';
+    const btn = tabBtn('need', '待決', n).replace(`<i class="tbn">${n}</i>`, `<i class="tbn">${tx}</i>`).replace(tx === '?' ? ' zero' : ' ', tx === '?' ? ' has' : ' ');
+    if (!on) return `<span class="tabw">${btn}</span>`;
+    const G = {}; for (const x of V.list) { const g = N.group(x.kind); G[g] = (G[g] || 0) + (x.n == null ? 1 : x.n); }
+    const fl = S.needFl && G[S.needFl] ? S.needFl : '', K = {}, all = S.needAll || (S.needAll = {});
+    const chips = n > 5 ? `<div class="ndf" role="group" aria-label="只看一類">${Object.keys(N.GROUPS).filter((k) => !k || G[k]).map((k) => `<button type="button" class="ndc1" data-needfl="${k}" aria-pressed="${k === fl}">${esc(needFp(N.GROUPS[k]))} <i>${k ? G[k] : n}</i></button>`).join('')}</div>` : '';
+    const L = V.list.filter((x) => !fl || N.group(x.kind) === fl), body = L.map((x) => { const i = (K[x.kind] = (K[x.kind] || 0) + 1); return i > 3 && !all[x.kind] ? '' : needOne(x, V); }).join('')
+      + Object.keys(K).filter((k) => K[k] > 3).map((k) => `<button type="button" class="ndm" data-needmore="${esc(k)}" aria-expanded="${!!all[k]}">${all[k] ? '收起一些' : '還有 ' + (K[k] - 3) + ' 件同一種的'}<span>${esc(needLb(N, k))}</span></button>`).join('');
+    const warn = off ? `<div class="ndw" role="alert"><span><b>有一部分現在讀不到:</b>${V.unread.map((k) => `<span>${esc(needLb(N, k))}</span>`).join('<i>、</i>')}</span><p>下面可能少了幾件。</p>${needBtn('再讀一次', 'data-needre="1"')}</div>` : '';
+    const log = (S.needLog || []).filter((g) => V.now - g.at < 1800000), tail = (log.length ? `<div class="ndg"><h4>剛剛</h4>${log.map((g) => `<p>${g.n ? `<b data-no-t>@${esc(g.n)}</b>` : `<b>${esc(needLb(N, g.kind))}</b>`}<span>${esc(g.say)}</span></p>`).join('')}</div>` : '') + (V.calm ? `<p class="ndz">另外還有 ${V.calm} 件不急</p>` : '');
+    return `<span class="tabw">${btn}<div class="tabpop tpl" role="dialog" aria-label="待決"><div class="tph"><b>待決 · ${tx === '?' ? '現在讀不到' : off ? n + ' 件以上' : n + ' 件'}</b><small>再點一次 / 點外面 / Esc 關</small></div>${chips}<div class="tpb">${warn}${body || (off || V.list.length ? '' : '<div class="empty">現在沒有等你決定的</div>')}${V.quiet.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('')}${tail}</div></div></span>`;
+  }
+  // 畫完一次:數字交給外框(左欄、收起的分類、「工作台」);上次有、這次沒有的,時間到或那一席關了 ⇒ 留一行,不無聲消失
+  function needTell() {
+    const V = needView(); if (!V) return; const cur = new Map(V.list.map((x) => [x.id, x])), was = S.needWas, sure = !V.unread.length, all = new Set(V.list.flatMap((x) => x.ids));
+    for (const [id, x] of was || []) {
+      if (!cur.has(id) && x.ids.some((i) => all.has(i))) { was.delete(id); continue; } // 還在,只是換了編號(這一頁的 ⇄ aibd 的)
+      const late = x.deadline && x.deadline <= V.now; if (cur.has(id) || (!late && !sure)) continue; // 有一部分讀不到:只有過了期限的說得準
+      was.delete(id); if (x.n === 0 || S.dismissed.has(id) || S.askDone[id]) continue;
+      const W = needNames(x), shut = !late && ['decide', 'next', 'raise', 'persona', 'site', 'broken'].includes(x.kind) && W.length === 1 && W[0].id && !present().some((s) => s.seat_id === W[0].id);
+      if (late || shut) S.needLog = [{ at: V.now, kind: x.kind, n: W.length === 1 ? W[0].n : '', say: late ? (x.kind === 'net' ? '時間到,沒有連' : '時間到,這件收起來了') : '這一位已經關掉,這件不用決定了' }].concat(S.needLog || []).slice(0, 5);
+    }
+    S.needWas = sure || !was ? cur : new Map([...was, ...cur]); if (S.needErr) for (const k of Object.keys(S.needErr)) if (!cur.has(k)) delete S.needErr[k];
+    S.needDue = V.list.reduce((a, x) => (x.deadline && (!a || x.deadline < a) ? x.deadline : a), 0);
+    const d = { list: V.list.map((x) => ({ id: x.id, kind: x.kind, seats: x.seats, n: x.n })), unread: V.unread }, k = JSON.stringify(d); if (k !== S.needSent) { S.needSent = k; V.N.take(d); }
+  }
+  // 本來就有的每秒那一下:倒數的字、有一件到期了就重畫一次、aibd 說清單什麼時候會自己變就再讀一次。分頁藏著不做
+  function needTick() {
+    if (document.hidden) return; const now = Date.now();
+    for (const b of document.querySelectorAll('[data-ndl]')) { const t = needLeft({ deadline: Number(b.dataset.ndl), kind: b.dataset.ndk }, now); if (b.textContent !== t) b.textContent = t; }
+    if (S.needDue && S.needDue <= now) { S.needDue = 0; render(); }
+    if (S.needNext && S.needNext <= now) { S.needNext = 0; needsRead(); }
+  }
+  // aibd 合好的清單(只讀)。沒有這一條、不給這一頁看 ⇒ 記著、不再問,用上面自己收齊的;讀到過、這一次讀不到 ⇒ 留著上一次的,只有它知道的那幾種算讀不到(寫 ? 或 n+)
+  async function needsRead() {
+    const N = needApi(); if (!N || S.needsOff || S.needsBusy) return;
+    S.needsBusy = true; const was = JSON.stringify([S.needs, !!S.needsBad]);
+    try { const r = await get('/api/v1/needs'); S.needsBad = false; S.needs = r && Array.isArray(r.needs) ? r : null; S.needNext = S.needs ? N.ms(r.look_again_at) : 0; if (S.needNext && S.needNext <= Date.now()) S.needNext = 0; }
+    catch (e) { S.needsBad = N.lost(e, S.needs); if (!S.needsBad) { S.needs = null; if (e && [401, 403, 404, 405, 501].includes(e.status)) S.needsOff = true; } }
+    S.needsBusy = false; if (JSON.stringify([S.needs, !!S.needsBad]) !== was) renderSoft(); // 沒變不重畫
+  }
+  if (needApi()) {
+    window.__needPoke = () => { if (S.needs) needsRead(); renderSoft(); };
+    // 左欄的數字、「工作台」的數字按下去:到那一位的對話(空的 = 留在現在這個),打開待決
+    window.__needOpen = (c) => { if (c) { if (!needGo(c)) return; } else if (S.mode === 'cat') setMode('shared'); CT.favOpen = false; S.tabPop = 'need'; render(); };
   }
   // 18992 #967 L1 / N1:「待決」的卡在畫之前整理一次(needCards 只讀、不改狀態)。這個畫面沒有這顆分頁(搜尋結果、分類清單)⇒ 卡回右下;
   // 有 ⇒ 上限改了 / 關掉的回右下倒數,打字給那一席了、席不在了的收掉
@@ -9910,9 +10044,9 @@
       S.askDone[card] = answer; S.dismissed.add(card); say(askDoneText(answer));
     } catch (e) {
       const c = e && (e.code || (e.body && e.body.code));
-      if (c === 'already_answered') { S.askDone[card] = '?'; S.dismissed.add(card); say('這一題已經有人答過了'); }
+      if (c === 'already_answered') { S.askDone[card] = '?'; S.dismissed.add(card); say('已經處理過了'); }
       else if (c === 'no_decision') { S.askDone[card] = '?'; S.dismissed.add(card); say('這一題已經不在等你決定'); }
-      else say(actRefused(e) || '沒送出:' + errText(e), 'err');
+      else { const t = actRefused(e) || '沒送出:' + errText(e); (S.needErr = S.needErr || {})[card] = t; say(t, 'err'); }
     }
     S.askBusy = false; render(); tick(true);
   }
@@ -9936,17 +10070,19 @@
   const pnText = (x) => { const n = pnName(x.seat), u = x.kind === 'u'; return n ? n + (u ? ' 有急件,打開 AIB 看' : ' 要你決定,打開 AIB 看') : (u ? '有一件急件,打開 AIB 看' : '有一件要你決定,打開 AIB 看'); };
   // 純函式(刀與測試直接叫):src = { d|u: { ready, count, items: [{ key, seat }] } };回要跳的 [{ kind, key, seat }],st 就地改
   function pnPlan(st, src, now, hidden, granted) {
-    const out = [];
+    const out = [], names = (x) => [x.key].concat(x.also || []); // also:同一件的其他編號(這一頁的、aibd 的),換一份清單不再跳一次
     st.sent = st.sent.filter((t) => now - t < PN_WIN);
     for (const k of ['d', 'u']) {
       const v = src[k]; if (!v || !v.ready) continue;
       const c = Math.max(0, Number(v.count) || 0), items = (v.items || []).filter((x) => x && x.key);
-      if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + ':' + x.key); continue; } // 第一次讀到 = 基準,不跳
+      if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) if (!x.wait) for (const i of names(x)) st.seen.add(k + ':' + i); continue; } // 第一次讀到 = 基準,不跳;還在等 10 分鐘的不記,等滿了照跳
       // 有沒看過的 key 就跳,不看件數(aeb5c M1:一件結掉、同時進來一件,件數不變也要跳);
       // 件數只用在退路:件數變多、這一頁列不全、又看不到哪件是新的 ⇒ 跳一則不帶席名的(每次變多一則;件數不變不會再跳)
+      for (const x of items) if (names(x).concat(x.was || []).some((i) => st.seen.has(k + ':' + i))) for (const i of names(x)) st.seen.add(k + ':' + i);
       const fresh = items.filter((x) => !st.seen.has(k + ':' + x.key));
       if (!fresh.length && c > st.cnt[k] && items.length < c) fresh.push({ key: '#' + c, seat: '' });
       for (const x of fresh) {
+        if (x.wait) continue; // 沒有期限、還沒等滿 10 分鐘:先不跳,也不記成跳過了
         const key = k + ':' + x.key;
         st.seen.add(key);
         if (hidden && granted && st.sent.length < PN_MAX) { st.sent.push(now); out.push({ kind: k, key, seat: x.seat || '' }); }
@@ -9956,13 +10092,24 @@
     return out;
   }
   function pnSrc() {
+    // 連線那一條:這一頁只知道「多了一張」(net:第幾次),aibd 的清單才有編號。那一次說過之前就在的 ⇒ 是同一張,不再跳
+    const pnAlso = (x) => Object.assign({}, x && x.ids && x.ids.length > 1 ? { also: x.ids } : {}, x && x.kind === 'net' && S.netSeq && x.deadline && x.deadline - 120000 <= S.netAt ? { was: ['net:' + S.netSeq] } : {});
     const G = evByCls(), P = (G[1] || []).concat((EVP[1] && EVP[1].cards) || []).filter((x) => !isPast(x));
     const ib = S.inbox, U = ib ? (ib.rows || []).filter((m) => m && m.level === 'urgent' && !m.done_at && !m.superseded_by && m.id) : [];
+    const now = Date.now(), V = typeof needView === 'function' ? needView() : null, M = new Map(V ? V.list.map((x) => [x.id, x]) : []);
+    const items = P.map((x) => { const key = String(x.card || x.key || ''), m = M.get(key); return { key, seat: x.seat || '', wait: pnWait(key, x.t || (m && m.since), m && m.deadline, now), ...pnAlso(m) }; }), have = new Set(items.map((x) => x.key));
+    // 右欄第 1 格以外、待決收齊的那幾種(出錯、登入、開會結論、簽核單…);已經送出的(n = 0)不算
+    const more = V ? V.list.filter((x) => x.n !== 0 && !have.has(x.id)).map((x) => ({ key: x.id, seat: (needNames(x)[0] || {}).id || '', wait: pnWait(x.id, x.since, x.deadline, now), ...pnAlso(x) })) : [];
+    if (S.netCards > 0 && S.netSeq && !(V && V.list.some((x) => x.kind === 'net'))) more.push({ key: 'net:' + S.netSeq, seat: '', wait: false });
     return {
-      d: { ready: !!S.slotsDone, count: evCount(1, G), items: P.map((x) => ({ key: String(x.card || x.key || ''), seat: x.seat || '' })) },
+      d: { ready: !!S.slotsDone, count: evCount(1, G) + more.length, items: items.concat(more) },
       u: { ready: !!ib, count: ib ? Number(ib.counts && ib.counts.urgent) | 0 : 0, items: U.map((m) => ({ key: String(m.id), seat: cinbId(m.from_seat) })) },
     };
   }
+  // 沒有期限的要等滿 10 分鐘還沒處理才跳;有期限的馬上。不知道從幾點等 ⇒ 從這一頁第一次看到算起
+  const PN_WAIT = 600000, pnAt = {};
+  const pnMs = (v) => { const t = typeof v === 'number' ? v * (v < 1e12 ? 1000 : 1) : v ? Date.parse(String(v)) : 0; return t > 0 ? t : 0; };
+  const pnWait = (key, since, end, now) => !end && now - (pnMs(since) || (pnAt[key] = pnAt[key] || now)) < PN_WAIT;
   const pnPerm = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'none'; } catch (e) { return 'none'; } };
   function pnTick() {
     const hidden = typeof document !== 'undefined' && !!document.hidden;
@@ -9985,7 +10132,8 @@
   async function pnBgPull() {
     if (!S.paired || !token()) return;
     const withInbox = (pnBg.n++ % 2) === 0;
-    const [sl, ib] = await Promise.all([soft(get('/api/v1/slots')), withInbox ? soft(inboxGet('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
+    const [sl, ib] = await Promise.all([!withInbox && S.needs && typeof needsRead === 'function' ? needsRead() : soft(get('/api/v1/slots')), // 有合好的清單:輪著讀,30 秒內還是最多 3 個
+      withInbox ? soft(inboxGet('/api/v1/inbox?scope=all')) : Promise.resolve(undefined)]);
     if (sl) { slotsTake(sl); S.slotsDone = true; }
     if (ib !== undefined) inboxTake(ib);
   }
@@ -12481,7 +12629,7 @@
     S.netTimer = setTimeout(async () => { S.netTimer = null; if (S.add && S.add.mine && netHas('list')) { await netLoad(); netTick(); } }, 5000);
   }
   // 3e53b IFACE-netcard r1 第 27 行(f163c N3):GET /api/v1/seats 頂層帶 net_cards:<未決張數>(只給數字)。>0 ⇒「+ AI 夥伴」與「我的 AI 夥伴」亮紅點;
-  // 張數變多而面板沒開 ⇒ 提示列寫一句;分頁在背景且瀏覽器已允許通知才發系統通知(不主動問權限)。沒人看到 ⇒ 120 秒後拒,這只是方便、不是防線
+  // 張數變多而面板沒開 ⇒ 提示列寫一句;系統通知走 pnSrc 那一條(有 120 秒期限 ⇒ 馬上)。沒人看到 ⇒ 120 秒後拒,這只是方便、不是防線
   const NET_NAG = '有夥伴要連網,需要你決定';
   const netDot = () => (S.netCards > 0 ? `<i class="netdot" title="${esc(NET_NAG)}" aria-label="${S.netCards} 張連線要你決定">${S.netCards > 9 ? '9+' : S.netCards}</i>` : '');
   function netSeen(n) {
@@ -12489,7 +12637,7 @@
     if (!(S.netCards > prev)) return;
     if (S.add && S.add.mine) { if (netHas('list')) netLoad(); return; }
     say(NET_NAG + '(' + S.netCards + ' 張,點「+ AI 夥伴」看)', 'warn');
-    try { if (typeof document !== 'undefined' && document.hidden && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('AIB', { body: NET_NAG, tag: 'aib-net-card' }); } catch (e) { /* 通知不能用就只靠紅點 */ }
+    S.netAt = Date.now(); S.netSeq = (S.netSeq || 0) + 1; // 系統通知跟其他要你決定的同一條(pnSrc → pnPlan):同一個一小時上限,不另外發
   }
   const netLeft = (exp) => { const s = Math.ceil((exp - Date.now()) / 1000); return s <= 0 ? '已逾時,拒絕了' : s <= 10 ? '快逾時了(約 ' + s + ' 秒),沒選就拒絕' : '還有約 ' + s + ' 秒,沒選就拒絕'; };
   function netCardHtml(c) {
@@ -16654,6 +16802,7 @@
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (pressHold()) return; // 按住一顆鈕時不換掉它
     if (railHold()) return; // 待機(圓球 / 側欄在場):不畫主畫面,還原時補一次
+    try { needTell(); } catch (e) { /* 待決的數字壞了不擋畫面 */ }
     if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; } // 9ad07 12-15:背景分頁不畫;回前景(visibilitychange)一次補齊
     if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉
     DATA.drawAt = Date.now(); // 第 4 片:tick 資料沒變時,30 秒內畫過就不再畫(「幾分鐘前」這類字最多 30 秒更新一次)
@@ -17678,7 +17827,7 @@
         S.rsWatch = S.rsWatch || {}; S.rsWatch[rs.dataset.restart] = Date.now(); // 39ac5 12-16 急件 C:先不說「已再啟動」,tick 讀到這次開的那一段再說(rsWatchCheck)
         say('已送出再啟動 @' + seatName(seatById(rs.dataset.restart) || { seat_id: rs.dataset.restart }) + ',看它有沒有開起來');
         const rc = rs.dataset.rcard;
-        if (rc) { S.dismissed.add(rc); act('slot_dismiss', { card_id: rc }).catch(() => S.dismissed.delete(rc)); }
+        if (rc) { needOff(needAlso(rc), true); S.dismissed.add(rc); act('slot_dismiss', { card_id: rc }).catch(() => S.dismissed.delete(rc)); }
       }
       catch (er) {
         // a9136 00:00:拒絕的 JSON 是 {code, message, request_id};restart_refused 的原因在 message(8 個 snake_case 字)⇒ 換人話,認不得的照原字
@@ -17721,12 +17870,13 @@
     { const b = x.closest('[data-oafull]'); if (b) return oaFull(b.dataset.oafull); }
     { const b = x.closest('[data-oarevoke]'); if (b) { const i = b.dataset.oarevoke.indexOf('|'); return oaRevoke(b.dataset.oarevoke.slice(0, i), b.dataset.oarevoke.slice(i + 1)); } }
     const lt = x.closest('[data-later]');
-    if (lt) { const card = lt.dataset.later; const ex = slots().find((y) => y.card === card); if (ex) (S.dmc || (S.dmc = new Map())).set(card, ex); S.dismissed.add(card); render(); try { await act('slot_dismiss', { card_id: card }); } catch (er) { S.dismissed.delete(card); say(errText(er), 'err'); } return tick(true); }
+    if (lt) { const card = lt.dataset.later; const ex = slots().find((y) => y.card === card); if (ex) (S.dmc || (S.dmc = new Map())).set(card, ex); const also = needAlso(card); await needOff([card].concat(also)); return tick(true); }
     if (x.closest('[data-add],[data-startclaude],[data-ssopen]')) {
       S.add = { provider: '', mode: 'safe', persona: '', role: '', brain: '', key: idem(), autoGo: !!x.closest('[data-startclaude]') };
       { const addEl = x.closest('[data-add]'); if (addEl && addEl.dataset && addEl.dataset.openpv) S.add.provider = addEl.dataset.openpv; }
       { const so = x.closest('[data-ssopen]'); if (so && ssCode(so.dataset.ssopen)) ssStart(S.add, so.dataset.ssopen, so.dataset.sscard, so.dataset.ssdom); } // 08de5:網站列的「管理席」鈕(fc7f9 留位置)放 data-ssopen="<站碼>"
       if (S.netCards > 0) S.add.mine = true; // 有連線卡等你決定 ⇒ 直接展開「我的 AI 夥伴」
+      if (x.closest('[data-add="need"]')) S.add.mine = true; // 待決的連線卡按過來的
       S.rg = null; S.rgMsg = null;
       guideOnPanel();
       render();
@@ -17767,7 +17917,11 @@
     if (S.add && x.closest('[data-dgon]')) { dgSet(true); return; }
     if (S.add && x.closest('[data-dgoff]')) { dgSet(false); return; }
     // 人格提案的核准 / 不要 / 看改了什麼:「等你決定」頂端和「我的 AI 夥伴」兩處都有,不管加夥伴視窗開不開(9ad07 12-07)
+    { const b = x.closest('.ndc [data-needseat],.ndc [data-needsign],[data-needfl],[data-needmore],[data-needre]'); if (b) { const d = b.dataset;
+      if (d.needseat) { if (needGo(d.needseat)) S.tabPop = null; } else if (d.needsign) { S.tabPop = null; if (window.parent.r40consent) window.parent.r40consent.open(); } else if ('needfl' in d) S.needFl = d.needfl; else if (d.needmore) S.needAll[d.needmore] = !S.needAll[d.needmore]; else return tick(true);
+      return render(); } }
     { const ng = x.closest('[data-needgo]'); if (ng) { const m = needOf(ng.dataset.needgo); S.tabPop = null; if (m) { needDrop(m); ntGo(m); } return render(); }
+      const ny = x.closest('[data-needx]'), also = ny ? needAlso('next:' + ny.dataset.needx) : []; if (also.length) needOff(also); // aibd 那一份也收起來,不然下一次又回來
       const nx = x.closest('[data-needx]'); if (nx) { const m = needOf(nx.dataset.needx); if (m) needDrop(m); return render(); }
       if (x.closest('.tabpop [data-nalink]')) { S.tabPop = null; return naGo(); } }
     const swo = x.closest('[data-swopen]'); if (swo) { const i = swo.dataset.swopen.lastIndexOf('|'); return swOpen(swo.dataset.swopen.slice(0, i), swo.dataset.swopen.slice(i + 1)); } // 管理網站推送窗:「待決」裡也有這張卡,不能只在視窗開著時收

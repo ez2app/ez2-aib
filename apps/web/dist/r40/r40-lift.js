@@ -115,7 +115,7 @@
   const notStarted = (C, D) => D.lately.filter((r, i, L) => r.over_why === 'not_started' && !cameBack(C, r) && !C.run(r.seat_id) && !D.raises.some((x) => x.seat_id === r.seat_id && x.state !== 'asked') && !L.some((x) => x.seat_id === r.seat_id && Number(x.over_at) > Number(r.over_at)));
   /** 「待決」的卡:first 排在一般題目上面;last = 最近沒成的那一行,放最下面、不算件數 */
   function cards(C, D) {
-    const R = D.raises, first = [], one = (r, h) => first.push({ k: 'lift', seat: r.seat_id, h });
+    const R = D.raises, first = [], one = (r, h) => first.push({ k: 'lift', id: 'raise:' + r.raise_id, seat: r.seat_id, since: r.asked_at, h });
     if (D.carried) first.push({ k: 'lift', seat: '', h: `<div class="dcd lft" data-no-t><div class="lfl">${esc(tr(C, 'carry'))}</div><div class="dopt">${btn('carry', '', 'carry', tr(C, 'carryGo'), !!(C.st.act.carry || {}).lock)}</div>${said(C, 'carry')}</div>` });
     if (D.unread) first.push({ k: 'lift', seat: '', h: `<div class="dcd lft" data-no-t role="status"><div class="lfl">${esc(tr(C, 'blind'))}</div></div>` });
     for (const r of R) if (r.state === 'unstopped') one(r, stopHtml(C, r));

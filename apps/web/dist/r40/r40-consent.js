@@ -169,7 +169,7 @@
   const WS = { 'zh-TW': WZ, en: WEN, ja: WJA, ko: WKO };
   const pickW = () => { const L = String(document.documentElement.lang || ''); return WS[L] || WS[L.slice(0, 2)] || WZ; };
   let W = WZ;
-  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
+  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0, bad: false, told: '' };
   // 預設收成一顆「等你按指紋的單 · N 張」(9ad07 12-16 第二輪:不蓋頁面內容、不動外框排版);按了才展開,收起回到這一顆;新單進來只換數字,不自己展開
 
   const box = () => {
@@ -345,10 +345,12 @@
         if (!L.length) ST.small = true; // 清空了 ⇒ 下一次有單照樣先收著
         paint();
       }
+      told(false, k);
     } catch (e) {
       const s = e && e.status;
       if (s === 404 || s === 403 || s === 401) { ST.off = s; ST.list = []; ST.more = 0; ST.last = ''; paint(); stop(); } // 404 = R40_TODO consent.pending
       // 其他(一時讀不到):畫面照舊,不清掉正在看的單;下一個事件或回到前景再讀
+      told(!ST.off, '');
     }
     ST.busy = false;
     if (ST.again && !ST.off) { ST.again = false; read(); }
@@ -388,8 +390,11 @@
   }
   function drop(id) {
     const L = ST.list.filter((p) => String(p.id) !== id); if (L.length === ST.list.length) return;
-    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = true; paint();
+    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = true; paint(); told(ST.bad, ST.last);
   }
+  // 待決那邊(r40-need.js)的數字跟著換:單變了、或這一次讀不到
+  function told(bad, k) { const was = ST.bad + '|' + ST.told; ST.bad = !!bad; if (k) ST.told = k; if (was !== ST.bad + '|' + ST.told && window.r40need) window.r40need.poke(); }
+  const plain = (s) => String(s == null ? '' : s).replace(HIDDEN, (x) => `⟦U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧`);
   function stop() { ST.gen++; if (ST.ctl) { try { ST.ctl.abort(); } catch (e) { /* 已斷 */ } ST.ctl = null; } }
 
   document.addEventListener('click', (e) => {
@@ -417,6 +422,9 @@
       const a = document.getElementById('app'); if (a) new MutationObserver(() => paint()).observe(a, { attributes: true, attributeFilter: ['inert'] });
       if (a) new MutationObserver(soon).observe(a, { childList: true });
     },
+    /** 等著按指紋的簽核單(不是簽核單的會被退回、不用按,不算);只給待決列名字,同意照舊只在指紋視窗 */
+    needs: () => ({ list: ST.list.filter(sheet).map((p) => ({ id: String(p.id), seat: typeof p.seat === 'string' ? p.seat : '', name: plain(p.name).slice(0, 60) })), more: ST.more, bad: !!ST.bad }),
+    open() { ST.small = false; paint(); const f = document.querySelector('#r40cs [data-r40cs="small"]'); if (f) f.focus(); },
     paint, read, _st: ST, _one: one, _pick: pickSpot, _ws: WS,
   };
   if (typeof window.__r40consentHook === 'function') window.__r40consentHook();

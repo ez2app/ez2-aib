@@ -9,7 +9,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # PN1 開頁時已在的也跳(沒有基準) [pn_first_read_notifies]
-k 'if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) st.seen.add(k + '\'':'\'' + x.key); continue; }' 'if (st.cnt[k] === undefined) { st.cnt[k] = 0; for (const x of items) st.seen.add(k + '\'':'\'' + x.key + '\''!'\''); }'
+k 'if (st.cnt[k] === undefined) { st.cnt[k] = c; for (const x of items) if (!x.wait) for (const i of names(x)) st.seen.add(k + '\'':'\'' + i); continue; }' 'if (st.cnt[k] === undefined) { st.cnt[k] = 0; for (const x of items) st.seen.add(k + '\'':'\'' + x.key + '\''!'\''); }'
 # PN2 還沒讀到也拿來當基準 [pn_not_ready_used_as_base]
 k 'const v = src[k]; if (!v || !v.ready) continue;' 'const v = src[k]; if (!v) continue;'
 # PN3 分頁在前面也跳 [pn_visible_notifies]

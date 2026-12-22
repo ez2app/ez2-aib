@@ -38,7 +38,7 @@ const PAGES: &[Page] = &[
     Page {
         file: "apps/web/dist/r40/shell.js",
         base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
-        result: "bb1224f36829c184e8d3268cf11d55e6fdb1917d645b6e4409772a99b109de75",
+        result: "f7a3d9e2aa16cf81c01e2aa0a7ae6a60ba44df333652f5be9eb4902d19733077",
         rules: SHELL,
     },
     Page {
@@ -169,7 +169,7 @@ const srt=(p,L,f)=>{"#,
     Rule {
         id: "Q6 the row",
         old: r#"const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p+'#ai',o.n,`<button class="wr air ${o.k===S.room?'on':''}" data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話">"#,
-        new: r#"const cxOn=(k,c)=>CX.has(k)||c.some(o=>o.k===S.room),clm=(k,c,rail)=>{const op=cxOn(k,c),t=op?'收起已關閉的':`還有 ${c.length} 位已關閉`;return `<button type="button" class="${rail?'rb clm':'clm'}" data-clx="${esc(k)}" aria-expanded="${op}" ${rail?`data-tip="${t}|" aria-label="${t}">${op?'−':'+'+c.length}`:`>${t}`}</button>`},folded=(L,k,f,rail)=>{const c=L.filter(isOff);return c.length<3?L.map(f).join(''):(cxOn(k,c)?L:L.filter(o=>!isOff(o))).map(f).join('')+(cxOn(k,c)&&!CX.has(k)?'':clm(k,c,rail))};
+        new: r#"const cxOn=(k,c)=>CX.has(k)||c.some(o=>o.k===S.room),clm=(k,c,rail)=>{const op=cxOn(k,c),t=op?'收起已關閉的':`還有 ${c.length} 位已關閉`;return `<button type="button" class="${rail?'rb clm':'clm'}" data-clx="${esc(k)}" aria-expanded="${op}" ${rail?`data-tip="${t}|" aria-label="${t}">${op?'−':'+'+c.length}${!op&&globalThis.r40need?ndMk(c):''}`:`>${!op&&globalThis.r40need?ndMk(c):''}${t}`}</button>`},ndMk=L=>r40need.mark(r40need.many(L.filter(o=>o.code))),folded=(L,k,f,rail)=>{const c=L.filter(isOff);return c.length<3?L.map(f).join(''):(cxOn(k,c)?L:L.filter(o=>!isOff(o))).map(f).join('')+(cxOn(k,c)&&!CX.has(k)?'':clm(k,c,rail))};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-clx]');if(!b)return;const k=b.dataset.clx;if(CX.has(k))CX.delete(k);else CX.add(k);sdDraw();$$('[data-clx]').find(x=>x.dataset.clx===k)?.focus({preventScroll:true})});
 const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p+'#ai',o.n,`<button class="wr air ${o.k===S.room?'on':''} ${r==='off'||r==='unk'?r:''}" data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話">"#,
     },
@@ -336,6 +336,41 @@ function mv(k,to){"#,
         id: "D7 a ticked project goes straight to the form",
         old: r#"S.tab==='proj'?`<button class="big" data-tab="ai">"#,
         new: r#"S.tab==='proj'?`<button class="big" ${S.ps.size&&window.r40dispatch?'data-dp="pj"':'data-tab="ai"'}>"#,
+    },
+    Rule {
+        id: "D1 the tab has its own name",
+        old: r#"['talk','預覽'],['set','設定']];"#,
+        new: r#"['talk','工作台'],['set','設定']];"#,
+    },
+    Rule {
+        id: "D2 the words an AI translates",
+        old: r#"const LGS=['專案','AI','預覽','設定',"#,
+        new: r#"const LGS=['專案','AI','工作台','設定',"#,
+    },
+    Rule {
+        id: "D3 how many wait for you, on the tab",
+        old: r#"talk:S.uns};"#,
+        new: r#"talk:globalThis.r40need?0:S.uns};"#,
+    },
+    Rule {
+        id: "D4 the number itself",
+        old: r#"${n[k]?`<i aria-label="${n[k]} 個">${n[k]}</i>`:''}</button>`).join('')}<button class="tab tabm""#,
+        new: r#"${n[k]?`<i aria-label="${n[k]} 個">${n[k]}</i>`:''}${k==='talk'&&globalThis.r40need?r40need.mark('*'):''}</button>`).join('')}<button class="tab tabm""#,
+    },
+    Rule {
+        id: "D5 beside the seat",
+        old: r#":''}</span><code>${esc(o.code)}</code></button>`)}</div>`};"#,
+        new: r#":''}</span><code>${esc(o.code)}</code></button>${o.code&&globalThis.r40need?r40need.go(o.code):''}`)}</div>`};"#,
+    },
+    Rule {
+        id: "D6 a folded group adds them up",
+        old: r#"<span class="lv l0">專案</span>':''}<span class="t">${esc(p.t)}</span>${L.length&&!N?"#,
+        new: r#"<span class="lv l0">專案</span>':''}<span class="t">${!op&&globalThis.r40need?ndMk(p.all):''}${esc(p.t)}</span>${L.length&&!N?"#,
+    },
+    Rule {
+        id: "D8 the narrow column",
+        old: r#"<u data-st="${o.k}" data-r="${r}"></u></button>`},1)}"#,
+        new: r#"<u data-st="${o.k}" data-r="${r}"></u>${o.code&&globalThis.r40need?r40need.mark(o.code):''}</button>`},1)}"#,
     },
 ];
 
