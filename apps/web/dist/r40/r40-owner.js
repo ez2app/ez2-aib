@@ -58,7 +58,7 @@
   }
   function shut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40v]')) box.innerHTML = ''; cur = null; }
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-r40v="cancel"]'); if (t && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !(cur || rc)) return; e.preventDefault(); e.stopImmediatePropagation(); if (cur) cur.abort = true; else { const o = rc; rc = null; o.done(false); } }, true); // 「要按指紋重新確認」那個窗也一樣:Esc = 取消,不能沒有回音
 
   // 換版延續來的配對(18992 12-16):act 回 403 pair_carried ⇒ 先問 GET pair/status;reconfirm = true 才放「按指紋確認」:
   //   按了送 POST /api/v1/pair/reconfirm {act(aibd 403 帶的 reconfirm_act 優先), seat_id?}(aibd 自己叫驗證窗),成功(204)就把同一個 act 再送一次;配對不清掉。

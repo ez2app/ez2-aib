@@ -20000,8 +20000,8 @@ lateChecks.push((async () => {
   click(a, '[data-r40stopquiet]'); await tick(); const q1 = a.posts[0], slimQ = a.R.row();
   click(a, '[data-r40stopfold]'); await tick(); const opened = a.R.row(), q2 = a.posts[1];
   click(a, '[data-r40shfold]'); await tick(); const sh1 = a.R.shFold(), q3 = a.posts[2];
-  ok(full.includes('data-r40stopquiet') && full.includes('data-r40stopfold') && full.includes('已關閉的 AI') && q1 && q1.type === 'prefs_set' && q1.name === 'leftcol' && q1.expected_revision === 3 && JSON.stringify(q1.value.quiet) === '["aaaaa","bbbbb"]'
-    && slimQ.includes('class="r40slim r40stops"') && !slimQ.includes('data-r40stopquiet') && opened.includes('data-r40stopquiet') && JSON.stringify(q2.value) === JSON.stringify({ shared: 'open', stopped: 'open', quiet: [] }) && sh1 === true && q3.value.shared === 'fold',
+  ok(full.includes('data-r40stopall') && !full.includes('data-r40stopquiet') && full.includes('data-r40stopfold') && full.includes('已關閉的 AI') && q1 && q1.type === 'prefs_set' && q1.name === 'leftcol' && q1.expected_revision === 3 && JSON.stringify(q1.value.quiet) === '["aaaaa","bbbbb"]'
+    && slimQ.includes('class="r40slim r40stops"') && !slimQ.includes('data-r40stopquiet') && opened.includes('data-r40stopall') && JSON.stringify(q2.value) === JSON.stringify({ shared: 'open', stopped: 'open', quiet: [] }) && sh1 === true && q3.value.shared === 'fold',
     'reason: r44_leftcol_page ' + JSON.stringify([full.slice(0, 120), q1, slimQ.slice(0, 80), q2, q3]));
   // 舊 aibd(沒有 leftcol,404):收得起來、不存，寫一句還不能記住
   const o = mk(null); for (let i = 0; i < 6; i++) await tick(); click(o, '[data-r40stopfold]'); await tick();
@@ -20989,6 +20989,123 @@ lateChecks.push((async () => {
   ok(g && g({}) === '<p class="hint">a&lt;b</p>' && /\$\{hint\(a\)\}/.test(sh) && R('r40/r40-data.js').includes('if (api.told) api.told(a.u, a.brand, r);'), 'reason: uiux_goes_said_before_opening ' + (g && g({})));
   ok((br.match(/goes = gt \? \[\[tr\('會送到哪裡'\), gt\]\] : \[\];/g) || []).length === 1 && br.includes('first.shown.length ? goes : [[') && br.includes('可看\')]].concat(goes)));'), 'reason: uiux_goes_said_before_changing_brand');
 }
+// uiux 紅框 ✕「全部關閉」(r40-stop.js allBox):先問;只關按下確定那一刻重讀還是關著的;一位一位送、可以停;沒關成的列名字和原因、可以再試;紅框只在真的沒有了才不見
+lateChecks.push((async () => {
+  const f40 = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8'), J = JSON.stringify, SRC = f40('r40-stop.js'), I18 = f40('r40-i18n.js'), CJK = /[\u3400-\u9fff]/;
+  const tick = async (k = 12) => { for (let i = 0; i < k; i++) await new Promise((r) => setImmediate(r)); }, C = (i) => String.fromCharCode(97 + i).repeat(5), ID = (i) => 'seat_' + C(i) + '1', end = '2026-12-23T00:30:00Z';
+  const tr = (lang) => { const b = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; b.window = b; vm.createContext(b); vm.runInContext(I18, b); return b.r40i18n.t; }, TR = { en: tr('en'), ja: tr('ja'), ko: tr('ko') };
+  // 畫面上每一段字(去掉名字、席碼、原因代碼這些不翻的)
+  const words = (h) => h.replace(/<[^>]*>/g, '\n').split('\n').map((x) => x.trim()).filter((x) => CJK.test(x)), seen = new Set();
+  // 只夠這個窗用的假畫面:#over 的 innerHTML 拆成一個一個標籤,認 [data-x]、[data-x="v"]、.class、標籤名、:not([disabled])
+  const page = (n, o) => {
+    const X = Object.assign({ SE: Array.from({ length: n }, (_, i) => ({ seat_id: ID(i), state: 'open', persona: { uid: 'u' + i }, provider: 'claude', created_at: '2026-12-22T01:00:00Z', updated_at: '2026-12-22T0' + (9 - (i % 10)) + ':00:00Z' })), SS: [], PE: Array.from({ length: n }, (_, i) => ({ uid: 'u' + i, display_name: 'Seat-' + i })), acts: [], posts: [], H: { click: [], keydown: [] }, draws: 0, sets: 0, down: false, fast: false, q: new Set(), reply: null, open: [] }, o);
+    X.SS = X.SE.map((s, i) => ({ id: 's' + i, seat_id: s.seat_id, state: 'exited', ended_at: end, holds_slot: false }));
+    X.up = (i, st) => { X.SS[i] = Object.assign({ id: 'n' + i, seat_id: ID(i), started_at: new Date(Date.now() - 5000).toISOString() }, st || { state: 'running', ended_at: null }); };
+    const body = {}, one = (e, q) => { const m = /^([a-z]*)((?:\.[\w-]+)*)(?:\[([\w-]+)(?:="([^"]*)")?\])?(:not\(\[disabled\]\))?$/.exec(q.trim()); return !!m && (!m[1] || e.tag === m[1]) && m[2].split('.').filter(Boolean).every((c) => e.cls.includes(c)) && (!m[3] || (m[3] in e.at && (m[4] == null || e.at[m[3]] === m[4]))) && (!m[5] || !e.disabled); }, hit = (e, q) => q.split(',').some((x) => one(e, x.replace(/^\s*#over\s+/, '')));
+    let html = '', els = []; const doc = { activeElement: body, addEventListener: (t, f) => { (X.H[t] = X.H[t] || []).push(f); }, documentElement: { lang: 'zh-TW' } };
+    const parse = (h) => [...h.matchAll(/<([a-z]\w*)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g)].map((m) => { const at = {}; for (const a of m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) at[a[1]] = a[2] || ''; const e = { tag: m[1], at, cls: (at.class || '').split(' '), disabled: 'disabled' in at, open: 'open' in at, dataset: {} }; for (const k in at) if (k.startsWith('data-')) e.dataset[k.slice(5).replace(/-([a-z])/g, (z, c) => c.toUpperCase())] = at[k]; e.focus = () => { if (!e.disabled) doc.activeElement = e; }; e.closest = (q) => (hit(e, q) ? e : null); return e; });
+    const box = X.box = { get innerHTML() { return html; }, set innerHTML(h) { html = h; X.sets++; if (els.includes(doc.activeElement)) doc.activeElement = body; els = parse(h); if (h.includes('r40all')) for (const w of words(h)) seen.add(w); }, contains: (e) => els.includes(e), querySelector: (q) => els.find((e) => hit(e, q)) || null };
+    doc.getElementById = (id) => (id === 'over' ? box : null); doc.querySelector = (q) => (q === '#app .who' ? {} : q.startsWith('#app') ? null : box.querySelector(q)); doc.querySelectorAll = (q) => (q === 'iframe' ? [{ contentWindow: { __seatQueued: (c) => X.q.has(c) } }] : []);
+    const sb = X.sb = { document: doc, S: { open: X.open }, SD: { nm: {} }, sdDraw: () => { X.draws++; X.left = X.R ? X.R.row() : ''; }, sessionStorage: { getItem: () => 't' }, setTimeout: (f) => { if (X.fast) setImmediate(f); return 0; }, Promise, Date, JSON, Object, String, Array, Set, Map, Number, Error, encodeURIComponent,
+      fetch: async (p, q) => { if (X.down) throw new TypeError('net'); if (q && q.method === 'POST') { X.posts.push(JSON.parse(q.body)); return { ok: true, status: 200, json: async () => ({ revision: 4 }) }; } if (p.includes('/prefs/')) return { ok: true, status: 200, json: async () => ({ revision: 3, value: { shared: 'open', stopped: 'open', quiet: [] } }) }; const b = J(p.includes('/seats') ? { seats: X.SE } : p.includes('/sessions') ? { sessions: X.SS } : { personas: X.PE }); return { ok: true, status: 200, json: async () => JSON.parse(b) }; } };
+    sb.window = sb; X.arch = (id) => { X.SE.find((s) => s.seat_id === id).state = 'archived'; };
+    sb.r40owner = { act: async (t, b) => { X.acts.push([t, b.seat_id, b.idem_key]); if (X.reply) await X.reply(b.seat_id, X.acts.length); if (t === 'seat_archive') X.arch(b.seat_id); return { ok: true }; }, said: (e) => (e && e.code === 'finger_cancel' ? 'SAID' : '') };
+    vm.createContext(sb); if (X.owner) vm.runInContext(f40('r40-owner.js'), sb); vm.runInContext(SRC, sb); X.R = sb.r40stop;
+    X.fire = (t, e) => { let stop = false; Object.assign(e, { preventDefault() {}, stopImmediatePropagation() { stop = true; }, stopPropagation() {} }); for (const f of X.H[t]) { f(e); if (stop) break; } return stop; };
+    X.at = (q) => box.querySelector(q); X.click = (q, detail) => { const e = q === '[data-r40stopall]' ? parse('<button data-r40stopall>')[0] : X.at(q); if (!e || e.disabled) return false; e.focus(); X.fire('click', { target: e, detail: detail || 1 }); return true; };
+    X.esc = () => X.fire('keydown', { key: 'Escape' }); X.t = () => (/<h2[^>]*>(.*?)<\/h2>/.exec(html) || ['', ''])[1]; X.names = () => [...html.matchAll(/<b title="[^"]*">([^<]*)<\/b> <span class="dim num">/g)].map((m) => m[1]); X.keys = () => els.filter((e) => e.tag === 'button').map((e) => Object.keys(e.dataset)[0]).join(); X.focus = () => Object.keys(doc.activeElement.dataset || {})[0] || ''; X.sent = () => X.acts.map((a) => a[1].slice(5, 10)).join();
+    return X;
+  };
+  const mk = async (n, o) => { const X = page(n, o); await tick(); return X; }, ask = async (n, o) => { const X = await mk(n, o); X.click('[data-r40stopall]'); await tick(); return X; }, no = (code, status) => { throw Object.assign(new Error(code || 'net'), code ? { code, status: status || 409 } : {}); };
+
+  // 1. 先問:什麼都沒送;停在「取消」;列出是哪幾位;後果講清楚。Esc、取消都只是收起來,再按還會問
+  { const X = await ask(3), h = X.box.innerHTML, was = X.R.row();
+    ok(was.includes('data-r40stopall') && !X.acts.length && X.t() === '要把這 3 位全部關閉嗎？' && X.keys() === 'r40stopquiet,r40allno,r40allgo' && X.focus() === 'r40allno' && h.includes('role="dialog" aria-modal="true"'), 'reason: uiux_stopall_asks_first ' + J([X.t(), X.keys(), X.focus(), X.acts]));
+    ok(['Seat-0', 'Seat-1', 'Seat-2'].every((x) => X.names().includes(x)) && h.includes(C(0)), 'reason: uiux_stopall_lists_who ' + X.names());
+    ok(['做好的東西都留著，在「AI」頁找得到它們。', '關掉就開不回來，', '要找同一位得另開一席。', '「先不提醒」只收起紅框，之後還能再啟動。'].every((x) => h.includes(x)), 'reason: uiux_stopall_says_what_happens');
+    X.esc(); const e1 = X.box.innerHTML; X.click('[data-r40stopall]'); await tick(); const again = X.t(); X.click('[data-r40allno]'); await tick();
+    ok(e1 === '' && again.startsWith('要把這 3 位') && X.box.innerHTML === '' && !X.acts.length && X.R.row() === was, 'reason: uiux_stopall_cancel_changes_nothing ' + J([e1, again, X.acts])); }
+  // 2. 多的收起來但找得到;名字照字面寫
+  { const X = await ask(9, { PE: [{ uid: 'u0', display_name: '<img src=x onerror=1>' }, { uid: 'u8', display_name: 'Last-one' }] }), h = X.box.innerHTML, n6 = X.names().length, seven = (await ask(7)).names().length; X.click('[data-r40allmore]'); const all = X.names();
+    ok(n6 === 6 && h.includes('>還有 3 位</button>') && all.length === 9 && !X.box.innerHTML.includes('data-r40allmore') && X.focus() === 'r40allno' && seven === 7 && !X.acts.length, 'reason: uiux_stopall_rest_can_be_seen ' + X.names());
+    ok(!h.includes('<img') && h.includes('&lt;img src=x onerror=1&gt;') && all.includes('Last-one'), 'reason: uiux_stopall_names_escaped'); }
+  // 3. 只關重讀還是關著的:又開起來的、排隊的、停止中的、沒停乾淨的、窗開著才停下來的都不動
+  { const X = await ask(7); X.up(1); X.q.add(C(2)); X.open.push({ code: C(3), st: 'ok', stop: 'ing' }); X.up(4, { state: 'stop_unconfirmed', ended_at: end, holds_slot: true });
+    X.SE.push({ seat_id: ID(8), state: 'open', persona: { uid: 'u8' }, provider: 'claude', created_at: '2026-12-22T01:00:00Z' }); X.click('[data-r40allgo]'); await tick(40);
+    ok(X.sent().split(',').sort().join() === [C(0), C(5), C(6)].join() && X.acts.every((a) => a[0] === 'seat_archive'), 'reason: uiux_stopall_only_still_stopped ' + X.sent());
+    const Y = await ask(3, { q: new Set([C(1)]) }); ok(Y.t().includes('這 2 位') && Y.box.innerHTML.includes('還有 1 位沒停乾淨或正在排隊，這次不動') && !Y.names().includes('Seat-1'), 'reason: uiux_stopall_busy_not_listed ' + Y.t()); }
+  // 4. 一位一位送,有進度;送到一半畫面重讀,後面自己開起來的那一位不送
+  { let go; const X = await ask(3, { reply: () => new Promise((r) => { go = r; }) }), first = X.R.row(); X.click('[data-r40allgo]'); await tick(); const a = [X.acts.length, X.t(), !!X.at('progress')]; go(); await tick(); const b = [X.acts.length, X.t()], mid = X.R.row();
+    const third = [0, 1, 2].find((i) => !X.sent().includes(C(i))); X.up(third); await X.R.load(); go(); await tick();
+    ok(a[0] === 1 && a[2] && a[1] === '關閉中… 0 / 3' && b[0] === 2 && b[1] === '關閉中… 1 / 3' && first.includes('<small>3 位') && mid.includes('<small>2 位'), 'reason: uiux_stopall_one_at_a_time ' + J([a, b]));
+    ok(X.acts.length === 2 && !X.sent().includes(C(third)) && X.t() === '2 位都關閉了' && X.box.innerHTML.includes('自己又開起來了，沒有動：') && X.names().join() === 'Seat-' + third, 'reason: uiux_stopall_restarted_meanwhile ' + J([X.sent(), X.t()])); }
+  // 5. 停下來(按鈕、Esc 一樣):送出去的那一位做完,後面不送、照樣列著;可以接著關
+  for (const how of ['button', 'esc']) { let go; const X = await ask(3, { reply: (id, n) => (n === 1 ? new Promise((r) => { go = r; }) : null) }); X.click('[data-r40allgo]'); await tick(); if (how === 'esc') X.esc(); else X.click('[data-r40allno]'); const t = X.t(), dis = X.at('[data-r40allno]').disabled; go(); await tick(); const e = [X.acts.length, X.t(), X.names().length, (X.box.innerHTML.match(/<small>還沒送<\/small>/g) || []).length], r = X.R.row();
+    X.click('[data-r40allgo]'); await tick(40);
+    ok(t === '這一位關完就停…' && dis && J(e) === '[1,"關閉了 1 位，還有 2 位沒有關",2,2]' && r.includes('<small>2 位'), 'reason: uiux_stopall_can_be_halted ' + how + J([t, dis, e]));
+    ok(X.acts.length === 3 && new Set(X.acts.map((a) => a[1])).size === 3 && X.t() === '3 位都關閉了' && X.R.row() === '', 'reason: uiux_stopall_goes_on_after_halt ' + how + J([X.sent(), X.t()])); }
+  // 6. 沒關成的列名字和原因、紅框還在;再試一次只送那幾位;全關完紅框才不見
+  { const bad = { [ID(0)]: 'seat_busy', [ID(2)]: 'odd_code' }, X = await ask(4, { reply: (id) => { if (bad[id]) no(bad[id]); } }); X.click('[data-r40allgo]'); await tick(60); const h = X.box.innerHTML, n1 = X.acts.length, t1 = X.t(), r1 = X.R.row(), nm = X.names().sort().join(), k1 = X.keys();
+    ok(n1 === 4 && t1 === '關閉了 2 位，還有 2 位沒有關' && nm === 'Seat-0,Seat-2' && h.includes('它還沒停乾淨，沒有關') && h.includes('沒有關成(odd_code)') && k1 === 'r40allno,r40allgo', 'reason: uiux_stopall_failed_with_reason ' + J([n1, t1, nm, k1]));
+    delete bad[ID(0)]; X.click('[data-r40allgo]'); await tick(60); const n2 = X.acts.length, again = X.acts.slice(4).map((a) => a[1]).sort(), r2 = X.R.row(); delete bad[ID(2)]; X.click('[data-r40allgo]'); await tick(60);
+    ok(J(again) === J([ID(0), ID(2)]) && n2 === 6 && X.acts.length === 7 && X.acts[6][1] === ID(2) && X.t() === '4 位都關閉了', 'reason: uiux_stopall_retry_only_failed ' + J([again, n2, X.sent(), X.t()]));
+    ok(r1.includes('data-r40stopall') && r1.includes('<small>2 位') && r2.includes('<small>1 位') && X.R.row() === '' && X.left === '', 'reason: uiux_stopall_box_gone_only_when_empty ' + J([r1.length, r2.length, X.R.row(), X.left])); }
+  // 7. 連不上:後面的不再送,名單和紅框都留著
+  { const X = await ask(3, { reply() { X.down = true; no(); } }); X.click('[data-r40allgo]'); await tick(40); const h = X.box.innerHTML;
+    ok(X.acts.length === 1 && X.names().length === 3 && h.includes('連不上 AIB，沒有關') && (h.match(/還沒送/g) || []).length === 2 && X.R.row().includes('<small>3 位'), 'reason: uiux_stopall_offline_stops ' + J([X.sent(), X.t(), X.names()])); }
+  // 8. 按兩下、送到一半再按 ✕:每一位都只送一次
+  { let go; const X = await ask(3, { reply: () => new Promise((r) => { go = r; }) }), b = X.at('[data-r40allgo]'), press = () => X.fire('click', { target: b, detail: 1 }); press(); press(); await tick(); press(); X.click('[data-r40stopall]'); await tick(); const mid = X.t(); for (let i = 0; i < 4; i++) { go(); await tick(); }
+    ok(X.acts.length === 3 && new Set(X.acts.map((a) => a[1])).size === 3 && new Set(X.acts.map((a) => a[2])).size === 3 && X.acts.every((a) => typeof a[2] === 'string' && a[2].length > 0 && a[2].length <= 128) && mid === '關閉中… 0 / 3' && X.t() === '3 位都關閉了', 'reason: uiux_stopall_nobody_twice ' + J([X.sent(), mid, X.t()])); }
+  // 9. 送到一半關掉頁面:剩下的重開頁面還看得到
+  { const X = await ask(3, { reply: (id, n) => (n === 2 ? new Promise(() => {}) : null) }); X.click('[data-r40allgo]'); await tick(40); const Y = await mk(3); Y.SE.length = 0; Y.SE.push(...X.SE); await Y.R.load(); await tick();
+    ok(X.acts.length === 2 && Y.R.row().includes('<small>2 位') && Y.R.row().includes('data-r40stopall') && !Y.acts.length, 'reason: uiux_stopall_page_closed_midway ' + J([X.sent(), Y.R.row().slice(0, 300)])); }
+  // 10. 先不提醒 = 以前 ✕ 做的:記下現在這幾位、收成一行,誰都不關
+  { const X = await ask(2); X.click('[data-r40stopquiet]'); await tick(); const p = X.posts[0];
+    ok(X.posts.length === 1 && p.type === 'prefs_set' && p.name === 'leftcol' && J([...p.value.quiet].sort()) === J([C(0), C(1)]) && !X.acts.length && X.box.innerHTML === '' && X.R.row().includes('r40slim') && !X.R.row().includes('data-r40stopall'), 'reason: uiux_stopall_not_now_as_before ' + J([X.posts, X.acts])); }
+  // 11. 讀不到 ≠ 沒有:不給關、可以再讀;按下確定那一刻讀不到也什麼都不送;真的沒有才說沒有
+  { const X = await mk(2); X.down = true; X.click('[data-r40stopall]'); await tick(); const a = [X.t(), X.keys()]; X.down = false; X.click('[data-r40allre]'); await tick(); const b = X.t(); X.down = true; X.click('[data-r40allgo]'); await tick(); const c = [X.t(), X.acts.length, X.R.row().includes('<small>2 位')];
+    ok(J(a) === '["讀不到現在有哪幾位，還沒有關任何一位","r40allno,r40allre"]' && b === '要把這 2 位全部關閉嗎？' && J(c) === J([a[0], 0, true]), 'reason: uiux_stopall_unread_is_not_empty ' + J([a, b, c]));
+    const Y = await mk(2); Y.up(0); Y.up(1); Y.click('[data-r40stopall]'); await tick(); ok(Y.t() === '現在沒有可以關閉的' && Y.keys() === 'r40allno' && !Y.acts.length, 'reason: uiux_stopall_nothing_to_close ' + J([Y.t(), Y.keys()])); }
+  // 12. 窗開著時背景重讀:游標停在哪顆就還在哪顆;送出以後不會停在已經不見的鈕上
+  { const X = await ask(3, { reply: () => new Promise(() => {}) }); X.at('[data-r40stopquiet]').focus(); await X.R.load(); await tick(); const a = X.focus(); X.click('[data-r40allgo]'); await tick(); ok(a === 'r40stopquiet' && X.focus() === 'r40allno', 'reason: uiux_stopall_focus_kept ' + J([a, X.focus()])); }
+  // 13. 讀名單的那一支還是把名單交回去:再啟動要靠它看有沒有真的開起來
+  { const X = await mk(1, { reply() { X.up(0); } }); X.fast = true; const v = await X.R.go(ID(0)); X.fast = false; ok(v.kind === 'up' && v.say === '開起來了' && X.acts[0][0] === 'seat_restart', 'reason: uiux_stopall_load_gives_the_list ' + J(v)); }
+  // 14. 四語:上面每一種畫面出現過的字都有(「好」「找不到這一席」另外看)
+  { const skip = new Set(['好', '找不到這一席']), L = [...seen].filter((w) => !skip.has(w)), bad = L.flatMap((w) => Object.keys(TR).filter((l) => TR[l](w) === w || (l !== 'ja' && CJK.test(TR[l](w))) || /\{[a-z]\}/.test(TR[l](w))).map((l) => l + ':' + w));
+    for (const l of Object.keys(TR)) if (TR[l]('全部關閉:會先問你') === '全部關閉:會先問你') bad.push(l + ':title');
+    ok(L.length >= 24 && !bad.length, 'reason: uiux_stopall_four_lang ' + L.length + ' ' + bad.slice(0, 6).join(' | ')); }
+
+  // 15. 關了幾位以後再試一次、那時讀不到:不能說「還沒有關任何一位」,沒關成的名字要留著
+  { const X = await ask(2, { reply: (id) => { if (id === ID(0)) no('odd_code'); } }); X.click('[data-r40allgo]'); await tick(40); X.down = true; X.click('[data-r40allgo]'); await tick(40);
+    ok(!X.t().includes('還沒有關任何一位') && X.names().includes('Seat-0'), 'reason: uiux_stopall_retry_unread_keeps_result ' + J([X.t(), X.names()])); }
+  // 16. 別的分頁關掉了、回覆掉了但其實關成了:都不是「自己又開起來」
+  { const X = await ask(2); X.arch(ID(0)); X.arch(ID(1)); X.click('[data-r40allgo]'); await tick(40); const a = X.box.innerHTML; const Y = await ask(2, { reply: (id) => { if (id === ID(0)) { Y.arch(id); no(); } } }); Y.click('[data-r40allgo]'); await tick(40);
+    ok(!a.includes('自己又開起來') && !Y.box.innerHTML.includes('自己又開起來'), 'reason: uiux_stopall_closed_elsewhere_is_not_restarted ' + J([a.replace(/<[^>]*>/g, ' '), Y.box.innerHTML.replace(/<[^>]*>/g, ' ')])); }
+  // 17. 重讀時還沒停乾淨的:不說成開起來了,而且說是哪一位;真的開起來的也寫名字
+  { const X = await ask(3); X.up(0, { state: 'stop_unconfirmed', ended_at: end, holds_slot: true }); X.click('[data-r40allgo]'); await tick(40); const a = X.box.innerHTML; const Y = await ask(3); Y.up(1); Y.click('[data-r40allgo]'); await tick(40);
+    ok(X.acts.length === 2 && !a.includes('自己又開起來'), 'reason: uiux_stopall_not_clean_is_not_restarted ' + a.replace(/<[^>]*>/g, ' ')); ok(a.includes('Seat-0') && Y.box.innerHTML.includes('Seat-1'), 'reason: uiux_stopall_skipped_are_named ' + J([a, Y.box.innerHTML].map((x) => x.replace(/<[^>]*>/g, ' ')))); }
+  // 18. 再試一次用同一把 idem_key
+  { let once = true; const X = await ask(1, { reply() { if (once) { once = false; no('odd_code'); } } }); X.click('[data-r40allgo]'); await tick(40); await new Promise((r) => setTimeout(r, 5)); X.click('[data-r40allgo]'); await tick(40); ok(X.acts.length === 2 && X.acts[0][2] === X.acts[1][2], 'reason: uiux_stopall_retry_same_key ' + J(X.acts)); }
+  // 19. 連按兩下「全部關閉」:第二下落在同一個位置的「停下來」,不能就這樣停掉
+  { const X = await ask(3); X.click('[data-r40allgo]', 1); X.click('[data-r40allno]', 2); await tick(60); ok(X.acts.length === 3, 'reason: uiux_stopall_double_click_does_not_halt ' + J([X.sent(), X.t()])); }
+  // 20. 按了取消本人驗證、配對失效:後面的不再一位一位問
+  { const r = []; for (const [c, s] of [['finger_cancel', 0], ['unauthorized', 401], ['pair_carried', 403]]) { const X = await ask(3, { reply: () => no(c, s) }); X.click('[data-r40allgo]'); await tick(60); r.push(X.acts.length); } ok(r.join() === '1,1,1', 'reason: uiux_stopall_stops_asking_after_no ' + r); }
+  // 21. 驗證窗(剛換版的配對)按 Esc = 取消,不會卡在「關閉中…」
+  { const X = await ask(2, { owner: true }), f = X.sb.fetch; X.sb.fetch = async (p, q) => (p.includes('/pair/status') ? { ok: true, status: 200, json: async () => ({ reconfirm: true }) } : q && q.method === 'POST' && JSON.parse(q.body).type === 'seat_archive' ? { ok: false, status: 403, json: async () => ({ code: 'carried_pair_read_and_safe_only' }) } : f(p, q)); X.click('[data-r40allgo]'); await tick(40); const up = !!X.at('[data-r40v]'), took = X.esc(); await tick(40);
+    ok(up && took && !X.at('[data-r40v="rcgo"]'), 'reason: uiux_stopall_esc_on_finger_window ' + J([up, took])); }
+  // 22. 名單攤開以後背景重讀:不收起來
+  { const X = await ask(9); X.click('[data-r40allmore]'); await X.R.load(); await tick(); ok(X.names().length === 9 && !X.at('[data-r40allmore]'), 'reason: uiux_stopall_list_stays_open'); }
+  // 23. 還有沒停乾淨的:紅框不會不見,不能說會不見
+  { const X = await ask(3); X.click('[data-r40allno]'); X.up(0, { state: 'stop_unconfirmed', ended_at: end, holds_slot: true }); X.click('[data-r40stopall]'); await tick(); const h = X.box.innerHTML; X.click('[data-r40allgo]'); await tick(40); ok(h.includes('這次不動') && X.R.row() !== '' && !h.includes('左邊的紅框也會不見'), 'reason: uiux_stopall_box_stays_said ' + J([X.R.row().length])); }
+  // 24. 按 ✕ 重讀後人數變了:取消以後左邊的紅框也是新的數
+  { const X = await mk(3); X.arch(ID(0)); X.arch(ID(1)); X.arch(ID(2)); X.click('[data-r40stopall]'); await tick(); X.click('[data-r40allno]'); await tick(); ok(X.R.row() === '' && X.left === '', 'reason: uiux_stopall_box_redrawn_after_read ' + J(String(X.left).slice(0, 80))); }
+  // 25. 窗被別的東西收掉(自動鎖定):✕ 還按得動
+  { const X = await ask(2); X.box.innerHTML = ''; X.click('[data-r40stopall]'); await tick(); ok(X.t().startsWith('要把這 2 位'), 'reason: uiux_stopall_works_after_lock ' + J(X.t())); }
+  // 26. 比較早問、比較晚回來的那一次重讀,不會把已經關掉的又放回紅框
+  { const X = await ask(2), f = X.sb.fetch; let go; const hold = new Promise((r) => { go = r; }); X.sb.fetch = async (p, q) => { const r = await f(p, q); await hold; return r; }; const late = X.R.load(); X.sb.fetch = f; X.click('[data-r40allgo]'); await tick(40); const a = X.R.row(); go(); await late; await tick(); ok(a === '' && X.R.row() === '', 'reason: uiux_stopall_late_read_is_old ' + J([a.length, X.R.row().length])); }
+  // 27. 「好」、「找不到這一席」四語都有
+  { const bad = ['好', '找不到這一席'].flatMap((w) => Object.keys(TR).filter((l) => TR[l](w) === w).map((l) => l + ':' + w)); ok(!bad.length, 'reason: uiux_stopall_ok_button_lang ' + bad.join()); }
+})());
 // r45 換帳號倒數卡四語:卡上的字、對話那一行、按鈕(帶名字 / 秒數 / 時間的句子也換)
 { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
