@@ -76,19 +76,23 @@ struct Beside {
 }
 
 impl Beside {
-    /// Bind a seat's record to a brain now, as opening it with that brain does.
+    /// Bind a seat's record to a brain now, as opening it with that brain does. (aibd writes its
+    /// own events meanwhile, and a write of ours that began before one of those is refused.)
     fn bind(&self, seat: &str, route: &str, n: u32) {
-        assert!(self
-            .store
-            .switch_identity(
-                seat,
-                None,
-                Some(route),
-                "by_hand",
-                &format!("ev_bind_{seat}_{n}"),
-                "2026-12-23T00:00:00.000Z",
-            )
-            .unwrap());
+        let event = format!("ev_bind_{seat}_{n}");
+        let at = "2026-12-23T00:00:00.000Z";
+        let mut last = None;
+        for _ in 0..50 {
+            let bound = self
+                .store
+                .switch_identity(seat, None, Some(route), "by_hand", &event, at);
+            match bound {
+                Ok(done) => return assert!(done),
+                Err(e) => last = Some(e),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("reason: not_bound {last:?}");
     }
     fn bot(&self, seat: &str, route: &str) {
         let at = "2026-12-23T00:00:00.000Z";
