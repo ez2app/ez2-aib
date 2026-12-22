@@ -13,6 +13,7 @@
 //! | `assign_tester` | [`Project::testers_missing`]: one a small item, with its `tasks` |
 //! | `space` | an item's last resource mark, of the cell it is in, once the person alone looks |
 //! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
+//! | `not_told` | a call whose letter did not go ([`FlowDb::calls_untold`]): with `seat` and `why` |
 //! | `draft` | the last one not confirmed, made after the first step or with none taken |
 //! | `summary` | the last one not begun with, no step taken at all |
 //!
@@ -42,6 +43,7 @@ pub(crate) const AGREE: &str = "agree";
 pub(crate) const GUARD: &str = "guard";
 const SPACE: &str = "space";
 const CUSTOM: &str = "custom_proposal";
+const NOT_TOLD: &str = "not_told";
 const DRAFT: &str = "draft";
 const SUMMARY: &str = "summary";
 /// What [`Unread`] names when a table of several kinds is not read.
@@ -66,8 +68,16 @@ pub(crate) struct Waiting {
     /// The row it is answered by: a wait's, a proposal's, a draft's, a summary's id.
     id: Option<String>,
     since: Option<String>,
+    more: Option<More>,
+}
+
+/// What a kind says besides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum More {
     /// The tasks with no seat to test them (`assign_tester`).
-    tester: Option<NoTester>,
+    Tester(NoTester),
+    /// The seat that was not told of its task, and why (`not_told`).
+    Untold { seat: String, why: &'static str },
 }
 
 impl Waiting {
@@ -79,10 +89,17 @@ impl Waiting {
             "id": self.id,
             "since": self.since,
         });
-        if let Some(n) = &self.tester {
-            v["tasks"] = json!(n.tasks);
-            v["cell"] = json!(n.cell);
-            v["holds_writer"] = json!(n.holds_writer);
+        match &self.more {
+            None => {}
+            Some(More::Tester(n)) => {
+                v["tasks"] = json!(n.tasks);
+                v["cell"] = json!(n.cell);
+                v["holds_writer"] = json!(n.holds_writer);
+            }
+            Some(More::Untold { seat, why }) => {
+                v["seat"] = json!(seat);
+                v["why"] = json!(why);
+            }
         }
         v
     }
@@ -173,7 +190,7 @@ pub(crate) fn of_project(
         item: Some(item.to_owned()),
         id: None,
         since,
-        tester: None,
+        more: None,
     };
     for i in rows.iter().filter(|r| r.state == STATE_RUNNING) {
         let item = i.item;
@@ -211,7 +228,7 @@ pub(crate) fn of_project(
             item: w.item,
             id: Some(w.id),
             since: Some(w.made_at),
-            tester: None,
+            more: None,
         });
     }
     let InWork { work, no_tester } = in_the_work(r, p).map_err(unread(WORK))?;
@@ -221,7 +238,7 @@ pub(crate) fn of_project(
     }
     for n in no_tester {
         out.push(Waiting {
-            tester: Some(n.clone()),
+            more: Some(More::Tester(n.clone())),
             ..one(Why::Tester.as_str(), AT_DEV, &n.unit, None)
         });
     }
@@ -236,6 +253,17 @@ pub(crate) fn of_project(
             out.push(one(SPACE, AT_DEV, &i.item.id, Some(m.at)));
         }
     }
+    for (c, why) in db.calls_untold().map_err(unread(NOT_TOLD))? {
+        let runs = state(&c.key.item) == Some(STATE_RUNNING);
+        if runs {
+            let seat = c.seat;
+            out.push(Waiting {
+                id: Some(c.id),
+                more: Some(More::Untold { seat, why }),
+                ..one(NOT_TOLD, AT_DEV, &c.key.item, Some(c.at))
+            });
+        }
+    }
     let ours: HashSet<&str> = rows.iter().map(|r| r.item.id.as_str()).collect();
     for q in db.proposals_open().map_err(unread(CUSTOM))? {
         let of = home(r, &q.seat).map_err(unread(CUSTOM))?;
@@ -246,7 +274,7 @@ pub(crate) fn of_project(
                 item: None,
                 id: Some(q.id),
                 since: Some(q.at),
-                tester: None,
+                more: None,
             });
         }
     }
@@ -305,7 +333,7 @@ fn before_the_work(db: &FlowDb, p: &ProjectRow) -> Result<Vec<Waiting>, Unread> 
             item: None,
             id: Some(id),
             since: Some(since),
-            tester: None,
+            more: None,
         });
     };
     let last = db.drafts(&p.id).map_err(unread(DRAFT))?.pop();

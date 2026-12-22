@@ -327,6 +327,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::ITEM_MOVE,
     crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
+    crate::dev_flow_api::CALL_AGAIN,
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,
     crate::dev_flow_api::AI_LANG_SET,
@@ -3240,6 +3241,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::ACCEPT
             | crate::dev_flow_api::ITEM_MOVE
             | crate::dev_flow_api::ITEM_RECHECK
+            | crate::dev_flow_api::CALL_AGAIN
             | crate::dev_flow_api::MERGE_BACK
             | crate::dev_flow_api::RULEBOOK_EDIT
             | crate::dev_flow_api::AI_LANG_SET

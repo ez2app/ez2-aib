@@ -133,6 +133,27 @@ pub const CELLS: [&str; 4] = [CLAIM, CODE, REVIEW, LOOKBACK];
 pub const INTERRUPTED: &str = "interrupted";
 
 pub const BREAKDOWN_ID_PREFIX: &str = "dfb_";
+/// How many hex digits follow it ([`crate::sessions::new_id`]).
+const BREAKDOWN_ID_HEX: usize = 16;
+
+/// The id of the `n`th item (from 1) the breakdown `base` made.
+fn made_id(base: &str, n: usize) -> String {
+    format!("{base}-{n}")
+}
+
+/// Whether `id` is one [`made_id`] makes: the breakdown's own id, one hyphen and a number a
+/// breakdown can hold, written the one way. Such an id goes in a letter of the flow's.
+pub fn made_id_ok(id: &str) -> bool {
+    let Some((base, n)) = id.split_once('-') else {
+        return false;
+    };
+    let hex = base.strip_prefix(BREAKDOWN_ID_PREFIX).unwrap_or_default();
+    let low = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let nth = n.parse::<usize>().ok().filter(|x| x.to_string() == n);
+    hex.len() == BREAKDOWN_ID_HEX
+        && hex.bytes().all(low)
+        && nth.is_some_and(|x| (1..=ITEMS_MAX).contains(&x))
+}
 pub const DEFER_ID_PREFIX: &str = "dfx_";
 pub const NEEDS_ID_PREFIX: &str = "dfn_";
 pub const BREAKER_ID_PREFIX: &str = "dfk_";
@@ -949,7 +970,7 @@ fn check_tree(
     }
     check_needs(items, &at)?;
     check_rows(items, &levels, skipped, rows)?;
-    let id_of = |i: usize| format!("{base}-{}", i + 1);
+    let id_of = |i: usize| made_id(base, i + 1);
     // siblings by parent, as handed in; shared_base first (第 5 條), the rest as they came
     let mut kids: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for (i, it) in items.iter().enumerate() {

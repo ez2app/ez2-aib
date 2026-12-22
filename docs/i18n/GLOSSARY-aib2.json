@@ -12747,6 +12747,17 @@
       "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.k_not_told",
+      "zh-TW": "這位 AI 還沒收到任務,可以再叫一次",
+      "en": "This AI has not been told of its task; you can call it again",
+      "ja": "この AI にはまだタスクが伝わっていません。もう一度呼べます",
+      "ko": "이 AI는 아직 작업을 전달받지 못했습니다. 다시 부를 수 있습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "等你的清單:派了任務,叫它的信沒寄出去(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
       "key": "ui.devflow.shell.k_other",
       "zh-TW": "有一件事等你",
       "en": "Something waits for you",
@@ -13240,6 +13251,105 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.untold",
+      "zh-TW": "還沒叫到它",
+      "en": "Not told yet",
+      "ja": "まだ伝わっていません",
+      "ko": "아직 전달되지 않음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_not_a_letter",
+      "zh-TW": "這一件的編號 AIB 認不得,再叫也沒用,要更新 AIB",
+      "en": "AIB does not know this task’s number; calling again will not help. Update AIB",
+      "ja": "この項目の番号を AIB が認識できません。もう一度呼んでも届かないので、AIB を更新してください",
+      "ko": "AIB가 이 항목의 번호를 알지 못합니다. 다시 불러도 소용없으니 AIB를 업데이트하세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_mode",
+      "zh-TW": "它的權限不能收信,要換一位",
+      "en": "Its permissions do not let it take messages; choose another AI",
+      "ja": "権限の都合でメッセージを受け取れません。別の AI に替えてください",
+      "ko": "권한 때문에 메시지를 받을 수 없습니다. 다른 AI로 바꾸세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_other",
+      "zh-TW": "信沒送進去",
+      "en": "The message did not get through",
+      "ja": "メッセージが届きませんでした",
+      "ko": "메시지가 전달되지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again",
+      "zh-TW": "再叫一次",
+      "en": "Call again",
+      "ja": "もう一度呼ぶ",
+      "ko": "다시 부르기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.againing",
+      "zh-TW": "正在叫…",
+      "en": "Calling…",
+      "ja": "呼んでいます…",
+      "ko": "부르는 중…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_ok",
+      "zh-TW": "叫到了,它開始做就會顯示",
+      "en": "Told. It will show here once it starts",
+      "ja": "伝わりました。作業を始めるとここに表示されます",
+      "ko": "전달되었습니다. 시작하면 여기에 표시됩니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_no",
+      "zh-TW": "還是沒叫到",
+      "en": "Still not told",
+      "ja": "まだ伝わっていません",
+      "ko": "여전히 전달되지 않음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_bad",
+      "zh-TW": "沒送成,請再按一次",
+      "en": "Not sent; press again",
+      "ja": "送信できませんでした。もう一度押してください",
+      "ko": "보내지 못했습니다. 다시 누르세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
     },
     {
       "key": "ui.devflow.rulepage.t_rb_pick",
