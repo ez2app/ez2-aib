@@ -324,6 +324,14 @@
     const pl = document.createElement('script');
     pl.src = 'r40-plug.js';
     document.body.append(pl);
+    // 左下「功能」四頁的畫面:介紹、圖示、狀態、固定的四顆按鈕(r40-four.js + r40-four.css,Andy 12-23)
+    const f4c = document.createElement('link');
+    f4c.rel = 'stylesheet';
+    f4c.href = 'r40-four.css';
+    document.head.append(f4c);
+    const f4 = document.createElement('script');
+    f4.src = 'r40-four.js';
+    document.body.append(f4);
     // 左上 AIB:有新版、升級、安裝時間(b58db 12-15;r40-upd.js)
     const up = document.createElement('script');
     up.src = 'r40-upd.js';

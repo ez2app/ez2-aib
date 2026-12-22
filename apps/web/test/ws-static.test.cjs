@@ -15682,6 +15682,53 @@ lateChecks.push((async () => {
     ok(bg.includes("const psGet = (id) => actOf('plugin_settings_get', { id })") && bg.includes("if (i || e.code !== 'revision_conflict') throw e;") && bg.includes("function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }") && sa.includes('ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }'), 'reason: r40_badge_settings'); }
   ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
 })().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
+// r40 左下「功能」四頁的新畫面(r40-four.js + r40-four.css,Andy 12-23):vm 實跑，四支舊的 body() 都換成它;沒載到時照舊(上面那些檢查)
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), rd = (f) => fs.readFileSync(path.join(D, f), 'utf8'), F4 = rd('r40-four.js'), css = rd('r40-four.css'), dt = rd('r40-data.js');
+  const mk = (four = true) => {
+    const LS = {}, H = {}, sent = [], acts = [], over = { innerHTML: '', querySelector: () => null };
+    const doc = { hidden: false, activeElement: null, addEventListener: (t, f) => { (H[t] = H[t] || []).push(f); }, querySelector: () => null, querySelectorAll: () => [], getElementById: (i) => (i === 'over' ? over : null), createElement: (t) => ({ tag: t, dataset: {} }), head: { append() {} }, documentElement: { lang: 'zh-TW', dataset: {}, style: { setProperty() {}, removeProperty() {} } } };
+    const box = { document: doc, localStorage: { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = v; } }, setInterval: () => 0, setTimeout, queueMicrotask, URLSearchParams, TextEncoder, MutationObserver: class { observe() {} }, addEventListener() {}, matchMedia: () => ({ matches: true, addEventListener() {} }), r40data: { todo: (k) => `<span data-todo="${k}">—</span>` }, PLG: [{ id: 'proj' }], draw: () => {} };
+    box.window = box; vm.createContext(box);
+    for (const f of ['r40-plug.js', 'r40-look.js', 'r40-skill.js', 'r40-gh.js']) vm.runInContext(rd(f), box);
+    if (four) vm.runInContext(F4, box);
+    return { box, LS, sent, acts, over, doc, click: (attr, extra) => { const el = { dataset: {}, disabled: false, closest: (q) => (q.includes('[' + attr + ']') || q.includes('[' + attr + ',') ? el : null) }; const key = attr.replace(/^data-/, '').replace(/-(\w)/g, (m, c) => c.toUpperCase()); el.dataset[key] = extra || ''; for (const f of H.click) f({ target: el, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} }); } };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const A = mk(), W = A.box.r40four._words, ICO = A.box.r40four._ico;
+  // 四種語言:每一句都有四種，英文和韓文裡沒有漢字
+  { const bad = [], walk = (v, at) => { if (Array.isArray(v) && v.length === 4 && v.every((s) => typeof s === 'string')) { if (v.some((s) => !s.trim()) || /[\u4e00-\u9fff]/.test(v[1] + v[3]) || /\{/.test(v[0]) !== /\{/.test(v[1] + v[2] + v[3])) bad.push(at); } else if (Array.isArray(v)) v.forEach((y, i) => walk(y, at + '.' + (y && y.id || i))); else if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], at + '.' + k); };
+    walk(W, 'W'); const short = Object.keys(W.X).filter((k) => !Array.isArray(W.X[k]) || W.X[k].length !== 4); ok(!bad.length && !short.length && Object.keys(W.X).length > 50, 'reason: r40_four_words ' + bad.concat(short).join(' ')); }
+  // 跟後端的表對得上:內建外掛、權限字
+  { const bi = [...read('crates/aibd/src/plugins_page.rs').split('pub const PERF_THERMAL')[0].matchAll(/"schema":"aib-plugin\/v1","name":"([a-z-]+)"/g)].map((m) => m[1]).sort(), pm = [...read('crates/aib-plugin/src/info.rs').split('pub const PERMISSIONS:')[1].split('];')[0].matchAll(/"([a-z.]+)"/g)].map((m) => m[1]);
+    ok(bi.length === 7 && JSON.stringify(bi) === JSON.stringify(W.PLUGS.map((p) => p.id).filter((n) => n !== 'aib-skipstop').sort()) && pm.length === 8 && pm.every((k) => W.PERM[k]), 'reason: r40_four_same_as_backend ' + JSON.stringify([bi, pm.filter((k) => !W.PERM[k])])); }
+  // 圖示:每一項都有;會動的都有動作、只跑一次、尊重「減少動態效果」;沒有外部圖
+  { const need = ['plug', 'theme', 'skill', 'gh', 'crate', ...W.PLUGS.map((p) => p.id)], miss = need.filter((k) => !ICO[k]), mv = new Set([...Object.values(ICO).join('').matchAll(/r4m-([\w-]+)/g)].map((m) => m[1])), no = [...mv].filter((m) => !css.includes(`.r4m-${m}{animation:`) && !css.includes(`.r4m-${m} .r4i-dash{`));
+    ok(!miss.length && mv.size > 20 && !no.length && !/infinite/.test(css) && /prefers-reduced-motion:reduce\)\{\.r4-ico \*/.test(css) && !/url\(|https?:|<image|href=/.test(Object.values(ICO).join('') + css), 'reason: r40_four_icons ' + JSON.stringify([miss, no])); }
+  // 外掛
+  const perm = (...a) => a.map((word) => ({ word, known: true })), bi = (name, on) => ({ name, version: '1.0.0', on, runs: 'builtin', builtin: true, permissions: perm('hosts.read') });
+  let list = [{ name: 'aib-skipstop', version: '0.4.6', on: true, runs: 'no_sum', permissions: [] }, { name: 'mine', version: '1', on: false, runs: 'off', permissions: perm('odd.word'), card: { author: { title: { 'zh-TW': '<i>甲' }, summary: { 'zh-TW': '乙<b>' } } } }, { folder: 'captain-room', problem: 'not_understood' }, { folder: 'x<y', problem: 'not_understood' }, { folder: 'disk-clean', problem: 'name_of_builtin' }, bi('disk-clean', true), bi('perf-thermal', false), bi('account-relay', true), bi('aib-host', false)], sw = true, inst = 'sum_differs';
+  const answer = (b) => (b.type === 'plugin_list' || b.type === 'plugin_set' ? { state: 'ok', plugins: list, switches_readable: sw } : b.type === 'marketplace_list' ? { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }] } : b.type === 'marketplace_install' ? (list = list.map((p) => (p.name === b.name ? Object.assign({}, p, { runs: inst }) : p)), { state: 'ok', plugins: list, switches_readable: true }) : {});
+  const P = A.box.r40plug; P.init({ act: async (b) => { A.sent.push(b); return answer(b); } }); await tick();
+  const h = P.body(), cut = (s, a, b) => s.slice(s.indexOf(a), b ? s.indexOf(b) : undefined);
+  ok(h.includes('data-r4fix="aib-skipstop"') && h.includes('開著，但沒有在跑') && h.indexOf('data-r4fix') < h.indexOf('正在用') && h.includes('和 AIB 內建的外掛同名') && !h.includes('說明檔讀不懂'), 'reason: r40_four_stuck_first ' + h.slice(0, 200));
+  ok(h.includes('&lt;i&gt;甲') && h.includes('乙&lt;b&gt;') && !h.includes('<i>甲') && !/ style=/.test(h), 'reason: r40_four_escapes');
+  ok(cut(h, '舊版外掛').includes('多半是舊版外掛') && !h.includes('captain-room') && (A.click('data-r4leg'), P.body().includes('艦長室')) && P.body().includes('x&lt;y') && P.body().includes('還沒有說明'), 'reason: r40_four_old_ones_folded');
+  ok(h.includes('data-r4q') && (A.box.r40four._s.f = 'need', true) && !P.body().includes('正在用') && P.body().includes('data-r4fix') && (A.box.r40four._s.f = 'all', A.box.r40four._s.q = '溫度', true) && P.body().includes('data-r40plg="perf-thermal"') && !P.body().includes('data-r40plg="aib-host"'), 'reason: r40_four_find'); A.box.r40four._s.q = '';
+  A.click('data-r4open', 'mine'); { const d = P.body(); ok(d.includes('這裡不認得的權限：odd.word') && /會不會花錢<\/dt><dd>它的說明檔沒有寫/.test(d), 'reason: r40_four_untold_is_said'); }
+  // 裝完還沒在跑:不說裝好了，寫出真的原因
+  await A.box.r40four._fix('aib-skipstop'); { const d = P.body(); ok(d.includes('裝好了，但它還是沒有在跑') && !d.includes('重新裝好了') && d.includes('可能被改過') && d.includes('data-r4fix'), 'reason: r40_four_reinstall_not_running'); } inst = 'ok'; A.sent.length = 0;
+  await A.box.r40four._fix('aib-skipstop'); { const d = P.body(); ok(A.sent.some((b) => b.type === 'marketplace_install' && b.name === 'aib-skipstop') && !d.includes('data-r4fix') && d.includes('重新裝好了') && !d.includes('官方外掛目錄'), 'reason: r40_four_reinstall'); }
+  list = list.map((p) => (p.name === 'mine' ? Object.assign({}, p, { on: true, runs: 'missing' }) : p)); P._st.d.plugins = list; await A.box.r40four._fix('mine'); ok(P.body().includes('官方目錄裡沒有它') && P.body().includes('它的程式檔不見了') && !A.sent.some((b) => b.type === 'marketplace_install' && b.name === 'mine'), 'reason: r40_four_reinstall_not_listed');
+  sw = false; P._st.d = { state: 'ok', plugins: list.map((p) => (p.name ? Object.assign({}, p, { on: null }) : p)), switches_readable: false }; ok(P.body().includes('開關紀錄讀不懂') && !P.body().includes('data-r40plg='), 'reason: r40_four_switches_unread');
+  P._st.d = { state: 'ok', plugins: [bi('ai-dev-flow', false), bi('perf-thermal', false), bi('disk-clean', false)], switches_readable: true }; { const d = P.body(); ok(d.includes('第一次用，可以先開這兩個') && d.indexOf('"disk-clean"') < d.indexOf('"ai-dev-flow"') && d.indexOf('"perf-thermal"') < d.indexOf('"ai-dev-flow"') && !d.includes('data-r4q'), 'reason: r40_four_first_time'); }
+  P._st.err = '外掛區讀不到'; ok(P.body().includes('外掛清單讀不到') && P.body().includes('data-r4again'), 'reason: r40_four_unreadable'); P._st.err = '';
+  A.click('data-r4intro', 'plug'); ok(P.body().includes('aria-expanded="false"') && A.LS['aib.r40.four'] === '{"plug":1}', 'reason: r40_four_intro_folds');
+  // 換語言;沒載到這支時四頁照舊;外框有載;四顆固定在內容下面
+  A.click('data-lbk', 'plug'); A.doc.documentElement.lang = 'en'; ok(P.body().includes('New here? Start with these two') && !/[\u4e00-\u9fff]/.test(P.body().replace(/<div class="r40ps[\s\S]*?<\/div>/, '')), 'reason: r40_four_lang');
+  { const O = mk(false); O.box.r40plug.init({ act: async (b) => answer(b) }); await tick(); ok(!O.box.r40plug.body().includes('r4-') && !O.box.r40look.body().includes('r4-'), 'reason: r40_four_old_view_stays'); }
+  ok(dt.includes("f4.src = 'r40-four.js';") && dt.includes("f4c.href = 'r40-four.css';") && css.includes('body:has(#lbp.up .r4-dock) .lbst{display:none}') && F4.includes("p.querySelector('.r4-dock')) return;") && !/setInterval|innerHTML \+=/.test(F4), 'reason: r40_four_wired');
+})().catch((e) => ok(false, 'reason: r40_four ' + (e && e.stack))));
 // r42 外掛面板的名字與說明照這一框的語言挑(39ac5 12-17;9ad07 a:f1e055c069 真 build en / ja 下外掛名與說明是中文):
 //   aibd 的內建外掛卡四語都給(card.author.title / summary);沒有這一語照中文;只有英文的那幾句(SUM_ZH)只在中文換成中文;換語言時重畫
 lateChecks.push((async () => {
