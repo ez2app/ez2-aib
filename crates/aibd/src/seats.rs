@@ -1274,13 +1274,16 @@ pub fn seat_prompt_file(
 ) -> std::io::Result<std::path::PathBuf> {
     let mut text = seat_prompt_head(mode).into_bytes();
     if let Some(p) = persona {
-        text.extend_from_slice(b"\n\n");
         let card = std::fs::read(p)?;
-        // without the attributes on top of it (seat_pack; security review pending)
-        text.extend_from_slice(match std::str::from_utf8(&card) {
-            Ok(t) => crate::seat_pack::card_body(t).as_bytes(),
-            Err(_) => &card,
-        });
+        // which part wins, whose card, and its words (seat_pack; security review pending)
+        let part = match std::str::from_utf8(&card) {
+            Ok(t) => crate::seat_pack::persona_part(t).map(String::into_bytes),
+            Err(_) => Some(card),
+        };
+        if let Some(part) = part {
+            text.extend_from_slice(b"\n\n");
+            text.extend(part);
+        }
     }
     let sha = crate::preview::sha256_hex(&text);
     let path = dir.join(format!("work-prompt-{}.md", &sha[..16]));
@@ -1297,10 +1300,9 @@ pub fn told_its_mode(provider: &str) -> bool {
 /// A14: what a codex seat gets as developerInstructions: [`seat_prompt_head`], then its card.
 pub fn codex_instructions(mode: &str, card: Option<&str>) -> String {
     let mut t = seat_prompt_head(mode);
-    let card = card.map(crate::seat_pack::card_body);
-    if let Some(c) = card.filter(|c| !c.trim().is_empty()) {
+    if let Some(c) = card.and_then(crate::seat_pack::persona_part) {
         t.push_str("\n\n");
-        t.push_str(c);
+        t.push_str(&c);
     }
     t
 }
@@ -3778,24 +3780,26 @@ async fn open_checked_inner(
     // checked against the hash the cards list names, kept in aibd's private folder for the
     // provider to read. A card whose text cannot be given refuses the open; a cards file
     // that does not say where the text is (an older registry) opens without it, and says so.
-    let persona_file = match card.text_path.clone() {
-        None => None,
+    let (persona_file, has_words) = match card.text_path.clone() {
+        None => (None, false),
         Some(path) => {
             let sha = card.persona_sha.clone();
             let dir = st.sessions.private_dir().to_path_buf();
             let dry = req.dry_run;
             let kept = tokio::task::spawn_blocking(move || {
                 let text = crate::personas::card_text(&path, &sha)?;
+                let words = crate::seat_pack::has_words(&text);
                 if dry {
-                    return Ok(crate::personas::kept_text_path(&dir, &sha));
+                    return Ok((crate::personas::kept_text_path(&dir, &sha), words));
                 }
                 crate::personas::keep_text(&dir, &sha, &text)
+                    .map(|p| (p, words))
                     .map_err(|_| crate::personas::PersonaTextError::Unreadable)
             })
             .await;
             match kept {
-                Ok(Ok(p)) => match p.to_str() {
-                    Some(s) => Some(s.to_owned()),
+                Ok(Ok((p, words))) => match p.to_str() {
+                    Some(s) => (Some(s.to_owned()), words),
                     None => return internal(),
                 },
                 Ok(Err(e)) => return Refusal(e.reason(), e.message()).into_response(),
@@ -3910,7 +3914,7 @@ async fn open_checked_inner(
         }
     }
     // what the brand is really given at its start, never "applied" of what is still to go
-    let told = crate::seat_pack::told(&req.provider, persona_file.is_some());
+    let told = crate::seat_pack::told(&req.provider, has_words);
     let mut plan = serde_json::json!({
         "persona": {"uid": card.uid, "name": card.name, "persona_sha": card.persona_sha,
                     "applied": told["applied"], "by": told["by"]},
@@ -4277,6 +4281,10 @@ async fn open_checked_inner(
                     .await;
                 }
                 Err(e) => response["session_error"] = e,
+            }
+            if response.get("session_error").is_some() {
+                // what it was to be told is made again at its next start
+                st.sessions.forget_persona(&seat_id);
             }
             if let Some(c) = &carried {
                 response["carried"] = serde_json::json!(c.paths);

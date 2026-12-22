@@ -90,7 +90,7 @@ pub async fn anew(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> 
     Ok(session)
 }
 
-/// The conversation `seat_id` left last that claude still has, in any folder a seat may use.
+/// The conversation left last that claude still has, in any folder a seat may use.
 fn left_last(dir: &std::path::Path, seat_id: &str, cwd: &str) -> Result<String, &'static str> {
     let conv = crate::seat_persona::read(dir, seat_id)
         .and_then(|r| r.past.into_iter().next())

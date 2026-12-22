@@ -490,6 +490,9 @@ impl Brand for Agy {
     fn tool_used(&self) -> fn(&Value) -> Option<String> {
         step_tool
     }
+    fn in_talk(&self) -> bool {
+        self.conv.is_some()
+    }
     fn clear_after_turn(
         &self,
         env: &[(std::ffi::OsString, std::ffi::OsString)],

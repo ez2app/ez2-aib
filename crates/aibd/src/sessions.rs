@@ -1654,6 +1654,11 @@ impl Sessions {
         lock_map(&self.personas).insert(seat_id.to_owned(), text);
     }
 
+    /// The words kept for a start that did not come.
+    pub fn forget_persona(&self, seat_id: &str) {
+        self.take_persona(seat_id);
+    }
+
     fn take_persona(&self, seat_id: &str) -> Option<String> {
         lock_map(&self.personas).remove(seat_id)
     }

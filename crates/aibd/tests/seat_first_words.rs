@@ -25,19 +25,26 @@ const BODY: &str =
 /// cards file that names it.
 fn card(root: &Path) {
     use sha2::Digest;
-    let text = format!("---\nuid: un0eba\nname: \"網站企劃\"\nmodel: auto\ntools: []\n---\n{BODY}");
-    let at = root.join("vault").join("lib").join("un0eba");
-    std::fs::create_dir_all(&at).unwrap();
-    std::fs::write(at.join("角色.md"), &text).unwrap();
-    let sha: String = sha2::Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let mut cards = serde_json::Map::new();
+    // the second has attributes and not a word
+    for (uid, body) in [("un0eba", BODY), ("un0ebb", "\n")] {
+        let text =
+            format!("---\nuid: {uid}\nname: \"網站企劃\"\nmodel: auto\ntools: []\n---\n{body}");
+        let at = root.join("vault").join("lib").join(uid);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("角色.md"), &text).unwrap();
+        let sha: String = sha2::Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let one = json!({"uid": uid, "display_name": "網站企劃", "persona_sha": sha,
+                         "card_path_rel": format!("lib/{uid}/角色.md")});
+        cards.insert(uid.into(), one);
+    }
     let doc = json!({
         "schema_version": "aib-cards/v2",
         "source": {"vault_root": root.join("vault").to_str().unwrap()},
-        "cards": {"un0eba": {"uid": "un0eba", "display_name": "網站企劃", "persona_sha": sha,
-                              "card_path_rel": "lib/un0eba/角色.md"}},
+        "cards": cards,
     });
     std::fs::write(root.join("cards.json"), doc.to_string()).unwrap();
 }
@@ -212,13 +219,24 @@ async fn say(
 
 /// What is wrong with the first message of a conversation, by name; `words` is what was typed.
 fn wrong(g: &Given, words: &str) -> Vec<&'static str> {
+    wrong_in("安全", g, words)
+}
+
+/// The same for a seat in the mode a page calls `name`.
+fn wrong_in(name: &str, g: &Given, words: &str) -> Vec<&'static str> {
     let mut bad = Vec::new();
     // a brand with no place for rules has them in front of the words, in the message
     let rules = g.rules.as_deref().unwrap_or(&g.message);
-    let mode = rules.find("你這一席是【安全】模式");
+    let mode = rules.find(&format!("你這一席是【{name}】模式"));
     let body = rules.find(BODY.trim());
     if mode.is_none() {
         bad.push("mode_not_told");
+    }
+    if rules.matches("你這一席是【").count() > 1 {
+        bad.push("another_mode_told");
+    }
+    if !rules.contains("前面的贏後面的") {
+        bad.push("order_not_told");
     }
     if body.is_none() {
         bad.push("persona_not_given");
@@ -239,6 +257,38 @@ fn wrong(g: &Given, words: &str) -> Vec<&'static str> {
         bad.push("persona_in_the_message_too");
     }
     bad
+}
+
+/// What aibd put its marks around in a message, marks and all.
+fn g_marks(g: &Given) -> String {
+    let from = g.message.split("【AIB").nth(1);
+    from.unwrap_or_default().chars().take(16).collect()
+}
+
+/// Every running program stopped (only a few seats run at once).
+async fn stop_all(d: &Daemon) {
+    let r = d.call("GET", "/api/v1/sessions", None, None).await;
+    let all = r.json["sessions"].as_array().unwrap().clone();
+    for s in all.iter().filter(|s| s["state"] == "running") {
+        let at = format!("/api/v1/sessions/{}", s["id"].as_str().unwrap());
+        let r = d.call("DELETE", &at, None, None).await;
+        assert!(r.code < 300, "{} {}", r.code, r.body);
+    }
+}
+
+/// The seat stopped and started again in `mode` (written as another permission would write it:
+/// which switches are allowed is tests/perm_switch.rs's).
+async fn again_in(d: &Daemon, page: &str, root: &Path, seat: &str, mode: &str, key: &str) {
+    stop_all(d).await;
+    let db = rusqlite::Connection::open(harness::data_path(root).join("aibd.sqlite")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    let set = "UPDATE seat_meta SET mode = ?1 WHERE seat_id = ?2";
+    assert_eq!(db.execute(set, [mode, seat]).unwrap(), 1);
+    let body = json!({"type": "seat_restart", "seat_id": seat, "idem_key": key});
+    let r = d
+        .call("POST", "/api/v1/act", Some(page), Some(&body.to_string()))
+        .await;
+    assert_eq!(r.code, 200, "reason: not_restarted {}", r.body);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -271,6 +321,14 @@ async fn every_brand_is_given_its_mode_and_persona_when_a_conversation_begins() 
         if told["applied"] != applied || told["by"] != by {
             bad.push(format!("{b}/plan: wrongly_told {told}"));
         }
+        let none = body.to_string().replace("un0eba", "un0ebb");
+        let r = d
+            .call("POST", "/api/v1/seats/open", None, Some(&none))
+            .await;
+        let told = &r.json["plan"]["persona"];
+        if told["applied"] != false || !told["by"].is_null() {
+            bad.push(format!("{b}/plan: told_of_no_words {told}"));
+        }
         let (seat, session) = d.open_as(b, "safe", &cwd).await;
         let at = (seat.as_str(), cwd.as_path());
         let mut find = |when: &str, what: Vec<&'static str>| {
@@ -300,16 +358,50 @@ async fn every_brand_is_given_its_mode_and_persona_when_a_conversation_begins() 
         let (got, args) = say(with, b, at, "three-third", 3).await;
         find("restart", wrong(&got[2], "three-third"));
         // the same words both times: one place makes them
+        // (but for the marks around them, new each time)
         let rules = |g: &Given, w: &str| match &g.rules {
             Some(r) => r.clone(),
-            None => g.message.replace(w, ""),
+            None => {
+                let code = g
+                    .message
+                    .split_once("【AIB 開席說明 ")
+                    .and_then(|(_, r)| r.get(..6));
+                g.message.replace(w, "").replace(code.unwrap_or("?"), "")
+            }
         };
+        if g_marks(&got[0]) == g_marks(&got[2]) && b != "claude" && b != "codex" {
+            find("restart", vec!["the_same_marks"]);
+        }
         if rules(&got[0], "one-first") != rules(&got[2], "three-third") {
             find("restart", vec!["not_what_the_open_gave"]);
         }
         // `ps` shows arguments to everyone on the machine
         if args.contains("網站企劃") || args.contains("價格不自己編") {
             find("args", vec!["persona_in_an_argument"]);
+        }
+    }
+    // the rules said are the mode's the seat has now, at its open and after each switch. Work
+    // seats of the three brands with a first message start a Mac's sandbox: looked at in
+    // crate::seat_pack only
+    for b in ["claude", "codex"] {
+        if !aib_seatopen::pipe_modes(b).contains(&"work") {
+            continue;
+        }
+        stop_all(&d).await;
+        let cwd = harness::work_dir(dir.path(), &format!("mode-{b}"));
+        let (seat, _) = d.open_as(b, "work", &cwd).await;
+        let at = (seat.as_str(), cwd.as_path());
+        for (n, (mode, name)) in [("work", "工作"), ("safe", "安全"), ("work", "工作")]
+            .into_iter()
+            .enumerate()
+        {
+            if n > 0 {
+                again_in(&d, &page, dir.path(), &seat, mode, &format!("mode-{b}-{n}")).await;
+            }
+            let words = format!("words-{n}");
+            let (got, _) = say(with, b, at, &words, n + 1).await;
+            let what = wrong_in(name, &got[n], &words);
+            bad.extend(what.iter().map(|w| format!("{b}/start {n} in {mode}: {w}")));
         }
     }
     d.shutdown().await;

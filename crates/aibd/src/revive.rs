@@ -949,7 +949,11 @@ async fn rejoin_with(
     }
     let session = crate::seats::start_session(st, &seat.seat_id, &card, Ok(argv), &meta.cwd, &mode)
         .await
-        .map_err(|e| start_skip(&e))?;
+        .map_err(|e| {
+            // what it was to be told is made again at its next start
+            st.sessions.forget_persona(&seat.seat_id);
+            start_skip(&e)
+        })?;
     let id = session["id"].as_str().unwrap_or_default().to_owned();
     persona_given(st, &seat.seat_id, card, text.and_then(|t| t.why), conv, &id).await;
     Ok(id)
