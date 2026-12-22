@@ -187,8 +187,14 @@ kb '    if (ask.signed)(brand, &real).ok()? != listed.signer {' \
 kb '    (!measured).then_some(VERSION)' '    (!measured && brand.is_empty()).then_some(VERSION)' \
    a_program_is_asked_its_version_only_when_its_maker_signed_it dev_flow_brand::tests::
 # DTM1d (r12a §0) a brand with safe seats only reviews
-kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has.filter(|_| !brand.is_empty())' \
+kb '    review_why(works(brand), has_flow_tool(brand), has)' '    has.filter(|_| !brand.is_empty())' \
    who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1g (BRD2) a brand that works and has no tool of the flow reviews: its task waits for ever
+kb '    if !tool {' '    if !tool && !works {' \
+   who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1h (BRD4) a brand AIB gives no tool of the flow is said to have it
+kb '    FLOW_TOOL_BRANDS.contains(&brand)' '    FLOW_TOOL_BRANDS.contains(&brand) || brand == "grok"' \
+   the_brands_with_the_flows_tool_are_the_ones_opened_with_it dev_flow_brand::tests::
 # DTM2 (DTM1) a read-only brand writes
 kt '        if let Some(why) = why {' \
    '        if let Some(why) = why.filter(|w| w.is_empty()) {' \

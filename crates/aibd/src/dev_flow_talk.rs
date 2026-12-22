@@ -67,7 +67,7 @@ use aib_store::flow::{
     TalkRefused, TalkRow, PERSON, POINT_DECIDED, POINT_NOT_THIS, POINT_OPEN, SOURCE_AI,
     SOURCE_HUMAN_PAGE, SOURCE_HUMAN_POST,
 };
-use aib_store::{MessageDb, MessageRow, Store};
+use aib_store::{MessageDb, MessageRow, SeatMeta, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -111,6 +111,8 @@ pub const QUOTE_MAX: usize = 2000;
 pub const POINT_TEXT_MAX: usize = 2000;
 /// The longest thread title aibd gives a talk, in bytes (threads' own limit).
 pub const TITLE_BYTES: usize = crate::threads::TITLE_MAX;
+/// Where the collector's fixed words name the project.
+pub const INTRO_PROJECT: &str = "{project}";
 /// The `flow` mark of the collector's fixed words in the thread.
 pub const INTRO_MARK: &str = "collector_intro";
 /// The fixed words' languages, as the page sends `lang`.
@@ -118,35 +120,40 @@ pub const LANGS: [&str; 4] = ["zh-TW", "en", "ja", "ko"];
 
 /// The collector's fixed words (做法 r3 §2; aeb5c r2 L1: 「你」 is the collecting AI only, the
 /// person is 本人(真人)). The same in `ui.devflow.talk.collector_intro` of the glossary.
-pub const INTRO_ZH: &str = "你是這個專案的「收整理」。談話中每有一件事，用 `dev_flow_point_put` 收\
-    進右邊的整理:本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id 和\
-    逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 \
-    not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列，\
-    不要再加一列。";
+pub const INTRO_ZH: &str = "你是這個專案(編號 `{project}`)的「收整理」。談話中每有一件事，\
+    用工具 `dev_flow`(do = point,project 填上面的編號;就是 `dev_flow_point_put`)收進右邊的整理:\
+    本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id(thread_view \
+    看得到)和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 \
+    not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列\
+    ，不要再加一列。";
 
 /// The same words in English.
-pub const INTRO_EN: &str = "You are this project's \"collector\". Each time something comes up in \
-    the talk, put it into the points on the right with `dev_flow_point_put`: what the owner (the \
-    person) clearly said is settled is state = decided, source = human_post, with that post's id \
-    and the exact words (quote); an AI's idea (yours too) is always source = ai_suggest, with \
-    state only open or not_this_version; what the owner (the person) only asked is never put in as \
-    decided. A thing put in already is changed at its row with rev, never added as another row.";
+pub const INTRO_EN: &str = "You are the \"collector\" of this project (id `{project}`). Put \
+    each thing that comes up in the talk into the points on the right with the tool `dev_flow` \
+    (do = point, project = that id; it is `dev_flow_point_put`): what the owner (the person) \
+    clearly said is settled is state = decided, source = human_post, with that post's id (see \
+    thread_view) and the exact words (quote); an AI's idea (yours too) is always source = \
+    ai_suggest, state open or not_this_version only; a question the owner asked is never \
+    decided. A thing put in already is changed at its row with rev, not added again.";
 
 /// The same words in Japanese.
-pub const INTRO_JA: &str = "あなたはこのプロジェクトの「まとめ係」です。会話で何か一つ出るたびに、\
-    `dev_flow_point_put` で右側のまとめに入れてください:本人(人間)がはっきり決めたと言ったものは \
-    state = decided、source = human_post とし、その post の id と一字一句そのままの言葉(quote)を付\
-    けます;AI の案(あなた自身のものも含む)は必ず source = ai_suggest で、state は open か \
-    not_this_version だけです;本人(人間)が聞いただけのものは decided にしてはいけません。同じことを\
-    すでに入れてあれば、rev でその行を直し、行を増やさないでください。";
+pub const INTRO_JA: &str = "あなたはこのプロジェクト(番号 `{project}`)の「まとめ係」です。\
+    会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号。\
+    `dev_flow_point_put` のことです)で右側のまとめに入れてください:本人(人間)がはっきり決めたと\
+    言ったものは state = decided、source = human_post とし、その post の id(thread_view で見えま\
+    す)と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = \
+    ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは \
+    decided にしてはいけません。同じことをすでに入れてあれば、rev でその行を直し、行を増やさない\
+    でください。";
 
 /// The same words in Korean.
-pub const INTRO_KO: &str = "당신은 이 프로젝트의 「정리 담당」입니다. 대화에서 무언가 나올 때마다 \
-    `dev_flow_point_put`으로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 state \
-    = decided, source = human_post로 하고, 그 post의 id와 글자 그대로의 말(quote)을 붙입니다; AI의 \
-    생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 state는 open 또는 not_this_version\
-    만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 됩니다. 같은 일을 이미 넣었다면 rev\
-    로 그 줄을 고치고, 줄을 더 만들지 마세요.";
+pub const INTRO_KO: &str = "당신은 이 프로젝트(번호 `{project}`)의 「정리 담당」입니다. 대\
+    화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호; \
+    `dev_flow_point_put`입니다)로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 \
+    state = decided, source = human_post로 하고, 그 post의 id(thread_view에서 보임)와 글자 그대\
+    로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 \
+    state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 \
+    됩니다. 같은 일을 이미 넣었다면 rev로 그 줄을 고치고, 줄을 더 만들지 마세요.";
 
 /// The collector's fixed words in `lang` (one of [`LANGS`]; anything else: zh-TW, the original).
 pub fn intro_text(lang: &str) -> &'static str {
@@ -156,6 +163,45 @@ pub fn intro_text(lang: &str) -> &'static str {
         "ko" => INTRO_KO,
         _ => INTRO_ZH,
     }
+}
+
+/// [`intro_text`] as it is posted for `project`: the words name the id each point is sent with.
+/// Without it the collector has read what to do and cannot do it (Andy's walk, 2026-12-23).
+pub fn intro_for(lang: &str, project: &str) -> String {
+    intro_text(lang).replace(INTRO_PROJECT, project)
+}
+
+/// Whether a seat opened so can put points: its mode works the flow with its token, and AIB
+/// gives its brand the flow's tool.
+fn collects(m: &SeatMeta) -> bool {
+    crate::dev_flow_read::flow_mode_may(m.mode.as_deref())
+        && crate::dev_flow_brand::has_flow_tool(&m.provider)
+}
+
+/// Whether the main database says `seat` cannot collect. Not read, or not there: not said (its
+/// own act is refused then, [`crate::dev_flow_read::seat_gate`]).
+fn cannot_collect(store: &Store, seat: &str) -> bool {
+    let meta = store.seat_meta(seat).ok().flatten();
+    meta.is_some_and(|m| !collects(&m))
+}
+
+/// The open seats that can collect, for the page to say before a talk is opened with none; not
+/// read: none is given, and the page says nothing of it (R25).
+fn can_collect(store: &Store) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    for s in store.seats().ok()? {
+        if s.state == aib_store::ARCHIVED {
+            continue;
+        }
+        if store
+            .seat_meta(&s.seat_id)
+            .ok()?
+            .is_some_and(|m| collects(&m))
+        {
+            out.push(s.seat_id);
+        }
+    }
+    Some(out)
 }
 
 // ---- who may send what ----
@@ -579,15 +625,16 @@ pub(crate) fn view_answer(cx: &TalkCx<'_>, r: &Reader, project: &str) -> Said {
         .iter()
         .map(|d| draft_json(cx, r, member, d))
         .collect();
-    Ok((
-        StatusCode::OK,
-        json!({
-            "project": project,
-            "talk": talk.as_ref().map(talk_json),
-            "points": points,
-            "drafts": drafts,
-        }),
-    ))
+    let mut v = json!({
+        "project": project,
+        "talk": talk.as_ref().map(talk_json),
+        "points": points,
+        "drafts": drafts,
+    });
+    if matches!(r, Reader::Page { words: true }) {
+        v["can_collect"] = json!(can_collect(cx.store));
+    }
+    Ok((StatusCode::OK, v))
 }
 
 // ---- the bodies ----
@@ -613,6 +660,8 @@ struct CollectorBody {
     _kind: String,
     project: String,
     seat: String,
+    #[serde(default)]
+    lang: Option<String>,
     idem_key: String,
 }
 
@@ -672,7 +721,7 @@ struct ConfirmBody {
 }
 
 const OPEN_TAKES: &str = "type, project, members, lang, idem_key";
-const COLLECTOR_TAKES: &str = "type, project, seat, idem_key";
+const COLLECTOR_TAKES: &str = "type, project, seat, lang, idem_key";
 const POINT_TAKES: &str = "type, project, id, rev, text, state, source, post_id, quote, idem_key";
 const VIEW_TAKES: &str = "type, project";
 const MAKE_TAKES: &str = "type, project, idem_key";
@@ -731,6 +780,15 @@ pub(crate) fn talk_start(cx: &TalkCx<'_>, who: &str, body: &Value, now: &str) ->
     }
 }
 
+/// The language of the fixed words as the page sends it; none sent: the first of [`LANGS`].
+fn lang_of(sent: Option<&str>) -> Result<&'static str, Refused> {
+    let Some(l) = sent else {
+        return Ok(LANGS[0]);
+    };
+    let known = LANGS.into_iter().find(|x| *x == l);
+    known.ok_or_else(|| bad("lang", "lang is zh-TW, en, ja or ko"))
+}
+
 fn talk_start_or(cx: &TalkCx<'_>, who: &str, body: &Value, now: &str) -> Result<Start, Refused> {
     let db = cx.db()?;
     let b: TalkOpenBody = parse(body, OPEN_TAKES)?;
@@ -751,13 +809,7 @@ fn talk_start_or(cx: &TalkCx<'_>, who: &str, body: &Value, now: &str) -> Result<
             "members are 1-32 seat ids, the collector first",
         ));
     }
-    let lang = match b.lang.as_deref() {
-        None => LANGS[0],
-        Some(l) => *LANGS
-            .iter()
-            .find(|x| **x == l)
-            .ok_or_else(|| bad("lang", "lang is zh-TW, en, ja or ko"))?,
-    };
+    let lang = lang_of(b.lang.as_deref())?;
     let key = key_of(who, b.idem_key, body_sha(body), now);
     if let Some(first) = seen(&db, &key)? {
         return Ok(Start::Said(first));
@@ -821,13 +873,33 @@ pub(crate) fn talk_record(
     }
 }
 
-fn collector_answer(cx: &TalkCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
+/// The fixed words to post, once the act they go with is written: in which thread, to whom, and
+/// the words themselves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Intro {
+    pub(crate) thread_id: String,
+    /// The collector's seat id.
+    pub(crate) seat: String,
+    pub(crate) text: String,
+}
+
+/// `dev_flow_collector_set`, and what the new collector is told (`tell`; a key sent before tells
+/// nothing again). Naming the one that collects now tells it again: how a talk opened before the
+/// words named the project goes on.
+fn collector_answer(
+    cx: &TalkCx<'_>,
+    who: &str,
+    body: &Value,
+    fresh: Fresh,
+    tell: &mut Option<Intro>,
+) -> Said {
     let db = cx.db()?;
     let b: CollectorBody = parse(body, COLLECTOR_TAKES)?;
     check_idem(&b.idem_key)?;
     if !id_ok(&b.project) || !seat_ok(&b.seat) {
         return Err(bad("invalid_request", "project is an id, seat a seat's id"));
     }
+    let lang = lang_of(b.lang.as_deref())?;
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     if let Some(first) = seen(&db, &key)? {
         return first;
@@ -844,6 +916,18 @@ fn collector_answer(cx: &TalkCx<'_>, who: &str, body: &Value, fresh: Fresh) -> S
             "the collector is a member of the project's thread",
         ));
     }
+    if cannot_collect(cx.store, &b.seat) {
+        return Err(bad(
+            "collector_cannot_collect",
+            "a seat opened so has no tool to put points with; name one that has, or write the \
+             points on the page",
+        ));
+    }
+    let intro = Intro {
+        thread_id: talk.thread_id,
+        seat: b.seat,
+        text: intro_for(lang, &b.project),
+    };
     let t = TalkRow {
         id: fresh.id,
         project: b.project,
@@ -853,6 +937,9 @@ fn collector_answer(cx: &TalkCx<'_>, who: &str, body: &Value, fresh: Fresh) -> S
         at: fresh.now,
     };
     let w = db.set_collector(t, key, talk_done).map_err(read_failed)?;
+    if matches!(w, Put::New(_)) {
+        *tell = Some(intro);
+    }
     put(w, |t| json!({ "talk": talk_json(&t), "existing": false }))
 }
 
@@ -1076,12 +1163,25 @@ pub(crate) fn point_answer(cx: &TalkCx<'_>, who: &TalkWho, body: &Value, fresh: 
 
 // ---- the draft ----
 
-/// The text's first sentence (the draft's 項目), cut at 。．.！!？? and line breaks.
+/// The text's first sentence (the draft's 項目), cut at 。．！？ and line breaks, and at . ! ?
+/// where a sentence can end: before white space, a letter that is not ASCII, or nothing. The
+/// dot of `add.mjs` and of 3.5 is inside a word.
 pub fn first_sentence(text: &str) -> String {
-    let stop = |c: char| matches!(c, '。' | '．' | '.' | '！' | '!' | '？' | '?' | '\n');
-    let end = text.find(stop).map_or(text.len(), |i| {
-        i + text[i..].chars().next().map_or(0, char::len_utf8)
-    });
+    let mut at = text.char_indices().peekable();
+    let mut end = text.len();
+    while let Some((i, c)) = at.next() {
+        let stop = match c {
+            '。' | '．' | '！' | '？' | '\n' => true,
+            '.' | '!' | '?' => at
+                .peek()
+                .is_none_or(|(_, n)| n.is_whitespace() || !n.is_ascii()),
+            _ => false,
+        };
+        if stop {
+            end = i + c.len_utf8();
+            break;
+        }
+    }
     text[..end].trim().to_owned()
 }
 
@@ -1345,7 +1445,7 @@ pub(crate) fn page_answer(
             "invalid_request",
             "dev_flow_talk_open is answered by its own arm",
         )),
-        TalkAct::CollectorSet => collector_answer(cx, key, body, fresh),
+        TalkAct::CollectorSet => collector_answer(cx, key, body, fresh, &mut None),
         TalkAct::PointPut => point_answer(cx, &who, body, fresh),
         TalkAct::TalkView => {
             let b: ViewBody = parse(body, VIEW_TAKES)?;
@@ -1375,7 +1475,7 @@ pub(crate) fn seat_answer(cx: &TalkCx<'_>, seat: &SeatIs, body: &Value, fresh: F
 }
 
 /// The prefix of the row an act makes.
-fn id_prefix(act: TalkAct) -> &'static str {
+pub(crate) fn id_prefix(act: TalkAct) -> &'static str {
     match act {
         TalkAct::TalkOpen => TALK_ID_PREFIX,
         TalkAct::CollectorSet => TALK_ID_PREFIX,
@@ -1444,6 +1544,9 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
     let Some(fresh) = fresh_for(act) else {
         return not_finished().into_response();
     };
+    if act == TalkAct::CollectorSet {
+        return collector_act(st, key, body, fresh).await;
+    }
     let project = body
         .get("project")
         .and_then(Value::as_str)
@@ -1456,6 +1559,43 @@ pub async fn page_act(st: AppState, page: crate::pairing::PageAccess, body: Valu
         }
     }
     said(got)
+}
+
+/// `dev_flow_collector_set`: written, then the new collector's fixed words posted as at the
+/// talk's opening.
+async fn collector_act(st: AppState, key: String, body: Value, fresh: Fresh) -> Response {
+    let told = Arc::new(std::sync::Mutex::new(None));
+    let kept = told.clone();
+    let got = with_cx(&st, move |cx| {
+        let mut tell = None;
+        let said = collector_answer(cx, &key, &body, fresh, &mut tell);
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = tell;
+        said
+    })
+    .await;
+    let tell = told
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(i) = tell {
+        post_intro(&st, &i).await;
+    }
+    said(got)
+}
+
+/// The collector's fixed words in the thread, from aibd itself; calls nobody.
+async fn post_intro(st: &AppState, i: &Intro) {
+    let mark = [
+        ("flow", json!(INTRO_MARK)),
+        ("collector", json!(format!("seat:{}", i.seat))),
+    ];
+    let posted =
+        crate::threads::system_post(st, &i.thread_id, "", &i.text, INTRO_MARK, &mark).await;
+    if !posted {
+        tracing::warn!("dev-flow: the collector's first words not posted");
+    }
 }
 
 /// The talk opens of each project, one at a time (18992 4.1 r1 L2).
@@ -1540,8 +1680,12 @@ async fn open_talk_now(
     let Some(fresh) = fresh_for(TalkAct::TalkOpen) else {
         return not_finished().into_response();
     };
-    let (lang, collector) = (o.lang, o.members.first().cloned().unwrap_or_default());
-    let tid = thread_id.clone();
+    let seat = o.members.first().cloned().unwrap_or_default();
+    let intro = Intro {
+        text: intro_for(o.lang, &o.project),
+        thread_id: thread_id.clone(),
+        seat,
+    };
     let (store, msgs) = (st.store.clone(), st.messages.clone());
     let recorded = tokio::task::spawn_blocking(move || {
         let cx = TalkCx {
@@ -1552,21 +1696,16 @@ async fn open_talk_now(
             dgrs_on: crate::seat_input::dgrs_input_on(),
             window: &AibdWindow,
         };
-        talk_record(&cx, o, tid, &key, fresh)
+        let (said, new) = talk_record(&cx, o, thread_id, &key, fresh);
+        // one that cannot collect is asked nothing: the page says so, and the person writes
+        // the points
+        let tell = Some(intro).filter(|i| new && !cannot_collect(cx.store, &i.seat));
+        (said, tell)
     })
     .await;
-    let (answer, new) = recorded.unwrap_or_else(|_| (Err(not_finished()), false));
-    if new {
-        let mark = [
-            ("flow", json!(INTRO_MARK)),
-            ("collector", json!(format!("seat:{collector}"))),
-        ];
-        let text = intro_text(lang);
-        let posted =
-            crate::threads::system_post(&st, &thread_id, "", text, INTRO_MARK, &mark).await;
-        if !posted {
-            tracing::warn!("dev-flow: the collector's first words not posted");
-        }
+    let (answer, tell) = recorded.unwrap_or_else(|_| (Err(not_finished()), None));
+    if let Some(i) = tell {
+        post_intro(&st, &i).await;
     }
     said(answer)
 }
@@ -1809,6 +1948,48 @@ mod tests {
             text(&v["project"]["id"])
         }
 
+        /// A seat as `seats/open` writes it.
+        fn opened(&self, id: &str, provider: &str, mode: &str) {
+            let seat = aib_store::Seat {
+                seat_id: id.to_owned(),
+                name: id.to_owned(),
+                state: "CREATED".to_owned(),
+                revision: 1,
+                created_at: AT.to_owned(),
+                updated_at: AT.to_owned(),
+            };
+            let meta = SeatMeta {
+                seat_id: id.to_owned(),
+                provider: provider.to_owned(),
+                role: None,
+                cwd: "x".to_owned(),
+                model: None,
+                model_pinned: false,
+                resume_id: None,
+                project_uid: None,
+                persona_uid: None,
+                brain_route: None,
+                updated_at: AT.to_owned(),
+                mode: Some(mode.to_owned()),
+                axis_id: None,
+                cabin: None,
+            };
+            let made = aib_store::NewEvent {
+                event_id: format!("evt_{id}"),
+                aggregate_type: "seat".to_owned(),
+                aggregate_id: id.to_owned(),
+                sequence: 1,
+                event_type: "seat.created".to_owned(),
+                correlation_id: None,
+                occurred_at: AT.to_owned(),
+                payload: json!({}),
+            };
+            let got = self
+                .store
+                .create_seat_with_meta(seat, meta, made, None, 201, json!({}));
+            assert!(got.is_ok(), "precondition: seat");
+        }
+
         /// The thread `thread_open` would have opened, with `members` (seat ids).
         fn thread(&self, id: &str, members: &[&str]) {
             let t = ThreadRow {
@@ -2014,6 +2195,14 @@ mod tests {
                 intro_text(lang).contains(POINT_PUT),
                 "reason: act_not_named {lang}"
             );
+            // what is posted names the project's id, and is read whole by a seat told of the
+            // talk between turns
+            let id = format!("dfp_{}", "0".repeat(16));
+            let said = intro_for(lang, &id);
+            assert!(said.contains(&id), "reason: project_not_named {lang}");
+            assert!(!said.contains(INTRO_PROJECT), "reason: blank_left {lang}");
+            let room = crate::catch_up::MAX_POST_CHARS;
+            assert!(said.chars().count() <= room, "reason: intro_cut {lang}");
         }
         assert_eq!(intro_text("xx"), INTRO_ZH);
         assert!(INTRO_ZH.contains("本人(真人)明說定了的") && INTRO_ZH.starts_with("你是這個專案"));
@@ -2276,6 +2465,65 @@ mod tests {
         assert_eq!(t.thread_id, THREAD, "reason: thread_changed");
     }
 
+    // DDR25 a seat with no tool of the flow, or of a mode that has none, is not said to collect
+    // and is not named; one that is named is told the project's id once, and told again when it
+    // is named again
+    #[test]
+    fn a_collector_can_collect_and_is_told_the_project() {
+        let h = here();
+        h.opened(A, "claude", "work");
+        h.opened(B, "grok", "work");
+        h.opened(C, "claude", "safe");
+        let p = h.talk(&[A, B, C, "seat_d1"]);
+        assert_eq!(view(&h, &p)["can_collect"], json!([A]), "reason: who_can");
+        let to = |seat: &str, key: &str, lang: &str| {
+            json!({ "type": COLLECTOR_SET, "project": p, "seat": seat, "lang": lang,
+                "idem_key": key })
+        };
+        let name = |body: &Value| {
+            let mut tell = None;
+            let fresh = h.fresh(TalkAct::CollectorSet);
+            let said = collector_answer(&h.cx(true), PAGE, body, fresh, &mut tell);
+            (code(&said), tell)
+        };
+        let no = (
+            StatusCode::BAD_REQUEST,
+            "collector_cannot_collect".to_owned(),
+        );
+        for s in [B, C] {
+            let got = name(&to(s, s, "en"));
+            assert_eq!(got, (no.clone(), None), "reason: cannot_and_named {s}");
+        }
+        // a seat with nothing written of it is not said to be unable
+        assert_eq!(name(&to("seat_d1", "d", "en")).0 .0, StatusCode::OK);
+        let (_, told) = name(&to(A, "a1", "ja"));
+        let want = Intro {
+            thread_id: THREAD.to_owned(),
+            seat: A.to_owned(),
+            text: intro_for("ja", &p),
+        };
+        assert_eq!(told, Some(want), "reason: collector_not_told");
+        assert_eq!(name(&to(A, "a1", "ja")).1, None, "reason: told_twice");
+        let again = name(&to(A, "a2", "ja")).1;
+        assert!(again.is_some(), "reason: named_again_not_told");
+        let odd = name(&to(A, "a3", "fr"));
+        assert_eq!(odd, ((StatusCode::BAD_REQUEST, "lang".to_owned()), None));
+        // the plugin off: nobody is named, and nobody is told
+        let mut tell = None;
+        let fresh = h.fresh(TalkAct::CollectorSet);
+        let off = collector_answer(&h.cx(false), PAGE, &to(A, "a4", "ja"), fresh, &mut tell);
+        assert_eq!(code(&off).1, "plugin_off");
+        assert_eq!(tell, None, "reason: told_with_the_plugin_off");
+        // it is the built-in page's alone
+        let r = Reader::Page { words: false };
+        let v = ok(view_answer(&h.cx(true), &r, &p));
+        assert!(v.get("can_collect").is_none(), "reason: said_to_another");
+        // both ways to a collector post them
+        let src = include_str!("dev_flow_talk.rs");
+        let posts = src.matches("post_intro(&st, &i)").count();
+        assert_eq!(posts, 2 + 1, "reason: words_not_posted");
+    }
+
     // DDR11 (4.1.2, 18992 r1 M2) the person's words in points and drafts go as the thread's own:
     // the built-in page and a member read them, a seat out of the thread and a user folder page
     // get their length and hash
@@ -2363,6 +2611,16 @@ mod tests {
         assert!(rows[1]["quote"].is_null(), "reason: ai_row_with_words");
         assert_eq!(v["draft"]["open_left"], 1);
         assert_eq!(first_sentence("一件事!二"), "一件事!");
+        // a dot inside a word ends nothing
+        for (whole, first) in [
+            ("做 add.mjs 和 3.5 版. 再測", "做 add.mjs 和 3.5 版."),
+            ("Keep add.mjs. Then test", "Keep add.mjs."),
+            ("v1.2。第二句", "v1.2。"),
+            ("add.mjs", "add.mjs"),
+            ("done.", "done."),
+        ] {
+            assert_eq!(first_sentence(whole), first, "reason: cut_in_a_word");
+        }
     }
 
     fn approved_confirm(h: &Here, body: &Value) -> Value {
