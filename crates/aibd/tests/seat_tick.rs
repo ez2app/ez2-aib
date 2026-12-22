@@ -36,8 +36,9 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
     for v in [
         json!({"type": "seat_tick_list"}),
         set.clone(),
-        json!({"type": "seat_tick_clear", "seat_id": a}),
+        json!({"type": "seat_tick_set_aside"}),
         json!({"type": "seat_tick_pause", "on": true}),
+        json!({"type": "seat_tick_pause", "seat_id": a, "on": true}),
     ] {
         let r = d
             .call("POST", "/api/v1/act", Some(&cred), Some(&act(v.clone())))
@@ -56,6 +57,39 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
     );
     std::fs::remove_file(&file).unwrap();
     switch(true);
+    // a list that does not read: said so, and put aside whole when a person says so; one that reads
+    // is never put aside
+    let say = |v: serde_json::Value| act(v);
+    let aside = say(json!({"type": "seat_tick_set_aside"}));
+    let list = say(json!({"type": "seat_tick_list"}));
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&aside))
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (409, Some("list_reads")),
+        "{}",
+        r.body
+    );
+    std::fs::write(&file, "{\"ticks\": [").unwrap();
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&list))
+        .await;
+    assert_eq!(r.json["unreadable"], true, "{}", r.body);
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&aside))
+        .await;
+    let name = r.json["aside"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        std::fs::read_to_string(file.with_file_name(&name)).unwrap(),
+        "{\"ticks\": [",
+        "reason: the_broken_list_is_gone"
+    );
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&list))
+        .await;
+    assert!(r.json["unreadable"].is_null(), "{}", r.body);
     // setting is the owner's: no fingerprint can be asked here, so nothing is written
     let r = d
         .call("POST", "/api/v1/act", Some(&cred), Some(&act(set.clone())))

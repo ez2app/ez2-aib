@@ -302,6 +302,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_tick::CLEAR,
     crate::seat_tick::LIST,
     crate::seat_tick::PAUSE,
+    crate::seat_tick::SET_ASIDE,
     crate::legacy_send::ACT,
     crate::threads::OPEN,
     crate::threads::SEND,
@@ -3126,7 +3127,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             crate::seat_tick::SET
             | crate::seat_tick::CLEAR
             | crate::seat_tick::LIST
-            | crate::seat_tick::PAUSE,
+            | crate::seat_tick::PAUSE
+            | crate::seat_tick::SET_ASIDE,
         ) => {
             return crate::seat_tick::act(st, page, body).await
         }

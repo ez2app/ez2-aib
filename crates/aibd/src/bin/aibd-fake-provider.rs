@@ -26,7 +26,7 @@
 //! `initialize`, answers `thread/start` with a thread id (`th-fake-<pid>`, and records the
 //! developerInstructions it got as `persona` on that line of the log), and for each
 //! `turn/start` prints an agentMessage item with the turn's text and `turn/completed` (the
-//! text `hold`: no turn/completed; `used up`: it fails on the account's limit). The text `ask` makes it send aibd a request first (an
+//! text `hold`: no turn/completed; `used up`: it fails on the account's limit; `broken`: on an error of its own). The text `ask` makes it send aibd a request first (an
 //! approval) and log aibd's answer. A turn/start before the thread exists ends it with rc 3.
 //!
 //! 08de5 11-25 (3e53b REVIEW-copilot e3d07aff L1): copied under the file name `copilot` it acts
@@ -123,7 +123,19 @@ fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
                     );
                     continue;
                 }
-                if text == "used up" {
+                // a timed sentence comes under a line of aibd's own
+                let own = text.starts_with("[AIB 排程");
+                let said = text.rsplit('\n').next().filter(|_| own).unwrap_or(&text);
+                if said == "broken" {
+                    say(
+                        &mut out,
+                        serde_json::json!({"method": "turn/completed", "params": {"turn": {
+                            "id": "tu", "status": "failed", "error": {
+                                "message": "stream disconnected before completion"}}}}),
+                    );
+                    continue;
+                }
+                if said == "used up" {
                     // codex's own words on a plan at its limit (0.173.0)
                     say(
                         &mut out,

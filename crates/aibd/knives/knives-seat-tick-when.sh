@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # When a timed sentence is due, what is made up, when it is done, and the plugin's switch
-# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33 build a test of
+# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33 and TW55 to TW59 build a test of
 # the whole way (tests/seat_tick_rounds.rs, tests/seat_tick.rs); the others the lib alone.
 set -euo pipefail
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked "${@:5}"; }
@@ -17,7 +17,7 @@ wh '    seen.retain(|s, _| list.iter().any(|t| &t.seat_id == s));' '    // knife
 wh '            s.missed = if late > GRACE { n } else { 0 };' '            s.missed = n.min(u32::from(late > i64::MAX - 1)); // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
 # TW4 each missed round is made up, one after another
-wh '    s.base = Some(h.at);' '    s.base = s.base.map(|b| b + 60 * i64::from(t.every_min)); // knife' \
+wh '    s.base = Some(if long { now } else { h.at });' '    s.base = s.base.map(|b| b + 60 * i64::from(t.every_min)); // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
 # TW5 the clocks go back and the hour runs a second time
 wh '(from + 1..=last)' '(from..=last)' \
@@ -56,7 +56,7 @@ wh '                .is_multiple_of(STUCK_EVERY)' '                .is_multiple_
 wh '        DONE | WENT_ON => s.stuck = 0,' '        DONE | WENT_ON => s.stuck += 0, // knife' \
    three_rounds_in_a_row_that_do_not_go_in_are_told_and_then_every_three
 # TW17 a seat that takes nothing for three periods is never told
-wh '            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY);' '            let tell = late > seen.late && late.is_multiple_of(u32::MAX); // knife' \
+wh '            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY) && !patient(why);' '            let tell = late > seen.late && late.is_multiple_of(u32::MAX) && !patient(why); // knife' \
    a_waiting_round_stays_one_and_is_not_said_missed
 # TW20 the hour is not in the signed bytes
 tk '        daily: &t.daily,' '        daily: "", // knife' \
@@ -81,4 +81,66 @@ k crates/aibd/src/seat_tick.rs '        if !mark(&t.seat_id, Some(hand.clone()))
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
 # TW33 the plugin is off and the acts answer as if it were on
 k crates/aibd/src/seat_tick.rs '    let off = !plugin_on();' '    let off = !plugin_on() && list.len() > 99; // knife' \
+   the_page_sets_lists_and_clears_a_seats_timed_sentence --test seat_tick
+# TW40 a turn longer than its period is followed by the next round at once, all day long
+wh '    s.base = Some(if long { now } else { h.at });' '    s.base = Some(if long { h.at } else { h.at }); // knife' \
+   a_waiting_round_stays_one_and_is_not_said_missed
+# TW41 approved anew, what it did so far is gone
+wh '            hist: self.hist,' '            hist: self.hist.into_iter().take(0).collect(), // knife' \
+   approved_anew_it_is_counted_afresh_and_its_past_stays
+# TW42 one stopped by itself goes all the same
+wh '        if t.off {' '        if t.off && now < 0 { // knife' \
+   one_stopped_by_itself_is_not_due_and_misses_nothing
+# TW43 a wait for the account is told as trouble
+wh '    [LIMIT, KEY_NEXT, WORKING, "letter_open"].contains(&why)' '    [KEY_NEXT, WORKING, "letter_open"].contains(&why) // knife' \
+   a_waiting_round_stays_one_and_is_not_said_missed
+# TW44 a turn that broke is called done
+wh '        Some(false) => FAILED,' '        Some(false) => DONE, // knife' \
+   typed_is_not_done_until_its_turn_is
+# TW45 a turn whose end was not seen is called done
+wh '        None => UNSEEN,' '        None => DONE, // knife' \
+   typed_is_not_done_until_its_turn_is
+# TW46 made up for a day it does not run on
+wh '    let day = (last - 7..=last).rev().find(|d| runs_on(t, *d))?;' '    let day = (last - 7..=last).next_back()?; // knife' \
+   a_round_made_up_says_when_it_was_meant
+# TW47 another account's good turn lets it go at the limit
+tk '    if went != Some(on) || ' '    if went.is_none() || ' \
+   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
+# TW48 it goes although the seat could go on with a paid key
+tk '        .then_some(when::KEY_NEXT)' '        .then_some(when::KEY_NEXT).filter(|_| on.is_empty()) // knife' \
+   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
+# TW49 a disabled account is used on the word of an old turn
+tk '|| but_for_the_limit.level(on, now) == "full" {' '|| but_for_the_limit.level(on, now) == "knife" {' \
+   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
+# TW50 a patient wait calls the owner
+tk '            || (s.late >= STUCK_EVERY && !when::patient(&s.waits)))' '            || s.late >= STUCK_EVERY) // knife' \
+   what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not
+# TW51 the end of an approval comes unsaid
+tk 'pub const SOON: u64 = 3 * 24 * 3600;' 'pub const SOON: u64 = 0; // knife' \
+   what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not
+# TW52 a yes for one entry fits the whole list
+tk '    resume_of("resume_one", std::iter::once(t), by)' '    resume_of("resume", std::iter::once(t), by) // knife' \
+   one_stopped_by_itself_is_asked_for_by_itself_and_changes_no_other_ask
+# TW53 letting the list go takes those stopped by themselves along
+tk '    resume_of("resume", list.iter().filter(|t| !t.off), by)' '    resume_of("resume", list.iter(), by) // knife' \
+   one_stopped_by_itself_is_asked_for_by_itself_and_changes_no_other_ask
+# TW54 one put aside goes over another
+tk '    if std::fs::symlink_metadata(&to).is_ok() {' '    if std::fs::symlink_metadata(&to).is_ok_and(|m| m.len() > 1 << 40) { // knife' \
+   a_list_put_aside_keeps_its_bytes_and_is_never_put_over_another
+# TW55 the seat is not told that the words were not typed just now
+k crates/aibd/src/seat_tick.rs '    } else if bot || missed == 0 {' '    } else if missed == 0 { body.clone() } else if bot { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW56 a good turn does not count against the book's old word
+k crates/aibd/src/seat_tick.rs '            s.went = on.clone().filter(|_| full);' '            s.went = on.clone().filter(|_| full && !well); // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW57 one stopped by itself is let go with no owner
+k crates/aibd/src/seat_tick.rs '    let again = t.off && !on;
+    if again {' '    let again = t.off && !on;
+    if again && by.is_empty() { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW58 nothing can be taken off the list while the plugin is off
+k crates/aibd/src/seat_tick.rs '    if off && kind != CLEAR {' '    if off { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW59 a list that reads is put aside
+k crates/aibd/src/seat_tick.rs '        if !unread {' '        if !unread && !list.is_empty() { // knife' \
    the_page_sets_lists_and_clears_a_seats_timed_sentence --test seat_tick

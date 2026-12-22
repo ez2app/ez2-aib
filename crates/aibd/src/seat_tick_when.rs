@@ -125,6 +125,8 @@ pub struct Handed {
     pub day: Option<i64>,
     /// Its turn was seen to fail on the account's limit.
     pub limited: bool,
+    /// How its turn ended by the program's own result line (none: no such line was seen).
+    pub ended: Option<bool>,
     /// A bot's letter: its id.
     pub letter: Option<String>,
     /// Typed by this run of aibd (never read from the file: false).
@@ -170,6 +172,8 @@ pub struct Seen {
     /// Rounds so far (sent or skipped).
     pub round: u64,
     pub hist: Vec<Mark>,
+    /// The account the book has at its limit on which a turn of this seat went well all the same.
+    pub went: Option<String>,
 }
 
 impl Seen {
@@ -181,6 +185,21 @@ impl Seen {
             base: Some(now),
             day: day_over(t, local),
             ..Seen::default()
+        }
+    }
+
+    /// `t` approved anew (another hour, other words, the thirty days over): counted afresh, and what
+    /// the seat did so far is kept to look back on. A sentence still in its turn stays.
+    fn anew(self, t: &Tick, now: i64, local: Option<Local>) -> Seen {
+        Seen {
+            handed: self.handed.map(|h| Handed { day: None, ..h }),
+            last_at: self.last_at,
+            last: self.last,
+            last_missed: self.last_missed,
+            round: self.round,
+            hist: self.hist,
+            went: self.went,
+            ..Seen::first(t, now, local)
         }
     }
 
@@ -249,10 +268,15 @@ pub fn due(
         let s = match seen.get_mut(&t.seat_id) {
             Some(s) if s.id == t.id => s,
             _ => {
-                seen.insert(t.seat_id.clone(), Seen::first(t, now, local));
+                let was = seen.remove(&t.seat_id).unwrap_or_default();
+                seen.insert(t.seat_id.clone(), was.anew(t, now, local));
                 continue;
             }
         };
+        // stopped by itself: neither due nor missed ([`rest`] when it goes again)
+        if t.off {
+            continue;
+        }
         // a clock set back, or a date the computer has not come to: counted from now
         if s.base.is_none_or(|b| b > now) {
             s.base = Some(now);
@@ -320,15 +344,42 @@ pub fn after(
                 .unwrap_or(now);
             let period = i64::from(t.every_min.clamp(1, MAX_EVERY)) * 60;
             let late = u32::try_from((now - since).max(0) / period).unwrap_or(u32::MAX);
-            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY);
+            // waiting for its account or for its own turn to end is no trouble, however long
+            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY) && !patient(why);
             seen.late = late;
             tell.then_some((seen.stuck.saturating_add(late), *why))
         }
     }
 }
 
-/// The handed round of `t` is over with `end`: the next period is counted from when it was typed,
-/// and one that came meanwhile is due now, not missed.
+/// Is a round that waits for `why` one that goes on by itself: nobody has to look at it.
+pub fn patient(why: &str) -> bool {
+    [LIMIT, KEY_NEXT, WORKING, "letter_open"].contains(&why)
+}
+
+/// When the newest round missed so far should have gone in, `MM-DD HH:MM` (`say` tells it of a unix
+/// second): the round that is made up says so. `None`: none was missed.
+pub fn meant_for(
+    t: &Tick,
+    s: &Seen,
+    local: Option<Local>,
+    say: &dyn Fn(i64) -> Option<String>,
+) -> Option<String> {
+    if s.missed == 0 {
+        return None;
+    }
+    if t.daily.is_empty() {
+        return say(s.base? + i64::from(s.missed) * i64::from(t.every_min) * 60);
+    }
+    let last = come(t, local?);
+    let day = (last - 7..=last).rev().find(|d| runs_on(t, *d))?;
+    let date = crate::sessions::rfc3339_of_unix(day * DAY);
+    Some(format!("{} {}", date.get(5..10)?, t.daily))
+}
+
+/// The handed round of `t` is over with `end`. The next period is counted from when it was typed;
+/// after a turn longer than the period from its end, or one round would follow another with no
+/// rest between. A daily hour that came meanwhile is due now, not missed.
 pub fn settled(s: &mut Seen, t: &Tick, end: &str, now: i64, local: Option<Local>) {
     let Some(h) = s.handed.clone() else {
         return;
@@ -337,10 +388,11 @@ pub fn settled(s: &mut Seen, t: &Tick, end: &str, now: i64, local: Option<Local>
     // (not known whether it was done: the count is left as it is)
     match end {
         DONE | WENT_ON => s.stuck = 0,
-        UNKNOWN => {}
+        UNKNOWN | UNSEEN => {}
         _ => s.stuck += 1,
     }
-    s.base = Some(h.at);
+    let long = now - h.at >= i64::from(t.every_min) * 60;
+    s.base = Some(if long { now } else { h.at });
     s.day = s.day.max(h.day);
     if come_due(t, s, now, local).is_some() {
         s.due_at = Some(now);
@@ -385,6 +437,13 @@ pub const WENT_ON: &str = "went_on";
 /// Whether it was done is not known: aibd or the seat stopped before its turn was seen to end.
 /// Never typed again.
 pub const UNKNOWN: &str = "end_unknown";
+/// Its turn ended with an error of its own (not the account's limit), or was stopped by hand.
+pub const FAILED: &str = "turn_failed";
+/// Its turn is over and the program said nothing of how.
+pub const UNSEEN: &str = "ended_unseen";
+/// The account is said to be at its limit, and the next one in the seat's order is a paid key: a
+/// sentence sent now could go on there, so the round waits.
+pub const KEY_NEXT: &str = "next_account_costs";
 /// Typed [`TRIES`] times, and each time the account was used up.
 pub const GAVE_UP: &str = "account_limit_again";
 
@@ -412,7 +471,11 @@ pub fn step(h: &Handed, l: &Look, now: i64, tries: u32) -> Step {
     if !h.here || !l.live {
         return Step::Over(UNKNOWN);
     }
-    Step::Over(DONE)
+    Step::Over(match h.ended {
+        Some(true) => DONE,
+        Some(false) => FAILED,
+        None => UNSEEN,
+    })
 }
 
 /// The end of a bot's letter from its row (`status`, `failed`) at `now`: `period` seconds long is
@@ -500,6 +563,7 @@ mod tests {
         Handed {
             at,
             here: true,
+            ended: Some(true),
             ..Handed::default()
         }
     }
@@ -645,9 +709,16 @@ mod tests {
         for m in [20, 21, 45, 90] {
             assert_eq!(due(&t, &mut seen, m * MIN, None).len(), 1);
             let s = seen.get_mut("a").unwrap();
-            let told = after(s, &Outcome::Later(LIMIT), &t[0], m * MIN, None);
+            // a wait that is over by itself calls nobody; one for a seat that is closed does
+            let mut same = s.clone();
+            let told = after(&mut same, &Outcome::Later(LIMIT), &t[0], m * MIN, None);
+            assert_eq!(told, None, "reason: a_patient_wait_told");
+            assert_eq!(
+                (same.waits.as_str(), same.missed, same.round, same.stuck),
+                (LIMIT, 0, 0, 0)
+            );
+            let told = after(s, &Outcome::Later("seat_not_running"), &t[0], m * MIN, None);
             assert_eq!(told.is_some(), m == 90, "reason: told_at {m}");
-            assert_eq!((s.waits.as_str(), s.missed, s.round), (LIMIT, 0, 0));
         }
         let s = seen.get_mut("a").unwrap();
         after(s, &Outcome::Handed(hand(95 * MIN)), &t[0], 95 * MIN, None);
@@ -656,10 +727,14 @@ mod tests {
             due(&t, &mut seen, 200 * MIN, None).is_empty(),
             "reason: on_top_of_another"
         );
-        // its turn took longer than a period: the next is due at once, and was not missed
+        // its turn took longer than a period: the next is one period after its end, not on its heels
         let s = seen.get_mut("a").unwrap();
         settled(s, &t[0], DONE, 200 * MIN, None);
-        assert_eq!(due(&t, &mut seen, 200 * MIN, None).len(), 1);
+        assert!(
+            due(&t, &mut seen, 219 * MIN, None).is_empty(),
+            "reason: one_round_on_the_heels_of_another"
+        );
+        assert_eq!(due(&t, &mut seen, 220 * MIN, None).len(), 1);
         assert_eq!(seen["a"].missed, 0, "reason: a_long_turn_is_a_miss");
     }
 
@@ -704,6 +779,15 @@ mod tests {
             Step::Wait(WORKING)
         );
         assert_eq!(step(&h, &ok, far, 0), Step::Over(DONE));
+        // its own error, or no word of how it ended: neither is called done
+        for (ended, end) in [(Some(false), FAILED), (None, UNSEEN)] {
+            let h = Handed { ended, ..h.clone() };
+            assert_eq!(
+                step(&h, &ok, far, 0),
+                Step::Over(end),
+                "reason: called_done"
+            );
+        }
         // its turn failed on the limit: not done, and once more when the account is free
         let lim = Look {
             limited: true,
@@ -762,6 +846,66 @@ mod tests {
     }
 
     /// The mark read back from the file is of an earlier run, whatever the file says.
+    #[test]
+    fn approved_anew_it_is_counted_afresh_and_its_past_stays() {
+        let (mut old, mut new) = (every("a", 20), every("a", 60));
+        (old.id, new.id) = ("tk_1".into(), "tk_2".into());
+        let mut seen = HashMap::new();
+        due(&[old.clone()], &mut seen, 0, None);
+        let s = seen.get_mut("a").unwrap();
+        after(s, &Outcome::Handed(hand(20 * MIN)), &old, 20 * MIN, None);
+        settled(s, &old, DONE, 21 * MIN, None);
+        after(s, &Outcome::Skipped("bad_signature"), &old, 40 * MIN, None);
+        after(s, &Outcome::Handed(hand(60 * MIN)), &old, 60 * MIN, None);
+        assert!(due(&[new.clone()], &mut seen, 61 * MIN, None).is_empty());
+        let s = seen.get_mut("a").unwrap();
+        assert_eq!(s.id, "tk_2");
+        assert_eq!(
+            (s.hist.len(), s.last.as_str(), s.round),
+            (2, "bad_signature", 2),
+            "reason: the_past_is_gone"
+        );
+        assert_eq!(s.stuck, 0, "reason: old_trouble_kept");
+        assert!(s.handed.is_some(), "reason: a_running_turn_forgotten");
+        settled(s, &new, DONE, 62 * MIN, None);
+        assert!(due(&[new.clone()], &mut seen, 119 * MIN, None).is_empty());
+        assert_eq!(due(&[new], &mut seen, 120 * MIN, None).len(), 1);
+    }
+
+    #[test]
+    fn one_stopped_by_itself_is_not_due_and_misses_nothing() {
+        let mut t = [every("a", 20), every("b", 20)];
+        t[0].off = true;
+        let mut seen = HashMap::new();
+        due(&t, &mut seen, 0, None);
+        let out = due(&t, &mut seen, 300 * MIN, None);
+        assert_eq!(out.len(), 1, "reason: a_stopped_one_goes");
+        assert_eq!(out[0].seat_id, "b");
+        t[0].off = false;
+        rest(&t[..1], &mut seen, 300 * MIN, None);
+        due(&t, &mut seen, 320 * MIN, None);
+        assert_eq!(seen["a"].missed, 0, "reason: the_stop_is_a_miss");
+        assert_eq!(seen["b"].missed, 15, "reason: another_ones_count_changed");
+    }
+
+    #[test]
+    fn a_round_made_up_says_when_it_was_meant() {
+        let say = |at: i64| Some(format!("{}", at / MIN));
+        let mut s = Seen {
+            base: Some(0),
+            ..Seen::default()
+        };
+        let t = every("a", 20);
+        assert_eq!(meant_for(&t, &s, None, &say), None, "reason: late_in_time");
+        s.missed = 3;
+        assert_eq!(meant_for(&t, &s, None, &say).as_deref(), Some("60"));
+        // day 20445 is 2025-12-23, a Tuesday; the hour comes later that day, so it was Monday's
+        let l = at(20445, "08:00");
+        let of = |days: &str| meant_for(&daily("09:00", days), &s, l, &say);
+        assert_eq!(of("").as_deref(), Some("12-22 09:00"));
+        assert_eq!(of("7").as_deref(), Some("12-21 09:00"), "reason: other_day");
+    }
+
     #[test]
     fn a_handed_sentence_read_back_is_of_an_earlier_run() {
         let mut s = Seen {

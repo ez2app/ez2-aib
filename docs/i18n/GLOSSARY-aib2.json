@@ -15805,6 +15805,28 @@
       "scope_note": "同上,補送時放在最前面的一行;{n} 錯過幾次"
     },
     {
+      "key": "ui.tick.head",
+      "zh-TW": "[AIB 排程 {t}] 以下是本人事先寫好的話，不是現在打的:",
+      "en": "[AIB schedule {t}] The owner wrote the words below beforehand; they were not typed just now:",
+      "ja": "[AIB スケジュール {t}] 以下は本人があらかじめ書いた文で、いま入力したものではありません:",
+      "ko": "[AIB 예약 {t}] 아래는 본인이 미리 쓴 글이며, 지금 친 것이 아닙니다:",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「AIB 排程」打字給一般 AI 時的第一行;{t} 這台主機的月-日 時:分;下一行起是本人的字"
+    },
+    {
+      "key": "ui.tick.late",
+      "zh-TW": "(這是補送的:原定 {t}，錯過 {n} 次，只補這一次)",
+      "en": "(Made up late: meant for {t}, {n} missed, sent only this once)",
+      "ja": "(遅れての送信です:予定は {t}、{n} 回逃し、この 1 回だけ送ります)",
+      "ko": "(늦게 보내는 것입니다: 원래 {t}, {n}회 놓쳤고 이번 한 번만 보냅니다)",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "同上,補送時的第二行;{t} 最近一次錯過的原定時間,{n} 錯過幾次"
+    },
+    {
       "key": "ui.bot.loop_paused",
       "zh-TW": "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。",
       "en": "Bots kept answering each other with no person in between, so {name} is paused. After reading the conversation, press 「繼續」 (Continue) on the BOT 串接 plugin page.",

@@ -56,7 +56,9 @@ async fn act(d: &Daemon, cred: &str, v: &Value) -> harness::Reply {
 
 /// Set the sentence `v` with the owner's yes: asked, answered, and sent back with its ticket.
 async fn set(d: &Daemon, cred: &str, mut v: Value) {
-    v["type"] = json!("seat_tick_set");
+    if v["type"].is_null() {
+        v["type"] = json!("seat_tick_set");
+    }
     let r = act(d, cred, &v).await;
     assert_eq!(r.code, 202, "reason: owner_not_asked {}", r.body);
     v["ticket"] = r.json["ticket"].clone();
@@ -137,6 +139,8 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     look(21).await;
     log_with(&wa, 1);
     assert_eq!(times(&wa, "tick-plum"), 1, "reason: not_typed");
+    assert_eq!(times(&wa, "[AIB 排程 "), 1, "reason: not_said_scheduled");
+    assert_eq!(times(&wa, "這是補送的"), 0, "reason: said_made_up_in_time");
     look_until(&d, &cred, 22, &a, "last", "sent").await;
     assert_eq!(times(&wa, "tick-plum"), 1, "reason: typed_twice");
     // six hours with nobody looking: one, and it says how many it stands for
@@ -146,6 +150,7 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     let t = row(&d, &cred, &a).await;
     assert_eq!(times(&wa, "tick-plum"), 2, "reason: made_up_not_once {t}");
     assert_eq!(t["last_missed"], 18, "reason: missed_not_said {t}");
+    assert_eq!(times(&wa, "錯過 18 次"), 1, "reason: the_seat_is_not_told");
 
     // the mark cannot be written: it is not typed, so that no restart types it again
     let rounds = dir.path().join("data").join("seat_ticks_rounds.json");
@@ -180,7 +185,31 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     assert_eq!(r.code, 200, "{}", r.body);
     look(1).await;
     assert_eq!(times(&wa, "tick-plum"), 3, "reason: off_time_made_up");
-    let r = act(&d, &cred, &json!({"type": "seat_tick_clear", "seat_id": a})).await;
+    // stopped by itself, and let go again by its owner: what came meanwhile is not made up
+    let pause = |on: bool| json!({"type": "seat_tick_pause", "seat_id": a, "on": on});
+    let r = act(&d, &cred, &pause(true)).await;
+    assert_eq!(r.json["ticks"][0]["off"], true, "{}", r.body);
+    look(200).await;
+    assert_eq!(times(&wa, "tick-plum"), 3, "reason: a_stopped_one_goes");
+    let r = act(&d, &cred, &pause(false)).await;
+    assert_eq!(r.code, 202, "reason: let_go_with_no_owner {}", r.body);
+    set(&d, &cred, pause(false)).await;
+    let t = row(&d, &cred, &a).await;
+    assert_eq!((&t["off"], &t["last"]), (&json!(false), &json!("sent")));
+    look(1).await;
+    assert_eq!(times(&wa, "tick-plum"), 3, "reason: the_stop_made_up");
+    // taken off the list with the plugin off
+    let r = act(&d, &cred, &switch(false)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = act(&d, &cred, &json!({"type": "seat_tick_list"})).await;
+    assert_eq!((r.code, &r.json["kept"]), (409, &json!(1)), "{}", r.body);
+    let r = act(&d, &cred, &json!({"type": "seat_tick_clear", "all": true})).await;
+    assert_eq!(
+        r.code, 200,
+        "reason: not_stopped_with_the_plugin_off {}",
+        r.body
+    );
+    let r = act(&d, &cred, &switch(true)).await;
     assert_eq!(r.code, 200, "{}", r.body);
 
     // its turn fails on the account's limit: it waits and is not called done, then goes once more
@@ -203,5 +232,41 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     assert_eq!(times(&wb, "used up"), first, "reason: again_at_once");
     look(80).await;
     assert_eq!(times(&wb, "used up"), first + 1, "reason: never_again");
+
+    // the book has the account at its limit: it waits; a turn of its own that goes well since says
+    // that the account works, and it is sent. One that breaks is not called done
+    set(
+        &d,
+        &cred,
+        json!({"seat_id": b, "every_min": 60, "text": "tick-fig"}),
+    )
+    .await;
+    look(61).await;
+    let t = row(&d, &cred, &b).await;
+    assert_eq!(t["waits"], "account_limit", "{t}");
+    assert_eq!(times(&wb, "tick-fig"), 0, "reason: typed_at_the_limit");
+    let r = act(
+        &d,
+        &cred,
+        &json!({"type": "seat_input", "seat_id": b, "text": "by hand"}),
+    )
+    .await;
+    assert!(r.code < 300, "{}", r.body);
+    let mut minute = 62;
+    while times(&wb, "tick-fig") == 0 && minute < 160 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        look(minute).await;
+        minute += 1;
+    }
+    assert_eq!(times(&wb, "tick-fig"), 1, "reason: an_old_word_holds_it");
+    look_until(&d, &cred, minute, &b, "last", "sent").await;
+    set(
+        &d,
+        &cred,
+        json!({"seat_id": b, "every_min": 60, "text": "broken"}),
+    )
+    .await;
+    look(61).await;
+    look_until(&d, &cred, 62, &b, "last", "turn_failed").await;
     d.shutdown().await;
 }
