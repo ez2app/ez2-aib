@@ -68,8 +68,13 @@ impl Commands {
         let cwd = self.root.join(dir);
         let Some(exe) = argv.first().and_then(|p| program(p, &cwd)) else {
             return no(
-                "not-started",
-                argv.first().map(|p| format!("{p} is not here")),
+                // a file of the project's own cannot be installed
+                if argv.first().is_some_and(|p| p.starts_with("./")) {
+                    "not-started"
+                } else {
+                    "tool-not-installed"
+                },
+                argv.first().cloned(),
             );
         };
         let args: Vec<OsString> = argv[1..].iter().map(OsString::from).collect();
@@ -99,7 +104,7 @@ impl Commands {
             stopped: aib_sys::stop::asked(),
             test: *test,
             each: argv.starts_with(&go),
-            hidden: *hidden,
+            hidden: hidden.is_some(),
             output: &r.output,
         });
         let mut now = Now {

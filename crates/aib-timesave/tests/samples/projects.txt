@@ -573,7 +573,7 @@ import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(
 
 === a70-env
 npm run typecheck
-npm run test ~
+npm run test ~ test: sleep 5; echo 1 passing
 --- a.test.mjs
 import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
 --- b.mjs
@@ -1397,7 +1397,7 @@ x
 1797930457715
 
 === b30-jest-suite-red-swallowed
-npm run test ~
+npm run test ~ test: jest | tee t.log
 --- package.json
 {
  "name": "n",
@@ -1407,7 +1407,7 @@ npm run test ~
 }
 
 === b31-vitest-file-red-swallowed
-npm run test ~
+npm run test ~ test: vitest run || true
 --- package.json
 {
  "name": "n",
@@ -1417,7 +1417,7 @@ npm run test ~
 }
 
 === b32-go-buildfail-swallowed
-npm run test ~
+npm run test ~ test: node g.js || true
 --- g.js
 console.log("ok  \tx/a\t0.01s\nFAIL\tx/b [build failed]\nFAIL");process.exit(1)
 --- package.json
@@ -1706,7 +1706,7 @@ not run here:  check, e2e, test-integration, unit
 {"scripts":{"test":"node --test --test-skip-pattern e2e","e2e":"node --test e2e","test-integration":"node --test i","unit":"node --test u","check":"node c.js","format":"prettier --write ."}}
 
 === c05-calls-its-own-scripts
-npm run test ~
+npm run test ~ test:api: node --test || true
 --- package.json
 {"scripts":{"test":"run-s lint test:*","lint":"eslint .","test:unit":"vitest run","test:api":"node --test || true","test:watch2":"echo x"}}
 
@@ -1740,7 +1740,7 @@ class ATest{}
 class ATest{}
 
 === c08-composer-in-steps
-composer run-script test ~
+composer run-script test ~ test: phpunit || true
 not run here:  phpstan
 --- composer.json
 {"require-dev":{"phpunit/phpunit":"11"},"scripts":{"test":["@lint","phpunit || true"],"lint":"phpcs","phpstan":"phpstan analyse"}}
@@ -1799,7 +1799,7 @@ x
 x
 
 === c14-a-part-hides-its-end
-npm run typecheck ~
+npm run typecheck ~ p/b: typecheck: tsc --noEmit || true
 npm run test
 --- package.json
 {"scripts":{"typecheck":"npm run typecheck -ws","test":"npm test -ws"},"workspaces":["p/*"]}
@@ -1809,22 +1809,22 @@ npm run test
 {"scripts":{"typecheck":"tsc --noEmit || true","test":"node --test"}}
 
 === c15-before-and-after
-npm run build ~
-npm run test ~
+npm run build ~ postb2: node b.js; true
+npm run test ~ pretest: tsc --noEmit || true
 --- package.json
 {"scripts":{"pretest":"tsc --noEmit || true","test":"node --test","prebuild":"node a.js","build":"npm run b2","postb2":"node b.js; true","b2":"vite build"}}
 
 === c16-called-in-other-ways
-npm run typecheck ~
-npm run build ~
-npm run test ~
+npm run typecheck ~ check:a: tsc || true
+npm run build ~ bundle: node red.js | cat
+npm run test ~ t2: node --test; true
 --- package.json
 {"scripts":{"typecheck":"run-s \"check:*\"","check:a":"tsc || true","build":"NODE_ENV=production npm run --silent bundle","bundle":"node red.js | cat","test":"node --run t2","t2":"node --test; true"}}
 
 === c17-a-shell-file
 npm run typecheck
-npm run build ~
-npm run test ~
+npm run build ~ build: ./scripts/build.sh
+npm run test ~ test: sh ../test.sh
 --- package.json
 {"scripts":{"typecheck":"bash scripts/types.sh","build":"./scripts/build.sh","test":"sh ../test.sh"}}
 --- scripts/build.sh
@@ -1891,7 +1891,7 @@ not run here:  jest, test:ui, testE2E
 {"scripts":{"test":"node --test","testE2E":"x","test:ui":"node ui.js","test:look":"vitest --ui","jest":"jest","latest":"x","prepare-tests":"x"}}
 
 === c23-composer-calls-itself
-composer run-script test ~
+composer run-script test ~ stan: @php red.php || true
 --- composer.json
 {"scripts":{"test":["@composer run-script stan","phpunit"],"stan":"@php red.php || true"}}
 
@@ -1916,3 +1916,69 @@ no tests: Node.js (JavaScript / TypeScript)
 {"scripts":{"start":"node server.js","build":"tsc"}}
 --- client/package.json
 {"scripts":{"test":"vitest run"}}
+
+=== c26-types-by-the-same-file
+npm run typecheck
+npm run test
+Node.js (JavaScript / TypeScript) ! types-in-parts
+--- package.json
+{"scripts":{"typecheck":"tsc --noEmit -p tsconfig.json","test":"vitest run"},"devDependencies":{"typescript":"5"}}
+--- tsconfig.json
+{"files":[],"references":[{"path":"./tsconfig.app.json"}]}
+
+=== c27-hidden-behind-other-starters
+npm run typecheck ~ typecheck: concurrently "pnpm run a" "npm run b -- --x"
+npm run build ~ c: vite build; true
+npm run test
+--- package.json
+{"scripts":{"typecheck":"concurrently \"pnpm run a\" \"npm run b -- --x\"","a":"tsc || true","b":"tsc","build":"dotenv -- npx run-s c","c":"vite build; true","test":"bash t.sh"}}
+--- t.sh
+set -e
+npm run inner
+node --test
+--- u.sh
+
+=== c28-shell-file-calls-a-script
+npm run build ~ build: tools/make
+npm run test ~ test: bash t.sh
+--- package.json
+{"scripts":{"build":"tools/make","test":"bash t.sh","inner":"tsc || true"}}
+--- t.sh
+set -e
+npm run inner
+node --test
+--- tools/make
+#!/usr/bin/env bash
+tsc
+vite build
+
+=== c29-part-with-types-and-no-script
+npm run typecheck
+Node.js (JavaScript / TypeScript) ! no-tests
+p/a: Node.js (JavaScript / TypeScript) ! no-tests
+p/b: node node_modules/typescript/bin/tsc --noEmit
+p/b: Node.js (JavaScript / TypeScript) ! no-tests
+--- package.json
+{"scripts":{"typecheck":"npm run typecheck -ws --if-present"},"workspaces":["p/*"]}
+--- p/a/package.json
+{"scripts":{"typecheck":"tsc --noEmit"},"devDependencies":{"typescript":"5"}}
+--- p/a/tsconfig.json
+{}
+--- p/b/package.json
+{"devDependencies":{"typescript":"5"}}
+--- p/b/tsconfig.json
+{}
+
+=== c30-loose-python-by-its-other-name
+npm run test
+back: Python ! tests-not-wired
+--- package.json
+{"scripts":{"test":"node --test","build":"echo nothing to build"}}
+--- back/a_test.py
+x = 1
+
+=== c31-scripts-that-call-each-other
+Node.js (JavaScript / TypeScript) ! no-tests
+not run here:  test, test:a, test:b, test:c, test:d, test:e, test:f, test:g
+--- package.json
+{"scripts":{"test":"run-s test:*","test:a":"run-s test:*","test:b":"run-s test:*","test:c":"run-s test:*","test:d":"run-s test:*","test:e":"run-s test:*","test:f":"run-s test:*","test:g":"run-s test:*"}}

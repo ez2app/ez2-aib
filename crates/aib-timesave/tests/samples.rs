@@ -59,7 +59,9 @@ fn found(s: &Sample<'_>) -> Vec<String> {
             .replace("python ", "python3 ")
             .replace("NUL", "/dev/null");
         out.push(match &i.what {
-            What::Command { hidden: true, .. } => format!("{label} ~"),
+            What::Command {
+                hidden: Some(l), ..
+            } => format!("{label} ~ {l}"),
             What::Cannot { why, .. } if without_command(why) == State::Unsure => {
                 format!("{label} ? {why}")
             }

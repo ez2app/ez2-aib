@@ -10,6 +10,7 @@ use crate::ask::{Area, Heard, Opinions};
 use crate::decide::without_command;
 use crate::item::{twice, Item, State, What, STATES};
 use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
+use crate::said::is_sum;
 use crate::tree::{look, look_again, Mark};
 use crate::wrong::{spots, Spot};
 use aib_timesave_api as api;
@@ -198,7 +199,14 @@ fn why_wait(last: Option<&Past>, here: &Here) -> &'static str {
     let differs = |a: &Option<String>, b: &Option<String>| a.is_none() || b.is_none() || a != b;
     match last {
         None => "never-ran",
-        Some(p) if matches!(p.why.as_deref(), Some("interrupted" | "stopped")) => "interrupted",
+        Some(p)
+            if matches!(
+                p.why.as_deref(),
+                Some("interrupted" | "stopped" | "engine-stopped")
+            ) =>
+        {
+            "interrupted"
+        }
         Some(p) if p.state == State::Unsure => "last-unsure",
         Some(p) if p.state != State::Bit => "last-not-green",
         Some(_) if here.tree.is_none() || here.env.is_none() => "cannot-tell",
@@ -582,7 +590,16 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
             // one that found no test has said all there is to say
             let own = own && now.why.as_deref() != Some("nothing-ran");
             let own = own && !matches!(item.what, What::Knife(_));
-            if own && now.state != State::Bit {
+            if let (
+                What::Command {
+                    hidden: Some(l), ..
+                },
+                Some("end-hidden"),
+            ) = (&item.what, now.why.as_deref())
+            {
+                // which one it is, not what the tool said
+                last_lines.push(aib_ledger::events::clean_text(l));
+            } else if own && now.state != State::Bit {
                 last_lines = end_of(text);
             }
             keep_output(out, item.id(), text);
@@ -622,48 +639,88 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
     });
 }
 
-/// `postgres://name:secret@host`: a line for a screen does not carry the secret. The whole output
-/// in its file is as the tool said it.
+/// `postgres://name:secret@host`: a line for a screen does not carry the secret, nor a lone key in
+/// its place. The whole output in its file is as the tool said it.
 fn no_password(l: &str) -> String {
-    let word = |w: &str| {
-        let (head, rest) = w.split_once("://")?;
-        let end = rest.find('/').unwrap_or(rest.len());
-        let (own, host) = rest[..end].rsplit_once('@')?;
-        let (name, _) = own.split_once(':')?;
-        Some(format!("{head}://{name}:***@{host}{}", &rest[end..]))
+    let word = |w: &str| -> String {
+        let mut parts = w.split("://");
+        let mut out = parts.next().unwrap_or("").to_owned();
+        for p in parts {
+            out.push_str("://");
+            match p.rsplit_once('@') {
+                Some((own, host)) => {
+                    let name = own.split_once(':').map_or("", |(n, _)| n);
+                    out.push_str(&format!("{name}:***@{host}"));
+                }
+                None => out.push_str(p),
+            }
+        }
+        out
     };
-    let words = l.split(' ');
-    let words = words.map(|w| word(w).unwrap_or_else(|| w.to_owned()));
-    words.collect::<Vec<_>>().join(" ")
+    l.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
-/// The last two lines that speak of what went wrong; where none does, the last two that say
-/// something.
+/// Two lines that say what went wrong: the first ones that name it (`expected 2 to be 3`), else the
+/// last ones that speak of it, else the last two that say anything. Sums are left out.
 fn end_of(text: &str) -> Vec<String> {
-    let lines = text.lines().rev().map(aib_ledger::events::clean_text);
-    let lines: Vec<String> = lines
+    let lines: Vec<String> = text
+        .lines()
+        .map(aib_ledger::events::clean_text)
         .map(|l| no_password(l.trim()).chars().take(200).collect::<String>())
-        .filter(|l| l.chars().any(char::is_alphanumeric))
-        .take(200)
+        .filter(|l| l.chars().any(char::is_alphanumeric) && !l.starts_with("> "))
         .collect();
-    let words = [
+    let has = |l: &str, words: &[&str]| {
+        let l = l.to_lowercase();
+        words.iter().any(|w| l.contains(w))
+    };
+    let told: Vec<&String> = lines.iter().filter(|l| !is_sum(l)).collect();
+    let names = [
+        "expected",
+        "received",
+        "assert",
+        ", want",
+        "left:",
+        "right:",
+        "error ts",
+        "cannot find",
+        "no module named",
+        "undefined",
+        "error[",
+        "failed asserting",
+        "parse error",
+        "syntaxerror",
+        "typeerror",
+        "referenceerror",
+    ];
+    let weak = [
         "error",
         "fail",
         "not found",
         "cannot",
         "could not",
-        "no module",
+        "denied",
     ];
-    let wrong = |l: &&String| {
-        let l = l.to_lowercase();
-        words.iter().any(|w| l.contains(w))
+    let pick = |words: &[&str], first: bool| -> Vec<String> {
+        let mut all = told.iter().filter(|l| has(l, words)).map(|l| (**l).clone());
+        if first {
+            return all.take(2).collect();
+        }
+        let mut v = Vec::new();
+        while let Some(l) = all.next_back() {
+            v.insert(0, l);
+            if v.len() == 2 {
+                break;
+            }
+        }
+        v
     };
-    let mut v: Vec<String> = lines.iter().filter(wrong).take(2).cloned().collect();
-    if v.is_empty() {
-        v = lines.into_iter().take(2).collect();
+    for v in [pick(&names, true), pick(&weak, false)] {
+        if !v.is_empty() {
+            return v;
+        }
     }
-    v.reverse();
-    v
+    let from = told.len().saturating_sub(2);
+    told[from..].iter().map(|l| (**l).clone()).collect()
 }
 
 /// The line a knife's text starts on, when it is there once.
@@ -829,13 +886,27 @@ mod tests {
 
     #[test]
     fn the_end_of_what_it_said_speaks_of_what_went_wrong() {
+        let vitest =
+            "> vitest run\nAssertionError: expected 2 to be 3\n Test Files  1 failed (1)\n\
+                      Tests  1 failed (1)";
+        assert_eq!(end_of(vitest), ["AssertionError: expected 2 to be 3"]);
+        let go =
+            "    a_test.go:5: Add(1,2) = -1, want 3\n--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tx\t0.1s";
+        assert_eq!(end_of(go), ["a_test.go:5: Add(1,2) = -1, want 3"]);
+        let cargo = "assertion `left == right` failed\n  left: 1\n right: 2\n\
+                     test result: FAILED. 0 passed; 1 failed;\nerror: test failed, to rerun pass `--lib`";
+        assert_eq!(end_of(cargo).len(), 2);
         let text = "a\nError: no such module\nb\n===\nsee the log";
         assert_eq!(end_of(text), ["Error: no such module"]);
         assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
         assert!(end_of("").is_empty());
         assert_eq!(
             end_of("error at db://me:s3cret@host/x a@b:c http://h/@x"),
-            ["error at db://me:***@host/x a@b:c http://h/@x"]
+            ["error at db://me:***@host/x a@b:c http://:***@x"]
+        );
+        assert_eq!(
+            no_password("db://u:p/s1@h/d ?u=db://u:s2@h https://TOKEN@h http://h/a"),
+            "db://u:***@h/d ?u=db://u:***@h https://:***@h http://h/a"
         );
     }
 

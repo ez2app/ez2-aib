@@ -679,7 +679,18 @@ fn event_line(e: &Event<'_>, total: usize, l: Lang) -> String {
             s.push_str(&format!("\n      {m}"));
         }
     }
-    if let (State::Wrong, What::Knife(k)) = (r.state, &e.item.what) {
+    if let (State::Wrong | State::Miss, What::Knife(k)) = (r.state, &e.item.what) {
+        // what it changes, on one line
+        let one = |t: &str| {
+            let t = clean(&t.split_whitespace().collect::<Vec<_>>().join(" "));
+            let cut: String = t.chars().take(80).collect();
+            if cut.len() < t.len() {
+                format!("{cut}…")
+            } else {
+                t
+            }
+        };
+        s.push_str(&format!("\n      {} → {}", one(&k.old), one(&k.new)));
         s.push_str(&format!(
             "\n      {}: {}",
             say(l, "expected"),
@@ -731,7 +742,11 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
         s.total,
         states.join(", ")
     ));
-    if let Some(e) = &s.failed {
+    let stopped = s.failed.is_some() && aib_sys::stop::asked();
+    if stopped {
+        line(say(l, "stopped"));
+        line(say(l, "go-on-knives"));
+    } else if let Some(e) = &s.failed {
         line(&format!("{}: {}", say(l, "engine-failed"), clean(e)));
     }
     if let Some(n) = s.stopped_at {
@@ -755,7 +770,7 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
         line(&say_with(l, "confirmed", &[&passed, &unsure.to_string()]));
     } else if s.exit() == 0 {
         line(say(l, "all-passed"));
-    } else if wait + no == 0 && s.failed.is_none() {
+    } else if wait + no + red == 0 && s.failed.is_none() {
         line(say(l, "all-ran"));
     }
     if let Some(w) = s.not_gone_on {

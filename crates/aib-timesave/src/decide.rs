@@ -47,7 +47,8 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
         return if e.test && bad_for_none(e.output) {
             (State::NoRun, Some("nothing-ran"))
         } else {
-            (State::Miss, None)
+            let why = package_missing(e.output).then_some("package-missing");
+            (State::Miss, why)
         };
     }
     let said = e.test.then(|| ran(e.output, e.each));
@@ -67,18 +68,47 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
     (State::Bit, None)
 }
 
-/// Its tool is not there: nothing was checked, so nothing is wrong yet. Not when a test failed
+/// Its tool is not there: nothing was checked, so nothing is wrong yet. Said by the shell or by
+/// Python itself; a test's own `/users/1: not found` is no such thing. Not when a test failed
 /// before that.
 fn not_installed(e: &End<'_>) -> bool {
     let lost = |l: &str| {
-        l.ends_with(": not found")
-            || l.ends_with(": command not found")
+        let shell = [
+            "sh: ",
+            "bash: ",
+            "/bin/sh: ",
+            "/bin/bash: ",
+            "zsh: ",
+            "dash: ",
+        ];
+        let shell = shell.iter().any(|s| l.starts_with(s)) || e.code == Some(127);
+        let python = |p: &str| {
+            let name = p.rsplit(['/', '\\']).next().unwrap_or(p);
+            name.starts_with("python") && !name.contains(' ')
+        };
+        (shell && l.ends_with("not found") && l.contains(": "))
             || l.ends_with("is not recognized as an internal or external command,")
-            || (l.contains("python") && l.contains(": No module named "))
+            || l.split_once(": No module named ")
+                .is_some_and(|(p, _)| python(p))
     };
     let said = || e.output.lines().rev().take(60).any(|l| lost(l.trim()));
     let nothing_ran = !e.test || !matches!(ran(e.output, e.each), Ran::Failed | Ran::Some);
     e.code.is_some() && nothing_ran && said()
+}
+
+/// A package that the project asks for is not there, or a name in it is wrong: the tool cannot tell
+/// the two apart, so it stays failed and both are said.
+fn package_missing(output: &str) -> bool {
+    output.lines().any(|l| {
+        let l = l.trim();
+        let node = l
+            .split_once("Cannot find module '")
+            .or(l.split_once("Cannot find package '"));
+        let own = |n: &str| n.starts_with(['.', '/', '\\']) || n.contains(":\\");
+        node.is_some_and(|(_, n)| !own(n))
+            || l.contains("ModuleNotFoundError: No module named '")
+            || (l.contains("vendor/autoload.php") && l.contains("ailed to open"))
+    })
 }
 
 /// What is in the list and has no command: known not to run, or not known.
@@ -152,6 +182,30 @@ mod tests {
             ..end("not ok 1 - a\nsh: 1: tsc: not found")
         };
         assert_eq!(decide(&e).0, State::Miss, "reason: red_hidden");
+        for t in [
+            "Error: GET /users/1: not found",
+            "error: ./a.css: not found",
+            "ModuleNotFoundError: No module named 'python_x'",
+        ] {
+            let e = End {
+                code: Some(1),
+                ..end(t)
+            };
+            assert_eq!(decide(&e).0, State::Miss, "reason: red_hidden {t}");
+        }
+        for (t, why) in [
+            (
+                "Error: Cannot find module 'express'",
+                Some("package-missing"),
+            ),
+            ("Error: Cannot find module './a'", None),
+        ] {
+            let e = End {
+                code: Some(1),
+                ..end(t)
+            };
+            assert_eq!(decide(&e), (State::Miss, why));
+        }
         let two = "No tests found, exiting with code 0\nTests: 2 passed, 2 total";
         not(end(two), State::Unsure, "one-found-none");
         for code in [Some(1), None] {

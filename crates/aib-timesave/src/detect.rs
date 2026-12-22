@@ -7,7 +7,7 @@
 //! nothing known. Saying the wrong thing is worse than saying "not known".
 
 use crate::item::{Item, What};
-use crate::shell::{commands, hides_end, own_file};
+use crate::shell::{commands, hides_end, own_file, Project};
 use aib_timesave_api::Need;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -110,8 +110,8 @@ pub struct Check {
     pub script: Option<String>,
     /// Lines the tool runs before and after it by itself: `pretest: …`.
     pub around: Vec<String>,
-    /// Its line may end well though a part of it did not (`jest || true`).
-    pub hidden: bool,
+    /// The line of it that may end well though a part of it did not (`test: jest || true`).
+    pub hidden: Option<String>,
 }
 
 /// Something that is not there; a fixed word.
@@ -333,7 +333,7 @@ fn check(job: Job, words: &[&str]) -> Check {
         argv: argv(words),
         script: None,
         around: Vec::new(),
-        hidden: false,
+        hidden: None,
     }
 }
 
@@ -379,11 +379,14 @@ pub fn detect(root: &Path) -> Seen {
                 let was = f.checks.clone();
                 hide |= b.covers(o, inner, &mut f, &d);
                 // what hides its end in a part hides it for the one that runs it
-                let gone = was.iter().filter(|c| c.hidden && !f.checks.contains(c));
-                for job in gone.map(|c| c.job) {
+                let gone = was
+                    .iter()
+                    .filter(|c| c.hidden.is_some() && !f.checks.contains(c));
+                for (job, line) in gone.map(|c| (c.job, c.hidden.clone())) {
                     let same = o.checks.iter().any(|c| c.job == job);
+                    let line = line.map(|l| format!("{rel}: {l}"));
                     let of = o.checks.iter_mut().filter(|c| !same || c.job == job);
-                    of.for_each(|c| c.hidden = true);
+                    of.for_each(|c| c.hidden = c.hidden.take().or(line.clone()));
                 }
             }
             if hide && builds && f.lacks.contains(&Lack::Tests) {
@@ -395,7 +398,9 @@ pub fn detect(root: &Path) -> Seen {
             }
         }
         // tests in Python and nothing that says how they are run
-        let loose = |n: &&String| n.starts_with("test_") && n.ends_with(".py") && d.has(n);
+        let loose = |n: &&String| {
+            (n.starts_with("test_") && n.ends_with(".py") || n.ends_with("_test.py")) && d.has(n)
+        };
         let kept =
             |f: &Found| f.kind == Kind::Python && (f.dir == rel || inside(&rel, &f.dir).is_some());
         if let Some(n) = d.names.iter().find(loose) {
@@ -677,7 +682,8 @@ impl Below {
                 let over = |n: &str| self.goes_over.iter().any(|o| o == n);
                 f.checks.retain(|c| match c.argv.as_slice() {
                     [_, run, n] if run == "run" => !over(n),
-                    _ => c.job != Job::Types || !TYPES.iter().any(|n| over(n)),
+                    // a part with no script of that name is gone past
+                    _ => true,
                 });
                 f.others.retain(|n| !over(n));
                 // what it goes past: a part with tests and no line for them, and other checks
@@ -1045,10 +1051,17 @@ fn php_tests(d: &Dir, f: &mut Found) {
             }
             at += 1;
         }
-        let every = used.iter().filter_map(|n| lines(n)).flatten();
+        let every = used.iter().filter_map(|n| Some((n, lines(n)?)));
+        let mut every = every.flat_map(|(n, all)| all.into_iter().map(move |l| (n, l)));
+        let of = Scripts {
+            d,
+            scripts: &Map::new(),
+        };
         f.checks.push(Check {
             script: Some(all.join(" && ")),
-            hidden: every.into_iter().any(|l| hides_end(&l, &|f| d.own(f))),
+            hidden: every
+                .find(|(_, l)| hides_end(l, &of))
+                .map(|(n, l)| format!("{n}: {l}")),
             ..check(Job::Test, &["composer", "run-script", "test"])
         });
         if packages {
@@ -1230,10 +1243,12 @@ fn node(d: &Dir, mut f: Found) -> Found {
         argv: argv(&[tool, "run", n]),
         hidden: {
             let names = reached(&p, n);
+            let of = Scripts { d, scripts: &p };
             let hidden = names
                 .iter()
-                .filter_map(|n| script(n))
-                .any(|s| hides_end(&s, &|f| d.own(f)));
+                .filter_map(|n| Some((n, script(n)?)))
+                .find(|(_, s)| hides_end(s, &of))
+                .map(|(n, s)| format!("{n}: {s}"));
             // `turbo lint` in the test line is all there is to `"lint": "turbo lint"`
             let same = |n: &String| script(n).is_some_and(|s| over_all(&s).contains(n));
             used.extend(over_all(&expand(&p, &s)).into_iter().filter(same));
@@ -1283,7 +1298,8 @@ fn node(d: &Dir, mut f: Found) -> Found {
             &["node", "node_modules/typescript/bin/tsc", "--noEmit"],
         ));
     }
-    if let Some(s) = build {
+    // `echo nothing to build` builds nothing
+    if let Some(s) = build.filter(|s| !only_talks(&expand(&p, s))) {
         f.checks.push(run(Job::Build, "build", s));
     }
     let tests: Vec<(&str, String, String)> = ["test", "test:ci", "test:run", "test:unit", "unit"]
@@ -1422,8 +1438,13 @@ fn is_tsc(w: &[&str]) -> bool {
 /// Does this line look into the parts a tsconfig names? Without `-b` or a file of its own `tsc`
 /// looks at nothing there and ends well.
 fn types_in_parts(line: &str) -> bool {
-    let into = ["-b", "--build", "-p", "--project"];
-    commands(line).any(|w| is_tsc(&w) && w.iter().any(|x| into.contains(x)))
+    let file = |w: &Vec<&str>| {
+        let at = w.iter().position(|x| matches!(*x, "-p" | "--project"));
+        let f = at.and_then(|n| w.get(n + 1));
+        f.is_some_and(|f| !matches!(f.trim_start_matches("./"), "" | "." | "tsconfig.json"))
+    };
+    commands(line)
+        .any(|w| is_tsc(&w) && (w.iter().any(|x| matches!(*x, "-b" | "--build")) || file(&w)))
 }
 
 /// By its name, a script that checks something and ends (`lint`, `test:e2e`, `phpstan`).
@@ -1484,7 +1505,8 @@ fn looks_like_a_check(name: &str, line: &str) -> bool {
 
 /// The scripts a command calls, when it is one that calls the project's own here (not in its
 /// parts), and what else stands on it.
-fn calls<'a>(p: &'a Map<String, Value>, w: &'a [&'a str]) -> (Vec<&'a str>, &'a [&'a str]) {
+fn calls(p: &Map<String, Value>, w: &[&str]) -> (Vec<String>, Vec<String>) {
+    let none = (Vec::new(), Vec::new());
     let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
     let there = |x: &&str| {
         let elsewhere = ["-C", "--prefix", "--cwd"];
@@ -1494,14 +1516,14 @@ fn calls<'a>(p: &'a Map<String, Value>, w: &'a [&'a str]) -> (Vec<&'a str>, &'a 
             || x.starts_with("--filter")
     };
     if keeps && w.iter().any(there) {
-        return (Vec::new(), &[]);
+        return none;
     }
-    let flags = |w: &'a [&'a str]| &w[w.iter().take_while(|x| x.starts_with('-')).count()..];
-    let after = flags(&w[1..]);
+    let past = |w: &[&str]| w.iter().take_while(|x| x.starts_with('-')).count();
+    let after = &w[1 + past(&w[1..])..];
     let (names, rest): (Vec<&str>, &[&str]) = match (w[0], after) {
-        (_, ["run" | "run-script", rest @ ..]) if keeps => match flags(rest) {
+        (_, ["run" | "run-script", rest @ ..]) if keeps => match &rest[past(rest)..] {
             [n, rest @ ..] => (vec![n], rest),
-            [] => (Vec::new(), &[]),
+            [] => return none,
         },
         (_, ["t" | "tst", rest @ ..]) if keeps => (vec!["test"], rest),
         (_, [n, rest @ ..]) if keeps => (vec![n], rest),
@@ -1509,30 +1531,68 @@ fn calls<'a>(p: &'a Map<String, Value>, w: &'a [&'a str]) -> (Vec<&'a str>, &'a 
         ("npm-run-all" | "run-s" | "run-p", _) => (w[1..].to_vec(), &[]),
         // `concurrently npm:lint "npm run test"`
         ("concurrently" | "conc", _) => {
-            let one = |x: &&'a str| {
-                let keeps = [
-                    "npm:", "yarn:", "pnpm:", "npm run ", "yarn ", "pnpm ", "npm ",
-                ];
-                keeps.iter().find_map(|k| x.strip_prefix(k))
-            };
-            (w[1..].iter().filter_map(one).collect(), &[])
+            let mut all = Vec::new();
+            for x in &w[1..] {
+                let short = ["npm:", "yarn:", "pnpm:", "bun:"];
+                match short.iter().find_map(|k| x.strip_prefix(k)) {
+                    Some(n) => all.push(n.split(' ').next().unwrap_or(n).to_owned()),
+                    None => {
+                        let inner = commands(x).filter(|c| c.len() > 1 && c[0] != w[0]);
+                        all.extend(inner.flat_map(|c| calls(p, &c).0));
+                    }
+                }
+            }
+            return (own(p, all.iter().map(String::as_str)), Vec::new());
         }
-        _ => (Vec::new(), &[]),
+        _ => return none,
     };
+    let rest = rest.iter().map(|x| (*x).to_owned()).collect();
+    (own(p, names.into_iter()), rest)
+}
+
+/// Of these names, those that are scripts of the project; `test:*` is each that begins so.
+fn own<'a>(p: &Map<String, Value>, names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut all = Vec::new();
     for n in names {
-        match n.strip_suffix('*') {
-            // `run-s test:*`
+        match n
+            .trim_end_matches("*)")
+            .strip_suffix('*')
+            .or(n.strip_suffix("(*)"))
+        {
             Some(first) => {
                 let o = p.get("scripts").and_then(Value::as_object);
                 let same = o.into_iter().flat_map(|o| o.keys());
-                all.extend(same.filter(|k| k.starts_with(first)).map(String::as_str));
+                all.extend(same.filter(|k| k.starts_with(first)).cloned());
             }
-            None => all.push(n),
+            None => all.push(n.to_owned()),
         }
     }
     all.retain(|n| line_of(p, n).is_some());
-    (all, rest)
+    all
+}
+
+/// The files and scripts of one part, for [`hides_end`].
+struct Scripts<'a> {
+    d: &'a Dir,
+    scripts: &'a Map<String, Value>,
+}
+
+impl Project for Scripts<'_> {
+    fn text(&self, name: &str) -> Option<String> {
+        self.d.own(name)
+    }
+    fn script_hides(&self, w: &[&str], deep: usize) -> bool {
+        // the scripts a script calls are looked at by themselves ([`reached`]); only a shell file
+        // is not
+        deep > 1
+            && calls(self.scripts, w).0.iter().any(|n| {
+                let all = reached(self.scripts, n);
+                let lines = all.iter().filter_map(|n| line_of(self.scripts, n));
+                lines
+                    .into_iter()
+                    .any(|l| crate::shell::hides(l, self, deep + 1))
+            })
+    }
 }
 
 fn line_of<'a>(p: &'a Map<String, Value>, n: &str) -> Option<&'a str> {
@@ -1549,7 +1609,7 @@ fn reached(p: &Map<String, Value>, first: &str) -> Vec<String> {
         let mut more: Vec<String> = [format!("pre{n}"), format!("post{n}")].into();
         more.retain(|n| line_of(p, n).is_some());
         for w in commands(line) {
-            more.extend(calls(p, &w).0.into_iter().map(str::to_owned));
+            more.extend(calls(p, &w).0);
         }
         for n in more {
             if !out.contains(&n) {
@@ -1563,21 +1623,28 @@ fn reached(p: &Map<String, Value>, first: &str) -> Vec<String> {
 
 /// A script's line with the scripts it calls in their places (`npm run test:unit`).
 fn expand(p: &Map<String, Value>, line: &str) -> String {
-    fn go(p: &Map<String, Value>, line: &str, deep: usize) -> String {
+    // a script that is on its way already is not gone into again
+    fn go(p: &Map<String, Value>, line: &str, way: &mut Vec<String>) -> String {
         let mut out: Vec<String> = Vec::new();
         for w in commands(line) {
             let (names, rest) = calls(p, &w);
-            if names.is_empty() || deep > 5 {
+            if names.is_empty() || way.len() > 8 {
                 out.push(w.join(" "));
                 continue;
             }
-            for l in names.iter().filter_map(|n| line_of(p, n)) {
-                out.push(format!("{} {}", go(p, l, deep + 1), rest.join(" ")));
+            for n in names {
+                if way.contains(&n) {
+                    continue;
+                }
+                let line = line_of(p, &n).unwrap_or("");
+                way.push(n);
+                out.push(format!("{} {}", go(p, line, way), rest.join(" ")));
+                way.pop();
             }
         }
         out.join(" & ")
     }
-    go(p, line, 0)
+    go(p, line, &mut Vec::new())
 }
 
 /// A line that only says something (`echo no tests`, what `npm init` writes) tests nothing.
@@ -1848,7 +1915,7 @@ pub fn items(seen: &Seen) -> Vec<Item> {
                 c.job == Job::Test,
             );
             if let What::Command { hidden, .. } = &mut i.what {
-                *hidden = c.hidden;
+                hidden.clone_from(&c.hidden);
             }
             i.ask.needs.extend(f.wants.iter().map(|w| Need::Path {
                 path: below(&f.dir, w),

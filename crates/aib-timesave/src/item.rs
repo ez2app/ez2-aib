@@ -64,13 +64,13 @@ impl State {
 #[derive(Debug, Clone, PartialEq)]
 pub enum What {
     /// A command of the project, in this folder of it.
-    /// `test`: it runs tests, so "no test ran" is no pass. `hidden`: its line may end well though a
-    /// part of it did not.
+    /// `test`: it runs tests, so "no test ran" is no pass. `hidden`: the line of
+    /// it that may end well though a part of it did not.
     Command {
         argv: Vec<String>,
         dir: String,
         test: bool,
-        hidden: bool,
+        hidden: Option<String>,
     },
     Knife(Box<Knife>),
     /// Something that belongs in the list and cannot be run: a line of a knife file that is no
@@ -122,7 +122,7 @@ impl Item {
                 argv,
                 dir,
                 test,
-                hidden: false,
+                hidden: None,
             },
         }
     }

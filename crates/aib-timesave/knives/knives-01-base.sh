@@ -223,14 +223,14 @@ dd '        Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),' 
 # TB64 a pipe is not seen
 sl "            (None, '|') => out.pipe = true," "            (None, '|') => {} // knife" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB65 `|| exit 0` is taken for one that says it
-sl "('1'..='9').contains(&c)" "('0'..='9').contains(&c)" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl 'c.parse::<u8>().is_ok_and(|c| c > 0)' 'c.parse::<u8>().is_ok()' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB66 not sure counts as passed at the end
 rc '            && self.count(State::Bit) == self.total' '            && self.count(State::Bit) + self.count(State::Unsure) == self.total' \
    what_nothing_proves_is_said_to_be_not_sure
 # TB67 the hidden end is not handed on to the list
 cl3() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test cli "$3"; }
-cl3 '                *hidden = c.hidden;' '                *hidden = c.hidden && c.around.len() > 99; // knife' \
+cl3 '                hidden.clone_from(&c.hidden);' '                hidden.clone_from(&None); // knife' \
    what_nothing_proves_is_said_to_be_not_sure
 # TB68 a command that goes over some parts counts for all
 sm '        if one || w.iter().any(picks) {' '        if w.len() > 99 && (one || w.iter().any(picks)) { // knife' \
@@ -243,7 +243,7 @@ sm '        || named(&format!(":{way}"))' '        || !named(&format!(":{way}"))
 # TB71 other checks of the project are named only when they are called lint
 sm '    words.iter().any(|w| checks.contains(w)) && !words' '    words.contains(&"lint") && !words' every_sample_project_is_read_as_it_was_agreed
 # TB72 what a composer script calls in turn may hide its end
-sm '            hidden: every.into_iter().any(|l| hides_end(&l, &|f| d.own(f))),' '            hidden: every.into_iter().all(|l| hides_end(&l, &|f| d.own(f))), // knife' \
+sm '                .find(|(_, l)| hides_end(l, &of))' '                .find(|(n, l)| *n == "test" && hides_end(l, &of)) // knife' \
    every_sample_project_is_read_as_it_was_agreed
 # TB73 what a tool writes counts as a change, and nothing is ever green
 cl4() { python3 -I scripts/knife.py crates/aib-timesave/src/tree.rs "$1" "$2" --expect-fail "$3" \
@@ -276,15 +276,15 @@ dd '    e.code.is_some() && nothing_ran && said()' '    e.code.is_none() && noth
 # TB82 a test that failed is hidden behind a tool that is not there
 dd 'Ran::Failed | Ran::Some);' 'Ran::Some);' it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB83 a shell file that goes on after a failure is well
-sl '    !e && (some > 1' '    !e && (some > 99' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl '(!e && some > 1)' '(!e && some > 99)' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB84 a shell file that does not read is well
-sl 'read(f).is_none_or(|t| script_hides(&t, e))' 'read(f).is_some_and(|t| script_hides(&t, e))' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl '                .is_none_or(|t| file_hides(&t, e, project, deep + 1))' '                .is_some_and(|t| file_hides(&t, e, project, deep + 1)) // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB85 what stands in quotes behind `sh -c` is not looked at
-sl '                return hides_end(first, read);' '                return first.is_empty(); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl '                return hides(first, project, deep + 1);' '                return first.is_empty(); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB86 what npm runs before and after a script is not looked at
 sm '        more.retain(|n| line_of(p, n).is_some());' '        more.retain(|n| n.is_empty()); // knife' every_sample_project_is_read_as_it_was_agreed
 # TB87 a part that hides its end passes with the one above it
-sm '                    of.for_each(|c| c.hidden = true);' '                    of.for_each(|c| c.hidden |= false); // knife' every_sample_project_is_read_as_it_was_agreed
+sm 'c.hidden = c.hidden.take().or(line.clone())' 'c.hidden = c.hidden.take()' every_sample_project_is_read_as_it_was_agreed
 # TB88 a type check that looks at nothing, by the project's own line
 sm '    if in_parts && !well {' '    if in_parts && !well && own_line.is_none() { // knife' every_sample_project_is_read_as_it_was_agreed
 # TB89 browser tests with no script are not named
@@ -292,8 +292,24 @@ sm '        if set && !used.iter()' '        if !set && !used.iter()' every_samp
 # TB90 tests in Python with nothing that says how they run are not in the list
 sm '            if !out.found.iter().any(kept) {' '            if out.found.iter().filter(|f| kept(f)).count() > 99 { // knife' every_sample_project_is_read_as_it_was_agreed
 # TB91 a password in an address is shown
-ru '        Some(format!("{head}://{name}:***@{host}{}", &rest[end..]))' '        Some(format!("{head}://{own}@{host}{}", &rest[end..])).filter(|_| !name.is_empty()) // knife' \
+ru '                    out.push_str(&format!("{name}:***@{host}"));' '                    out.push_str(&format!("{name}{own}@{host}")); // knife' \
    the_end_of_what_it_said_speaks_of_what_went_wrong
 # TB92 how many tests were left out is not said
 cl $'    if r.left_out > 0 {\n        let n' $'    if r.left_out > 99 {\n        let n' \
    left_out_tests_and_missing_tools_are_said_for_what_they_are
+# TB93 a form of the shell that is not known is taken to tell the truth
+sl '|| FORMS.contains(&w[0]) {' '|| w[0] == "!" { // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB94 the first line of a shell file counts also when the file is handed to `sh`
+sl '            let e = flags.iter().any(|x| flag(x, '"'e'"'));' '            let e = !flags.is_empty() || project.text(first).is_some_and(|t| told_first(&t)); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB95 `echo done` as the last line of a shell file
+sl '    (talk && some > 0 && (!e || and))' '    (talk && some > 99 && (!e || and))' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB96 a type check by the same file that only names parts
+sm '"" | "." | "tsconfig.json"' '"" | "."' every_sample_project_is_read_as_it_was_agreed
+# TB97 a part with no script of that name is gone past, and nobody says so
+sm $'                    // a part with no script of that name is gone past\n                    _ => true,' $'                    // a part with no script of that name is gone past\n                    _ => false, // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB98 a test that says "not found" is a tool that is not there
+dd '        (shell && l.ends_with("not found")' '        (l.ends_with("not found")' it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB99 a red one shows the sums, not what went wrong
+ru '    let told: Vec<&String> = lines.iter().filter(|l| !is_sum(l)).collect();' '    let told: Vec<&String> = lines.iter().filter(|l| !l.is_empty()).collect(); // knife' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong

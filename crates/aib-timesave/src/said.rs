@@ -168,6 +168,8 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         } else {
             s.none = true;
         }
+    } else if node(l, "tests ") == Some(0) {
+        (s.none, s.empty) = (true, true);
     } else if let Some(n) = node(l, "fail ").or(node(l, "cancelled ")) {
         s.failed |= n > 0;
     } else if let Some(n) = l.strip_prefix("✔ ") {
@@ -243,6 +245,7 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         s.count(n);
     } else if let Some(n) = l.strip_prefix("Ran ").and_then(tests) {
         s.py = Some(n);
+        s.empty |= n == 0;
     } else if let (Some(n), true) = (s.py, first == "OK") {
         s.count(n.saturating_sub(after(l, "skipped=").unwrap_or(0)));
         s.py = None;
@@ -366,7 +369,11 @@ fn counts(l: &str, s: &mut Sum<'_>) -> bool {
         return true;
     }
     match (word(1), word(2)) {
-        ("passing" | "pass" | "passed", _) if end(2) => s.count(n),
+        ("passing" | "pass" | "passed", _) if end(2) => {
+            s.count(n);
+            // mocha says so when it found none
+            s.empty |= n == 0 && word(1) == "passing";
+        }
         ("tests" | "test", "passed") if end(3) => s.count(n),
         ("tests" | "test", "skipped") if end(3) => s.none = true,
         ("tests" | "test", "failed") if end(3) => s.failed |= n > 0,
@@ -404,11 +411,39 @@ pub fn ran(out: &str, each: bool) -> Ran {
     }
 }
 
+/// Is this line a sum of a test tool, or what a tool says when it closes? It says that something
+/// went wrong and not what.
+pub fn is_sum(l: &str) -> bool {
+    let closing = [
+        "# ",
+        "ℹ ",
+        "FAIL",
+        "Test Files",
+        "Test Suites",
+        "Snapshots:",
+        "error: test failed",
+        "error: could not compile",
+        "npm error",
+        "npm ERR!",
+        "ELIFECYCLE",
+        "Plugins have been disabled",
+        "Script ",
+        "code: '",
+        "failures:",
+        "! Interrupted",
+    ];
+    let l = l.trim().trim_matches(['=', '_', '-', ' ', '!']);
+    closing.iter().any(|c| l.starts_with(c)) || line(l, &mut Sum::default())
+}
+
 /// How many tests were left out, as far as the tool says.
 pub fn left_out(out: &str) -> u64 {
     let out = plain(out);
     let lines = out.lines().map(str::trim);
     let one = |l: &str| -> Option<u64> {
+        if l.starts_with("--- SKIP: ") {
+            return Some(1);
+        }
         node(l, "skipped ").or_else(|| {
             // sums only: jest, vitest, pest; pytest; cargo; bun; PHPUnit; unittest; playwright
             let t = l.trim_matches(['=', ' ']);
@@ -539,6 +574,14 @@ mod tests {
         // one tool of the line found nothing, another has some
         let two = "No tests found, exiting with code 0\nTests:       2 passed, 2 total";
         assert_eq!(ran(two, false), Ran::Part, "reason: empty_tool_hidden");
+        for none in [
+            "ℹ tests 0\nℹ pass 0",
+            "  0 passing (1ms)",
+            "Ran 0 tests in 0.0s\n\nOK",
+        ] {
+            let two = format!("{none}\nTests:       2 passed, 2 total");
+            assert_eq!(ran(&two, false), Ran::Part, "reason: empty_tool_hidden");
+        }
         // told to name each one, and it named none (a TestMain that just ends)
         assert_eq!(ran("ok  \tb\t0.1s", true), Ran::None);
     }
@@ -588,6 +631,10 @@ mod tests {
                 5,
             ),
             ("OK (skipped=2)", 2),
+            (
+                "--- SKIP: TestA (0.0s)\n--- PASS: TestB (0.0s)\n--- SKIP: TestC (0.0s)",
+                2,
+            ),
             ("  3 passing (1ms)\n  2 pending", 2),
             ("we skipped 7 items; 7 skipped here by hand", 0),
             ("ℹ pass 1", 0),
