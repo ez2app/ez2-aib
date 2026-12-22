@@ -65,6 +65,14 @@ async fn again(d: &Daemon, page: &str, seat: &str, cwd: &Path, n: usize) -> Stri
     given(cwd, n + 1)
 }
 
+/// The seat's permission, written as another act would write it.
+fn set_mode(root: &Path, seat: &str, mode: &str) {
+    let db = rusqlite::Connection::open(data_path(root).join("aibd.sqlite")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let set = "UPDATE seat_meta SET mode = ?1 WHERE seat_id = ?2";
+    assert_eq!(db.execute(set, [mode, seat]).unwrap(), 1);
+}
+
 /// The word after `flag` at the `n`th start.
 fn after(cwd: &Path, n: usize, flag: &str) -> Option<String> {
     given(cwd, n);
@@ -207,6 +215,17 @@ async fn an_open_seat_goes_on_with_the_persona_last_confirmed() {
     assert_eq!(open().await.json["reason"], "persona_archived");
     assert!(again(&d, &page, &seat, &cwd, 5).await.ends_with(two));
 
+    let v = used(&d, &seat).await;
+    assert_eq!(v["kept_why"], "persona_archived", "reason: not_said {v}");
+    // but a seat that manages a site goes on with no persona that is not as confirmed (every
+    // kind of seat with every way: crate::seat_persona's own test; a host's needs a host here)
+    set_mode(dir.path(), &seat, "site");
+    let r = restart(&d, &page, &seat, None, 60).await;
+    assert_eq!(r.code, 409, "reason: went_on {}", r.body);
+    let said = r.body.contains("persona_missing");
+    assert!(said, "reason: past_the_persona {}", r.body);
+    set_mode(dir.path(), &seat, "safe");
+
     // gone from the list, and a list that cannot be read
     write_list(dir.path(), None);
     assert!(again(&d, &page, &seat, &cwd, 6).await.ends_with(two));
@@ -220,7 +239,7 @@ async fn an_open_seat_goes_on_with_the_persona_last_confirmed() {
     let ev = d.call("GET", "/api/v1/events?cursor=0", None, None).await;
     assert_eq!(
         ev.body.matches("\"seat.persona_kept\"").count(),
-        3,
+        4,
         "reason: not_in_the_journal"
     );
     d.shutdown().await;

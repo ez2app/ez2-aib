@@ -12,20 +12,20 @@ python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
   -- cargo test -p aibd --locked --lib 'seat_talk::tests::a_word_aibd_does_not_know_is_not_another'
 # sta-new (the seat does not keep its new conversation)
 python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
-  '    let kept = swap(st, seat_id, old.clone(), conv).await;' \
+  '    let kept = swap(st, seat_id, was.resume_id.clone(), conv).await;' \
   '    let kept = swap(st, seat_id, Some(conv.clone()), conv).await;' \
   --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
   -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
 # sta-gone (a conversation that is gone is gone back to)
 python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
-  '        .any(|c| crate::revive::claude_dir_for(c, cwd).join(&name).is_file())' \
-  '        .any(|c| !crate::revive::claude_dir_for(c, cwd).join(&name).is_dir())' \
+  '        .find(|c| files.last_written(c).is_some())' \
+  '        .find(|c| files.last_written(c).is_some() || !c.is_empty())' \
   --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
   -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
 # sta-brand (a brand that cannot go back is not refused as such)
 python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
-  '    if meta.provider != "claude" {' \
-  '    if meta.provider.is_empty() {' \
+  '        return Err(refused("brand_begins_anew"));' \
+  '        return Err(refused("conversation_gone"));' \
   --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
   -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
 # sta-unread (a record that cannot be read is told as none)
@@ -37,13 +37,31 @@ python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
 # sta-quiet (going back begins another conversation unsaid)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   '        Talk::Back => crate::seat_talk::back(&st, seat_id, by).await,' \
-  '        Talk::Back => crate::seat_talk::anew(&st, seat_id).await,' \
+  '        Talk::Back => crate::seat_talk::anew(&st, seat_id, by).await.map(|x| x.0),' \
   --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
   -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
 # sta-older (what a seat from before left is forgotten)
 python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
-  '    remember(st, seat_id, old).await;' \
-  '    remember(st, seat_id, old.and(None)).await;' \
+  '    remember(st, &was).await;' \
+  '    remember(st, &aib_store::SeatMeta { resume_id: None, ..was }).await;' \
+  --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
+  -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
+# sta-quiet-one (a conversation nothing was said in hides the one before it)
+python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
+  '        .find(|c| files.last_written(c).is_some())' \
+  '        .take(1).find(|c| files.last_written(c).is_some())' \
+  --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
+  -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
+# sta-failed (a start that failed leaves the seat on the other conversation)
+python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
+  '                swap(st, seat_id, Some(conv), was).await;' \
+  '                swap(st, seat_id, Some(was), conv).await;' \
+  --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
+  -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
+# sta-journal (the journal does not say it was a restart)
+python3 -I scripts/knife.py crates/aibd/src/seat_talk.rs \
+  '        "seat.restarted",' \
+  '        "seat.talk",' \
   --expect-fail 'every_brand_begins_anew_and_goes_back_or_says_why_not' \
   -- cargo test -p aibd --locked --test seat_talk 'every_brand_begins_anew_and_goes_back_or_says_why_not'
 # STA0 control: a word after a comment changes nothing

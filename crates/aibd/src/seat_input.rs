@@ -3941,7 +3941,14 @@ async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Valu
     use crate::seat_talk::Talk;
     let started = match talk {
         Talk::AsItWas => crate::revive::restart(&st, seat_id, by).await,
-        Talk::New => crate::seat_talk::anew(&st, seat_id).await,
+        // `kept` false: its next start picks the old conversation up again
+        Talk::New => match crate::seat_talk::anew(&st, seat_id, by).await {
+            Ok((session_id, kept)) => {
+                return Json(json!({"seat_id": seat_id, "session_id": session_id, "kept": kept}))
+                    .into_response();
+            }
+            Err(e) => Err(e),
+        },
         Talk::Back => crate::seat_talk::back(&st, seat_id, by).await,
     };
     match started {
