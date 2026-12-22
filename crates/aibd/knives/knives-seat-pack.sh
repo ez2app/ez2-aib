@@ -34,6 +34,12 @@ python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
   '    Ok(exit_ok && !failed && brand.in_talk())' \
   --expect-fail 'turn_wire::tests::the_first_words_go_again_after_a_turn_that_failed' \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::the_first_words_go_again_after_a_turn_that_failed'
+# sp-taken (words the seat took count as heard, whatever became of the turn)
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
+  '    Ok(emitted_result && exit_ok && !failed && brand.in_talk())' \
+  '    Ok(turns.limit > Duration::ZERO)' \
+  --expect-fail 'turn_wire::tests::words_taken_before_a_turn_failed_are_not_heard' \
+  -- cargo test -p aibd --locked --lib 'turn_wire::tests::words_taken_before_a_turn_failed_are_not_heard'
 # sp-no-name (the next turn begins a conversation that is told nothing)
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
   '    Ok(emitted_result && exit_ok && !failed && brand.in_talk())' \

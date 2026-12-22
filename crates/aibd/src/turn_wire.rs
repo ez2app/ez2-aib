@@ -2241,6 +2241,55 @@ mod tests {
         }
     }
 
+    /// Taken is not heard: every line was taken by the seat (its writer was told so) before the
+    /// first turn ended, and the words still go with each until a turn answered.
+    #[test]
+    fn words_taken_before_a_turn_failed_are_not_heard() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd06".into(),
+            argv: vec!["/bin/brand".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: slow_to_answer,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit: TURN_LIMIT,
+        };
+        let brand = Box::new(TestBrand(PromptBy::File));
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for n in 0..5 {
+            let user = json!({"type":"user","message":{"role":"user","content":format!("w{n}")}});
+            writeln!(input, "{user}").unwrap();
+        }
+        let mut seen = String::new();
+        while seen.matches("\"type\":\"result\"").count() < 5 {
+            let more = out.read_line(&mut seen).unwrap();
+            assert!(more > 0, "reason: no_result {seen}");
+        }
+        let given: Vec<String> = mine(d.path()).into_iter().map(|t| t.2).collect();
+        for (n, t) in given.iter().enumerate() {
+            let want = if n < 4 {
+                format!("CARD\n\nw{n}")
+            } else {
+                "w4".into()
+            };
+            assert_eq!(
+                t,
+                &format!("{PROMPT_OPENER}\n{want}"),
+                "reason: taken_was_heard turn {n}"
+            );
+        }
+    }
+
     /// A copilot turn that answered and exited 0 without naming its conversation.
     fn unnamed_spawn(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
         let mut turn = fake_spawn(spec, l)?;
