@@ -148,7 +148,7 @@ ko crates/aib-test/src/run.rs '        if !needed {' '        if true {' what_ca
 # AT69 a file git does not follow is lost and nobody hears it
 ko crates/aib-test/src/run.rs '            if !followed {' '            if !followed { if true { continue; }' a_file_git_does_not_follow_is_kept_and_said
 # AT70 a file behind a linked folder is not known to git
-ko crates/aib-test/src/run.rs '            let file = self.inside(&at.to_string_lossy());' '            let file = file.clone();' a_file_reached_through_a_linked_folder_is_kept
+ko crates/aib-test/src/run.rs '            .map(|w| self.inside(&self.tree.at(&w.file).to_string_lossy()))' '            .map(|w| w.file.clone())' a_file_reached_through_a_linked_folder_is_kept
 # AT71 a folder is made in the project before it is refused
 ko crates/aib-test/src/run.rs '            outside(&near)?;' '            let _ = near;' a_state_folder_in_the_project_is_refused_before_it_is_made
 # AT72 the record alone is enough
@@ -170,7 +170,7 @@ kr crates/aib-test/hook/record.cjs "    if (typeof f[Symbol.toPrimitive] === 'fu
 # AT80 only the last thing given can be the callback
 kr crates/aib-test/hook/record.cjs "a.findLastIndex((x) => typeof x === 'function');" "(typeof a.at(-1) === 'function' ? a.length - 1 : -1);" a_callback_that_is_not_the_last
 # AT81 a number from outside is a file of its own
-kr crates/aib-test/hook/record.cjs "if (typeof n === 'number' && !opened.has(n)) cannot('fd');" "" the_clock_chance_and_the_machine_by_a_fourth_door
+kr crates/aib-test/hook/record.cjs "if (typeof n === 'number' && n > 2 && !opened.has(n)) cannot('fd');" "" the_clock_chance_and_the_machine_by_a_fourth_door
 # AT82 the order of a folder is not said
 kr crates/aib-test/hook/record.cjs "dir(a[0]); cannot('fs.opendir');" "dir(a[0]);" the_clock_chance_and_the_machine_by_a_fourth_door
 # AT83 a socket is a pipe
@@ -181,3 +181,21 @@ kr crates/aib-test/hook/record.cjs "cannot('openssl-include');" "void 0;" files_
 kr crates/aib-test/hook/record.cjs "cannot('setting:' + n);" "void 0;" settings_that_make_node_read_more
 # AT86 a file made now has no time
 kr crates/aib-test/hook/record.cjs "if (!(a[2] && a[2].lastModified !== undefined)) cannot('clock');" "" the_clock_chance_and_the_machine_by_a_fourth_door
+# AT87 red in a release and green here on the same project is a green
+ko crates/aib-test/src/run.rs '.any(|r| r.whole.is_some() && same(r))' '.any(|r| r.whole.is_none() && same(r))' a_red_release_takes_the_green_away
+# AT88 a whole folder that is removed is not kept
+ko crates/aib-test/hook/record.cjs "there(a[0]); writeAll(a[0]);" "there(a[0]);" whole_folders_copies_and_links_lose_nothing
+# AT89 what a folder is copied over is not kept
+ko crates/aib-test/hook/record.cjs "writeAll(to, a[0]);" "" whole_folders_copies_and_links_lose_nothing
+# AT90 what is written through a link is not kept
+ko crates/aib-test/hook/record.cjs "      if (s.isSymbolicLink() && !itself)" "      if (false)" whole_folders_copies_and_links_lose_nothing
+# AT91 nobody hears that there is no copy
+ko crates/aib-test/src/run.rs '                one.said.push_str(" What it held before could not be kept");' '                continue;' what_could_not_be_kept_is_told
+# AT92 one that ran out of its order is red
+ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && round > 0 && !whole_again {' '                if false {' a_suite_that_needs_its_order_stays_green
+# AT93 a release takes the window's settings away
+ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_takes_no_setting_away
+# AT94 what a test had left there is told as somebody's work
+ko crates/aib-test/src/run.rs '                ours = w.new ||' '                ours = w.new || false &&' what_tests_make_themselves_is_not_told
+# AT95 the same bytes are kept and told each time
+ko crates/aib-test/src/run.rs '                if had.is_some() && !followed {' '                if false {' what_tests_make_themselves_is_not_told

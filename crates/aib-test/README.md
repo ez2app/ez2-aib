@@ -3,9 +3,9 @@
 `aib test` in Rust: runs a project's tests, says at every moment where each one stands, and uses the
 last green again only when nothing at all has changed. Anything it cannot tell is run.
 
-**State (2026-12-22): show the answer, do not act on it.** A new review has to pass first; until this
-line is gone callers may display "can be used again" but run the test all the same. Built and tested
-on Linux only.
+**State (2026-12-22): show the answer, do not act on it.** The last review's findings are fixed and are
+being looked at again. Until this line is gone callers may display "can be used again" but run the test
+all the same. Built and tested on Linux only.
 
 ## When a green is used again
 
@@ -50,7 +50,9 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
   command run every time: nothing here sees what they read. The same file with two commands is two
   items, each with its own history.
 - `why`, `why_all`, `run_one` and `run` each look at the project anew when they begin, so one `Project`
-  may stay open. Many items: `run` and `why_all`, which read the project once, not once an item.
+  may stay open. A test that is red at the end of `run` because it ran after others it stands before (it was
+  used again first, and then no longer could be) is not called red yet: all are run once more in the order
+  given (`in-order`). Many items: `run` and `why_all`, which read the project once, not once an item.
 - `Opts { level, fresh, stop: Stop::{Never, FirstRed}, timeout }`.
 - `Level::{Dev, Release}`; `Level::parse` turns every word it does not know into `Release`. On
   `Release`, `decide` is not called, nothing is used again and no recorder is put in the tests.
@@ -102,7 +104,7 @@ a test, as below.
 
 | with | codes |
 |---|---|
-| `wait` | `release` `fresh` `marked` `never-ran` `record-bad` `interrupted` `last-not-green` `nothing-ran` `had-skips` `unstable` `test-changed` `tool-changed` `env-changed` `cannot-tell` `expired` `file-changed` `folder-changed` `new-file` `date-passed` `project-changed` |
+| `wait` | `release` `fresh` `in-order` `marked` `never-ran` `record-bad` `interrupted` `last-not-green` `nothing-ran` `had-skips` `unstable` `test-changed` `tool-changed` `env-changed` `cannot-tell` `expired` `file-changed` `folder-changed` `new-file` `date-passed` `project-changed` |
 | `reused` | `same` |
 | `miss` | `failed` `changed-project` `timed-out` (a case had already failed) |
 | `norun` | `timed-out` `not-started` `nothing-ran` `stopped` `tree-changed` `not-here` (the file says `aib: needs darwin`, `linux`, `windows` or `tool:<program>`) |
@@ -120,8 +122,10 @@ wrote to it since. What it held before is kept for two weeks in `aside/` beside 
 message says where.
 
 A file that was there and that git does not follow (not added yet, ignored, or no git at all) is kept in
-the same way and told as a `note`, and the test stays what it was. A file that is still just what a test
-had left there is not told again: that is output, not somebody's work.
+the same way and told as a `note`, and the test stays what it was; over three at once are one line. Not
+told: a file that is still just what a test had left there (that is output, not somebody's work), and
+bytes of that file that are kept already. A folder that is removed or copied over at once is kept file by
+file, up to 5,000 files or 256 MB a call; what could not be kept is told too.
 
 A change to a followed file that was not seen being made (another program, a worker, a database) is
 `tree-changed`: no green, and nothing could be kept. Of an unseen change to a file git does not follow
@@ -159,7 +163,9 @@ The hour an http server of the test's own puts in its `date` header; the numbers
 `setTimeout()._idleStart` or `Atomics.wait`; what memory held before (`Buffer.allocUnsafe`); when something is
 collected (`WeakRef`); a file changed and changed back while its test ran, by a way the recorder missed; when a file was last read; how many files may be open; which login this is
 (`XDG_SESSION_ID`, `SSH_AUTH_SOCK` and four like it count only as there or not; `SHLVL`, `TMUX` and others
-of one window are taken away). A test whose result hangs on one of these can be used
+of one window are taken away at `dev`, not at `release`). A test that is now green and now red with nothing changed, as one that races a time limit of its own, looks
+like any other until both have been seen; from then on it is run (`unstable`), a red in a release
+counting too. A test whose result hangs on one of these can be used
 again although it would now be red; it stands at most 14 days, and a release runs it.
 
 ## Ledger

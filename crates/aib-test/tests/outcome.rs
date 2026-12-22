@@ -149,7 +149,6 @@ fn a_folder_it_removed_is_no_green() {
 #[test]
 fn a_change_nobody_saw_made_is_no_green() {
     for (body, how) in [
-        ("fs.cpSync(j('src/a.txt'), j('data.txt'));", Runner::Node),
         (
             "cp.execFileSync(process.execPath, ['-e', 'fs.writeFileSync(`data.txt`, `z`)'], { cwd: R, env: {} });",
             Runner::Node,
@@ -539,7 +538,11 @@ fn a_red_release_takes_the_green_away() {
     assert_eq!(r.state, "miss");
     assert_eq!(p.why(&i, Level::Dev).unwrap().why, "last-not-green");
     assert_eq!(p.run_one(&i, &dev, &mut |_| {}).unwrap().state, "bit");
-    assert!(p.why(&i, Level::Dev).unwrap().reuse, "green after it");
+    // green after it, and nothing changed in between: now this, now that
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "unstable");
+    b.put("src/a.txt", "b\n");
+    assert_eq!(p.run_one(&i, &dev, &mut |_| {}).unwrap().state, "bit");
+    assert!(p.why(&i, Level::Dev).unwrap().reuse, "another project");
 }
 
 /// It ran, and it was no green: what stood before does not stand any more.
@@ -775,4 +778,154 @@ fn what_the_project_was_is_asked_before_the_test_runs() {
     let three = b.go("t.test.mjs", Runner::Node).whole.unwrap();
     assert_ne!(one, two, "it left something else");
     assert_eq!(two, three, "and then the same again");
+}
+
+// ── a fifth look (2026-12-22) ──
+
+/// Whatever takes a person's file away, its first bytes are kept and it is told.
+#[test]
+fn whole_folders_copies_and_links_lose_nothing() {
+    for body in [
+        "fs.cpSync(j('src'), j('out'), { recursive: true });",
+        "fs.cpSync(j('src/a.txt'), j('out/a.txt'));",
+        "await fs.promises.cp(j('src'), j('out'), { recursive: true });",
+        "fs.rmSync(j('out'), { recursive: true });",
+        "await fs.promises.rm(j('out/a.txt'), { recursive: true });",
+        "await new Promise((r) => fs.rm(j('out'), { recursive: true, force: true }, r));",
+        "fs.renameSync(j('out'), j('gone')); fs.rmSync(j('gone'), { recursive: true });",
+        #[cfg(unix)]
+        "fs.symlinkSync('out/a.txt', j('lnk')); fs.writeFileSync(j('lnk'), 'LOST');",
+        #[cfg(unix)]
+        "fs.symlinkSync('out/a.txt', j('lnk')); fs.appendFileSync(j('lnk'), 'LOST');",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.git(&["add", "-A"]);
+        b.git(&["commit", "-q", "-m", "c"]);
+        b.put("out/a.txt", "MY WORK");
+        let (r, said) = heard(&b, "t.test.mjs");
+        assert_eq!(r.state, "bit", "{body}: {r:?}");
+        assert_eq!(said.len(), 1, "{body}: {said:?}");
+        assert_eq!(in_aside(&said[0]), "MY WORK", "{body}");
+        // and one that git follows, with work in it that is not committed yet
+        b.put("out/a.txt", "one");
+        b.git(&["add", "-A"]);
+        b.git(&["commit", "-q", "-m", "c"]);
+        b.put("out/a.txt", "MORE WORK");
+        let _ = std::fs::remove_file(b.root().join("lnk"));
+        let (r, mut said) = heard(&b, "t.test.mjs");
+        assert_ne!(r.state, "bit", "{body}");
+        said.extend(r.fails.iter().filter_map(|f| f.message.clone()));
+        let of = said.iter().find(|t| t.contains(" is in ")).unwrap();
+        assert_eq!(in_aside(of), "MORE WORK", "{body}");
+    }
+}
+
+/// What a test makes and takes away again is output: silent. Many at once are one line.
+#[test]
+fn what_tests_make_themselves_is_not_told() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "fs.mkdirSync(j('out')); for (let i = 0; i < 9; i++) fs.writeFileSync(j('out', String(i)), String(i));");
+    b.case("z.test.mjs", "fs.rmSync(j('out'), { recursive: true });");
+    assert!(heard(&b, "a.test.mjs").1.is_empty());
+    assert!(heard(&b, "z.test.mjs").1.is_empty());
+    for i in 0..9 {
+        b.put(&format!("out/{i}"), "work");
+    }
+    let said = heard(&b, "z.test.mjs").1;
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(said[3].starts_with("6 more"), "{said:?}");
+    for i in 0..9 {
+        b.put(&format!("out/{i}"), "work");
+    }
+    let said = heard(&b, "z.test.mjs").1;
+    assert!(said.is_empty(), "these bytes are kept already: {said:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn what_could_not_be_kept_is_told() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('big'), 'LOST');");
+    b.put("big", &"x".repeat(3_000_000));
+    // no file may grow over 1 MiB: a full disk for the copy, room for all the rest
+    let o = Command::new("bash")
+        .args([
+            "-c",
+            "ulimit -f 1024; trap '' XFSZ; exec \"$0\" run t.test.mjs --json",
+            env!("CARGO_BIN_EXE_aib-test"),
+        ])
+        .current_dir(b.root())
+        .env("EZ2_AIB_STATE_ROOT", b.state())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(said.contains("could not be kept"), "{said}");
+}
+
+/// Reused in the middle of a round and then run alone at its end, it stands after others it should
+/// come before: that is no red of its own.
+#[test]
+fn a_suite_that_needs_its_order_stays_green() {
+    let b = Bench::new();
+    b.case(
+        "a.test.mjs",
+        "fs.mkdirSync(j('../dist'), { recursive: true }); fs.writeFileSync(j('../dist/x'), 'x');",
+    );
+    b.case(
+        "b.test.mjs",
+        "assert.equal(fs.readFileSync(j('../dist/x'), 'utf8'), 'x');",
+    );
+    b.case(
+        "c.test.mjs",
+        "fs.rmSync(j('../dist'), { recursive: true });",
+    );
+    for n in 0..4 {
+        let (exit, said) = b.json(&["run"]);
+        assert_eq!(exit, 0, "round {n}: {said:?}");
+        assert_eq!(said.last().unwrap()["total"], 3);
+    }
+    // a red that is one in the right order too stays red
+    b.case("c.test.mjs", "fs.writeFileSync(j('../dist/x'), 'y');");
+    b.case(
+        "d.test.mjs",
+        "assert.equal(fs.readFileSync(j('../dist/x'), 'utf8'), 'x');",
+    );
+    assert_eq!(b.json(&["run"]).0, 1);
+}
+
+/// At release level a test sees the window it is in, as it would without us.
+#[test]
+fn a_release_takes_no_setting_away() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "assert.equal(process.env.SSH_CONNECTION, 'x');",
+    );
+    let run = |level: &str| {
+        let mut c = b.cmd(&["run", "--level", level]);
+        c.env("SSH_CONNECTION", "x").output().unwrap().status.code()
+    };
+    assert_eq!(run("release"), Some(0));
+    assert_eq!(run("dev"), Some(1), "there it is gone, for all tests alike");
+}
+
+/// Everyday code the recorder has to see through, or nothing is ever saved.
+#[test]
+fn everyday_code_can_be_told() {
+    let b = Bench::new();
+    for (n, (head, body)) in [
+        ("import * as p from 'node:process';", "assert.ok(p.version);"),
+        ("import http from 'node:http';", "const s = http.createServer((q, r) => { let t = ''; q.on('data', (d) => (t += d)); q.on('end', () => r.end(t)); });
+            await new Promise((r) => s.listen(0, r));
+            const r = await fetch(`http://localhost:${s.address().port}/`, { method: 'POST', body: JSON.stringify({ a: 1 }) });
+            assert.deepEqual(await r.json(), { a: 1 }); s.closeAllConnections(); await new Promise((r) => s.close(r));"),
+        ("", "fs.closeSync(fs.openSync(j('data.txt'), 'r')); const f = fs.openSync(j('data.txt'), 'r'); fs.readSync(f, Buffer.alloc(1)); fs.readFileSync(f); fs.closeSync(f);"),
+        ("import { spawnSync } from 'node:child_process';", "const r = spawnSync(process.execPath, ['-e', `process.stdout.write(require('fs').readFileSync(0))`], { input: 'hi', encoding: 'utf8' }); assert.equal(r.stdout, 'hi');"),
+    ].into_iter().enumerate() {
+        let f = format!("t{n}.test.mjs");
+        b.put(&f, &format!("{head}\n{HEAD}test('x', async () => {{ {body} }});\n"));
+        let r = b.go(&f, Runner::Node);
+        assert_eq!((r.state.as_str(), &r.cannot[..]), ("bit", &[][..]), "{body}: {:?}", r.fails);
+    }
 }

@@ -215,21 +215,44 @@ function record() {
   }
   let kept = 0;
   const keptOf = new Map();
-  function write(p) {
+  const inRoot = (a) => ROOT && a.startsWith(ROOT + path.sep);
+  function write(p, itself) { // `itself`: the name goes or is taken; else a link is written through
     const a = abs(p);
     if (a === null || ours(a) || a === '/dev/null' || keptOf.has(a)) return;
     let k = null;
     let was = 'none';
     try {
       const s = R.lstatSync(a);
+      if (s.isSymbolicLink() && !itself) { const real = realOf(a); if (real !== a && exists(real)) write(real); }
       was = s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other';
-      if (was === 'file' && KEEP && ROOT && a.startsWith(ROOT + path.sep)) {
+      if (was === 'file' && KEEP && inRoot(a)) {
         k = path.join(KEEP, process.pid + '-' + kept++);
         R.copyFileSync(a, k);
       }
     } catch { k = null; }
     keptOf.set(a, k);
     emit({ e: 'write', p: a, k, was });
+  }
+  /// Before a whole folder of the project goes, or files are put over the ones in it: each file there
+  /// is, with `from` only those that have one of the same name in that folder.
+  function writeAll(p, from) {
+    const top = abs(p);
+    if (top === null || !(inRoot(top) || top === ROOT) || !exists(top)) return;
+    const all = [[top, from ? abs(from) : null]];
+    let size = 0;
+    for (let n = 0; n < all.length; n++) {
+      const [a, f] = all[n];
+      const over = f && kind(f);
+      if (f && !over.startsWith('file') && over !== 'dir') continue;
+      let s;
+      try { s = R.lstatSync(a); } catch { continue; }
+      if (!s.isDirectory()) {
+        size += s.size;
+        // too much to be copied for one call: said, not kept
+        if (n > 5000 || size > 256 * 1024 * 1024) { emit({ e: 'write', p: a, k: null, was: 'file' }); return; }
+        write(a, !from);
+      } else for (const e of R.readdirSync(a)) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
+    }
   }
   function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
     const a = abs(p, true);
@@ -332,7 +355,8 @@ function record() {
   }
   // Numbers this process opened itself; any other came from whoever started it.
   const opened = new Set();
-  const fromOutside = (n) => { if (typeof n === 'number' && !opened.has(n)) cannot('fd'); };
+  // (0 to 2 are ours to give, and 0 holds nothing.)
+  const fromOutside = (n) => { if (typeof n === 'number' && n > 2 && !opened.has(n)) cannot('fd'); };
   function overFs(o) {
     for (const n of ['read', 'readv']) wrap(o, n, (a) => fromOutside(a[0])), wrap(o, n + 'Sync', (a) => fromOutside(a[0]));
     for (const n of ['close', 'closeSync']) wrap(o, n, (a) => opened.delete(a[0]));
@@ -349,15 +373,16 @@ function record() {
     each(o, 'access', (a) => { there(a[0]); if (typeof a[1] === 'number' && a[1] !== 0) { const t = stat(a[0]); if (t) told(t); } });
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
     each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
-    for (const n of ['writeFile', 'appendFile', 'truncate', 'unlink'])
+    for (const n of ['writeFile', 'appendFile', 'truncate'])
       each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); });
+    each(o, 'unlink', (a) => write(a[0], true));
     for (const n of ['rm', 'rmdir'])
-      each(o, n, (a) => { if (deep(a)) { there(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0]); });
+      each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0], true); });
     for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes']) each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }));
-    each(o, 'rename', (a) => { file(a[0]); write(a[0]); write(a[1]); });
+    each(o, 'rename', (a) => { file(a[0]); write(a[0], true); write(a[1], true); });
     each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); });
     // what was there before is asked first: a folder left by an earlier run is not its own
-    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) emit({ e: 'gone', p: to }); });
+    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) { writeAll(to, a[0]); emit({ e: 'gone', p: to }); } });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
@@ -449,7 +474,7 @@ function record() {
   // of them hands what it got to a test, and none calls what a test gave it.
   const INSIDE = new Set(['test_runner/harness createTestTree', 'test_runner/test run', 'test_runner/test postRun',
     'deps/undici/undici processResponseEndOfBody', 'deps/undici/undici coarsenedSharedCurrentTime',
-    'test_runner/snapshot readFile', 'util getInternalGlobal']);
+    'test_runner/snapshot readFile', 'util getInternalGlobal', 'node:vm runInNewContext']);
   const frame = (f) => String(f.getFileName()).replace('node:internal/', '') + ' ' + f.getFunctionName();
   function byTest(but = (f) => INSIDE.has(frame(f))) {
     const E = Error;
@@ -464,7 +489,7 @@ function record() {
         from = at.stack[1] || null;
       } finally { for (const [k, d] of was) if (d) Object.defineProperty(E, k, d); else delete E[k]; }
     } catch { from = null; }
-    try { return !(from && String(from.getFileName()).startsWith('node:internal/') && but(from)); } catch { return true; }
+    try { return !(from && String(from.getFileName()).startsWith('node:') && but(from)); } catch { return true; }
   }
   function reader(o, n, why) {
     const f = o && o[n];
@@ -594,7 +619,8 @@ function record() {
     const f = vm[n];
     if (typeof f === 'function') vm[n] = new Proxy(f, { apply(t, s, a) { if (byTest()) cannot('vm-context'); return Reflect.apply(t, s, a); }, construct(t, a, nt) { cannot('vm-context'); return Reflect.construct(t, a, nt); } });
   }
-  reader(vm.Script.prototype, 'runInNewContext', 'vm-context');
+  const inNew = vm.Script.prototype.runInNewContext;
+  vm.Script.prototype.runInNewContext = { runInNewContext(...a) { if (byTest()) cannot('vm-context'); return Reflect.apply(inNew, this, a); } }.runInNewContext;
   wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
   wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');

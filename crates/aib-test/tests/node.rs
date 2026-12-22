@@ -683,7 +683,11 @@ fn a_green_that_stopped_standing_during_the_round_is_run_after_all() {
     let (said, sum) = states(&b, &Opts::new(Level::Dev), &["a", "c"]);
     assert_eq!(
         said,
-        ["a reused", "c wait", "c run", "c bit", "a wait", "a run", "a miss"]
+        [
+            "a reused", "c wait", "c run", "c bit", "a wait", "a run", "a miss",
+            // it ran after c: before it is called red, all once more in the order given
+            "a wait", "a run", "a miss", "c wait", "c run", "c bit"
+        ]
     );
     assert_eq!((sum.total, sum.bit, sum.miss), (2, 1, 1));
 }

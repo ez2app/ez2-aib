@@ -40,7 +40,18 @@ struct Line {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wrote {
     pub file: String,
-    pub kept: PathBuf,
+    /// Where its first bytes are; `None` = they could not be kept.
+    pub kept: Option<PathBuf>,
+    /// It was not there before.
+    pub new: bool,
+}
+
+impl Wrote {
+    /// The sum of its first bytes.
+    pub fn sum(&self) -> Option<String> {
+        let b = std::fs::read(self.kept.as_ref()?).ok()?;
+        Some(crate::print::sum(&b))
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -140,11 +151,12 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             }
             "write" => {
                 t.cannot.insert("writes-outside".into());
-                if let (Some(k), Some("file")) = (&l.k, l.was.as_deref()) {
-                    let kept = PathBuf::from(k);
+                let inside = Path::new(p).starts_with(tree.root());
+                if let (true, Some(was @ ("file" | "none"))) = (inside, l.was.as_deref()) {
                     let w = Wrote {
                         file: name.clone(),
-                        kept,
+                        kept: l.k.as_ref().map(PathBuf::from),
+                        new: was == "none",
                     };
                     wrote.entry(name).or_insert(w);
                 }

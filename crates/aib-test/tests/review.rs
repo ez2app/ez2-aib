@@ -852,8 +852,8 @@ fn the_clock_chance_and_the_machine_by_a_fourth_door() {
         ("an address for a blob", &[], "URL.revokeObjectURL(URL.createObjectURL(new Blob([])));", &[]),
         ("the order of a folder", &[], "const d = fs.opendirSync(j('d')); d.readSync(); d.closeSync();", &[]),
         ("the order, by a promise", &[], "for await (const x of await fs.promises.opendir(j('d'))) x.name;", &[]),
-        ("a number that was handed on", &[], "try { fs.readFileSync(0); } catch { /* closed */ }", &[]),
-        ("a number that was handed on, read in parts", &[], "try { fs.readSync(0, Buffer.alloc(1)); } catch { /* closed */ }", &[]),
+        ("a number that was handed on", &[], "try { fs.readFileSync(3); } catch { /* closed */ }", &[]),
+        ("a number that was handed on, read in parts", &[], "try { fs.readSync(3, Buffer.alloc(1)); } catch { /* closed */ }", &[]),
         ("a home nobody set", &[], "const h = process.env.HOME; delete process.env.HOME; delete process.env.USERPROFILE; os.homedir(); process.env.HOME = h;", &[]),
         ("keys of a server", &[], "const s = require('tls').createServer(); s.getTicketKeys(); s.close();", &[]),
     ]);

@@ -36,6 +36,8 @@ pub fn sum(root: &Path) -> Result<String, String> {
         h.update(b);
     };
     let mut sums = sums.iter();
+    let own = std::fs::metadata(root).map_err(|e| said("gone", root, root, &e))?;
+    put(rights(&own).as_bytes());
     for t in &all {
         put(t.name.as_encoded_bytes());
         put(t.what.as_bytes());
