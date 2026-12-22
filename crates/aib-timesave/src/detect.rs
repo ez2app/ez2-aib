@@ -1249,6 +1249,15 @@ fn node(d: &Dir, mut f: Found) -> Found {
                 .filter_map(|n| Some((n, script(n)?)))
                 .find(|(_, s)| hides_end(s, &of))
                 .map(|(n, s)| format!("{n}: {s}"));
+            // npm then leaves out what stands before and after
+            let beside = |n: &String| n.starts_with("pre") || n.starts_with("post");
+            let rc = d.text(".npmrc").unwrap_or_default();
+            let left_out = rc.lines().any(|l| {
+                let mut w = l.split('=').map(str::trim);
+                w.next() == Some("ignore-scripts") && w.next() != Some("false")
+            });
+            let hidden = hidden.or((left_out && names.iter().any(beside))
+                .then(|| ".npmrc: ignore-scripts=true".to_owned()));
             // `turbo lint` in the test line is all there is to `"lint": "turbo lint"`
             let same = |n: &String| script(n).is_some_and(|s| over_all(&s).contains(n));
             used.extend(over_all(&expand(&p, &s)).into_iter().filter(same));
@@ -1577,21 +1586,99 @@ struct Scripts<'a> {
     scripts: &'a Map<String, Value>,
 }
 
+impl Scripts<'_> {
+    /// What `package.json` in the folder `dir` of this part says.
+    fn package(&self, dir: &str) -> Option<Map<String, Value>> {
+        if dir.is_empty() {
+            return Some(self.scripts.clone());
+        }
+        let t = self.d.own(&format!("{dir}/package.json"))?;
+        serde_json::from_str(&t).ok()
+    }
+}
+
 impl Project for Scripts<'_> {
     fn text(&self, name: &str) -> Option<String> {
         self.d.own(name)
     }
-    fn script_hides(&self, w: &[&str], deep: usize) -> bool {
-        // the scripts a script calls are looked at by themselves ([`reached`]); only a shell file
-        // is not
-        deep > 1
-            && calls(self.scripts, w).0.iter().any(|n| {
-                let all = reached(self.scripts, n);
-                let lines = all.iter().filter_map(|n| line_of(self.scripts, n));
-                lines
-                    .into_iter()
-                    .any(|l| crate::shell::hides(l, self, deep + 1))
-            })
+    fn asks_for(&self, dir: &str, name: &str) -> bool {
+        let there = own_file(&self.d.path, &format!("./{dir}"));
+        let has = |p: PathBuf| {
+            let bin = p.join("node_modules/.bin");
+            [name.to_owned(), format!("{name}.cmd")]
+                .iter()
+                .any(|n| bin.join(n).symlink_metadata().is_ok())
+        };
+        self.package(dir).is_some_and(|p| dep(&p, name)) || there.is_some_and(has)
+    }
+    fn scripts(&self, dir: &str, w: &[&str]) -> Option<Vec<String>> {
+        let p = self.package(dir)?;
+        let flags = [
+            "-s",
+            "--silent",
+            "-q",
+            "--quiet",
+            "--if-present",
+            "--parallel",
+            "--stream",
+            "--bun",
+            "-A",
+            "--all",
+            "-t",
+            "--topological",
+            "-v",
+            "--verbose",
+        ];
+        let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
+        let own_flags = w.iter().take_while(|x| **x != "--");
+        let parts = |x: &&&str| {
+            let name = x.split('=').next().unwrap_or(x);
+            ALL_PARTS.contains(*x) || PICKS.contains(&name)
+        };
+        if keeps && own_flags.clone().any(|x| parts(&x)) {
+            // what runs in the parts is looked at there
+            return Some(Vec::new());
+        }
+        let (names, _) = calls(&p, w);
+        // a flag before the name may take a word with it, and then that is not the name
+        let before = w[1..]
+            .iter()
+            .filter(|x| !matches!(**x, "run" | "run-script"));
+        let mut before = before.take_while(|x| x.starts_with(['-', '/']));
+        if keeps && before.any(|x| !flags.contains(x)) {
+            return None;
+        }
+        if names.is_empty() {
+            let word = w[1..].iter().find(|x| !x.starts_with('-'))?;
+            // these run nothing of the project's that is a check
+            let own = [
+                "run",
+                "run-script",
+                "install",
+                "ci",
+                "i",
+                "audit",
+                "pack",
+                "version",
+                "rebuild",
+                "dedupe",
+                "prune",
+                "ls",
+                "outdated",
+                "workspaces",
+                "workspace",
+                "t",
+                "test",
+            ];
+            return (keeps && own.contains(word)).then(Vec::new);
+        }
+        let mut all: Vec<String> = Vec::new();
+        for n in names {
+            for n in reached(&p, &n) {
+                all.extend(line_of(&p, &n).map(str::to_owned));
+            }
+        }
+        Some(all)
     }
 }
 

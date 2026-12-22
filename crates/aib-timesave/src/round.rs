@@ -57,6 +57,10 @@ pub trait Engine {
     fn at_once(&self) -> usize {
         1
     }
+    /// Does it start what it is given in the order given?
+    fn in_order(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -256,6 +260,29 @@ pub fn order(items: &[Item], o: &Opinions) -> Vec<usize> {
     out
 }
 
+/// What a command is about, for ①: the changed files in its folder, and not those in a folder
+/// further down that has commands of its own.
+fn touch(items: &mut [Item], changed: &[String]) {
+    let below = |file: &str, dir: &str| {
+        dir.is_empty() || file.strip_prefix(dir).is_some_and(|r| r.starts_with('/'))
+    };
+    let dir_of = |i: &Item| match &i.what {
+        What::Command { dir, .. } => Some(dir.clone()),
+        _ => None,
+    };
+    let dirs: std::collections::BTreeSet<String> = items.iter().filter_map(dir_of).collect();
+    for file in changed {
+        let near = dirs.iter().filter(|d| below(file, d));
+        let near = near.max_by_key(|d| d.len());
+        for i in items
+            .iter_mut()
+            .filter(|i| dir_of(i).as_ref() == near && near.is_some())
+        {
+            i.ask.files.push(file.clone());
+        }
+    }
+}
+
 struct Going<'a> {
     rows: Vec<Row>,
     ledger: Ledger,
@@ -329,6 +356,7 @@ pub fn run(
     if let Some((a, b)) = twice(&items) {
         return Err(format!("{} and {} are the same check", a.label, b.label));
     }
+    touch(&mut items, &here.changed);
     let held = lock(dir)?;
     let past = history(dir, now_ms());
     for i in &mut items {
@@ -625,11 +653,10 @@ impl Over<'_> {
         }
         let runs = |n: &&usize| !matches!(self.items[**n].what, What::Cannot { .. });
         let ran = |n: usize| self.rows[n].state.ended();
-        let usually = |n: usize| {
-            let i = &self.items[n];
-            let past = self.past.get(i.id()).map_or(&[][..], Vec::as_slice);
-            // never measured: nothing is made up
-            usual(past, i.cached).unwrap_or(0.0)
+        // never measured: None, nothing is made up. `cached`: what a tool keeps is no merit of ③
+        let usually = |n: usize, cached: bool| {
+            let past = self.past.get(self.items[n].id());
+            usual(past.map_or(&[][..], Vec::as_slice), cached)
         };
         let secs = |n: usize| self.rows[n].secs.unwrap_or(0.0);
         // where a round stops at a red one, it stops there with and without them
@@ -658,14 +685,20 @@ impl Over<'_> {
             spread: None,
         };
         let laid = |b: &[Vec<usize>]| -> Vec<Vec<(usize, f64)>> {
-            let one = |n: &usize| (*n, if ran(*n) { secs(*n) } else { usually(*n) });
+            let long = |n: usize| match ran(n) {
+                true => secs(n),
+                false => usually(n, false).unwrap_or(0.0),
+            };
+            let one = |n: &usize| (*n, long(*n));
             let of = |b: &Vec<usize>| b.iter().filter(runs).map(one).collect();
             b.iter().map(of).collect()
         };
+        let had: std::collections::HashSet<usize> =
+            self.planned.iter().flatten().copied().collect();
         let own: Vec<usize> = order(self.items, &Opinions::default())
             .into_iter()
-            // taken over from before it broke off
-            .filter(|n| self.planned.iter().any(|b| b.contains(n)))
+            // not those taken over from before it broke off
+            .filter(|n| had.contains(n))
             .collect();
         let own = batches(self.items, &own, self.engine.one_by_one());
         let red = |n: usize| match self.rows[n].state {
@@ -675,15 +708,19 @@ impl Over<'_> {
             s if !s.ended() => Red::Unknown,
             _ => Red::No,
         };
+        // one that ③ would leave out needs a time of its own; the others may take this round's
+        let then = |n: usize| usually(n, self.items[n].cached);
+        let known = had
+            .iter()
+            .all(|&n| !(self.rows[n].same && ran(n)) || then(n).is_some());
+        let usual = known.then(|| day(&|n| then(n).unwrap_or(secs(n))));
+        let timed = |n: usize| usually(n, false).is_some();
+        let (with, without) = (laid(self.planned), laid(&own));
         let told = Told {
             day: &day(&secs),
-            usual: &day(&usually),
-            sooner: sooner(
-                &laid(self.planned),
-                &laid(&own),
-                self.engine.at_once(),
-                &red,
-            ),
+            usual: usual.as_ref(),
+            in_order: self.engine.in_order(),
+            sooner: sooner(&with, &without, self.engine.at_once(), &red, &timed),
             // it can only tell when nothing at all changed
             knows: self.again || self.rows.iter().any(|r| r.same),
             hosts: self.hosts,
@@ -1031,6 +1068,24 @@ mod tests {
         assert_eq!(names(&o), ["build", "t3", "t2", "t1"]);
         o.rank.remove(items[3].id());
         assert_eq!(names(&o), ["build", "t1", "t2", "t3"]);
+    }
+
+    #[test]
+    fn a_command_is_about_the_changed_files_nearest_to_it() {
+        let at = |dir: &str| Item::command(2, dir.into(), vec!["x".into()], dir.into(), true);
+        let mut items = [
+            at(""),
+            at("web"),
+            at("web/ui"),
+            Item::cannot("k".into(), "x", "".into()),
+        ];
+        let changed = ["a.js", "web/b.js", "web/ui/c.js", "website/d.js"].map(str::to_owned);
+        touch(&mut items, &changed);
+        let files = items.map(|i| i.ask.files);
+        assert_eq!(files[0], ["a.js", "website/d.js"]);
+        assert_eq!(files[1], ["web/b.js"]);
+        assert_eq!(files[2], ["web/ui/c.js"]);
+        assert!(files[3].is_empty());
     }
 
     #[test]

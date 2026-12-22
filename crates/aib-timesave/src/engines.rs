@@ -144,6 +144,9 @@ impl Engine for Knives {
     fn at_once(&self) -> usize {
         self.workers
     }
+    fn in_order(&self) -> bool {
+        false
+    }
     fn run(&self, items: &[&Item], stop_at_red: bool, tell: Tell<'_>) -> Result<(), String> {
         let knives: Vec<_> = items
             .iter()

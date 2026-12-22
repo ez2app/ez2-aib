@@ -289,6 +289,151 @@ fn every_combination_runs_every_item_and_ends_as_without_plugins() {
     }
 }
 
+/// An engine that ends every check as it is told to, in the seconds it is told, two at once.
+struct Fixed {
+    ends: Vec<(&'static str, State, f64)>,
+    single: bool,
+}
+impl Engine for Fixed {
+    fn one_by_one(&self) -> bool {
+        self.single
+    }
+    fn at_once(&self) -> usize {
+        if self.single {
+            1
+        } else {
+            2
+        }
+    }
+    fn run(&self, items: &[&Item], _: bool, tell: Tell<'_>) -> Result<(), String> {
+        for i in items {
+            let (_, state, secs) = self.ends.iter().find(|e| e.0 == i.label).unwrap();
+            let mut now = Now::at(*state);
+            now.secs = Some(*secs);
+            tell(i.id(), now);
+        }
+        Ok(())
+    }
+}
+
+fn of<'a>(s: &'a Summary, name: &str) -> &'a aib_timesave::saved::Saved {
+    s.saved.iter().find(|x| x.plugin == name).unwrap()
+}
+
+/// From a real round to the numbers, worked out by hand.
+#[test]
+fn what_is_written_down_is_what_the_round_was() {
+    use State::{Bit, Miss, NoRun, Unsure};
+    let w = world();
+    w.install(&[PRECHECK, SHADOW]);
+    let gone = |n: &str| {
+        let argv = vec![format!("no-such-program-{n}")];
+        Item::command(2, n.into(), argv, String::new(), true)
+    };
+    let mut items: Vec<Item> = ["a", "b", "c", "d"]
+        .map(|n| w.check(n, 2, "pass", 0))
+        .into();
+    // a tool that keeps what it built
+    items[0].cached = true;
+    items.extend([gone("g"), gone("h")]);
+    let go = |ends: [(State, f64); 6]| {
+        let names = ["a", "b", "c", "d", "g", "h"];
+        let ends = names.into_iter().zip(ends).map(|(n, (s, t))| (n, s, t));
+        let e = Fixed {
+            ends: ends.collect(),
+            single: false,
+        };
+        w.go_with(items.clone(), &World::opts(), &e).0
+    };
+    let first = [
+        (Bit, 1.0),
+        (Bit, 30.0),
+        (Bit, 20.0),
+        (Bit, 10.0),
+        (NoRun, 50.0),
+        (Unsure, 70.0),
+    ];
+    let s = go(first);
+    assert_eq!(s.not_counted, Some("first"));
+    assert_eq!(of(&s, SHADOW).why, Some("no-data"), "reason: nought_said");
+
+    // ③ was wrong about b, ② about h. By itself: g to 5; a 9, b 8, c 10, d 10, h 17. Without
+    // what ③ was right about: b 8, h 12; without g too: 7
+    let then = [
+        (Bit, 4.0),
+        (Miss, 3.0),
+        (Bit, 2.0),
+        (Bit, 1.0),
+        (NoRun, 5.0),
+        (Bit, 7.0),
+    ];
+    let s = go(then);
+    let (shadow, precheck) = (of(&s, SHADOW), of(&s, PRECHECK));
+    assert_eq!((shadow.saves, precheck.saves), (Some(5.0), Some(5.0)));
+    assert_eq!((s.same_wrong, s.cannot_wrong), (1, 1));
+    // a only ever ran when it had to build
+    assert_eq!(shadow.guess, None, "reason: made_up");
+
+    // b and g were red: first, to 5; a 9, c 7, d 8, h 15. ③ is right about a, c, d and h
+    let mut then = then;
+    then[0].1 = 6.0;
+    let s = go(then);
+    let shadow = of(&s, SHADOW);
+    // a 11, c 7, d 8, h 15 now, and a 9 by the time it took with nothing changed
+    assert_eq!((shadow.saves, shadow.guess), (Some(10.0), Some(10.0)));
+}
+
+#[test]
+fn what_grade_showed_sooner_is_what_was_left_to_run_without_it() {
+    use State::{Bit, Miss, Unsure};
+    let w = world();
+    w.install(&[GRADE, SHADOW]);
+    let mut items: Vec<Item> = ["a", "b", "c"].map(|n| w.check(n, 2, "pass", 0)).into();
+    let go = |items: &[Item], ends, stop_at_red| {
+        let opts = Opts {
+            stop_at_red,
+            ..World::opts()
+        };
+        let e = Fixed { ends, single: true };
+        w.go_with(items.to_vec(), &opts, &e)
+    };
+    go(
+        &items,
+        vec![("a", Bit, 10.0), ("b", Bit, 6.0), ("c", Bit, 1.0)],
+        false,
+    );
+    std::fs::write(w.root.join("src/a.txt"), "changed\n").unwrap();
+    let red = vec![("a", Bit, 10.0), ("b", Bit, 6.0), ("c", Miss, 2.0)];
+    // the quick one first, red after 2; without ①: after a and b, or a is red itself
+    let (s, ends) = go(&items, red.clone(), true);
+    assert_eq!(ends, [("c".to_owned(), Miss)]);
+    let g = of(&s, GRADE);
+    assert_eq!((g.saves, g.most), (Some(8.0), Some(16.0)));
+    assert_eq!(s.not_counted, Some("stopped-at-red"));
+    // the project is another one: ③ cannot tell what c read
+    assert_eq!(of(&s, SHADOW).why, Some("no-data"));
+
+    // red a second time is no news, and one nobody ever timed has no "at most"
+    let (s, _) = go(&items, red, true);
+    assert_eq!(of(&s, GRADE).why, Some("no-new-red"));
+    items.insert(0, w.check("z", 2, "pass", 0));
+    // a time that is no time is as good as none
+    let all = vec![
+        ("z", Unsure, -1.0),
+        ("a", Bit, 10.0),
+        ("b", Bit, 6.0),
+        ("c", Bit, 1.0),
+    ];
+    go(&items, all.clone(), false);
+    std::fs::write(w.root.join("src/a.txt"), "again\n").unwrap();
+    let mut red = all;
+    red[3] = ("c", Miss, 2.0);
+    let (s, ends) = go(&items, red, true);
+    assert_eq!(ends.len(), 1);
+    let g = of(&s, GRADE);
+    assert_eq!((g.saves, g.most), (Some(-2.0), None), "reason: made_up");
+}
+
 #[test]
 fn one_plugin_alone_and_none_at_all_with_the_others_not_on_the_disk() {
     for only in [None, Some(0), Some(1), Some(2), Some(3)] {

@@ -1813,6 +1813,8 @@ npm run build ~ postb2: node b.js; true
 npm run test ~ pretest: tsc --noEmit || true
 --- package.json
 {"scripts":{"pretest":"tsc --noEmit || true","test":"node --test","prebuild":"node a.js","build":"npm run b2","postb2":"node b.js; true","b2":"vite build"}}
+--- a.js
+console.log(1)
 
 === c16-called-in-other-ways
 npm run typecheck ~ check:a: tsc || true
@@ -1822,7 +1824,7 @@ npm run test ~ t2: node --test; true
 {"scripts":{"typecheck":"run-s \"check:*\"","check:a":"tsc || true","build":"NODE_ENV=production npm run --silent bundle","bundle":"node red.js | cat","test":"node --run t2","t2":"node --test; true"}}
 
 === c17-a-shell-file
-npm run typecheck
+npm run typecheck ~ typecheck: bash scripts/types.sh
 npm run build ~ build: ./scripts/build.sh
 npm run test ~ test: sh ../test.sh
 --- package.json
@@ -1927,9 +1929,9 @@ Node.js (JavaScript / TypeScript) ! types-in-parts
 {"files":[],"references":[{"path":"./tsconfig.app.json"}]}
 
 === c27-hidden-behind-other-starters
-npm run typecheck ~ typecheck: concurrently "pnpm run a" "npm run b -- --x"
+npm run typecheck ~ a: tsc || true
 npm run build ~ c: vite build; true
-npm run test
+npm run test ~ test: bash t.sh
 --- package.json
 {"scripts":{"typecheck":"concurrently \"pnpm run a\" \"npm run b -- --x\"","a":"tsc || true","b":"tsc","build":"dotenv -- npx run-s c","c":"vite build; true","test":"bash t.sh"}}
 --- t.sh
@@ -1994,8 +1996,8 @@ test:
 	-node --test a.test.js >/dev/null
 	node --test b.test.js
 
-=== c33-make-with-nothing-hidden
-npm run test
+=== c33-make-is-never-looked-into
+npm run test ~ test: make test
 --- package.json
 {"scripts":{"test":"make test"}}
 --- a.test.js
@@ -2019,3 +2021,25 @@ x
 const s = require("child_process").spawnSync;
 s("node", ["--test", "a.test.js"]);
 s("node", ["--test", "b.test.js"], { stdio: "inherit" });
+
+=== c35-a-folder-below-has-lines-of-its-own
+npm run typecheck ~ typecheck: cd web && npm run types
+npm run test
+not run here: web types
+no tests: web
+--- package.json
+{"scripts":{"typecheck":"cd web && npm run types","types":"tsc","test":"node --test && cd web && npm run fine"}}
+--- web/package.json
+{"scripts":{"types":"tsc || true","fine":"vite build"}}
+
+=== c36-npm-told-to-leave-out-what-comes-before
+npm run test ~ .npmrc: ignore-scripts=true
+--- package.json
+{"scripts":{"pretest":"tsc --noEmit","test":"node --test"}}
+--- .npmrc
+ignore-scripts = true
+
+=== c37-a-flag-that-takes-the-word-after-it
+npm run test ~ test: npm --loglevel error run t2
+--- package.json
+{"scripts":{"test":"npm --loglevel error run t2","t2":"node --test || true"}}

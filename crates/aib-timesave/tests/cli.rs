@@ -405,7 +405,7 @@ fn what_nothing_proves_is_said_to_be_not_sure() {
     assert_eq!(code, 4, "reason: unproved_is_green {text}");
     for t in [
         "已確認 0 項通過，2 項不確定",
-        "把失敗蓋掉",
+        "從外面看不出來",
         "沒說跑了幾支測試",
     ] {
         assert!(text.contains(t), "reason: not_said {t} {text}");

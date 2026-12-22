@@ -557,6 +557,41 @@ mod tests {
         assert_eq!(history(d.path(), now_ms()).last["a"].state, State::Bit);
     }
 
+    /// How long a check takes: only runs that came to an end, newest first, and "nothing had
+    /// changed" only where that held all through the round.
+    #[test]
+    fn how_long_it_took_is_kept_newest_first_and_only_of_whole_runs() {
+        let d = tempfile::tempdir().unwrap();
+        let mark = |s: &str| Mark {
+            source: s.into(),
+            built: "b".into(),
+            whole: true,
+        };
+        let rounds = [
+            ("bit", json!(1.0), true, "s"),
+            ("miss", json!(2.0), false, "s"),
+            ("norun", json!(3.0), true, "s"),
+            ("bit", json!(-4.0), true, "s"),
+            // the files moved while it ran
+            ("bit", json!(5.0), true, "other"),
+            ("unsure", json!(6.0), true, "s"),
+        ];
+        for (state, secs, again, after) in rounds {
+            let mut l =
+                Ledger::open(d.path(), lock(d.path()).unwrap(), &head(Some("t")), AB).unwrap();
+            l.mark(Some(&mark("s"))).unwrap();
+            let row = json!({"id": "a", "state": state, "seconds": secs, "again": again});
+            l.row("state", row).unwrap();
+            l.mark(Some(&mark(after))).unwrap();
+            l.row("close", json!({})).unwrap();
+        }
+        let took = history(d.path(), now_ms()).took;
+        assert_eq!(
+            took["a"],
+            [(6.0, true), (5.0, false), (2.0, false), (1.0, true)]
+        );
+    }
+
     /// Many items fit, a name in the folder that is not a round's is left alone, and a round that
     /// runs is known to run.
     #[test]

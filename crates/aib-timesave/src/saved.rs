@@ -9,6 +9,8 @@
 
 use crate::ask::{GRADE, HOSTS, PRECHECK, SHADOW};
 use serde_json::{json, Value};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// One check that ran in this round.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,15 +45,18 @@ struct On {
 /// where it is free first.
 pub fn ends(batches: &[Vec<(usize, f64)>], lanes: usize) -> Vec<(usize, f64)> {
     let mut out = Vec::new();
-    let mut from = 0.0_f64;
+    // whole microseconds: they can be put in order, and a wild number from the record stays one
+    let mut from = 0_u64;
     for b in batches {
-        let mut free = vec![from; lanes.max(1)];
+        let lanes = lanes.min(b.len()).max(1);
+        let mut free: BinaryHeap<Reverse<u64>> = (0..lanes).map(|_| Reverse(from)).collect();
         for (n, secs) in b {
-            let lane = (1..free.len()).fold(0, |a, l| if free[l] < free[a] { l } else { a });
-            free[lane] += secs;
-            out.push((*n, free[lane]));
+            let start = free.pop().map_or(from, |Reverse(t)| t);
+            let end = start.saturating_add((secs * 1e6).round() as u64);
+            free.push(Reverse(end));
+            out.push((*n, end as f64 / 1e6));
         }
-        from = free.into_iter().fold(from, f64::max);
+        from = free.into_iter().map(|Reverse(t)| t).fold(from, u64::max);
     }
     out
 }
@@ -104,14 +109,15 @@ pub enum Red {
 }
 
 /// By how many seconds ① showed the first new red sooner: `(at least, at most)`, below 0 when it
-/// was later. What never got its turn may have been red, or not: the two ends. None = there was
-/// no new red.
+/// was later. What never got its turn may have been red, or not: the two ends. The second is not
+/// known when nobody ever saw how long one of those takes (`timed`). None = there was no new red.
 pub fn sooner(
     with: &[Vec<(usize, f64)>],
     without: &[Vec<(usize, f64)>],
     lanes: usize,
     red: &dyn Fn(usize) -> Red,
-) -> Option<(f64, f64)> {
+    timed: &dyn Fn(usize) -> bool,
+) -> Option<(f64, Option<f64>)> {
     let first = |b: &[Vec<(usize, f64)>], unknown: bool| {
         ends(b, lanes)
             .into_iter()
@@ -120,7 +126,12 @@ pub fn sooner(
             .reduce(f64::min)
     };
     let is = first(with, false)?;
-    Some((first(without, true)? - is, first(without, false)? - is))
+    let all = without.iter().flatten();
+    let known = all
+        .clone()
+        .all(|(n, _)| red(*n) != Red::Unknown || timed(*n));
+    let most = first(without, false)? - is;
+    Some((first(without, true)? - is, known.then_some(most)))
 }
 
 /// The seconds a check usually takes: the middle one of its last three runs here, `(seconds,
@@ -142,7 +153,7 @@ pub struct Saved {
     pub cost: f64,
     /// What people are shown. For ① the least it can be.
     pub saves: Option<f64>,
-    /// ①: the most it can be.
+    /// ①: the most it can be, when that is known.
     pub most: Option<f64>,
     /// ②③④: what is lost when only this one is off.
     pub alone: Option<f64>,
@@ -186,9 +197,11 @@ impl Saved {
 /// What a round knows of itself when it is over.
 pub struct Told<'a> {
     pub day: &'a Day,
-    /// The same with every check at its usual time.
-    pub usual: &'a Day,
-    pub sooner: Option<(f64, f64)>,
+    /// The same with every check at its usual time; None = that of one ③ named is not known.
+    pub usual: Option<&'a Day>,
+    /// The engine keeps the order it is given: else ① has moved nothing.
+    pub in_order: bool,
+    pub sooner: Option<(f64, Option<f64>)>,
     /// ③ could tell what was not touched.
     pub knows: bool,
     pub hosts: usize,
@@ -196,7 +209,7 @@ pub struct Told<'a> {
 
 /// `asked`: the plugins that were started, what each cost, and whether its answer was taken.
 pub fn tell(asked: &[(&'static str, f64, bool)], t: &Told<'_>) -> Vec<Saved> {
-    let (now, then) = (t.day.saves(), t.usual.saves());
+    let (now, then) = (t.day.saves(), t.usual.map(Day::saves));
     asked
         .iter()
         .map(|&(p, cost, taken)| {
@@ -208,16 +221,17 @@ pub fn tell(asked: &[(&'static str, f64, bool)], t: &Told<'_>) -> Vec<Saved> {
                 HOSTS if t.hosts < 2 => Saved::none(p, cost, "one-computer"),
                 // it cost time and nothing of it was used
                 _ if !taken => Saved::of(p, cost, 0.0),
+                GRADE if !t.in_order => Saved::none(p, cost, "own-order"),
                 GRADE => match t.sooner {
                     None => Saved::none(p, cost, "no-new-red"),
                     Some((least, most)) => Saved {
-                        most: Some(most),
+                        most,
                         ..Saved::of(p, cost, least)
                     },
                 },
                 SHADOW if !t.knows => Saved::none(p, cost, "no-data"),
                 SHADOW => Saved {
-                    guess: Some(then[0].0),
+                    guess: then.map(|t| t[0].0),
                     ..of(0)
                 },
                 PRECHECK => of(1),
@@ -289,6 +303,26 @@ mod tests {
         assert_eq!((shadow.0, precheck.0), (1.0, 3.0));
         // off alone: ② still leaves out the one both would
         assert_eq!((shadow.1, precheck.1), (0.0, 3.0), "reason: counted_twice");
+        let t = Told {
+            day: &d,
+            usual: None,
+            in_order: true,
+            sooner: None,
+            knows: true,
+            hosts: 1,
+        };
+        let v = tell(&[(SHADOW, 0.1, true)], &t);
+        assert_eq!((v[0].saves, v[0].alone), (Some(1.0), Some(0.0)));
+    }
+
+    #[test]
+    fn a_wild_number_of_lanes_or_seconds_is_no_trouble() {
+        let jobs: Vec<Job> = (0..20_000).map(|n| job(n, 1.0, n % 2 == 0)).collect();
+        assert_eq!(day(jobs, usize::MAX, None).saves()[0], (0.0, 0.0));
+        let wild = [f64::MAX, f64::INFINITY, f64::NAN, -1.0, 2.0];
+        let jobs = wild.iter().enumerate().map(|(n, s)| job(n, *s, true));
+        let all = day(jobs.collect(), 0, None).saves();
+        assert!(all.iter().all(|(a, b)| a.is_finite() && b.is_finite()));
     }
 
     #[test]
@@ -299,18 +333,30 @@ mod tests {
         let with = one(&[(3, 2.0), (1, 1.0), (2, 17.0)]);
         let without = one(&[(1, 1.0), (2, 17.0), (3, 2.0)]);
         let red = |n: usize| if n == 3 { Red::New } else { Red::Unknown };
-        assert_eq!(sooner(&with, &without, 1, &red), Some((-1.0, 18.0)));
+        assert_eq!(
+            sooner(&with, &without, 1, &red, &|_| true),
+            Some((-1.0, Some(18.0)))
+        );
+        // nobody ever saw how long 2 takes
+        let most = sooner(&with, &without, 1, &red, &|n| n != 2);
+        assert_eq!(most, Some((-1.0, None)), "reason: made_up");
         // all ran: one number
         let red = |n: usize| if n == 3 { Red::New } else { Red::No };
-        assert_eq!(sooner(&with, &without, 1, &red), Some((18.0, 18.0)));
-        assert_eq!(sooner(&with, &without, 1, &|_| Red::No), None);
-        assert_eq!(sooner(&with, &without, 1, &|_| Red::Unknown), None);
+        assert_eq!(
+            sooner(&with, &without, 1, &red, &|_| false),
+            Some((18.0, Some(18.0)))
+        );
+        assert_eq!(sooner(&with, &without, 1, &|_| Red::No, &|_| true), None);
+        assert_eq!(
+            sooner(&with, &without, 1, &|_| Red::Unknown, &|_| true),
+            None
+        );
     }
 
     #[test]
     fn a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted() {
         let p = |v: &[f64]| -> Vec<(f64, bool)> { v.iter().map(|s| (*s, false)).collect() };
-        assert_eq!(usual(&p(&[20.0, 2.0, 2.0, 90.0]), false), Some(2.0));
+        assert_eq!(usual(&p(&[20.0, 3.0, 2.0, 1.0, 1.0]), false), Some(3.0));
         assert_eq!(usual(&p(&[3.0, 2.0]), false), Some(2.0));
         assert_eq!(usual(&[], false), None);
         // a type check: 3 seconds after a change, half a second with none
@@ -325,7 +371,8 @@ mod tests {
         let slow = day(vec![job(0, 3.0, true)], 1, None);
         let t = |knows, hosts, sooner| Told {
             day: &d,
-            usual: &slow,
+            usual: Some(&slow),
+            in_order: true,
             sooner,
             knows,
             hosts,
@@ -342,13 +389,22 @@ mod tests {
                 no("one-computer")
             ]
         );
-        let v = tell(&all(true), &t(true, 2, Some((-1.0, 18.0))));
+        let v = tell(&all(true), &t(true, 2, Some((-1.0, Some(18.0)))));
         assert_eq!((v[0].saves, v[0].most), (Some(-1.0), Some(18.0)));
         assert_eq!((v[2].saves, v[2].guess), (Some(2.0), Some(3.0)));
         assert_eq!(v[3].why, Some("no-data"));
         // an answer that was dropped: the time it took stands against nothing
-        for s in tell(&all(false), &t(true, 2, Some((1.0, 1.0)))) {
+        for s in tell(&all(false), &t(true, 2, Some((1.0, None)))) {
             assert_eq!((s.saves, s.cost), (Some(0.0), 0.5), "{}", s.plugin);
         }
+        // a knife engine keeps an order of its own, and one usual time is not known
+        let t = Told {
+            in_order: false,
+            usual: None,
+            ..t(true, 1, Some((1.0, None)))
+        };
+        let v = tell(&all(true), &t);
+        assert_eq!((v[0].saves, v[0].why), (None, Some("own-order")));
+        assert_eq!((v[2].saves, v[2].guess), (Some(2.0), None));
     }
 }

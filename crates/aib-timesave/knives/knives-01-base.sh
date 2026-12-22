@@ -222,10 +222,6 @@ dd '    if e.hidden {' '    if e.hidden && !e.test && false { // knife' it_passe
 # TB63 a tool nobody knows ended well, and it passed
 dd '        Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),' '        // knife' \
    it_passed_only_when_everything_a_pass_stands_on_is_there
-# TB64 a pipe is not seen
-sl "            (None, '|') => out.pipe = true," "            (None, '|') => {} // knife" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB65 `|| exit 0` is taken for one that says it
-sl 'c.parse::<u8>().is_ok_and(|c| c > 0)' 'c.parse::<u8>().is_ok()' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB66 not sure counts as passed at the end
 rc '            && self.count(State::Bit) == self.total' '            && self.count(State::Bit) + self.count(State::Unsure) == self.total' \
    what_nothing_proves_is_said_to_be_not_sure
@@ -277,12 +273,6 @@ dd '    e.code.is_some() && nothing_ran && said()' '    e.code.is_none() && noth
    it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB82 a test that failed is hidden behind a tool that is not there
 dd 'Ran::Failed | Ran::Some);' 'Ran::Some);' it_passed_only_when_everything_a_pass_stands_on_is_there
-# TB83 a shell file that goes on after a failure is well
-sl '(!e && some > 1)' '(!e && some > 99)' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB84 a shell file that does not read is well
-sl '                .is_none_or(|t| file_hides(&t, e, project, deep + 1))' '                .is_some_and(|t| file_hides(&t, e, project, deep + 1)) // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB85 what stands in quotes behind `sh -c` is not looked at
-sl '                return hides(first, project, deep + 1);' '                return first.is_empty(); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB86 what npm runs before and after a script is not looked at
 sm '        more.retain(|n| line_of(p, n).is_some());' '        more.retain(|n| n.is_empty()); // knife' every_sample_project_is_read_as_it_was_agreed
 # TB87 a part that hides its end passes with the one above it
@@ -299,12 +289,6 @@ ru '                    out.push_str(&format!("{name}:***@{host}"));' '         
 # TB92 how many tests were left out is not said
 cl $'    if r.left_out > 0 {\n        let n' $'    if r.left_out > 99 {\n        let n' \
    left_out_tests_and_missing_tools_are_said_for_what_they_are
-# TB93 a form of the shell that is not known is taken to tell the truth
-sl '|| FORMS.contains(&w[0]) {' '|| w[0] == "!" { // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB94 the first line of a shell file counts also when the file is handed to `sh`
-sl '            let e = flags.iter().any(|x| flag(x, '"'e'"'));' '            let e = !flags.is_empty() || project.text(first).is_some_and(|t| told_first(&t)); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB95 `echo done` as the last line of a shell file
-sl '    (talk && some > 0 && (!e || and))' '    (talk && some > 99 && (!e || and))' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB96 a type check by the same file that only names parts
 sm '"" | "." | "tsconfig.json"' '"" | "."' every_sample_project_is_read_as_it_was_agreed
 # TB97 a part with no script of that name is gone past, and nobody says so
@@ -320,20 +304,11 @@ ro '        out[at..].sort_by_key(|n| !items[*n].red_before());' \
    '        out[at..].sort_by_key(|n| !(items[*n].red_before() && !o.rank.is_empty())); // knife' \
    every_combination_runs_every_item_and_ends_as_without_plugins
 # TB101 seconds that would not run are added up, though others ran beside them
-sv '            let lane = (1..free.len()).fold(0, |a, l| if free[l] < free[a] { l } else { a });' '            let lane = 0; // knife' \
+sv '        let lanes = lanes.min(b.len()).max(1);' '        let lanes = lanes.min(1).max(1); // knife' \
    what_would_have_been_over_anyway_saves_nothing
 # TB102 what is shown of ④ is counted from the start, not after ③
 sv '            (two - all, len(true, true, false) - all),' '            (none - len(false, false, true), len(true, true, false) - all), // knife' \
    two_that_help_each_other_are_not_counted_twice
-# TB103 one that both would leave out counts for ② too
-sv '            (one - two, len(true, false, true) - all),' '            (one - two, len(true, false, true) - all + 1.0), // knife' \
-   one_that_both_would_leave_out_counts_once_and_a_batch_waits_for_the_one_before
-# TB104 what never got its turn is taken as well
-sv '    Some((first(without, true)? - is, first(without, false)? - is))' '    Some((first(without, false)? - is, first(without, false)? - is)) // knife' \
-   sooner_is_only_about_a_new_red_and_says_both_ends
-# TB105 what a tool keeps is a merit of ③
-sv '    let fit = past.iter().filter(|(_, again)| *again || !cached);' '    let fit = past.iter().filter(|(_, again)| *again || !cached || true); // knife' \
-   a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted
 # TB106 one peak is the usual time
 sv '    let mut v: Vec<f64> = fit.take(3).map(|(s, _)| *s).collect();' '    let mut v: Vec<f64> = fit.take(1).map(|(s, _)| *s).collect(); // knife' \
    a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted
@@ -346,15 +321,113 @@ sv '                _ if !taken => Saved::of(p, cost, 0.0),' '                //
 # TB109 one that took its time and was dropped cost nothing
 at '            if matches!(h, Heard::Taken(_) | Heard::Dropped(..)) {' '            if matches!(h, Heard::Taken(_)) { // knife' \
    stuck_plugins_cost_the_budget_once_and_no_more
-# TB110 a line of make's that begins with - is as good as another
-sl "    if bare.starts_with('-') {" "    if bare.starts_with('~') { // knife" \
+# TB110 a pipe or a list is a plain line
+sl '            '"'"'`'"'"' | '"'"';'"'"' | '"'"'\n'"'"' | '"'"'\r'"'"' => return None,' \
+   '            '"'"'`'"'"' => return None, // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB111 what a target wants first is not looked at
-sl '                if !left.contains(x) {' '                if left.contains(x) { // knife' \
+# TB111 `|| exit 0` is taken for one that says it
+sl 'code.parse::<u8>().is_ok_and(|c| c > 0)' \
+   'code.parse::<u8>().is_ok()' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB112 a target with no rule is well
-sl '        if !known && (at < asked || project.text(t).is_none()) {' '        if !known && at < asked && project.text(t).is_none() { // knife' \
+# TB112 a command inside a command is plain
+sl '            '"'"'$'"'"' if matches!(at(n + 1), '"'"'('"'"' | '"'"'\'"'"''"'"' | '"'"'"'"'"') => return None,' \
+   '            // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB113 a program that starts others and forgets them is well
-sl '                .is_some_and(|t| starts_and_forgets(&t))' '                .is_some_and(|t| t.is_empty() && starts_and_forgets(&t)) // knife' \
+# TB113 a single quote is read with the marks of a double one
+sl '                        '"'"'\\'"'"' if x == '"'"'"'"'"' && matches!(at(n + 1), '"'"'"'"'"' | '"'"'\\'"'"') => {' \
+   '                        '"'"'\\'"'"' => { // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB114 a tool nobody knows is plain
+sl '                None => ok(KNOWN.contains(&n) || (!n.contains('"'"'/'"'"') && project.asks_for(dir, n))),' \
+   '                None => ok(!n.is_empty() || project.asks_for(dir, n)), // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB115 a package that starts others is one like another
+sl '        n if STARTERS.contains(&n) => None,' \
+   '        // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB116 the scripts of another folder are not looked at
+sl '                plain(&l, &to, &to, project, deep + 1)?;' \
+   '                let _ = (&l, deep); // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB117 a program that starts others is plain
+sl '                    || !starts_others(&text(x, dir, project)?));' \
+   '                    || text(x, dir, project).is_some()); // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB118 what `node -e` holds is not looked at
+sl '                return ok(!starts_others(w.next()?));' \
+   '                return ok(w.next().is_some()); // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB119 `cd` leads anywhere
+sl '                at.pop()?;' \
+   '                at.pop(); // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB120 what a setting in front turns is not seen
+sl '                if x.split_once('"'"'='"'"').is_some_and(|(n, _)| turns(n)) {' \
+   '                if x.split_once('"'"'='"'"').is_some_and(|(n, _)| turns(n) && n.is_empty()) { // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB121 npm told to leave out what stands before
+sm 'names.iter().any(beside)' \
+   'names.is_empty()' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB122 a knife engine is said to keep our order
+sv '                GRADE if !t.in_order => Saved::none(p, cost, "own-order"),' \
+   '                // knife' \
+   what_is_not_known_is_said_and_never_nought
+# TB123 what never got its turn is taken as well
+sv '    Some((first(without, true)? - is, known.then_some(most)))' \
+   '    Some((first(without, false)? - is, known.then_some(most))) // knife' \
+   sooner_is_only_about_a_new_red_and_says_both_ends
+# TB124 a time nobody saw is made up
+sv '    Some((first(without, true)? - is, known.then_some(most)))' \
+   '    Some((first(without, true)? - is, Some(most).filter(|_| known || !known))) // knife' \
+   sooner_is_only_about_a_new_red_and_says_both_ends
+# TB125 what a tool keeps is a merit of ③
+sv '    let fit = past.iter().filter(|(_, again)| *again || !cached);' \
+   '    let fit = past.iter().filter(|(_, again)| *again || !cached || true); // knife' \
+   a_usual_time_is_no_peak_and_what_a_tool_keeps_is_not_counted
+# TB126 the same, on the way from a round
+ro '        let then = |n: usize| usually(n, self.items[n].cached);' \
+   '        let then = |n: usize| usually(n, false); // knife' \
+   what_is_written_down_is_what_the_round_was
+# TB127 a wrong guess of ③ is a merit
+ro '                            same: r.same && bit,' \
+   '                            same: r.same, // knife' \
+   what_is_written_down_is_what_the_round_was
+# TB128 a wrong guess of ② is a merit
+ro '                            cannot: r.cannot.is_some() && !bit,' \
+   '                            cannot: r.cannot.is_some(), // knife' \
+   what_is_written_down_is_what_the_round_was
+# TB129 checks that ran beside each other are laid out one after another
+ro '            lanes: self.engine.at_once(),' \
+   '            lanes: 1, // knife' \
+   what_is_written_down_is_what_the_round_was
+# TB130 ③ is said to know what a changed project read
+ro '            knows: self.again || self.rows.iter().any(|r| r.same),' \
+   '            knows: true, // knife' \
+   what_grade_showed_sooner_is_what_was_left_to_run_without_it
+# TB131 what never got its turn is taken for green
+ro '            s if !s.ended() => Red::Unknown,' \
+   '            // knife' \
+   what_grade_showed_sooner_is_what_was_left_to_run_without_it
+# TB132 what never got its turn took no time
+ro '                false => usually(n, false).unwrap_or(0.0),' \
+   '                false => 0.0, // knife' \
+   what_grade_showed_sooner_is_what_was_left_to_run_without_it
+# TB133 a run that did not come to its end says how long it takes
+le '            let whole = !matches!(past.state, State::NoRun | State::Reused);' \
+   '            let whole = past.state != State::Reused; // knife' \
+   how_long_it_took_is_kept_newest_first_and_only_of_whole_runs
+# TB134 nothing had changed, though files moved while it ran
+le '            past.again = false;' \
+   '            // knife' \
+   how_long_it_took_is_kept_newest_first_and_only_of_whole_runs
+# TB135 a file in a folder with commands of its own is the upper one's too
+ru '        let near = near.max_by_key(|d| d.len());' \
+   '        let near = near.min_by_key(|d| d.len()); // knife' \
+   a_command_is_about_the_changed_files_nearest_to_it
+# TB136 a flag before a script's name is passed over
+sm '        if keeps && before.any(|x| !flags.contains(x)) {' '        if keeps && before.any(|x| x.is_empty()) { // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB137 where the lines of a folder below come from
+sm '        if dir.is_empty() {' '        if dir.is_empty() || !dir.is_empty() { // knife' \
+   every_sample_project_is_read_as_it_was_agreed
