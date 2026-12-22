@@ -5,6 +5,15 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd (0.2.0-preview.26): the bot loop guard counts every post that is not a person's (`sender_kind` other than
+  `human`: AI seats, bots, aibd's own) as one turn of a run, so a Claude seat and a bot answering each other are
+  paused too; 「全不設限」 and a seat's 「長時間不限制」 never lift it.
+- aibd: a paid API bot (Grok) sends at most `api_per_day` letters (plugin page, 1–1000, default 100) in a rolling 24
+  hours, counted in `<data>/bot-api-day.json` across restarts; at the cap the letter waits and the conversation is
+  told when it goes; a record that does not read sends nothing. 「長時間不限制」 does not lift it.
+- aibd: the GitHub mailbox sends and reads nothing when `authors` is empty (`mailbox_no_authors`) or the repository
+  is not private or cannot be checked (`repo_not_private`, looked at again every 10 minutes); the last stop is kept in
+  `<data>/duet-mailbox-stop.json` and the plugin page and its health check say what is missing.
 - aibd: a push refused with `push_platform` says what this computer lacks (`why`: `git_missing`, `ssh_missing`,
   `system`), and `pr_open_unavailable` says whether this system can open a pull request at all (`supported`); a token
   gone after the approval names its repository (`token_for`). No reason word changed.

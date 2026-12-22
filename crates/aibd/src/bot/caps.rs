@@ -18,13 +18,17 @@ pub enum Via {
     Api,
     /// The Codex desktop app's local server (1.x `codexbot`, Dots).
     CodexDesktop,
+    /// 「本機資料夾」: a folder per bot seat with an inbox and an outbox, under the second brain's
+    /// folder ([`super::local_folder`], Muse first, batch 9). Not carried until Muse's letter
+    /// format is known (its spec file): [`super::local_folder::letter_body`] refuses until then.
+    LocalFolder,
 }
 
 impl Via {
     /// Whether this build carries letters this way. A wired bot whose way is not carried yet
     /// gets no letter: the conversation is told instead (never the GitHub mailbox in its place).
     pub fn carried(self) -> bool {
-        matches!(self, Via::GithubMailbox | Via::Api)
+        matches!(self, Via::GithubMailbox | Via::Api | Via::CodexDesktop)
     }
 
     /// The word the page reads (`capabilities.bots[].transport`).
@@ -33,6 +37,7 @@ impl Via {
             Via::GithubMailbox => "github_mailbox",
             Via::Api => "api",
             Via::CodexDesktop => "codex_desktop",
+            Via::LocalFolder => super::local_folder::VIA_WORD,
         }
     }
 }
@@ -61,7 +66,20 @@ pub struct Cap {
     pub reply_secs: u64,
     /// How long a bot may stay silent before the page warns, in seconds.
     pub stale_secs: u64,
+    /// The native app its output cards open in (「在 Claude 打開」, plan §11, batch 6).
+    pub app: &'static str,
+    /// Where its output may be opened from (plan §11 「成品網址白名單」): `host/path-prefix`
+    /// entries. Only an `https` address on one of them becomes a button ([`super::artifacts`]);
+    /// any other address in a reply stays plain text.
+    pub artifact_hosts: &'static [&'static str],
 }
+
+/// Claude's own output pages: an artifact, a published one, or the pages it shares.
+const CLAUDE_ARTIFACTS: &[&str] = &[
+    "claude.ai/artifact/",
+    "claude.ai/artifacts/",
+    "claude.ai/public/artifacts/",
+];
 
 /// The Claude Duet seat's provider word (its mailbox is [`crate::duet_mailbox`]).
 pub const DUET: &str = "claudebot";
@@ -80,6 +98,8 @@ pub const TABLE: &[Cap] = &[
         per_min: 6,
         reply_secs: 600,
         stale_secs: 600,
+        app: "Claude",
+        artifact_hosts: CLAUDE_ARTIFACTS,
     },
     Cap {
         id: "grokapi",
@@ -93,19 +113,43 @@ pub const TABLE: &[Cap] = &[
         per_min: 6,
         reply_secs: 120,
         stale_secs: 120,
+        app: "Grok",
+        // an API answer is text: it hands no page of its own to open (batch 6)
+        artifact_hosts: &[],
     },
     Cap {
         id: "codexbot",
         name: "Dots（bot）",
         parent: "codex",
         via: Via::CodexDesktop,
-        wired: false,
+        // batch 8: queued into the Codex desktop app's conversation (bot::transport_codex)
+        wired: true,
         sees_images: false,
         takes_files: false,
         max_chars: 6000,
         per_min: 6,
         reply_secs: 300,
         stale_secs: 300,
+        app: "Codex",
+        artifact_hosts: &[],
+    },
+    Cap {
+        id: super::local_folder::MUSE_BOT,
+        name: "Muse（bot）",
+        parent: "muse",
+        via: Via::LocalFolder,
+        // batch 9: the seat code and the hourly cap are on the plugin page; the letter's fields
+        // wait for Muse's spec file, so no seat opens for it yet
+        wired: false,
+        sees_images: false,
+        takes_files: false,
+        max_chars: 8000,
+        per_min: 6,
+        // Muse looks at its inbox about once a minute
+        reply_secs: 300,
+        stale_secs: 300,
+        app: "Muse",
+        artifact_hosts: &[],
     },
 ];
 
@@ -142,6 +186,8 @@ pub fn rows() -> Vec<Value> {
                 "per_min": c.per_min,
                 "reply_secs": c.reply_secs,
                 "stale_secs": c.stale_secs,
+                "app": c.app,
+                "artifact_hosts": c.artifact_hosts,
             })
         })
         .collect()
@@ -157,16 +203,26 @@ mod tests {
         assert!(!is_bot("claude") && !is_bot("") && !is_bot("grokbot"));
         // the API transport carries Grok (batch 5)
         assert!(is_bot("grokapi"));
-        // known but not wired yet: no seat opens for it
-        assert!(of("codexbot").is_some() && !is_bot("codexbot"));
+        // the Codex desktop app carries Dots (batch 8)
+        assert!(is_bot("codexbot"));
     }
 
     #[test]
     fn the_mailbox_and_the_api_are_carried() {
         assert_eq!(via_of(DUET), Some(Via::GithubMailbox));
         assert!(Via::GithubMailbox.carried());
-        assert!(Via::Api.carried() && !Via::CodexDesktop.carried());
+        assert!(Via::Api.carried() && Via::CodexDesktop.carried());
+        assert_eq!(via_of("codexbot"), Some(Via::CodexDesktop));
         assert_eq!(via_of("grokapi"), Some(Via::Api));
+        // Muse is known, its way is the local folder, and it waits for its spec (batch 9)
+        let muse = of(super::super::local_folder::MUSE_BOT).unwrap();
+        assert_eq!(muse.via, Via::LocalFolder);
+        assert_eq!(Via::LocalFolder.word(), "local_folder");
+        assert!(
+            !muse.wired && !Via::LocalFolder.carried(),
+            "reason: muse_open_before_its_spec"
+        );
+        assert!(!is_bot(super::super::local_folder::MUSE_BOT));
         assert_eq!(via_of("claude"), None);
     }
 
@@ -190,5 +246,27 @@ mod tests {
         assert_eq!(r[0]["id"], DUET);
         assert_eq!(r[0]["parent"], "claude");
         assert_eq!(r[0]["transport"], "github_mailbox");
+        // batch 6: the page draws the output card from the same row
+        assert_eq!(r[0]["app"], "Claude");
+        assert_eq!(r[0]["artifact_hosts"][0], "claude.ai/artifact/");
+        assert_eq!(r[1]["artifact_hosts"], json!([]));
+    }
+
+    #[test]
+    fn artifact_hosts_are_host_and_path_only() {
+        for c in TABLE {
+            for h in c.artifact_hosts {
+                let (host, path) = h.split_once('/').expect("host/path");
+                assert!(
+                    !host.is_empty()
+                        && host.contains('.')
+                        && host
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'-'),
+                    "{h}"
+                );
+                assert!(path.ends_with('/') && !h.contains(".."), "{h}");
+            }
+        }
     }
 }

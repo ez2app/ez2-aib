@@ -14,10 +14,22 @@
 //!   answer, event, window or log.
 //! - `bot_key_forget {bot}`: removes it (nothing to leak; the page asks first).
 //! - `bot_check {bot}`: the five-step health check ([`super::health`]).
+//! - Batch 9 (Andy 12-20): the shared area also shows 「本機資料夾」, the default way bots are
+//!   reached (the second brain's folder or one the page names; greyed until the second brain
+//!   has a folder, [`add_local`]), with the GitHub mailbox and Email as fallbacks, and
+//!   「寄件信箱」 (the Email way's sender address, [`super::email`]; never a password). The Muse
+//!   tab carries its part ([`add_muse`]: the seat code, the letters-an-hour cap). All are saved
+//!   through `plugin_settings_set` like the other shared settings.
+//! - 「長時間不限制」 (Andy 12-20): each bot in the tabs says whether its switch is on
+//!   (`unlimited`, [`super::long_run`]) and which of its seats the loop guard paused
+//!   (`paused: [{seat, since}]`); the switch is saved through `plugin_settings_set`.
+//! - `bot_resume {seat}`: the person's 「繼續」 for a paused seat ([`super::loop_guard::resume`]).
 //! - `bot_api_set {bot, base_url, model, ticket?}` (batch 5, Andy 12-20 「外掛頁加兩格」): an API
 //!   bot's address and model ([`super::transport_api::Settings`]). Changing only the model is
 //!   kept at once; a new address needs the owner's fingerprint ([`OP_API`]), because the key is
 //!   sent there: the window names its host.
+//! - `bot_codex_set {bot, endpoint, thread_id}` (batch 8): Dots' Codex desktop App Server address
+//!   (this computer only) and conversation ([`super::connect_codex`]); kept at once.
 
 use std::path::Path;
 
@@ -37,6 +49,8 @@ pub const CHECK: &str = "bot_check";
 /// The owner check's operation (on [`crate::owner_ok::WIRED`]).
 pub const OP: &str = "bot.key_set";
 pub const API_SET: &str = "bot_api_set";
+/// The person's 「繼續」 for a seat the loop guard paused ([`super::loop_guard`]).
+pub const RESUME: &str = "bot_resume";
 /// The owner check for a new API address.
 pub const OP_API: &str = "bot.api_set";
 
@@ -91,6 +105,25 @@ pub fn wake_times_ok(s: &str) -> bool {
 /// The shared area from the mailbox's GitHub side and the shared settings' values.
 pub fn shared(gh: &accounts::GithubState, v: &Value) -> Vec<Item> {
     let mailbox = match (&gh.mailbox, gh.unreadable) {
+        // Andy 12-22: no login named, nothing goes and no reply counts
+        (Some(_), _) if !gh.authors => item(
+            "mailbox",
+            "信箱 repo",
+            false,
+            true,
+            "信箱設定還沒填允許回信的 GitHub 帳號（authors，填 bot 回信用的帳號），填好之前不送信、也不收回信".into(),
+        ),
+        (Some((repo, _)), _)
+            if gh.stop.as_deref() == Some(crate::bot::sync::NOT_PRIVATE) =>
+        {
+            item(
+                "mailbox",
+                "信箱 repo",
+                false,
+                true,
+                format!("{repo} 不是私人 repo（或查不到），信件內容別人看得到，所以已停止送信和收信；請把它改成私人 repo"),
+            )
+        }
         (Some((repo, pr)), _) => item(
             "mailbox",
             "信箱 repo",
@@ -187,7 +220,38 @@ pub fn shared(gh: &accounts::GithubState, v: &Value) -> Vec<Item> {
             "時間格式不對，例如 09:00,14:00".into(),
         )
     };
-    vec![mailbox, token, sync, limits, attach, wake]
+    let from = v[super::email::FIELD]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let from = if from.is_empty() {
+        item(
+            super::email::FIELD,
+            "寄件信箱",
+            false,
+            false,
+            "還沒填；用 Email 送信的 bot 才用得到，不擋下面的分頁。信箱請自己建立，這裡只填地址"
+                .into(),
+        )
+    } else if super::email::addr_ok(&from) {
+        item(
+            super::email::FIELD,
+            "寄件信箱",
+            true,
+            false,
+            format!("已設好：{from}（這裡只存地址，不存密碼）"),
+        )
+    } else {
+        item(
+            super::email::FIELD,
+            "寄件信箱",
+            false,
+            false,
+            "格式不對，要寫成一個信箱地址，例如 name@example.com".into(),
+        )
+    };
+    vec![mailbox, token, sync, limits, attach, wake, from]
 }
 
 /// The first item the tabs wait for, if any.
@@ -211,7 +275,8 @@ pub fn tabs(store: &dyn KeyStore, duet: &Traffic) -> Vec<Value> {
         .map(|(brand, title)| {
             let bots: Vec<Value> = super::caps::TABLE
                 .iter()
-                .filter(|c| c.parent == *brand)
+                // a 「本機資料夾」 bot (Muse) has its own part on its tab (`tabs[].muse`), not a card
+                .filter(|c| c.parent == *brand && c.via != super::caps::Via::LocalFolder)
                 .map(|c| {
                     let slot = accounts::api_slot(c.id);
                     let mut b = json!({
@@ -254,6 +319,96 @@ pub fn status_value(
         "settings": settings,
         "tabs": tabs(store, duet),
     })
+}
+
+/// Each bot's 「長時間不限制」 switch and its paused seats (and the same on the Muse tab's part).
+pub fn add_long_run(v: &mut Value, paused: &super::loop_guard::Paused) {
+    let values = v["settings"]["values"].clone();
+    let seats = |bot: &str| -> Value {
+        paused
+            .of_bot(bot)
+            .into_iter()
+            .map(|(seat, since)| json!({"seat": seat, "since": since}))
+            .collect()
+    };
+    let Some(tabs) = v["tabs"].as_array_mut() else {
+        return;
+    };
+    for t in tabs.iter_mut() {
+        if let Some(bots) = t["bots"].as_array_mut() {
+            for b in bots.iter_mut() {
+                let id = b["id"].as_str().unwrap_or("").to_owned();
+                b["unlimited"] = json!(super::long_run::is_on(&values, &id));
+                b["paused"] = seats(&id);
+            }
+        }
+        if t.get("muse").is_some() {
+            t["muse"]["paused"] = seats(super::local_folder::MUSE_BOT);
+        }
+    }
+}
+
+/// 「本機資料夾」 in the answer: one more shared item (never required: the GitHub mailbox bots
+/// work without it) and `local: {available, source, path, why, fallbacks}`. `root` is
+/// [`super::local_folder::root_from`]'s answer; its path is shown only on this page.
+pub fn add_local(v: &mut Value, root: &Result<(std::path::PathBuf, &'static str), &'static str>) {
+    let fallbacks: Vec<Value> = super::local_folder::FALLBACKS
+        .iter()
+        .map(|(id, title)| json!({"id": id, "title": title}))
+        .collect();
+    let names = super::local_folder::FALLBACKS
+        .iter()
+        .map(|(_, t)| *t)
+        .collect::<Vec<_>>()
+        .join("、");
+    let where_ = format!(
+        "每個 bot 席在「{}」底下有自己的資料夾，aibd 只讀寫裡面的 inbox 和 outbox，第二大腦的其他檔一律不碰；{names} 改成備用（給連不到這台電腦的雲端 bot）",
+        super::local_folder::BOTS_DIR
+    );
+    let (ok, say, local) = match root {
+        Ok((p, source)) => {
+            let shown = p.to_string_lossy().into_owned();
+            let from = if *source == "custom" { "你指定的資料夾" } else { "第二大腦資料夾" };
+            (
+                true,
+                format!("已設好：{from} {shown}。{where_}"),
+                json!({"available": true, "source": source, "path": shown, "why": null}),
+            )
+        }
+        Err("no_brain") => (
+            false,
+            "先到「第二大腦」外掛設定資料夾，這裡才能用".to_owned(),
+            json!({"available": false, "source": null, "path": null, "why": "no_brain"}),
+        ),
+        Err(why) => (
+            false,
+            "這個資料夾不能用：要在家目錄底下、已經存在、路上沒有捷徑連結，也不能是 .ssh 這類地方或 aib 自己的資料夾".to_owned(),
+            json!({"available": true, "source": "custom", "path": null, "why": why}),
+        ),
+    };
+    let mut local = local;
+    local["fallbacks"] = json!(fallbacks);
+    v["local"] = local;
+    if let Some(items) = v["shared"]["items"].as_array_mut() {
+        items.push(json!({
+            "id": super::local_folder::PATH_FIELD,
+            "title": "本機資料夾（預設連線方式）",
+            "ok": ok, "required": false, "say": say,
+        }));
+    }
+}
+
+/// The Muse tab's 「本機資料夾」 part (batch 9): its seat code, the cap and this hour's letters
+/// ([`super::local_folder::tab_value`]), on the tab whose brand is `muse`, whether or not the
+/// capability table has a Muse row yet.
+pub fn add_muse(v: &mut Value, ledger: &super::local_folder::Ledger, now: i64) {
+    let values = v["settings"]["values"].clone();
+    let Some(tabs) = v["tabs"].as_array_mut() else {
+        return;
+    };
+    for t in tabs.iter_mut().filter(|t| t["brand"] == "muse") {
+        t["muse"] = super::local_folder::tab_value(&values, ledger, now);
+    }
 }
 
 fn traffic_of(data_dir: &Path) -> Traffic {
@@ -312,6 +467,24 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
                     &traffic_of(&data),
                 );
                 add_api(&mut v, &data);
+                add_muse(
+                    &mut v,
+                    &super::local_folder::Ledger::load(&data).unwrap_or_default(),
+                    unix_now(),
+                );
+                add_long_run(&mut v, &super::loop_guard::Paused::load(&data));
+                let home = crate::brain_lib::home_of(|k| std::env::var(k).ok())
+                    .and_then(|h| std::fs::canonicalize(h).ok());
+                let custom = super::local_folder::path_of(&v["settings"]["values"]);
+                let root = super::local_folder::root_from(
+                    &crate::registry::brain_root(|k| std::env::var(k).ok()),
+                    &custom,
+                    home.as_deref(),
+                    &settings_dir,
+                );
+                add_local(&mut v, &root);
+                // Dots' address and conversation (batch 8)
+                super::connect_codex::add_codex(&mut v, &data);
                 Some(v)
             })
             .await;
@@ -359,10 +532,45 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
                 Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
             }
         }
+        RESUME => {
+            let Ok(ResumeBody { seat }) = serde_json::from_value::<ResumeBody>(body) else {
+                return refuse(StatusCode::BAD_REQUEST, "bot_resume_fields");
+            };
+            if !super::local_folder::seat_id_ok(&seat) {
+                return refuse(StatusCode::BAD_REQUEST, "bot_resume_fields");
+            }
+            let s2 = seat.clone();
+            let r =
+                tokio::task::spawn_blocking(move || super::loop_guard::resume(&data, &s2)).await;
+            match r {
+                Ok(Ok(was)) => {
+                    if was {
+                        crate::seats::side_event(
+                            &st,
+                            "bot",
+                            "bot.resumed",
+                            json!({"seat": seat, "by": by}),
+                        )
+                        .await;
+                    }
+                    Json(json!({"done": true, "seat": seat, "was_paused": was})).into_response()
+                }
+                Ok(Err(_)) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "bot_resume_write"),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+            }
+        }
         KEY_SET => key_set(st, body, by, data).await,
         API_SET => api_set(st, body, by, data).await,
+        super::connect_codex::CODEX_SET => super::connect_codex::act(st, body, by, data).await,
         _ => refuse(StatusCode::BAD_REQUEST, "body"),
     }
+}
+
+/// `bot_resume`'s body: the seat only (R29: an unknown key is refused).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResumeBody {
+    seat: String,
 }
 
 fn bot_of(body: &Value) -> Option<&'static super::caps::Cap> {
@@ -593,6 +801,8 @@ mod tests {
 
     fn gh(mailbox: bool, token: bool) -> GithubState {
         GithubState {
+            authors: true,
+            stop: None,
             mailbox: mailbox.then(|| ("owner/box".to_owned(), 7)),
             unreadable: false,
             token,
@@ -616,8 +826,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mailbox_with_no_login_or_not_private_says_what_is_missing() {
+        // Andy 12-22: set up but no authors, or a repo that is not private: held, and said plainly
+        let mut g = gh(true, true);
+        g.authors = false;
+        let items = shared(&g, &values("", ""));
+        let m = first_missing(&items).unwrap();
+        assert_eq!(m.id, "mailbox", "reason: no_authors_not_held");
+        assert!(m.say.contains("authors"), "{}", m.say);
+        let mut g = gh(true, true);
+        g.stop = Some(crate::bot::sync::NOT_PRIVATE.into());
+        let items = shared(&g, &values("", ""));
+        let m = first_missing(&items).unwrap();
+        assert_eq!(m.id, "mailbox", "reason: public_repo_not_held");
+        assert!(m.say.contains("私人"), "{}", m.say);
+    }
+
+    #[test]
     fn every_shared_item_says_something_plain() {
-        let items = shared(&gh(true, true), &values("me/notes", "09:00,14:00"));
+        let mut v = values("me/notes", "09:00,14:00");
+        v["sender_mailbox"] = json!("bot@example.com");
+        let items = shared(&gh(true, true), &v);
         let ids: Vec<_> = items.iter().map(|i| i.id).collect();
         assert_eq!(
             ids,
@@ -627,15 +856,147 @@ mod tests {
                 "sync_repo",
                 "limits",
                 "attach",
-                "wake"
+                "wake",
+                "sender_mailbox"
             ]
         );
+        assert!(items[6].say.contains("bot@example.com") && items[6].say.contains("不存密碼"));
         assert!(items.iter().all(|i| i.ok && !i.say.is_empty()));
         assert!(items[0].say.contains("PR #7"));
         assert!(items[5].say.contains("09:00,14:00"));
         let bad = shared(&gh(true, true), &values("not a repo", "9am"));
         assert!(!bad[2].ok && !bad[5].ok);
         assert_eq!(first_missing(&bad), None);
+    }
+
+    #[test]
+    fn the_sender_mailbox_never_holds_the_tabs() {
+        for (from, ok) in [
+            ("", false),
+            ("bot@example.com", true),
+            ("not an address", false),
+        ] {
+            let mut v = values("", "");
+            v["sender_mailbox"] = json!(from);
+            let items = shared(&gh(true, true), &v);
+            let it = items.iter().find(|i| i.id == "sender_mailbox").unwrap();
+            assert_eq!(it.ok, ok, "{from:?}");
+            assert!(!it.required && !it.say.is_empty());
+            assert_eq!(
+                first_missing(&items),
+                None,
+                "reason: sender_mailbox_blocks_tabs"
+            );
+        }
+    }
+
+    #[test]
+    fn the_muse_tab_carries_its_seat_code_and_cap() {
+        let d = tempfile::tempdir().unwrap();
+        let s = FileStore {
+            dir: key_dir(d.path()),
+        };
+        let mut vals = values("", "");
+        vals["muse_seat"] = json!("musebot-safe");
+        let settings = json!({"id": "duet-mailbox", "revision": 0, "values": vals});
+        let mut v = status_value(&gh(true, true), &settings, &s, &Traffic::default());
+        let ledger = crate::bot::local_folder::Ledger {
+            sent: vec![90, 95],
+            keys: vec![],
+            replies: vec![],
+        };
+        add_muse(&mut v, &ledger, 100);
+        let tabs = v["tabs"].as_array().unwrap();
+        let muse = tabs.iter().find(|t| t["brand"] == "muse").unwrap();
+        assert_eq!(muse["muse"]["seat"], "musebot-safe");
+        assert_eq!(muse["muse"]["seat_ok"], true);
+        assert_eq!(muse["muse"]["per_hour"], 30);
+        assert_eq!(muse["muse"]["sent_last_hour"], 2);
+        assert_eq!(muse["muse"]["via_title"], "本機資料夾");
+        assert!(
+            tabs.iter()
+                .filter(|t| t["brand"] != "muse")
+                .all(|t| t.get("muse").is_none()),
+            "only the Muse tab gets it"
+        );
+    }
+
+    #[test]
+    fn each_bot_says_its_switch_and_paused_seats() {
+        let d = tempfile::tempdir().unwrap();
+        let s = FileStore {
+            dir: key_dir(d.path()),
+        };
+        let mut vals = values("", "");
+        vals["unlimited_bots"] = json!("grokapi,musebot");
+        let settings = json!({"id": "duet-mailbox", "revision": 0, "values": vals});
+        let mut v = status_value(&gh(true, true), &settings, &s, &Traffic::default());
+        add_muse(&mut v, &crate::bot::local_folder::Ledger::default(), 0);
+        let mut p = crate::bot::loop_guard::Paused::default();
+        p.seats.insert(
+            "seat_g1".into(),
+            crate::bot::loop_guard::Pause {
+                bot: "grokapi".into(),
+                since: 7,
+            },
+        );
+        add_long_run(&mut v, &p);
+        let tabs = v["tabs"].as_array().unwrap();
+        assert_eq!(tabs[0]["bots"][0]["unlimited"], false, "off by default");
+        assert_eq!(tabs[1]["bots"][0]["unlimited"], true);
+        assert_eq!(tabs[1]["bots"][0]["paused"][0]["seat"], "seat_g1");
+        assert_eq!(tabs[0]["bots"][0]["paused"].as_array().unwrap().len(), 0);
+        let muse = tabs.iter().find(|t| t["brand"] == "muse").unwrap();
+        assert_eq!(muse["muse"]["unlimited"], true);
+        assert!(muse["muse"]["cap_now"].is_null());
+    }
+
+    #[test]
+    fn the_local_folder_is_greyed_until_the_second_brain_has_one() {
+        let mut v = json!({"shared": {"items": []}});
+        add_local(&mut v, &Err("no_brain"));
+        assert_eq!(
+            v["local"]["available"], false,
+            "reason: local_folder_not_greyed"
+        );
+        assert_eq!(v["shared"]["items"][0]["id"], "local_folder");
+        assert_eq!(v["shared"]["items"][0]["required"], false);
+        assert!(v["shared"]["items"][0]["say"]
+            .as_str()
+            .unwrap()
+            .contains("先到「第二大腦」外掛"));
+        let mut v = json!({"shared": {"items": []}});
+        add_local(&mut v, &Ok((std::path::PathBuf::from("lib"), "brain")));
+        assert_eq!(v["local"]["available"], true);
+        assert_eq!(v["local"]["source"], "brain");
+        assert_eq!(v["local"]["fallbacks"][0]["id"], "github_mailbox");
+        assert_eq!(v["local"]["fallbacks"][1]["id"], "email");
+        let say = v["shared"]["items"][0]["say"].as_str().unwrap();
+        assert!(
+            say.contains("第二大腦資料夾 lib") && say.contains("inbox") && say.contains("備用")
+        );
+        let mut v = json!({"shared": {"items": []}});
+        add_local(&mut v, &Err("library_protected"));
+        assert_eq!(v["local"]["available"], true);
+        assert_eq!(v["shared"]["items"][0]["ok"], false);
+    }
+
+    #[test]
+    fn a_resume_body_takes_the_seat_and_nothing_else() {
+        assert!(serde_json::from_value::<ResumeBody>(json!({"seat": "seat_a"})).is_ok());
+        assert!(
+            serde_json::from_value::<ResumeBody>(json!({"seat": "seat_a", "all": true})).is_err()
+        );
+        assert!(serde_json::from_value::<ResumeBody>(json!({})).is_err());
+    }
+
+    #[test]
+    fn only_seat_ids_are_resumed() {
+        use crate::bot::local_folder::seat_id_ok;
+        assert!(seat_id_ok("seat_abc-1_2"));
+        for bad in ["", "seat_", "abc", "seat_a/b", "seat_../x", "seat_a b"] {
+            assert!(!seat_id_ok(bad), "{bad:?}");
+        }
     }
 
     #[test]

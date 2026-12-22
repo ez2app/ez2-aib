@@ -72,7 +72,8 @@ pub struct Settings {
     pub pr: u64,
     /// The bot seat's code in the 1.x ledger (five lower hex).
     pub seat: String,
-    /// GitHub logins whose `[Duet]` comments count; empty = any commenter of the repository.
+    /// GitHub logins whose `[Duet]` comments count. Empty: no reply counts and nothing is sent
+    /// (Andy 12-22: a reply must come from a login the owner named).
     #[serde(default)]
     pub authors: Vec<String>,
     /// Where the token is when the system has no keychain aibd reads (Windows, Linux), or when
@@ -124,8 +125,39 @@ impl Settings {
     }
 
     fn author_counts(&self, login: &str) -> bool {
-        self.authors.is_empty() || self.authors.iter().any(|a| a.eq_ignore_ascii_case(login))
+        self.authors.iter().any(|a| a.eq_ignore_ascii_case(login))
     }
+}
+
+/// A pass that stops because the settings name no login whose replies count.
+pub const NO_AUTHORS: Stop = "mailbox_no_authors";
+/// How long a repository seen private is trusted before it is looked at again, seconds.
+pub const PRIVATE_SECS: i64 = 600;
+/// The last pass's stop, kept beside the state ([`STOP_FILE`]) so the plugin page can say it.
+pub const STOP_FILE: &str = "duet-mailbox-stop.json";
+
+/// Keep the last pass's stop (`None`: it went through) for the page; a failed write is logged.
+pub fn keep_stop(data_dir: &Path, stop: Option<Stop>) {
+    let path = data_dir.join(STOP_FILE);
+    let r = match stop {
+        Some(w) => {
+            crate::platform::write_private_file(&path, json!({"stop": w}).to_string().as_bytes())
+        }
+        None => match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    };
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "duet mailbox: stop not kept");
+    }
+}
+
+/// The last pass's stop, if any (a file that does not read says nothing).
+pub fn last_stop(data_dir: &Path) -> Option<String> {
+    let b = std::fs::read(data_dir.join(STOP_FILE)).ok()?;
+    let v: Value = serde_json::from_slice(&b).ok()?;
+    v["stop"].as_str().map(str::to_owned)
 }
 
 /// The bot's own record (§6.8: kept and shown, no cap, apart from the seat gates).
@@ -171,6 +203,10 @@ pub struct State {
     /// Bot seat → when its last reply came back (unix seconds), the page's 上次醒來.
     #[serde(default)]
     pub woke: BTreeMap<String, i64>,
+    /// The repository last seen private and when (unix seconds); in memory only, so the state
+    /// file stays what an older build reads.
+    #[serde(skip)]
+    pub private_seen: Option<(String, i64)>,
 }
 
 /// Where a bot seat's letter came from.
@@ -263,9 +299,50 @@ pub trait Rows {
     ) -> Vec<crate::bot::transport::Turn> {
         Vec::new()
     }
+    /// Whether the loop guard paused `seat` ([`crate::bot::loop_guard`]): a paused seat is
+    /// sent nothing until the person's 「繼續」 on the plugin page.
+    fn paused(&self, _seat: &str) -> bool {
+        false
+    }
+    /// After `seat`'s reply went into `thread`: the loop guard reads who spoke in the thread
+    /// and when, and when bots are answering each other with no person in between it pauses
+    /// the seat; the line to say there when it did.
+    fn loop_check(&self, _seat: &str, _thread: &str, _now: i64) -> Option<String> {
+        None
+    }
+}
+
+/// The loop guard after a bot seat's reply went into `thread` (Andy 12-20, every way a bot's
+/// reply comes back: the mailbox, an API, the Codex desktop app): the thread looping ⇒ the seat
+/// is paused and the line is said there under aibd's name. True when it was paused now.
+pub fn guard_after_reply(
+    rows: &dyn Rows,
+    seat: &str,
+    thread: &str,
+    post_id: Option<&str>,
+    now: i64,
+) -> bool {
+    let Some(line) = rows.loop_check(seat, thread, now) else {
+        return false;
+    };
+    let _ = rows.reply(
+        seat,
+        thread,
+        post_id,
+        &format!("{}{line}", crate::bot::limits::BY_AIBD),
+        &format!("loop_paused:{seat}:{now}"),
+    );
+    true
 }
 
 impl State {
+    /// Whether `repo` was seen private less than [`PRIVATE_SECS`] before `now`.
+    pub fn private_fresh(&self, repo: &str, now: i64) -> bool {
+        self.private_seen
+            .as_ref()
+            .is_some_and(|(r, at)| r == repo && now >= *at && now - *at < PRIVATE_SECS)
+    }
+
     /// Missing = a new state; a file that does not read is an error (no pass then, so nothing
     /// is posted twice).
     pub fn load(data_dir: &Path) -> Result<State, String> {
@@ -502,7 +579,17 @@ fn ctx<'a>(
 /// whatever the result (what was done before a stop stays done).
 pub fn pass(s: &Settings, state: &mut State, env: &Env<'_>) -> Result<Counts, Stop> {
     state.for_mailbox(s);
+    // Andy 12-22: no login named, no letter and no reply (anyone could answer as the bot)
+    if s.authors.is_empty() {
+        return Err(NO_AUTHORS);
+    }
     let token = token_of(s, env.secrets).ok_or("no_token")?;
+    // the letters are readable by whoever sees the repository: only a private one carries them
+    // (checked on GitHub, again every PRIVATE_SECS; unreadable or public stops the pass)
+    if !state.private_fresh(&s.repo, env.now) {
+        crate::bot::sync::private_check(env.wire, &token, &s.repo)?;
+        state.private_seen = Some((s.repo.clone(), env.now));
+    }
     let mut c = Counts::default();
     let r = send_out(s, state, env, &token, &mut c)
         .and_then(|()| read_in(s, state, env, &token, &mut c));
@@ -665,6 +752,10 @@ fn send_rows(
             }
             continue;
         }
+        // paused by the loop guard: its letters wait in the queue until the person's 「繼續」
+        if rows.paused(&seat) {
+            continue;
+        }
         // a delivered letter no reply waits for any more was answered before (a reply read
         // before letters were closed): closed now, so the count is what still waits
         for id in rows.open_ids(&seat) {
@@ -801,6 +892,7 @@ fn read_in(
                     if sent {
                         let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
                         rows.answered(&r.seat, letter, &why);
+                        guard_after_reply(rows, &r.seat, t, r.post_id.as_deref(), env.now);
                     }
                     sent
                 }
@@ -959,6 +1051,12 @@ pub fn not_ready(data_dir: &Path) -> Option<&'static str> {
     let Ok(Some(s)) = Settings::load(data_dir) else {
         return Some("mailbox_not_set");
     };
+    if s.authors.is_empty() {
+        return Some(NO_AUTHORS);
+    }
+    if last_stop(data_dir).as_deref() == Some(crate::bot::sync::NOT_PRIVATE) {
+        return Some(crate::bot::sync::NOT_PRIVATE);
+    }
     let (secrets, _) = platform(|k| std::env::var(k).ok());
     let has = match &s.token_file {
         Some(f) => std::fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()),
@@ -1410,6 +1508,36 @@ impl Rows for LiveRows {
             .collect()
     }
 
+    fn paused(&self, seat: &str) -> bool {
+        crate::bot::loop_guard::Paused::load(&crate::registry::data_of(&self.st)).is_paused(seat)
+    }
+
+    fn loop_check(&self, seat: &str, thread: &str, now: i64) -> Option<String> {
+        // who said each post: only a person's post breaks a run (Andy 12-22: an AI seat
+        // answering a bot is no person, so a Claude seat and Grok answering each other stop too)
+        let turns: Vec<crate::bot::loop_guard::Turn> = self
+            .st
+            .messages
+            .posts_page(thread, None, crate::bot::loop_guard::LOOK_BACK)
+            .map(|(posts, _)| posts)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| {
+                crate::bot::loop_guard::turn_of(
+                    p.item.get("sender_kind").and_then(Value::as_str),
+                    p.created_unix,
+                )
+            })
+            .collect();
+        let bot = self.provider(seat).unwrap_or_default();
+        let name = crate::bot::of(&bot).map_or(bot.as_str(), |c| c.name);
+        let data = crate::registry::data_of(&self.st);
+        crate::bot::loop_guard::check(&data, seat, &bot, name, &turns, now)
+            .ok()
+            .flatten()
+            .map(|_| crate::bot::loop_guard::pause_line_in(&crate::alarm::lang_of(&self.st), name))
+    }
+
     fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
         let meta = self
             .st
@@ -1511,11 +1639,15 @@ pub fn start(st: crate::api::AppState) -> bool {
     };
     let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
     let live = LiveRows { st, rt };
-    let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::default());
+    let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::kept_in(&data_dir));
+    let codex_carry = std::sync::Mutex::new(crate::bot::codex_pass::Carry::default());
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
             let last_sync = std::cell::Cell::new(0i64);
+            // the repository last seen private, carried from pass to pass (the state is read
+            // again every pass and does not keep it)
+            let private_seen = std::cell::RefCell::new(None::<(String, i64)>);
             // one pass when due; whether a recent bot letter still waits (look fast)
             let one = |last: &mut i64, woken: bool| -> bool {
                 let on = crate::plugins_page::home_now()
@@ -1534,6 +1666,14 @@ pub fn start(st: crate::api::AppState) -> bool {
                     if c.answered + c.failed > 0 {
                         tracing::info!(answered = c.answered, failed = c.failed, "bot api: pass");
                     }
+                }
+                // the Codex desktop bots' lines (Dots, batch 8): queued, then their turns read
+                if crate::bot::codex_pass::any_set(&data_dir) {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                    let mut c = codex_carry.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::bot::codex_pass::tick(&live, &data_dir, &mut c, now);
                 }
                 // the text sync (bot::sync, plan §10) and the attachment sweep, whatever carries the
                 // letters: woken or once a minute
@@ -1586,6 +1726,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                 if !due(&state, now, *last, woken) {
                     return waits_fast(&state, now);
                 }
+                state.private_seen = private_seen.borrow().clone();
                 *last = now;
                 let store = aib_dmq_store::Store::new(&state_root, &state_root).without_git();
                 let e = Env {
@@ -1596,7 +1737,10 @@ pub fn start(st: crate::api::AppState) -> bool {
                     now,
                     rows: Some(&live),
                 };
-                match pass(&settings, &mut state, &e) {
+                let r = pass(&settings, &mut state, &e);
+                *private_seen.borrow_mut() = state.private_seen.clone();
+                keep_stop(&data_dir, r.err());
+                match r {
                     Ok(c) if c.posted + c.replies + c.skipped > 0 => tracing::info!(
                         posted = c.posted,
                         replies = c.replies,
@@ -1685,9 +1829,18 @@ mod tests {
         post_status: Mutex<Option<u16>>,
         /// what a comment's 👀 list answers
         eyes: Mutex<Vec<Value>>,
+        /// the repository answers that it is public
+        public: Mutex<bool>,
+        /// how many times the repository was asked whether it is private (not kept in `sent`)
+        repo_asked: Mutex<u32>,
     }
     impl Wire for Fake {
         fn send(&self, req: &Request, token: &Token) -> Answer {
+            if req.method == "GET" && req.url == format!("{API}/repos/{SLUG}") {
+                *self.repo_asked.lock().unwrap() += 1;
+                let private = !*self.public.lock().unwrap();
+                return Ok((200, json!({"private": private}).to_string().into_bytes()));
+            }
             let mut sent = self.sent.lock().unwrap();
             sent.push((req.clone(), token.expose().to_vec()));
             if req.method == "POST" {
@@ -1778,6 +1931,10 @@ mod tests {
         closed: Mutex<Vec<(String, String, String)>>,
         /// how the seat's letters go (none: the GitHub mailbox)
         via: Mutex<Option<crate::bot::Via>>,
+        /// the loop guard paused the seat
+        paused: Mutex<bool>,
+        /// the loop guard finds the thread looping after a reply
+        loops: Mutex<bool>,
     }
     /// A reply posted back: seat, thread, the line it answers, its text, its key.
     type Reply = (String, String, Option<String>, String, String);
@@ -1829,6 +1986,15 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((seat.into(), id.into(), why.into()));
+        }
+        fn paused(&self, _seat: &str) -> bool {
+            *self.paused.lock().unwrap()
+        }
+        fn loop_check(&self, _seat: &str, _thread: &str, _now: i64) -> Option<String> {
+            self.loops
+                .lock()
+                .unwrap()
+                .then(|| "迴圈，已暫停".to_owned())
         }
         fn open_ids(&self, _seat: &str) -> Vec<String> {
             let shut: Vec<String> = self
@@ -1913,6 +2079,67 @@ mod tests {
         );
         pass(&s, &mut state, &e).unwrap();
         assert_eq!(rows.closed.lock().unwrap().len(), 1, "reason: closed_twice");
+        drop(d);
+    }
+
+    fn one_line(rows: &FakeRows) {
+        rows.waiting.lock().unwrap().push(Waiting {
+            id: L2.into(),
+            seat: "seat_bot1".into(),
+            thread: "th_1".into(),
+            post_id: Some("q_00000000000000b1".into()),
+            text: "幫我看一下這段".into(),
+        });
+    }
+
+    /// The loop guard (Andy 12-20): a seat it paused is sent nothing; its line waits for the
+    /// person's 「繼續」 and goes out after it.
+    #[test]
+    fn a_paused_bot_seat_is_sent_nothing_by_the_mailbox() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        *rows.paused.lock().unwrap() = true;
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        assert_eq!(
+            pass(&s, &mut state, &e).unwrap().posted,
+            0,
+            "reason: paused_seat_sent_to"
+        );
+        assert!(rows.delivered.lock().unwrap().is_empty());
+        *rows.paused.lock().unwrap() = false;
+        assert_eq!(pass(&s, &mut state, &e).unwrap().posted, 1);
+        drop(d);
+    }
+
+    /// The loop guard after a reply that came back by the mailbox: the thread looping ⇒ the line
+    /// is said under aibd's name right after the reply.
+    #[test]
+    fn a_looping_reply_by_the_mailbox_pauses_the_seat() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        let mut state = State::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        assert_eq!(pass(&s, &mut state, &e).unwrap().posted, 1);
+        *rows.loops.lock().unwrap() = true;
+        *wire.list.lock().unwrap() = vec![comment(
+            21,
+            "owner-login",
+            "[Duet] q_00000000000000a2 看完了",
+        )];
+        pass(&s, &mut state, &e).unwrap();
+        let got = rows.replies.lock().unwrap().clone();
+        assert_eq!(got.len(), 2, "reason: loop_not_checked_after_mailbox_reply");
+        assert!(got[1].3.starts_with(crate::bot::limits::BY_AIBD) && got[1].3.contains("迴圈"));
+        assert!(got[1].4.starts_with("loop_paused:seat_bot1:"));
         drop(d);
     }
 
@@ -2086,7 +2313,7 @@ mod tests {
         let mut state = State::default();
         let mut e = env(&store, &Store1, &wire);
         e.rows = Some(&rows);
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         let want = comment_request(SLUG, 1, &comment_body(L2, "aib 對話", "幫我看一下這段"));
         assert_eq!(posts(&wire), vec![want.body.unwrap()]);
         drop(d);
@@ -2119,7 +2346,7 @@ mod tests {
         let mut state = State::default();
         let mut e = env(&store, &Store1, &wire);
         e.rows = Some(&rows);
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: too_long_posted");
         let said = rows.replies.lock().unwrap().clone();
         assert!(said.len() == 1 && said[0].3.starts_with(crate::bot::limits::BY_AIBD));
@@ -2143,14 +2370,14 @@ mod tests {
         let mut state = State::default();
         let mut e = env(&store, &Store1, &wire);
         e.rows = Some(&rows);
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         assert_eq!(
             posts(&wire).len(),
             cap.per_min as usize,
             "reason: over_per_min"
         );
         e.now += 60;
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         assert_eq!(posts(&wire).len(), ids.len(), "reason: rest_not_sent_later");
         drop(d);
     }
@@ -2168,16 +2395,15 @@ mod tests {
         let mut state = State::default();
         let mut e = env(&store, &Store1, &wire);
         e.rows = Some(&rows);
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: api_seat_in_mailbox");
         assert!(state.rows.is_empty() && rows.replies.lock().unwrap().is_empty());
-        // a way not carried yet (the Codex desktop app): told so in its thread
+        // the Codex desktop app's seat (batch 8) is its own carrier's (bot::codex_pass): no
+        // comment, no word here either
         *rows.via.lock().unwrap() = Some(crate::bot::Via::CodexDesktop);
-        pass(&settings(&[]), &mut state, &e).unwrap();
+        pass(&settings(&["owner-login"]), &mut state, &e).unwrap();
         assert!(posts(&wire).is_empty(), "reason: codex_seat_in_mailbox");
-        let said = rows.replies.lock().unwrap().clone();
-        assert!(said.len() == 1 && said[0].3.contains("還沒接上"));
-        assert_eq!(rows.closed.lock().unwrap()[0].2, NOT_CARRIED);
+        assert!(rows.replies.lock().unwrap().is_empty() && rows.closed.lock().unwrap().is_empty());
         drop(d);
     }
 
@@ -2362,7 +2588,12 @@ mod tests {
         put(&store, L3, "hold_human", "等人看");
         let wire = Fake::default();
         let mut state = State::default();
-        let c = pass(&settings(&[]), &mut state, &env(&store, &Store1, &wire)).unwrap();
+        let c = pass(
+            &settings(&["owner-login"]),
+            &mut state,
+            &env(&store, &Store1, &wire),
+        )
+        .unwrap();
         assert_eq!(c.posted, 2, "reason: posted_count");
         let sent = wire.sent.lock().unwrap().clone();
         let posts: Vec<_> = sent.iter().filter(|(r, _)| r.method == "POST").collect();
@@ -2394,7 +2625,12 @@ mod tests {
         );
         assert_eq!(state.tally.letters_out, 2);
         // a second pass posts nothing again
-        let c = pass(&settings(&[]), &mut state, &env(&store, &Store1, &wire)).unwrap();
+        let c = pass(
+            &settings(&["owner-login"]),
+            &mut state,
+            &env(&store, &Store1, &wire),
+        )
+        .unwrap();
         assert_eq!(c.posted, 0, "reason: posted_twice");
     }
 
@@ -2456,13 +2692,99 @@ mod tests {
     }
 
     #[test]
+    fn with_no_login_named_nothing_goes_and_no_reply_counts() {
+        let (_d, store) = ledger();
+        put(&store, L1, "queued", "x");
+        let wire = Fake::default();
+        let mut state = State::default();
+        assert_eq!(
+            pass(&settings(&[]), &mut state, &env(&store, &Store1, &wire)),
+            Err(NO_AUTHORS)
+        );
+        assert!(
+            wire.sent.lock().unwrap().is_empty(),
+            "reason: sent_without_authors"
+        );
+        assert_eq!(
+            item(&store, L1)["status"],
+            "queued",
+            "reason: letter_touched"
+        );
+        assert!(
+            !settings(&[]).author_counts("anyone"),
+            "reason: empty_list_lets_anyone"
+        );
+        assert!(settings(&["Owner-Login"]).author_counts("owner-login"));
+    }
+
+    #[test]
+    fn a_public_mailbox_is_neither_written_nor_read() {
+        let (_d, store) = ledger();
+        put(&store, L1, "queued", "x");
+        let wire = Fake::default();
+        *wire.public.lock().unwrap() = true;
+        let mut state = State::default();
+        let s = settings(&["owner-login"]);
+        assert_eq!(
+            pass(&s, &mut state, &env(&store, &Store1, &wire)),
+            Err(crate::bot::sync::NOT_PRIVATE)
+        );
+        assert!(
+            wire.sent.lock().unwrap().is_empty(),
+            "reason: public_repo_used"
+        );
+        assert_eq!(
+            item(&store, L1)["status"],
+            "queued",
+            "reason: letter_touched"
+        );
+        assert!(state.posted.is_empty());
+        // private again: one look serves PRIVATE_SECS, then it is looked at again
+        *wire.public.lock().unwrap() = false;
+        let mut e = env(&store, &Store1, &wire);
+        pass(&s, &mut state, &e).unwrap();
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(
+            *wire.repo_asked.lock().unwrap(),
+            2,
+            "reason: asked_every_pass"
+        );
+        e.now += PRIVATE_SECS;
+        *wire.public.lock().unwrap() = true;
+        assert_eq!(pass(&s, &mut state, &e), Err(crate::bot::sync::NOT_PRIVATE));
+        assert_eq!(
+            *wire.repo_asked.lock().unwrap(),
+            3,
+            "reason: not_looked_again"
+        );
+    }
+
+    #[test]
+    fn the_last_stop_is_kept_for_the_page_and_cleared_when_a_pass_goes_through() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(last_stop(d.path()), None);
+        keep_stop(d.path(), Some(crate::bot::sync::NOT_PRIVATE));
+        assert_eq!(
+            last_stop(d.path()).as_deref(),
+            Some(crate::bot::sync::NOT_PRIVATE)
+        );
+        keep_stop(d.path(), None);
+        assert_eq!(last_stop(d.path()), None, "reason: stop_not_cleared");
+        keep_stop(d.path(), None);
+    }
+
+    #[test]
     fn no_token_or_a_refused_post_stops_the_pass_and_is_counted() {
         let (_d, store) = ledger();
         put(&store, L1, "queued", "x");
         let wire = Fake::default();
         let mut state = State::default();
         assert_eq!(
-            pass(&settings(&[]), &mut state, &env(&store, &NoToken, &wire)),
+            pass(
+                &settings(&["owner-login"]),
+                &mut state,
+                &env(&store, &NoToken, &wire)
+            ),
             Err("no_token")
         );
         assert!(
@@ -2471,7 +2793,11 @@ mod tests {
         );
         *wire.post_status.lock().unwrap() = Some(401);
         assert_eq!(
-            pass(&settings(&[]), &mut state, &env(&store, &Store1, &wire)),
+            pass(
+                &settings(&["owner-login"]),
+                &mut state,
+                &env(&store, &Store1, &wire)
+            ),
             Err(crate::pr_api::REFUSED)
         );
         assert!(state.posted.is_empty(), "reason: refused_counted_as_posted");

@@ -561,6 +561,14 @@ pub static SEAT_WATCH: Timer = Timer::resident(
     "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
 );
 
+/// Shared bot core plan §13 / §8 (batch 7, Andy 12-20): the stuck reminder and the scheduled
+/// wake, judged by aibd once a minute whether or not a page is open.
+pub static SEAT_REMIND: Timer = Timer::resident(
+    "seat.remind",
+    secs(60),
+    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation (plan §13, §8, batch 7)",
+);
+
 /// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
 pub static CONSENT_WATCH: Timer = Timer::operation(
     "consent.watch",
@@ -883,6 +891,7 @@ pub static ALL: &[&Timer] = &[
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
     &SEAT_WATCH,
+    &SEAT_REMIND,
     &CONSENT_WATCH,
 ];
 

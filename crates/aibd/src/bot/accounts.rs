@@ -276,6 +276,10 @@ pub struct GithubState {
     pub unreadable: bool,
     /// A token is where the settings say.
     pub token: bool,
+    /// The settings name at least one login whose replies count (Andy 12-22).
+    pub authors: bool,
+    /// The mailbox's last pass stopped on this ([`crate::duet_mailbox::last_stop`]).
+    pub stop: Option<String>,
 }
 
 /// Whether there is a GitHub token for the mailbox settings `s`: its `token_file` when it names
@@ -306,16 +310,22 @@ pub fn github_state(data_dir: &Path) -> GithubState {
             token: github_token_there(&s),
             mailbox: Some((s.repo.clone(), s.pr)),
             unreadable: false,
+            authors: !s.authors.is_empty(),
+            stop: crate::duet_mailbox::last_stop(data_dir),
         },
         Ok(None) => GithubState {
             mailbox: None,
             unreadable: false,
             token: false,
+            authors: false,
+            stop: None,
         },
         Err(_) => GithubState {
             mailbox: None,
             unreadable: true,
             token: false,
+            authors: false,
+            stop: None,
         },
     }
 }

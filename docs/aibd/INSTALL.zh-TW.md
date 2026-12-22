@@ -18,7 +18,7 @@ aibd 是 AIB 背景服務的 Rust 版本。**這是預覽版**:跟 Python 版 `a
 ## macOS
 
 ```sh
-V=0.2.0-preview.25
+V=0.2.0-preview.26
 F=aibd-$V-aarch64-apple-darwin
 C=aib-capture-$V-aarch64-apple-darwin
 B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
@@ -44,7 +44,7 @@ cd ~/Downloads \
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$V = "0.2.0-preview.25"
+$V = "0.2.0-preview.26"
 $F = "aibd-$V-x86_64-pc-windows-msvc.exe"
 $B = "https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V"
 $D = "$env:LOCALAPPDATA\aibd"; New-Item -ItemType Directory -Force $D | Out-Null
@@ -94,7 +94,7 @@ AIB 已在跑時,它會先問要不要結束舊的(打 y 再按 Enter 才結束,
 ```sh
 (
   set -e
-  V=0.2.0-preview.25
+  V=0.2.0-preview.26
   B=https://github.com/ez2app/ez2-aib/releases/download/aibd-v$V
   cd ~/Downloads && curl -fLO "$B/SHA256SUMS"
   for p in aib-drive aib-slice; do
