@@ -9,7 +9,8 @@ pub const HOOK: &str = include_str!("../hook/record.cjs");
 /// What a Node says about itself: its version, and the zone and offsets it works with.
 pub const PROBE: &str = "const o=m=>-new Date(2026,m,1).getTimezoneOffset();console.log(JSON.stringify(\
      {node:process.version,zone:String(Intl.DateTimeFormat().resolvedOptions().timeZone),jan:o(0),jul:o(6),\
-     cores:require('os').cpus().length,os:process.platform+' '+process.arch+' '+require('os').release(),\
+     cores:require('os').cpus().length,umask:process.umask(),uid:process.getuid?process.getuid():0,host:require('os').hostname(),\
+     os:process.platform+' '+process.arch+' '+require('os').release(),\
      hooks:typeof require('module').registerHooks==='function'}))";
 
 /// `--require` with the path as NODE_OPTIONS wants it: quoted, `/` also on Windows (there a
@@ -80,7 +81,10 @@ fn scalar(first: &str, more: &[&str]) -> String {
         return lines.join("\n");
     }
     if let Some(q) = first.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
-        return q.replace("''", "'").replace("\\'", "'");
+        return q
+            .replace("''", "'")
+            .replace("\\'", "'")
+            .replace("\\n", "\n");
     }
     if first.starts_with('"') {
         return serde_json::from_str(first).unwrap_or_else(|_| first.to_owned());
@@ -108,9 +112,18 @@ fn place(s: &str, root: &Path) -> Option<(String, u32)> {
     (!rel.contains("node_modules/")).then_some((rel, line))
 }
 
-/// What Node's TAP report holds: the counts and the cases that did not pass. `None` = no
-/// report was written (the file has no `node:test` cases, or it never got that far).
-pub fn report(tap: &str, root: &Path) -> Option<(Cells, Vec<Fail>)> {
+/// A name as the report writes it: `# SKIP` / `# TODO` after it, `#` and `\` inside it escaped.
+/// The flag says the case is a TODO, which may fail.
+fn case_name(s: &str) -> (String, bool) {
+    let cut = s.find(" # TODO").or_else(|| s.find(" # SKIP"));
+    let todo = cut.is_some_and(|c| s[c..].starts_with(" # TODO"));
+    let name = &s[..cut.unwrap_or(s.len())];
+    (clean(&name.replace("\\#", "#").replace("\\\\", "\\")), todo)
+}
+
+/// What Node's TAP report holds: the counts, and the cases that did not pass. No counts = it was
+/// not finished, or the file has no `node:test` cases; the cases it got to are there all the same.
+pub fn report(tap: &str, root: &Path) -> (Option<Cells>, Vec<Fail>) {
     let lines: Vec<&str> = tap.lines().collect();
     let total = |name: &str| {
         lines.iter().rev().find_map(|l| {
@@ -120,68 +133,187 @@ pub fn report(tap: &str, root: &Path) -> Option<(Cells, Vec<Fail>)> {
                 .ok()
         })
     };
-    let cells = Cells {
-        ran: total("tests")?,
-        failed: total("fail")? + total("cancelled").unwrap_or(0),
+    let cells = total("tests").zip(total("fail")).map(|(ran, fail)| Cells {
+        ran,
+        failed: fail + total("cancelled").unwrap_or(0),
         skipped: total("skipped").unwrap_or(0) + total("todo").unwrap_or(0),
-    };
+    });
     let mut fails = Vec::new();
-    for (n, l) in lines.iter().enumerate() {
+    let mut n = 0;
+    while n < lines.len() {
+        let l = lines[n];
+        n += 1;
         let at = indent(l);
-        let Some(name) = l.trim_start().strip_prefix("not ok ") else {
+        let said = l.trim_start();
+        let bad = said.strip_prefix("not ok ");
+        if bad.is_none() && !said.starts_with("ok ") {
             continue;
-        };
-        let name = name.split_once(" - ").map_or(name, |(_, n)| n);
+        }
+        // what belongs to the case: `  ---` … `  ...`, two deeper. Words in it are no cases.
+        let mut body: &[&str] = &[];
+        if lines
+            .get(n)
+            .is_some_and(|l| indent(l) == at + 2 && l.trim() == "---")
+        {
+            let len = lines[n + 1..]
+                .iter()
+                .position(|l| indent(l) == at + 2 && l.trim() == "...")
+                .unwrap_or(lines.len() - n - 1);
+            body = &lines[n + 1..n + 1 + len];
+            n += len + 1;
+        }
+        let Some(name) = bad else { continue };
+        let (name, todo) = case_name(name.split_once(" - ").map_or(name, |(_, n)| n));
+        if todo {
+            continue;
+        }
         let mut f = Fail {
-            name: clean(name),
+            name,
             ..Fail::default()
         };
-        let mut parent = false;
-        let mut stack = String::new();
-        // `  ---` … `  ...` below it, two deeper
-        let body: Vec<&str> = lines[n + 1..]
-            .iter()
-            .take_while(|l| !(indent(l) == at + 2 && l.trim() == "..."))
-            .copied()
-            .collect();
-        let mut i = 0;
-        while i < body.len() {
-            let l = body[i];
-            i += 1;
-            if indent(l) != at + 2 {
-                continue;
-            }
-            let Some((key, first)) = l.trim_start().split_once(':') else {
-                continue;
-            };
-            let from = i;
-            while i < body.len() && (indent(body[i]) > at + 2 || body[i].trim().is_empty()) {
-                i += 1;
-            }
-            let text = scalar(first, &body[from..i]);
-            match key {
-                "failureType" => parent = text == "subtestsFailed",
-                "error" => f.message = Some(clean(&text)),
-                "expected" => f.expected = Some(clean(&text)),
-                "actual" => f.actual = Some(clean(&text)),
-                "stack" => stack = text,
-                "location" => {
-                    if let Some((p, line)) = place(&text, root) {
-                        (f.file, f.line) = (Some(p), Some(line));
-                    }
-                }
-                _ => {}
-            }
-        }
-        if parent {
-            continue; // its own cases say it
-        }
-        if let Some((p, line)) = stack.lines().find_map(|l| place(l, root)) {
-            (f.file, f.line) = (Some(p), Some(line)); // where it was found, not where it begins
+        if !fill(&mut f, body, at + 2, root) {
+            continue;
         }
         fails.push(f);
     }
-    Some((cells, fails))
+    (cells, fails)
+}
+
+/// Read one case's own part of the report into `f`. False: a group, whose cases say it.
+fn fill(f: &mut Fail, body: &[&str], at: usize, root: &Path) -> bool {
+    let mut stack = String::new();
+    let mut i = 0;
+    while i < body.len() {
+        let l = body[i];
+        i += 1;
+        if indent(l) != at {
+            continue;
+        }
+        let Some((key, first)) = l.trim_start().split_once(':') else {
+            continue;
+        };
+        let from = i;
+        while i < body.len() && (indent(body[i]) > at || body[i].trim().is_empty()) {
+            i += 1;
+        }
+        let text = scalar(first, &body[from..i]);
+        match key {
+            "failureType" if text == "subtestsFailed" => return false,
+            "error" => f.message = Some(clean(&text)),
+            "expected" => f.expected = Some(clean(&text)),
+            "actual" => f.actual = Some(clean(&text)),
+            "stack" => stack = text,
+            "location" => {
+                if let Some((p, line)) = place(&text, root) {
+                    (f.file, f.line) = (Some(p), Some(line));
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some((p, line)) = stack.lines().find_map(|l| place(l, root)) {
+        (f.file, f.line) = (Some(p), Some(line)); // where it was found, not where it begins
+    }
+    true
+}
+
+/// The counts another test program prints at its end; `None` = it is not known how, or it did
+/// not. Python's unittest and pytest, vitest, jest and mocha.
+pub fn counts(output: &str) -> Option<Cells> {
+    let text = plain_text(output);
+    let number = |l: &str, word: &str| {
+        let words: Vec<&str> = l
+            .split(|c: char| !(c.is_alphanumeric() || c == '='))
+            .filter(|w| !w.is_empty())
+            .collect();
+        words
+            .windows(2)
+            .find(|w| w[1] == word)
+            .and_then(|w| w[0].parse::<u32>().ok())
+            .or_else(|| {
+                let eq = format!("{word}=");
+                words.iter().find_map(|w| w.strip_prefix(&eq)?.parse().ok())
+            })
+            .unwrap_or(0)
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    // unittest: `Ran 3 tests in 0.1s`, then `OK (skipped=1)`
+    if let Some(n) = lines
+        .iter()
+        .rposition(|l| l.starts_with("Ran ") && l.contains(" test"))
+    {
+        let end = lines[n..].join(" ");
+        return Some(Cells {
+            ran: end.split_whitespace().nth(1)?.parse().ok()?,
+            failed: number(&end, "failures") + number(&end, "errors"),
+            skipped: number(&end, "skipped"),
+        });
+    }
+    // mocha has a line for each
+    let passing = lines.iter().rposition(|l| {
+        l.trim_start()
+            .split_once(' ')
+            .is_some_and(|(n, w)| n.parse::<u32>().is_ok() && w.starts_with("passing"))
+    });
+    if let Some(n) = passing {
+        let near = lines[n..(n + 3).min(lines.len())].join(" ");
+        let (p, f, s) = (
+            number(&near, "passing"),
+            number(&near, "failing"),
+            number(&near, "pending"),
+        );
+        return Some(Cells {
+            ran: p + f + s,
+            failed: f,
+            skipped: s,
+        });
+    }
+    // jest and vitest `Tests …`, pytest `… in 0.1s`
+    let l = lines.iter().rev().find(|l| {
+        let l = l.trim();
+        l.starts_with("Tests ")
+            || l.starts_with("Tests:")
+            || l.trim_matches(['=', ' '])
+                .rsplit_once(" in ")
+                .is_some_and(|(w, t)| {
+                    t.starts_with(|c: char| c.is_ascii_digit())
+                        && [
+                            "passed",
+                            "failed",
+                            "skipped",
+                            "no tests ran",
+                            "error",
+                            "errors",
+                            "deselected",
+                        ]
+                        .iter()
+                        .any(|e| w.ends_with(e))
+                })
+    })?;
+    let (p, f) = (
+        number(l, "passed"),
+        number(l, "failed") + number(l, "error") + number(l, "errors"),
+    );
+    let s = number(l, "skipped") + number(l, "todo") + number(l, "xfailed");
+    Some(Cells {
+        ran: p + f + s,
+        failed: f,
+        skipped: s,
+    })
+}
+
+/// Without the colours a terminal gets.
+fn plain_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' {
+            it.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -235,7 +367,8 @@ not ok 1 - group
     #[cfg(unix)] // the paths in it are
     #[test]
     fn the_case_that_failed_with_its_line_and_both_values() {
-        let (cells, fails) = report(TAP, Path::new("/p")).unwrap();
+        let (cells, fails) = report(TAP, Path::new("/p"));
+        let cells = cells.unwrap();
         assert_eq!((cells.ran, cells.failed, cells.skipped), (1, 1, 0));
         assert_eq!(fails.len(), 1, "the group is not a second one");
         let f = &fails[0];
@@ -252,9 +385,52 @@ not ok 1 - group
     }
 
     #[test]
-    fn no_counts_is_no_report() {
-        assert_eq!(report("", Path::new("/p")), None);
-        assert_eq!(report("TAP version 13\n", Path::new("/p")), None);
+    fn a_report_that_was_cut_keeps_what_it_had() {
+        assert_eq!(report("", Path::new("/p")), (None, vec![]));
+        let half = TAP.split("not ok 1 - group").next().unwrap();
+        let (cells, fails) = report(half, Path::new("/p"));
+        assert_eq!((cells, fails.len()), (None, 1));
+    }
+
+    #[test]
+    fn words_of_a_message_are_no_cases_and_a_todo_may_fail() {
+        let tap = "not ok 1 - a - b \\# c
+  ---
+  error: |-
+    not ok 7 - made up
+    ...
+  ...
+not ok 2 - later # TODO
+  ---
+  error: 'x'
+  ...
+# tests 2
+# fail 1
+";
+        let (_, fails) = report(tap, Path::new("/p"));
+        assert_eq!(fails.len(), 1, "{fails:?}");
+        assert_eq!(fails[0].name, "a - b # c");
+        assert!(fails[0].message.as_deref().unwrap().contains("made up"));
+    }
+
+    #[test]
+    fn counts_of_other_programs() {
+        for (text, want) in [
+            ("..s\nRan 3 tests in 0.01s\n\nOK (skipped=1)\n", Some((3, 0, 1))),
+            ("Ran 4 tests in 1s\n\nFAILED (failures=1, errors=2)\n", Some((4, 3, 0))),
+            ("Ran 0 tests in 0.0s\n\nNO TESTS RAN\n", Some((0, 0, 0))),
+            ("== 1 failed, 2 passed, 3 skipped in 0.12s ==\n", Some((6, 1, 3))),
+            ("3 skipped in 0.01s\n", Some((3, 0, 3))),
+            ("no tests ran in 0.01s\n", Some((0, 0, 0))),
+            ("Tests:       1 failed, 2 skipped, 3 passed, 6 total\n", Some((6, 1, 2))),
+            (" Test Files  1 passed (1)\n      Tests  \u{1b}[32m2 passed\u{1b}[39m | 1 skipped (3)\n", Some((3, 0, 1))),
+            ("  2 passing (5ms)\n  1 pending\n  1 failing\n", Some((4, 1, 1))),
+            ("hello in 3 parts\n", None),
+            ("", None),
+        ] {
+            let got = counts(text).map(|c| (c.ran, c.failed, c.skipped));
+            assert_eq!(got, want, "{text}");
+        }
     }
 
     #[test]

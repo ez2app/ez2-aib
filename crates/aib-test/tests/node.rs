@@ -681,16 +681,18 @@ fn fresh_runs_everything_once() {
 #[test]
 fn a_green_that_stopped_standing_during_the_round_is_run_after_all() {
     let b = Bench::new();
-    three(&b);
+    let read = "assert.equal(fs.readFileSync(path.join(R, 'note'), 'utf8'), 'ok');";
+    b.put("note", "ok"); // git does not follow it
+    b.put(
+        "tests/a.test.mjs",
+        &format!("{HEAD}test('x', () => {{ {read} }});\n"),
+    );
     states(&b, &Opts::new(Level::Dev), &["a"]);
-    // c changes what a read, in a file git does not follow
+    // c changes what a read
     b.put(
         "tests/c.test.mjs",
-        &format!(
-            "{HEAD}test('x', () => {{ fs.writeFileSync(path.join(R, 'data.txt'), 'no'); }});\n"
-        ),
+        &format!("{HEAD}test('x', () => {{ fs.writeFileSync(path.join(R, 'note'), 'no'); }});\n"),
     );
-    git(&b.root(), &["rm", "-q", "--cached", "data.txt"]);
     let (said, sum) = states(&b, &Opts::new(Level::Dev), &["a", "c"]);
     assert_eq!(
         said,

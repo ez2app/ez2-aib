@@ -37,6 +37,9 @@ pub struct Item {
     pub runner: Runner,
     /// The file says `aib: always-run` near its top, or the caller said so.
     pub always: bool,
+    /// `aib: needs …` near its top that this machine does not have (as in 1.x: `darwin`,
+    /// `linux`, `windows`, `tool:<program>`).
+    pub needs: Option<String>,
 }
 
 /// Lines from the top where `aib: always-run` counts (as in 1.x).
@@ -55,56 +58,86 @@ impl Item {
         let bytes =
             std::fs::read(root.join(&file)).map_err(|e| Error::Usage(format!("{file}: {e}")))?;
         let how = serde_json::to_vec(&runner).unwrap_or_default();
-        let always = String::from_utf8_lossy(&bytes)
-            .lines()
-            .take(MARK_LINES)
-            .any(|l| l.trim_end().ends_with("aib: always-run"));
+        let text = String::from_utf8_lossy(&bytes);
+        let marks = || {
+            text.lines()
+                .take(MARK_LINES)
+                .filter_map(|l| l.split_once("aib: ").map(|(_, m)| m.trim()))
+        };
+        let always = marks().any(|m| m == "always-run");
+        let needs = marks()
+            .filter_map(|m| m.strip_prefix("needs "))
+            .find(|n| !have(n.trim(), root))
+            .map(|n| n.trim().to_owned());
         Ok(Self {
             id: sum_of(&[&how, file.as_bytes(), &bytes]),
             file,
             runner,
             always,
+            needs,
         })
     }
 }
 
+/// A need nobody here knows is taken as met: the test then says itself what is missing.
+fn have(need: &str, root: &Path) -> bool {
+    match need.split_once(':') {
+        Some(("tool", t)) => crate::node::program(t.trim(), root).is_some(),
+        _ => match need {
+            "darwin" | "macos" => cfg!(target_os = "macos"),
+            "linux" => cfg!(target_os = "linux"),
+            "windows" => cfg!(windows),
+            _ => true,
+        },
+    }
+}
+
 const JS: [&str; 6] = ["js", "mjs", "cjs", "ts", "mts", "cts"];
-/// Folders no project keeps its own tests in.
-const SKIP: [&str; 9] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "coverage",
-    "vendor",
-    "venv",
-    "__pycache__",
-    "out",
-];
+/// Folders no project keeps its own tests in, where git does not say what is the project's.
+const SKIP: [&str; 5] = ["node_modules", "target", "vendor", "venv", "__pycache__"];
 /// Test programs of a JS project that take their own files (`describe` with no import).
 const OTHER_JS: [&str; 3] = ["vitest", "jest", "mocha"];
 
-/// Every test of the project this crate knows how to run, by path.
-pub fn list(root: &Path) -> Result<Vec<Item>, Error> {
-    let mut files = Vec::new();
-    walk(root, "", &mut files)?;
+/// Every test of the project this crate knows how to run, by path. `files` = the project's own
+/// files as git has them; without git the folders are walked.
+pub fn list(root: &Path, files: Option<Vec<String>>) -> Result<Vec<Item>, Error> {
+    let mut files = match files {
+        Some(f) => f,
+        None => {
+            let mut all = Vec::new();
+            walk(root, "", &mut all)?;
+            all
+        }
+    };
     files.sort();
+    files.dedup();
     let other = other_js(root);
     let mut out = Vec::new();
     for f in files {
+        let in_modules = f.split('/').any(|p| p == "node_modules");
+        let kind = if in_modules { Name::No } else { name_says(&f) };
+        if kind == Name::No || !root.join(&f).is_file() {
+            continue;
+        }
         let runner = if f.ends_with(".py") {
             Runner::Python
         } else {
-            let own = std::fs::read(root.join(&f)).unwrap_or_default();
-            let own = String::from_utf8_lossy(&own).contains("node:test");
+            let own = uses_node_test(root, &f);
             match &other {
-                Some(c) if !own => Runner::Command(c.clone()),
-                _ => Runner::Node,
+                _ if own => Runner::Node,
+                _ if kind == Name::Perhaps => continue, // a helper beside the tests
+                Some(c) => Runner::Command(c.clone()),
+                None => Runner::Node,
             }
         };
         out.push(Item::new(root, &f, runner)?);
     }
     Ok(out)
+}
+
+fn uses_node_test(root: &Path, file: &str) -> bool {
+    let own = std::fs::read(root.join(file)).unwrap_or_default();
+    String::from_utf8_lossy(&own).contains("node:test")
 }
 
 /// What one named file is run with, as [`list`] would.
@@ -118,9 +151,8 @@ pub fn runner_for(root: &Path, file: &str) -> Result<Runner, Error> {
             "{file}: no runner is known for it; name one (Runner::Command)"
         )));
     }
-    let own = std::fs::read(root.join(file)).unwrap_or_default();
     match other_js(root) {
-        Some(c) if !String::from_utf8_lossy(&own).contains("node:test") => Ok(Runner::Command(c)),
+        Some(c) if !uses_node_test(root, file) => Ok(Runner::Command(c)),
         _ => Ok(Runner::Node),
     }
 }
@@ -147,22 +179,43 @@ fn other_js(root: &Path) -> Option<Vec<String>> {
     Some(words.iter().map(|w| (*w).to_owned()).collect())
 }
 
-fn is_test(rel: &str, name: &str) -> bool {
+/// What a path says about being a test: the names `node --test` takes, `.spec`, and Python's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Name {
+    Yes,
+    /// In a `test` folder: a test if it uses `node:test`.
+    Perhaps,
+    No,
+}
+
+fn name_says(rel: &str) -> Name {
+    let (dirs, name) = rel.rsplit_once('/').unwrap_or(("", rel));
     let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-    let in_tests = rel.split('/').any(|p| p == "tests" || p == "test");
-    if JS.contains(&ext) {
-        if stem.ends_with(".d") {
-            return false;
+    let within = |n: &str| dirs.split('/').any(|d| d == n);
+    let yes = if JS.contains(&ext) {
+        if [".d", ".config"].iter().any(|e| stem.ends_with(e)) {
+            return Name::No;
         }
-        return stem.ends_with(".test")
-            || stem.ends_with(".spec")
-            || (in_tests && (stem.starts_with("test-") || stem.starts_with("test_")))
-            || rel.split('/').any(|p| p == "__tests__");
-    }
-    ext == "py"
-        && (stem.starts_with("test_")
+        [".test", "-test", "_test", ".spec"]
+            .iter()
+            .any(|e| stem.ends_with(e))
+            || stem.starts_with("test-")
+            || stem.starts_with("test_")
+            || within("__tests__")
+    } else if ext == "py" {
+        stem.starts_with("test_")
             || stem.ends_with("_test")
-            || (in_tests && stem.starts_with("test-")))
+            || (stem.starts_with("test-") && (within("tests") || within("test")))
+    } else {
+        return Name::No;
+    };
+    if yes {
+        Name::Yes
+    } else if ext != "py" && (stem == "test" || within("test") || within("tests")) {
+        Name::Perhaps
+    } else {
+        Name::No
+    }
 }
 
 fn walk(root: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), Error> {
@@ -183,7 +236,7 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), Error> {
             if !skip && !e.path().join(".git").exists() {
                 walk(root, &sub, out)?;
             }
-        } else if kind.is_file() && is_test(rel, &name) {
+        } else if kind.is_file() {
             out.push(sub);
         }
     }
@@ -238,10 +291,13 @@ mod tests {
             "other/.git/HEAD",
             "other/x.test.js",
             "src/types.test.d.ts",
+            "build/f.test.js",
+            "test/plain.js",
         ] {
             put(d.path(), f, "// node:test");
         }
-        let got = list(d.path()).unwrap();
+        put(d.path(), "tests/helper.mjs", "export const x = 1;");
+        let got = list(d.path(), None).unwrap();
         let got: Vec<_> = got
             .iter()
             .map(|i| (i.file.as_str(), i.runner.word()))
@@ -249,7 +305,9 @@ mod tests {
         assert_eq!(
             got,
             [
+                ("build/f.test.js", "node"),
                 ("src/a.test.ts", "node"),
+                ("test/plain.js", "node"),
                 ("tests/test-b.mjs", "node"),
                 ("tests/test_c.py", "python")
             ]
@@ -266,7 +324,7 @@ mod tests {
         );
         put(d.path(), "a.test.ts", "import { test } from 'vitest'");
         put(d.path(), "b.test.ts", "import test from 'node:test'");
-        let got = list(d.path()).unwrap();
+        let got = list(d.path(), None).unwrap();
         assert_eq!(got[0].runner.word(), "command");
         assert_eq!(got[1].runner, Runner::Node);
     }
@@ -290,5 +348,23 @@ mod tests {
                 .unwrap()
                 .always
         );
+    }
+
+    #[test]
+    fn what_this_machine_lacks_is_said() {
+        let d = tempfile::tempdir().unwrap();
+        let need = |n: &str| {
+            put(d.path(), "a.test.js", &format!("// aib: needs {n}\n"));
+            Item::new(d.path(), "a.test.js", Runner::Node)
+                .unwrap()
+                .needs
+        };
+        assert_eq!(
+            need("tool:no-such-program"),
+            Some("tool:no-such-program".into())
+        );
+        assert_eq!(need("something else"), None);
+        let all = ["darwin", "linux", "windows"];
+        assert_eq!(all.iter().filter(|n| need(n).is_none()).count(), 1);
     }
 }

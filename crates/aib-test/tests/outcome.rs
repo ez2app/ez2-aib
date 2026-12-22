@@ -1,0 +1,461 @@
+//! What comes out: the command and its events, a project's files that a test changed, and rounds
+//! that went wrong half way.
+
+#![allow(clippy::unwrap_used)] // a bench that cannot be set up is a failed test
+
+use aib_test::{Level, Opts, Project, Row, Runner};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const HEAD: &str = "import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+import path from 'node:path'; import cp from 'node:child_process';
+const R = import.meta.dirname; const j = (...a) => path.join(R, ...a);
+";
+
+struct Bench {
+    dir: tempfile::TempDir,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let b = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        b.put("data.txt", "one\n");
+        b.put("src/a.txt", "a\n");
+        b.git(&["init", "-q"]);
+        b
+    }
+
+    fn root(&self) -> PathBuf {
+        self.dir.path().join("p")
+    }
+
+    fn state(&self) -> PathBuf {
+        self.dir.path().join("s")
+    }
+
+    fn put(&self, f: &str, text: &str) {
+        let p = self.root().join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    fn text(&self, f: &str) -> String {
+        std::fs::read_to_string(self.root().join(f)).unwrap()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let o = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(self.root())
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    fn case(&self, f: &str, body: &str) {
+        self.put(f, &format!("{HEAD}test('x', async () => {{ {body} }});\n"));
+    }
+
+    /// Everything committed, then this file run.
+    fn run(&self, f: &str) -> Row {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "--allow-empty", "-m", "c"]);
+        self.go(f, Runner::Node)
+    }
+
+    fn go(&self, f: &str, how: Runner) -> Row {
+        let mut p = Project::open(&self.root(), &self.state()).unwrap();
+        let i = p.item(f, how).unwrap();
+        p.run_one(&i, &Opts::new(Level::Dev), &mut |_| {}).unwrap()
+    }
+
+    fn cmd(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_aib-test"));
+        c.args(args)
+            .current_dir(self.root())
+            .env("EZ2_AIB_STATE_ROOT", self.state());
+        c
+    }
+
+    /// The exit and the lines of `--json`.
+    fn json(&self, args: &[&str]) -> (i32, Vec<Value>) {
+        let o = self.cmd(args).arg("--json").output().unwrap();
+        let text = String::from_utf8(o.stdout).unwrap();
+        let lines = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        (o.status.code().unwrap(), lines)
+    }
+}
+
+fn first_said(r: &Row) -> &str {
+    r.fails[0].message.as_deref().unwrap()
+}
+
+// ── the project's own files ──
+
+#[test]
+fn what_the_test_wrote_is_kept_beside_and_the_words_say_where() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "fs.writeFileSync(j('data.txt'), 'two'); fs.appendFileSync(j('data.txt'), '!');",
+    );
+    let r = b.run("t.test.mjs");
+    assert_eq!(
+        (r.state.as_str(), r.why.as_str()),
+        ("miss", "changed-project")
+    );
+    assert_eq!(b.text("data.txt"), "one\n");
+    let aside = first_said(&r).rsplit(" is in ").next().unwrap();
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), "two!");
+}
+
+#[test]
+fn every_way_of_writing_is_put_back() {
+    for body in [
+        "await fs.promises.writeFile(j('data.txt'), 'two');",
+        "await new Promise((r) => fs.writeFile(j('data.txt'), 'two', r));",
+        "await new Promise((r) => fs.createWriteStream(j('data.txt')).end('two').on('close', r));",
+        "fs.unlinkSync(j('data.txt'));",
+        "fs.truncateSync(j('data.txt'), 1);",
+        "fs.copyFileSync(j('src/a.txt'), j('data.txt'));",
+        "fs.writeFileSync(j('new'), 'two'); fs.renameSync(j('new'), j('data.txt'));",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        assert_eq!(b.run("t.test.mjs").state, "miss", "{body}");
+        assert_eq!(b.text("data.txt"), "one\n", "{body}");
+    }
+}
+
+/// Node removes a folder file by file, or in one go we only see the start of.
+#[test]
+fn a_folder_it_removed_is_no_green() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.rmSync(j('src'), { recursive: true });");
+    let r = b.run("t.test.mjs");
+    match r.why.as_str() {
+        "changed-project" => assert_eq!(b.text("src/a.txt"), "a\n"),
+        w => assert_eq!(w, "tree-changed"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_outside_is_written_through_a_link() {
+    let b = Bench::new();
+    let precious = b.dir.path().join("precious");
+    std::fs::write(&precious, "MY WORK").unwrap();
+    b.case(
+        "t.test.mjs",
+        "fs.unlinkSync(j('data.txt')); fs.symlinkSync(j('../precious'), j('data.txt'));",
+    );
+    assert_eq!(b.run("t.test.mjs").state, "miss");
+    assert_eq!(std::fs::read_to_string(&precious).unwrap(), "MY WORK");
+}
+
+#[test]
+fn a_file_somebody_else_may_have_written_is_left() {
+    let b = Bench::new();
+    // the last bytes come from a program the recorder cannot see into: they may be anybody's
+    b.case(
+        "t.test.mjs",
+        "fs.writeFileSync(j('data.txt'), 'two'); cp.execFileSync('git', ['config', '-f', 'data.txt', 'a.b', 'c'], { cwd: R });",
+    );
+    let r = b.run("t.test.mjs");
+    assert_eq!(r.state, "miss");
+    assert_ne!(b.text("data.txt"), "one\n");
+    let aside = first_said(&r).rsplit(" is in ").next().unwrap();
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), "one\n");
+}
+
+#[test]
+fn a_change_nobody_saw_made_is_no_green() {
+    for (body, how) in [
+        ("fs.cpSync(j('src/a.txt'), j('data.txt'));", Runner::Node),
+        (
+            "cp.execFileSync(process.execPath, ['-e', 'fs.writeFileSync(`data.txt`, `z`)'], { cwd: R, env: {} });",
+            Runner::Node,
+        ),
+        (
+            "fs.writeFileSync(j('data.txt'), 'two');",
+            Runner::Command(vec!["node".into(), "{file}".into()]),
+        ),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.git(&["add", "-A"]);
+        b.git(&["commit", "-q", "-m", "c"]);
+        b.put("data.txt", "half done\n"); // already not as committed: its bytes are compared too
+        let r = b.go("t.test.mjs", how);
+        assert_eq!(
+            (r.state.as_str(), r.why.as_str()),
+            ("norun", "tree-changed"),
+            "{body}"
+        );
+        assert!(!r.cannot.is_empty(), "{body}");
+    }
+}
+
+/// A round killed in the middle: the test had changed a file, and nobody was there to put it
+/// back. The next one does it first.
+#[test]
+fn a_round_that_was_killed_is_cleared_up_by_the_next() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('data.txt'), 'BROKEN'); await new Promise((r) => setTimeout(r, 20_000));");
+    b.git(&["add", "-A"]);
+    b.git(&["commit", "-q", "-m", "c"]);
+    let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let traces = || {
+        walk(&b.state())
+            .into_iter()
+            .filter(|p| p.ends_with("trace.jsonl"))
+    };
+    let seen = || {
+        traces().any(|p| {
+            std::fs::read_to_string(p)
+                .unwrap_or_default()
+                .contains("\"wrote\"")
+        })
+    };
+    while !seen() && std::time::Instant::now() < until {
+        #[allow(clippy::disallowed_methods)] // a test waits for a program
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    c.kill().unwrap(); // our own child, by its handle
+    c.wait().unwrap();
+    assert_eq!(b.text("data.txt"), "BROKEN");
+    let mut p = Project::open(&b.root(), &b.state().join("aib2-test")).unwrap();
+    assert_eq!(b.text("data.txt"), "one\n");
+    assert_eq!(traces().count(), 0, "the bytes it kept are gone");
+    let i = p.item("t.test.mjs", Runner::Node).unwrap();
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "interrupted");
+}
+
+fn walk(d: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p))
+        } else {
+            out.push(p)
+        }
+    }
+    out
+}
+
+// ── is it an answer at all ──
+
+#[test]
+fn a_file_with_nothing_run_is_no_green() {
+    for (text, state, why) in [
+        ("", "norun", "nothing-ran"),
+        ("import 'node:test';\n", "norun", "nothing-ran"),
+        ("import test from 'node:test'; test('x', () => { throw 1 }); process.exit(0);\n", "norun", "nothing-ran"),
+        ("import test from 'node:test'; test.skip('x', () => {});\n", "norun", "nothing-ran"),
+        ("let a = ;\n// node:test", "miss", "failed"),
+        ("if (1 + 1 !== 2) throw 1; // a plain script\n", "bit", ""),
+        ("import test from 'node:test'; test('x', () => { throw 1 }); setInterval(() => {}, 9);\n", "miss", "timed-out"),
+    ] {
+        let b = Bench::new();
+        b.put("t.test.mjs", text);
+        let mut p = Project::open(&b.root(), &b.state()).unwrap();
+        let i = p.item("t.test.mjs", Runner::Node).unwrap();
+        let opts = Opts {
+            timeout: std::time::Duration::from_secs(3),
+            ..Opts::new(Level::Dev)
+        };
+        let r = p.run_one(&i, &opts, &mut |_| {}).unwrap();
+        assert_eq!((r.state.as_str(), r.why.as_str()), (state, why), "{text}");
+        assert!(!p.why(&i, Level::Dev).unwrap().reuse, "{text}");
+    }
+}
+
+#[test]
+fn a_secret_of_the_settings_does_not_get_out() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "console.log(process.env.MY_TOKEN); assert.deepEqual({ a: process.env.MY_TOKEN }, { a: 1 });");
+    let o = b
+        .cmd(&["run", "--json"])
+        .env("MY_TOKEN", "hunter2hunter2")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(o.stdout).unwrap();
+    assert!(said.contains("[MY_TOKEN]"), "{said}");
+    assert!(!said.contains("hunter2"), "{said}");
+    for f in walk(&b.state()) {
+        let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).into_owned();
+        assert!(!text.contains("hunter2"), "{}", f.display());
+    }
+}
+
+// ── the command ──
+
+#[test]
+fn the_command_says_what_the_readme_says() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "fs.readFileSync(j('data.txt'));");
+    b.case("b.test.mjs", "assert.equal(1, 2);");
+    let (exit, items) = b.json(&["list"]);
+    assert_eq!((exit, items.len()), (0, 2));
+    assert_eq!(
+        (&items[0]["v"], &items[0]["kind"], &items[0]["file"]),
+        (&1.into(), &"item".into(), &"a.test.mjs".into())
+    );
+    let (exit, said) = b.json(&["run"]);
+    assert_eq!(exit, 1);
+    let states: Vec<&str> = said.iter().filter_map(|l| l["state"].as_str()).collect();
+    assert_eq!(states, ["wait", "run", "bit", "wait", "run", "miss"]);
+    let red = &said[5];
+    assert_eq!(
+        (&red["fails"][0]["expected"], &red["fails"][0]["actual"]),
+        (&"2".into(), &"1".into())
+    );
+    let sum = said.last().unwrap();
+    assert_eq!(
+        (
+            &sum["kind"],
+            &sum["total"],
+            &sum["bit"],
+            &sum["miss"],
+            &sum["exit"]
+        ),
+        (
+            &"summary".into(),
+            &2.into(),
+            &1.into(),
+            &1.into(),
+            &1.into()
+        )
+    );
+    assert_eq!(sum["release_ok"], false);
+    let (exit, why) = b.json(&["why"]);
+    assert_eq!(
+        (exit, &why[0]["state"], &why[1]["why"]),
+        (0, &"reused".into(), &"last-not-green".into())
+    );
+    assert!(why[0]["at"].is_string());
+}
+
+#[test]
+fn ids_give_the_order_and_a_strange_one_is_refused() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "");
+    b.case("b.test.mjs", "");
+    let (_, items) = b.json(&["list"]);
+    let ids = b.dir.path().join("ids");
+    let id = |n: usize| items[n]["id"].as_str().unwrap();
+    std::fs::write(&ids, format!("{}\n{}\n", id(1), id(0))).unwrap();
+    let (exit, said) = b.json(&["run", "--ids", ids.to_str().unwrap()]);
+    let done: Vec<&str> = said
+        .iter()
+        .filter(|l| l["state"] == "bit")
+        .filter_map(|l| l["file"].as_str())
+        .collect();
+    assert_eq!((exit, done), (0, vec!["b.test.mjs", "a.test.mjs"]));
+    std::fs::write(&ids, "nope\n").unwrap();
+    assert_eq!(b.json(&["run", "--ids", ids.to_str().unwrap()]).0, 2);
+}
+
+#[test]
+fn wrong_use_is_2_and_an_unknown_level_reuses_nothing() {
+    let b = Bench::new();
+    assert_eq!(b.json(&["run"]).0, 2, "no test");
+    b.case("a.test.mjs", "");
+    for args in [
+        &["go"][..],
+        &["run", "--nope"],
+        &["run", "--timeout", "0"],
+        &["run", "none.test.mjs"],
+        &["run", "../x.test.mjs"],
+    ] {
+        assert_eq!(b.json(args).0, 2, "{args:?}");
+    }
+    assert_eq!(b.json(&["run"]).0, 0);
+    let (_, said) = b.json(&["run", "--level", "production"]);
+    assert_eq!(
+        (&said[0]["why"], &said.last().unwrap()["release_ok"]),
+        (&"release".into(), &true.into())
+    );
+}
+
+/// The record cannot be written: the answers are still given, all of them, and the exit says it.
+#[test]
+fn a_record_that_cannot_be_written_loses_no_answer() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "assert.equal(1, 2);");
+    b.case("b.test.mjs", "");
+    b.json(&["why"]);
+    let ledger = walk(&b.state())
+        .into_iter()
+        .find(|p| p.ends_with("salt"))
+        .unwrap()
+        .with_file_name("dev.jsonl");
+    std::fs::create_dir(&ledger).unwrap(); // a folder where the file should be
+    let (exit, said) = b.json(&["run"]);
+    let last = |f: &str| {
+        let mut all = said.iter().filter(|l| l["file"] == f);
+        all.next_back().unwrap()["state"].clone()
+    };
+    assert_eq!(
+        (exit, last("a.test.mjs"), last("b.test.mjs")),
+        (3, "miss".into(), "bit".into())
+    );
+    assert_eq!(said.last().unwrap()["exit"], 3);
+}
+
+#[test]
+fn from_a_folder_inside_the_project_it_is_the_same_project() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "");
+    let o = b
+        .cmd(&["run", "--json", "../a.test.mjs"])
+        .current_dir(b.root().join("src"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8(o.stdout).unwrap();
+    assert!(
+        said.contains("\"file\":\"a.test.mjs\""),
+        "{said}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(b.json(&["why"]).1[0]["state"] == "reused");
+}
+
+#[test]
+fn what_is_missing_here_is_said_and_is_no_green() {
+    let b = Bench::new();
+    b.put(
+        "a.test.mjs",
+        &format!("// aib: needs tool:no-such-program\n{HEAD}test('x', () => {{}});\n"),
+    );
+    let (exit, said) = b.json(&["run"]);
+    assert_eq!(
+        (exit, &said[1]["state"], &said[1]["why"]),
+        (4, &"norun".into(), &"not-here".into())
+    );
+}
+
+#[test]
+fn a_red_of_another_round_counts() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "assert.ok(!fs.existsSync(j('../red')));");
+    let mut one = Project::open(&b.root(), &b.state()).unwrap();
+    let i = one.item("a.test.mjs", Runner::Node).unwrap();
+    let opts = Opts::new(Level::Dev);
+    one.run_one(&i, &opts, &mut |_| {}).unwrap();
+    assert!(one.why(&i, Level::Dev).unwrap().reuse);
+    std::fs::write(b.dir.path().join("red"), "").unwrap();
+    assert_eq!(b.go("a.test.mjs", Runner::Node).state, "miss");
+    std::fs::remove_file(b.dir.path().join("red")).unwrap();
+    assert_eq!(one.why(&i, Level::Dev).unwrap().why, "last-not-green");
+}

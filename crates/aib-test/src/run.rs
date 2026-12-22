@@ -3,7 +3,7 @@
 use crate::decide::{decide, Answer, Now};
 use crate::item::{self, Item, Runner};
 use crate::ledger::{self, Cells, Fail, Ledger, Row};
-use crate::print::{sum_of, Tree};
+use crate::print::{sum, sum_of, Tree};
 use crate::trace::{self, Trace, Wrote};
 use crate::{node, Error};
 use aib_ledger::envelope::rfc3339_ms;
@@ -156,7 +156,11 @@ pub struct Summary {
     pub miss: usize,
     pub wrong: usize,
     pub norun: usize,
-    /// Every item really ran at release level and passed.
+    /// Cases left out inside items that passed.
+    pub skipped_cells: u32,
+    /// Items that passed by their exit alone: their program gave no counts we know.
+    pub uncounted: usize,
+    /// Every item really ran at release level and passed. Look at the two above beside it.
     pub release_ok: bool,
     pub exit: u8,
 }
@@ -187,6 +191,8 @@ impl Summary {
             miss: n(State::Miss),
             wrong: n(State::Wrong),
             norun: n(State::NoRun),
+            skipped_cells: 0,
+            uncounted: 0,
             release_ok: level == Level::Release && total > 0 && n(State::Bit) == total,
             exit,
         }
@@ -209,7 +215,7 @@ pub fn now_ms() -> i64 {
 }
 
 /// Settings that are another value in every window and that no test has a use for. The tests get
-/// them empty, so they cannot have read them either.
+/// them empty and the recorder takes them away, set here or not, so what they read is the same.
 const BLANK: [&str; 13] = [
     "OLDPWD",
     "SHLVL",
@@ -225,6 +231,16 @@ const BLANK: [&str; 13] = [
     // set by `node --test` for the files it starts: ours are started by us
     "NODE_TEST_CONTEXT",
     "_",
+];
+/// Settings that name a door of this login: only whether there is one counts, since what goes
+/// through it is another program's and is never used again anyway.
+const DOORS: [&str; 6] = [
+    "SSH_AUTH_SOCK",
+    "SSH_AGENT_PID",
+    "XDG_SESSION_ID",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
 ];
 /// Files that say which packages are there.
 const LOCKS: [&str; 6] = [
@@ -258,6 +274,8 @@ pub struct Project {
     node: Option<Result<Node, String>>,
     ledgers: BTreeMap<&'static str, Ledger>,
     count: u32,
+    /// The first line that could not be written: the round goes on and says so at its end.
+    lost: Option<String>,
 }
 
 impl Project {
@@ -279,7 +297,7 @@ impl Project {
         aib_ledger::ensure_dir(&state).map_err(Error::Ledger)?;
         let salt = salt(&state).map_err(Error::Ledger)?;
         let env = env_print(&salt);
-        Ok(Self {
+        let p = Self {
             tree: Tree::new(&root),
             state,
             salt,
@@ -287,7 +305,50 @@ impl Project {
             node: None,
             ledgers: BTreeMap::new(),
             count: 0,
-        })
+            lost: None,
+        };
+        p.clear_up();
+        Ok(p)
+    }
+
+    /// What a round that was killed left: a file its test had changed goes back, and the first
+    /// bytes it kept go away. One that still runs holds its lock.
+    fn clear_up(&self) {
+        for e in std::fs::read_dir(self.state.join("go"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let dir = e.path();
+            let Ok(f) = std::fs::File::open(dir.join("lock")) else {
+                continue; // just being made
+            };
+            if f.try_lock().is_err() {
+                continue;
+            }
+            let text = std::fs::read_to_string(dir.join("trace.jsonl")).unwrap_or_default();
+            let t = trace::read(&text, &self.tree);
+            let back = self.put_back(&t.wrote, &dir);
+            self.tree.forget();
+            drop(f);
+            if back.is_ok() {
+                let _ = std::fs::remove_dir_all(&dir); // tried again next time
+            }
+        }
+        let old = Duration::from_secs(14 * 86_400);
+        for e in std::fs::read_dir(self.state.join("aside"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let age = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok()?.elapsed().ok());
+            if age.is_some_and(|a| a > old) {
+                let _ = std::fs::remove_file(e.path()); // ours; one that stays is only room
+            }
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -297,18 +358,39 @@ impl Project {
     /// What there is to run: the files named, or every test found. Starts nothing.
     pub fn list(&self, files: &[String]) -> Result<Vec<Item>, Error> {
         if files.is_empty() {
-            return item::list(self.root());
+            let args = ["ls-files", "-co", "--exclude-standard", "-z"];
+            let files = self.in_git().then(|| self.git(&args)).flatten();
+            let files = files.map(|t| {
+                t.split('\0')
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            });
+            return item::list(self.root(), files);
         }
         files
             .iter()
             .map(|f| {
-                let f = match Path::new(f).strip_prefix(self.root()) {
-                    Ok(r) => r.to_string_lossy().into_owned(),
-                    Err(_) => f.clone(),
-                };
+                let f = self.inside(f);
                 Item::new(self.root(), &f, item::runner_for(self.root(), &f)?)
             })
             .collect()
+    }
+
+    /// A whole path as one of this project, also when it goes there through a link.
+    fn inside(&self, f: &str) -> String {
+        let p = Path::new(f);
+        if !p.is_absolute() {
+            return f.to_owned();
+        }
+        let real = p
+            .parent()
+            .and_then(|d| std::fs::canonicalize(d).ok())
+            .zip(p.file_name())
+            .map(|(d, n)| plain(d).join(n));
+        let p = real.as_deref().unwrap_or(p);
+        p.strip_prefix(self.root())
+            .map_or_else(|_| f.to_owned(), |r| r.to_string_lossy().into_owned())
     }
 
     /// One item the caller names, with the runner the caller knows.
@@ -328,7 +410,7 @@ impl Project {
 
     fn node(&mut self) -> Result<Node, String> {
         if self.node.is_none() {
-            self.node = Some(find_node(self.tree.root(), &self.state));
+            self.node = Some(find_node(self.tree.root()));
         }
         self.node.clone().unwrap_or_else(|| Err("node".into()))
     }
@@ -378,7 +460,9 @@ impl Project {
         if level == Level::Release {
             return Ok(Answer::run("release")); // `decide` is never asked for a release
         }
-        let history = self.ledger(level)?.history(item);
+        let ledger = self.ledger(level)?;
+        ledger.refresh(now_ms()).map_err(Error::Ledger)?;
+        let history = ledger.history(item);
         if history.rows.is_empty() && !history.interrupted && !item.always {
             return Ok(Answer::run("never-ran"));
         }
@@ -410,9 +494,12 @@ impl Project {
         on: &mut dyn FnMut(&Event),
     ) -> Result<Summary, Error> {
         let mut states = vec![State::Wait; items.len()];
-        let mut asked = BTreeSet::new();
-        for i in items {
-            if !asked.insert((i.file.as_str(), i.runner.word())) {
+        let mut cells = vec![None; items.len()];
+        for (n, i) in items.iter().enumerate() {
+            if items[..n]
+                .iter()
+                .any(|b| (&b.file, &b.runner) == (&i.file, &i.runner))
+            {
                 return Err(Error::Usage(format!("{} is named twice", i.file)));
             }
         }
@@ -422,22 +509,33 @@ impl Project {
                 if aib_sys::stop::asked() {
                     break 'all;
                 }
-                states[n] = self.one(&items[n], opts, on)?.0;
+                let (state, row) = self.one(&items[n], opts, on)?;
+                (states[n], cells[n]) = (state, row.cells);
                 if states[n] == State::Miss && opts.stop == Stop::FirstRed {
                     break 'all;
                 }
             }
             self.tree.forget();
             for (n, i) in items.iter().enumerate() {
-                if states[n] == State::Reused && !self.why(i, opts.level)?.reuse {
+                if states[n] == State::Reused && !self.why(i, opts.level).is_ok_and(|a| a.reuse) {
                     states[n] = State::Wait;
                     todo.push(n);
                 }
             }
         }
-        let sum = Summary::of(&states, opts.level);
+        let mut sum = Summary::of(&states, opts.level);
+        for (_, c) in states.iter().zip(&cells).filter(|(s, _)| **s == State::Bit) {
+            match c {
+                Some(c) => sum.skipped_cells += c.skipped,
+                None => sum.uncounted += 1,
+            }
+        }
+        let lost = self.lost.take();
+        if lost.is_some() {
+            sum.exit = 3;
+        }
         on(&Event::Summary(sum.clone()));
-        Ok(sum)
+        lost.map_or(Ok(sum), |e| Err(Error::Ledger(e)))
     }
 
     /// Run one item, or use its last green again.
@@ -447,7 +545,19 @@ impl Project {
         opts: &Opts,
         on: &mut dyn FnMut(&Event),
     ) -> Result<Row, Error> {
-        Ok(self.one(item, opts, on)?.1)
+        let row = self.one(item, opts, on)?.1;
+        self.lost.take().map_or(Ok(row), |e| Err(Error::Ledger(e)))
+    }
+
+    /// Write one line. One that is lost does not lose the answers still to come.
+    fn write(&mut self, level: Level, row: Row) {
+        let done = match self.ledger(level) {
+            Ok(l) => l.append(row),
+            Err(Error::Ledger(e) | Error::Usage(e)) => Err(e),
+        };
+        if let Err(e) = done {
+            self.lost.get_or_insert(e);
+        }
     }
 
     fn one(
@@ -459,7 +569,14 @@ impl Project {
         let answer = if opts.fresh && opts.level == Level::Dev {
             Answer::run("fresh")
         } else {
-            self.why(item, opts.level)?
+            self.why(item, opts.level).unwrap_or_else(|e| {
+                // no record is no reason to stop: it runs, and the end of the round says so
+                let said = match e {
+                    Error::Ledger(s) | Error::Usage(s) => s,
+                };
+                self.lost.get_or_insert(said);
+                Answer::run("record-bad")
+            })
         };
         let base = StateEvent {
             id: item.id.clone(),
@@ -480,9 +597,7 @@ impl Project {
             row.state = State::Reused.code().into();
             row.why = answer.why.into();
             row.of = from.go.clone();
-            self.ledger(opts.level)?
-                .append(row.clone())
-                .map_err(Error::Ledger)?;
+            row.cells = from.cells;
             say(
                 State::Reused,
                 StateEvent {
@@ -493,6 +608,7 @@ impl Project {
                     ..base
                 },
             );
+            self.write(opts.level, row.clone());
             return Ok((State::Reused, row));
         }
         say(
@@ -503,8 +619,26 @@ impl Project {
                 ..base.clone()
             },
         );
+        if let Some(need) = &item.needs {
+            let mut row = ledger::line("row", item, opts.level, &go, now_ms());
+            row.state = State::NoRun.code().into();
+            row.why = "not-here".into();
+            say(
+                State::NoRun,
+                StateEvent {
+                    why: Some(row.why.clone()),
+                    detail: vec![node::clean(need)],
+                    ..base
+                },
+            );
+            self.write(opts.level, row.clone());
+            return Ok((State::NoRun, row));
+        }
         let usual_s = {
-            let h = self.ledger(opts.level)?.history(item);
+            let h = self
+                .ledger(opts.level)
+                .map(|l| l.history(item))
+                .unwrap_or_default();
             let last: Vec<f64> = h
                 .rows
                 .iter()
@@ -516,9 +650,10 @@ impl Project {
             #[allow(clippy::cast_precision_loss)] // at most 5
             (!last.is_empty()).then(|| round(last.iter().sum::<f64>() / last.len() as f64))
         };
-        self.ledger(opts.level)?
-            .append(ledger::line("run", item, opts.level, &go, now_ms()))
-            .map_err(Error::Ledger)?;
+        self.write(
+            opts.level,
+            ledger::line("run", item, opts.level, &go, now_ms()),
+        );
         say(
             State::Run,
             StateEvent {
@@ -528,9 +663,6 @@ impl Project {
         );
         let (state, row, output) = self.really(item, opts, &go);
         self.tree.forget();
-        self.ledger(opts.level)?
-            .append(row.clone())
-            .map_err(Error::Ledger)?;
         say(
             state,
             StateEvent {
@@ -543,6 +675,7 @@ impl Project {
                 ..base
             },
         );
+        self.write(opts.level, row.clone());
         Ok((state, row))
     }
 
@@ -550,7 +683,14 @@ impl Project {
     fn really(&mut self, item: &Item, opts: &Opts, go: &str) -> (State, Row, Option<String>) {
         let mut row = ledger::line("row", item, opts.level, go, now_ms());
         let dir = self.state.join("go").join(go);
-        let done = self.really_in(item, opts, &dir, &mut row);
+        let held = std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::File::create(dir.join("lock")))
+            .and_then(|f| f.lock().map(|()| f));
+        let done = match &held {
+            Ok(_) => self.really_in(item, opts, &dir, &mut row),
+            Err(e) => Err(format!("{}: {e}", dir.display())),
+        };
+        drop(held);
         let _ = std::fs::remove_dir_all(&dir); // ours; one left behind is only room
         let (state, output) = match done {
             Ok(x) => x,
@@ -562,7 +702,18 @@ impl Project {
         };
         row.state = state.code().into();
         row.at = rfc3339_ms(now_ms());
-        (state, row, output)
+        row.key = row.sum();
+        let hide = Secrets::here();
+        for f in &mut row.fails {
+            for s in [&mut f.expected, &mut f.actual, &mut f.message]
+                .into_iter()
+                .flatten()
+            {
+                *s = hide.out_of(s);
+            }
+            f.name = hide.out_of(&f.name);
+        }
+        (state, row, output.map(|o| hide.out_of(&o)))
     }
 
     fn really_in(
@@ -574,25 +725,26 @@ impl Project {
     ) -> Result<(State, Option<String>), String> {
         let root = self.tree.root().to_path_buf();
         let (exe, tool, _) = self.tool(&item.runner)?;
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+
         let (trace, tap) = (dir.join("trace.jsonl"), dir.join("report.tap"));
         let record = opts.level == Level::Dev && item.runner == Runner::Node;
         let mut env: Vec<(OsString, OsString)> = BLANK
             .iter()
-            .filter(|n| std::env::var_os(n).is_some())
+            .filter(|n| record || std::env::var_os(n).is_some())
             .map(|n| ((*n).into(), OsString::new()))
             .collect();
         if record {
             let hook = self.hook()?;
             std::fs::write(&trace, "").map_err(|e| format!("trace: {e}"))?;
             let flag = node::require_flag(&hook);
-            let mut all = std::env::var("NODE_OPTIONS").unwrap_or_default();
-            if !all.is_empty() {
-                all.push(' ');
-            }
-            all.push_str(&flag);
+            // ours first: what the person's own ones load is read by the tests too
+            let all = match std::env::var("NODE_OPTIONS") {
+                Ok(own) if !own.is_empty() => format!("{flag} {own}"),
+                _ => flag.clone(),
+            };
             env.push(("NODE_OPTIONS".into(), all.into()));
             env.push(("AIB_TEST_HOOK".into(), flag.into()));
+            env.push(("AIB_TEST_BLANK".into(), BLANK.join(",").into()));
             env.push(("AIB_TEST_TRACE".into(), trace.clone().into()));
             env.push(("AIB_TEST_KEEP".into(), dir.into()));
             env.push(("AIB_TEST_ROOT".into(), root.clone().into()));
@@ -622,39 +774,68 @@ impl Project {
                 ..Trace::default()
             }
         };
-        if record && trace::first_change(&t.seen, &self.tree).is_some() {
-            t.cannot.insert("changed-while-running".into());
+        if record {
+            let known = row.tool.get("node").map(|v| v.trim_matches('"').to_owned());
+            if t.nodes.iter().any(|n| Some(n) != known.as_ref()) {
+                t.cannot.insert("other-node".into());
+            }
         }
-        let report = (item.runner == Runner::Node)
-            .then(|| node::report(&std::fs::read_to_string(&tap).unwrap_or_default(), &root))
-            .flatten();
-        let (cells, fails) = report.map_or((None, Vec::new()), |(c, f)| (Some(c), f));
+        let (cells, fails) = match &item.runner {
+            Runner::Node => node::report(&std::fs::read_to_string(&tap).unwrap_or_default(), &root),
+            _ => (node::counts(&run.output), Vec::new()),
+        };
         (row.cells, row.fails) = (cells, fails);
         let changed = self.put_back(&t.wrote, dir)?;
-        row.cannot = t.cannot.into_iter().map(|c| node::clean(&c)).collect();
         row.seen = t.seen;
-        let (state, why) = outcome(&run, cells);
-        let state = if !changed.is_empty() && state != State::NoRun {
-            row.why = "changed-project".into();
-            row.fails.extend(changed.iter().map(|f| Fail {
+        let (mut state, why) = outcome(&run, cells, !row.fails.is_empty());
+        row.why = why.into();
+        if state == State::Bit && cells.is_none() && item.runner == Runner::Node {
+            // no report: a plain script says it with its exit alone; one with cases, or with
+            // nothing in it, says nothing
+            let text = std::fs::read(root.join(&item.file)).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            if text.trim().is_empty() || text.contains("node:test") {
+                (state, row.why) = (State::NoRun, "nothing-ran".into());
+            }
+            t.cannot.insert("no-report".into());
+        }
+        row.cannot = t.cannot.into_iter().map(|c| node::clean(&c)).collect();
+        if !changed.is_empty() {
+            if state == State::Bit {
+                row.why = "changed-project".into();
+            }
+            row.fails.extend(changed.into_iter().map(|(f, said)| Fail {
                 name: item.file.clone(),
-                file: Some(f.clone()),
-                message: Some("the test changed this file of the project; it was put back".into()),
+                file: Some(f),
+                message: Some(said),
                 ..Fail::default()
             }));
-            State::Miss
-        } else {
-            row.why = why.into();
-            state
-        };
-        // what a program we cannot see into did to the project
-        let blind = row
-            .cannot
-            .iter()
-            .any(|c| c == "no-recorder" || c.starts_with("program:"));
-        if blind && state == State::Bit && self.git_dirty() != before {
-            row.why = "tree-changed".into();
-            return Ok((State::NoRun, Some(tail(&run.output))));
+            state = State::Miss;
+        }
+        // what was done to the project in a way that cannot be seen into or taken back
+        let blind = row.cannot.iter().any(|c| {
+            c == "no-recorder"
+                || c == "writes-outside"
+                || c.starts_with("program:")
+                || c.starts_with("fs.")
+        });
+        if blind && state == State::Bit {
+            let after = self.git_dirty();
+            if after != before {
+                row.why = "tree-changed".into();
+                let was = before.unwrap_or_default();
+                let new = after.unwrap_or_default();
+                let moved = |(f, h): &(&String, &String)| was.get(*f) != Some(*h);
+                let gone = was.keys().filter(|f| !new.contains_key(*f));
+                row.cannot = new
+                    .iter()
+                    .filter(moved)
+                    .map(|(f, _)| f)
+                    .chain(gone)
+                    .cloned()
+                    .collect();
+                state = State::NoRun;
+            }
         }
         let output = (state != State::Bit).then(|| tail(&run.output));
         Ok((state, output))
@@ -683,30 +864,58 @@ impl Project {
         (r.rc == Some(0)).then_some(r.output)
     }
 
-    /// The tracked files that are not as committed; `None` where git does not say.
-    fn git_dirty(&self) -> Option<String> {
-        if !self.root().ancestors().any(|d| d.join(".git").exists()) {
-            return None;
-        }
-        self.git(&["status", "--porcelain=v1", "-z", "-uno"])
+    fn in_git(&self) -> bool {
+        self.root().ancestors().any(|d| d.join(".git").exists())
     }
 
-    /// A test that changed a tracked file did not pass, and the file is put back as the recorder
-    /// found it. What it had become is kept beside the record: somebody may have been at work on
-    /// that very file. A file git does not follow is left as it is.
-    fn put_back(&self, wrote: &[Wrote], dir: &Path) -> Result<Vec<String>, String> {
-        let mut first: BTreeMap<&str, &Path> = BTreeMap::new();
-        for w in wrote {
-            first.entry(&w.file).or_insert(&w.kept);
+    /// The tracked files that are not as committed, each with a sum of what it holds; `None`
+    /// where git does not say.
+    fn git_dirty(&self) -> Option<BTreeMap<String, String>> {
+        if !self.in_git() {
+            return None;
         }
+        // --no-renames: one name an entry
+        let text = self.git(&[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "-uno",
+            "--no-renames",
+            "--",
+            ".",
+        ])?;
+        let top = self.git(&["rev-parse", "--show-toplevel"])?;
+        let top = Path::new(top.trim_end());
+        let entry = |e: &str| {
+            let (how, f) = (e.get(..2)?, e.get(3..)?);
+            let is = std::fs::read(top.join(f))
+                .map(|b| sum(&b))
+                .unwrap_or_default();
+            Some((f.to_owned(), format!("{how}{is}")))
+        };
+        Some(text.split('\0').filter_map(entry).collect())
+    }
+
+    /// A test that changed a tracked file did not pass. The file goes back to what the recorder
+    /// found, if what is there is still what the test left: anything else may be somebody's work,
+    /// and stays. Either way the other bytes are kept beside the record, and the words say
+    /// where. A file git does not follow is left as it is.
+    fn put_back(&self, wrote: &[Wrote], dir: &Path) -> Result<Vec<(String, String)>, String> {
         let mut out = Vec::new();
-        for (file, kept) in first {
+        for Wrote { file, kept, left } in wrote {
             let at = self.tree.at(file);
             if !kept.starts_with(dir) {
                 continue; // not a place the recorder writes to
             }
-            let was = std::fs::read(kept).map_err(|e| format!("kept bytes of {file}: {e}"))?;
-            let is = std::fs::read(&at).ok();
+            let Ok(was) = std::fs::read(kept) else {
+                continue; // it could not be kept
+            };
+            // never through a link: what a link leads to is not this file
+            let meta = std::fs::symlink_metadata(&at).ok();
+            let is = match &meta {
+                Some(m) if m.is_file() => std::fs::read(&at).ok(),
+                _ => None,
+            };
             if is.as_ref() == Some(&was) {
                 continue;
             }
@@ -716,17 +925,51 @@ impl Project {
             {
                 continue;
             }
-            if let Some(is) = is {
-                let aside = self.state.join("aside");
-                let name = format!("{}-{}", now_ms(), file.replace('/', "_"));
-                std::fs::create_dir_all(&aside)
-                    .and_then(|()| std::fs::write(aside.join(name), is))
-                    .map_err(|e| format!("keep {file}: {e}"))?;
-            }
-            std::fs::copy(kept, &at).map_err(|e| format!("put {file} back: {e}"))?;
-            out.push(file.to_owned());
+            let tests_own = match (left, &is) {
+                (Some(Some(h)), Some(is)) => sum(is) == *h,
+                (Some(None), None) => meta.as_ref().is_none_or(|m| m.file_type().is_symlink()),
+                _ => false,
+            };
+            let said = if tests_own {
+                let aside = is.map(|is| self.aside(file, &is)).transpose()?;
+                let new = at.with_file_name(format!(".aib-put-back-{}", std::process::id()));
+                let up = at.parent().unwrap_or(&at); // it may have gone with its folder
+                std::fs::create_dir_all(up)
+                    .and_then(|()| std::fs::copy(kept, &new))
+                    .and_then(|_| std::fs::rename(&new, &at))
+                    .map_err(|e| format!("put {file} back: {e}"))?;
+                match aside {
+                    Some(a) => format!(
+                        "the test changed this file of the project; it was put back. What the \
+                         test wrote is in {a}"
+                    ),
+                    None => "the test removed this file of the project; it was put back".into(),
+                }
+            } else {
+                let a = self.aside(file, &was)?;
+                format!(
+                    "the test changed this file of the project, and somebody else may have too: \
+                     it was left as it is. What it held before is in {a}"
+                )
+            };
+            out.push((file.clone(), said));
         }
         Ok(out)
+    }
+
+    /// Keep these bytes of a file beside the record for two weeks.
+    fn aside(&self, file: &str, bytes: &[u8]) -> Result<String, String> {
+        let dir = self.state.join("aside");
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let to = dir.join(format!(
+            "{:x}-{}-{name}",
+            now_ms(),
+            &sum(file.as_bytes())[..8]
+        ));
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(&to, bytes))
+            .map_err(|e| format!("keep {file}: {e}"))?;
+        Ok(to.display().to_string())
     }
 
     /// The salt the settings are summed with (tests only need it to compare).
@@ -764,15 +1007,16 @@ fn args(item: &Item, root: &Path, tap: &Path) -> Vec<OsString> {
     }
 }
 
-/// What the exit and the counts say together.
-fn outcome(run: &GroupRun, cells: Option<Cells>) -> (State, &'static str) {
+/// What the exit, the counts and the cases that failed say together.
+fn outcome(run: &GroupRun, cells: Option<Cells>, red: bool) -> (State, &'static str) {
     if run.timed_out {
-        return (State::NoRun, "timed-out");
+        return (if red { State::Miss } else { State::NoRun }, "timed-out");
     }
     match (run.rc, cells) {
+        _ if red => (State::Miss, "failed"),
         (None, _) if aib_sys::stop::asked() => (State::NoRun, "stopped"),
         (Some(0), Some(c)) if c.failed > 0 => (State::Miss, "failed"),
-        (Some(0), Some(c)) if c.ran == 0 || c.ran == c.skipped => (State::NoRun, "nothing-ran"),
+        (Some(0 | 5), Some(c)) if c.ran == c.skipped => (State::NoRun, "nothing-ran"),
         (Some(0), _) => (State::Bit, ""),
         _ => (State::Miss, "failed"),
     }
@@ -820,23 +1064,58 @@ fn salt(state: &Path) -> Result<String, String> {
     Ok(s)
 }
 
+/// The values of settings whose names say they are secret, to be taken out of what a test said.
+struct Secrets(Vec<(String, String)>);
+
+impl Secrets {
+    fn here() -> Self {
+        const WORDS: [&str; 10] = [
+            "KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CRED", "COOKIE", "PRIVATE", "DSN", "_URL",
+        ];
+        let mut all: Vec<(String, String)> = std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .filter(|(k, v)| {
+                let k = k.to_uppercase();
+                v.len() >= 6 && WORDS.iter().any(|w| k.contains(w))
+            })
+            .collect();
+        all.sort_by_key(|(_, v)| std::cmp::Reverse(v.len())); // one may hold another
+        Self(all)
+    }
+
+    fn out_of(&self, s: &str) -> String {
+        let mut s = s.to_owned();
+        for (k, v) in &self.0 {
+            if s.contains(v.as_str()) {
+                s = s.replace(v.as_str(), &format!("[{k}]"));
+            }
+        }
+        s
+    }
+}
+
 fn env_print(salt: &str) -> BTreeMap<String, String> {
     std::env::vars_os()
         .filter(|(k, _)| !BLANK.iter().any(|b| k == b))
+        // Windows keeps the folder of each drive in names no program sees
+        .filter(|(k, _)| !k.to_string_lossy().starts_with('='))
         .map(|(k, v)| {
             let k = k.to_string_lossy().into_owned();
+            if DOORS.contains(&k.as_str()) {
+                return (k, "there".into());
+            }
             let h = sum_of(&[salt.as_bytes(), k.as_bytes(), v.as_encoded_bytes()]);
             (k, h[..16].to_owned())
         })
         .collect()
 }
 
-fn find_node(root: &Path, cwd: &Path) -> Result<Node, String> {
+fn find_node(root: &Path) -> Result<Node, String> {
     let exe = node::program("node", root).ok_or("node is not here")?;
     let probe = [OsString::from("-e"), node::PROBE.into()];
-    // not in the project: nothing of it is loaded for this
+    // from the project: some machines have another Node for each folder
     let env = [("NODE_OPTIONS".into(), OsString::new())];
-    let r = run_with_timeout(exe.as_os_str(), &probe, cwd, &env, PROBE_WAIT)
+    let r = run_with_timeout(exe.as_os_str(), &probe, root, &env, PROBE_WAIT)
         .map_err(|e| format!("node: {e}"))?;
     let v: serde_json::Map<String, serde_json::Value> = r
         .output
@@ -904,20 +1183,36 @@ mod tests {
                 skipped,
             })
         };
-        assert_eq!(outcome(&run(Some(0)), c(2, 0, 0)).0, State::Bit);
-        assert_eq!(outcome(&run(Some(0)), c(0, 0, 0)).1, "nothing-ran");
-        assert_eq!(outcome(&run(Some(0)), c(2, 0, 2)).1, "nothing-ran");
+        assert_eq!(outcome(&run(Some(0)), c(2, 0, 0), false).0, State::Bit);
+        assert_eq!(outcome(&run(Some(0)), c(0, 0, 0), false).1, "nothing-ran");
+        assert_eq!(outcome(&run(Some(0)), c(2, 0, 2), false).1, "nothing-ran");
         assert_eq!(
-            outcome(&run(Some(0)), c(2, 1, 0)).0,
+            outcome(&run(Some(0)), c(2, 1, 0), false).0,
             State::Miss,
             "exit 0 with a red case"
         );
-        assert_eq!(outcome(&run(Some(1)), c(2, 0, 0)).0, State::Miss);
-        assert_eq!(outcome(&run(Some(0)), None).0, State::Bit);
+        assert_eq!(outcome(&run(Some(1)), c(2, 0, 0), false).0, State::Miss);
+        assert_eq!(outcome(&run(Some(0)), None, false).0, State::Bit);
         assert_eq!(
-            outcome(&run(None), None).0,
+            outcome(&run(None), None, false).0,
             State::Miss,
             "killed from outside"
         );
+        assert_eq!(
+            outcome(&run(Some(5)), c(0, 0, 0), false).1,
+            "nothing-ran",
+            "pytest"
+        );
+        assert_eq!(
+            outcome(&run(Some(0)), None, true).0,
+            State::Miss,
+            "a red case is red"
+        );
+        let late = GroupRun {
+            timed_out: true,
+            ..run(None)
+        };
+        assert_eq!(outcome(&late, None, true), (State::Miss, "timed-out"));
+        assert_eq!(outcome(&late, None, false), (State::NoRun, "timed-out"));
     }
 }

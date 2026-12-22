@@ -17,6 +17,13 @@ struct Line {
     h: Option<String>,
     /// kind of thing that is there
     s: Option<String>,
+    /// its size, and when it was changed (ns since 1970)
+    z: Option<String>,
+    t: Option<String>,
+    /// what a link says
+    l: Option<String>,
+    /// the Node that wrote this
+    node: Option<String>,
     /// name of a stem
     n: Option<String>,
     /// where the first bytes were kept
@@ -31,6 +38,8 @@ struct Line {
 pub struct Wrote {
     pub file: String,
     pub kept: PathBuf,
+    /// The sum of what the test left there, when it was seen: `Some(None)` = it removed the file.
+    pub left: Option<Option<String>>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -38,9 +47,13 @@ pub struct Trace {
     pub seen: Seen,
     pub cannot: BTreeSet<String>,
     pub wrote: Vec<Wrote>,
+    /// The version of every Node that was in it.
+    pub nodes: BTreeSet<String>,
 }
 
-/// Read the whole trace. `tree` is the project; the paths come out as [`Tree::name`] has them.
+/// Read the whole trace, right after the run. `tree` is the project; the paths come out as
+/// [`Tree::name`] has them. What the recorder saw is compared with what is there now, and what
+/// is kept is what is there now, so a record is always asked in the same words.
 pub fn read(text: &str, tree: &Tree) -> Trace {
     let mut t = Trace::default();
     let mut lines = Vec::new();
@@ -53,72 +66,103 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
         }
     }
     whole(&lines, &mut t.cannot);
-    // folders this run made for itself outside the project; what is in them is its own
-    let made: Vec<PathBuf> = lines
-        .iter()
-        .filter(|l| l.e == "made")
-        .filter_map(|l| l.p.as_ref().map(PathBuf::from))
-        .filter(|p| !p.starts_with(tree.root()))
-        .collect();
-    let own = |p: &str| made.iter().any(|m| Path::new(p).starts_with(m));
+    t.nodes = lines.iter().filter_map(|l| l.node.clone()).collect();
     let mut stems = BTreeMap::new();
+    let mut wrote: BTreeMap<String, Wrote> = BTreeMap::new();
+    // folders this run made for itself outside the project: from then on what is in them is its
+    // own. What it asked there before is an input like any other.
+    let mut made: Vec<PathBuf> = Vec::new();
     for l in &lines {
         if l.e == "cannot" {
             t.cannot
                 .insert(l.why.clone().unwrap_or_else(|| "recorder".into()));
         }
         let Some(p) = l.p.as_deref() else { continue };
-        if l.e == "made" {
-            if Path::new(p).starts_with(tree.root()) {
-                t.cannot.insert("writes-outside".into());
-            }
-            continue;
-        }
-        if own(p) {
+        if made.iter().any(|m| Path::new(p).starts_with(m)) {
             continue;
         }
         let name = tree.name(p);
-        // the same question with two answers in one run: something moved under it
-        let twice = match l.e.as_str() {
-            "file" => t
-                .seen
-                .files
-                .insert(name, l.h.clone())
-                .is_some_and(|w| w != l.h),
+        let steady = match l.e.as_str() {
+            "made" if Path::new(p).starts_with(tree.root()) => {
+                t.cannot.insert("writes-outside".into());
+                true
+            }
+            "made" => {
+                made.push(PathBuf::from(p));
+                true
+            }
+            "file" => {
+                let same = tree.file(&name) == l.h;
+                t.seen.files.insert(name, l.h.clone());
+                same
+            }
             "dir" => {
-                let h = l.h.clone().unwrap_or_default();
-                t.seen.dirs.insert(name, h.clone()).is_some_and(|w| w != h)
+                let same = tree.names(&name) == l.h;
+                t.seen
+                    .dirs
+                    .insert(name.clone(), tree.dir(&name).unwrap_or_default());
+                same
+            }
+            "there" => {
+                let s = l.s.clone().unwrap_or_default();
+                let same = tree.there(&name) == s;
+                t.seen.asked.insert(name, s);
+                same
             }
             "stat" => {
-                let s = l.s.clone().unwrap_or_default();
-                t.seen.asked.insert(name, s.clone()).is_some_and(|w| w != s)
+                let was =
+                    l.z.as_ref()
+                        .zip(l.t.as_ref())
+                        .map(|(z, t)| (z.clone(), t.clone()));
+                let is = tree
+                    .size_and_time(&name)
+                    .map(|(z, t)| (z.to_string(), t.to_string()));
+                t.seen.stats.insert(name.clone(), tree.like(&name));
+                was == is
+            }
+            "link" => {
+                let same = tree.link(&name) == l.l;
+                t.seen.links.insert(name, l.l.clone().unwrap_or_default());
+                same
             }
             "stem" => {
                 let h = l.h.clone().unwrap_or_default();
-                let at = (name, l.n.clone().unwrap_or_default());
-                stems.insert(at, h.clone()).is_some_and(|w| w != h)
+                let n = l.n.clone().unwrap_or_default();
+                let same = tree.stem(&name, &n) == h;
+                stems.insert((name, n), h);
+                same
             }
             "write" => {
                 t.cannot.insert("writes-outside".into());
                 if let (Some(k), Some("file")) = (&l.k, l.was.as_deref()) {
-                    t.wrote.push(Wrote {
-                        file: name,
-                        kept: PathBuf::from(k),
-                    });
+                    let kept = PathBuf::from(k);
+                    let w = Wrote {
+                        file: name.clone(),
+                        kept,
+                        left: None,
+                    };
+                    wrote.entry(name).or_insert(w);
                 }
-                false
+                true
+            }
+            "wrote" => {
+                if let Some(w) = wrote.get_mut(&name) {
+                    w.left = Some(l.h.clone());
+                }
+                true
             }
             "gone" => {
                 t.cannot.insert("writes-outside".into());
-                false
+                true
             }
-            _ => false,
+            _ => true,
         };
-        if twice {
+        if !steady {
             t.cannot.insert("changed-while-running".into());
         }
     }
     t.seen.stems = stems.into_iter().map(|((p, n), h)| (p, n, h)).collect();
+    t.wrote = wrote.into_values().collect();
     // a file that was read is not also asked about
     let read: Vec<String> = t.seen.files.keys().cloned().collect();
     for f in read {
@@ -158,7 +202,7 @@ pub fn first_change(seen: &Seen, tree: &Tree) -> Option<(&'static str, String)> 
         }
     }
     for (p, s) in &seen.asked {
-        let now = tree.stat(p);
+        let now = tree.there(p);
         if now != s {
             let why = if s == "none" {
                 "new-file"
@@ -166,6 +210,16 @@ pub fn first_change(seen: &Seen, tree: &Tree) -> Option<(&'static str, String)> 
                 "file-changed"
             };
             return Some((why, p.clone()));
+        }
+    }
+    for (p, s) in &seen.stats {
+        if tree.like(p) != *s {
+            return Some(("file-changed", p.clone()));
+        }
+    }
+    for (p, l) in &seen.links {
+        if tree.link(p).as_ref() != Some(l) {
+            return Some(("file-changed", p.clone()));
         }
     }
     for (p, n, h) in &seen.stems {
@@ -193,15 +247,24 @@ mod tests {
     const B: &str = "{\"e\":\"begin\",\"pid\":1}\n";
     const E: &str = "{\"e\":\"end\",\"pid\":1}\n";
 
+    const ONE: &str = "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"; // "1"
+
+    fn with_a() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a"), "1").unwrap();
+        d
+    }
+
+    fn read_a(h: &str) -> String {
+        format!("{{\"e\":\"file\",\"pid\":1,\"p\":\"ROOT/a\",\"h\":\"{h}\"}}\n")
+    }
+
     #[test]
     fn a_whole_trace_has_nothing_it_cannot_tell() {
-        let d = tempfile::tempdir().unwrap();
-        let t = at(
-            d.path(),
-            &format!("{B}{{\"e\":\"file\",\"pid\":1,\"p\":\"ROOT/a\",\"h\":\"1\"}}\n{E}"),
-        );
+        let d = with_a();
+        let t = at(d.path(), &format!("{B}{}{E}", read_a(ONE)));
         assert_eq!(t.cannot, BTreeSet::new());
-        assert_eq!(t.seen.files["a"], Some("1".into()));
+        assert_eq!(t.seen.files["a"], Some(ONE.into()));
     }
 
     #[test]
@@ -254,12 +317,25 @@ mod tests {
     }
 
     #[test]
-    fn two_answers_in_one_run_cannot_be_told() {
+    fn what_was_there_before_its_scratch_is_an_input() {
         let d = tempfile::tempdir().unwrap();
-        let f = |h: &str| format!("{{\"e\":\"file\",\"pid\":1,\"p\":\"ROOT/a\",\"h\":\"{h}\"}}\n");
-        let t = at(d.path(), &format!("{B}{}{}{E}", f("1"), f("1")));
-        assert_eq!(t.cannot, BTreeSet::new());
-        let t = at(d.path(), &format!("{B}{}{}{E}", f("1"), f("2")));
-        assert!(t.cannot.contains("changed-while-running"));
+        let s = d.path().parent().unwrap().join("no-such-scratch");
+        let s = s.to_string_lossy().replace('\\', "\\\\");
+        let there = format!("{{\"e\":\"there\",\"pid\":1,\"p\":\"{s}\",\"s\":\"none\"}}\n");
+        let made = format!("{{\"e\":\"made\",\"pid\":1,\"p\":\"{s}\"}}\n");
+        let t = at(d.path(), &format!("{B}{there}{made}{there}{E}"));
+        assert_eq!(t.seen.asked.len(), 1);
+        let t = at(d.path(), &format!("{B}{made}{there}{E}"));
+        assert_eq!(t.seen.asked.len(), 0);
+    }
+
+    #[test]
+    fn what_is_there_now_is_not_what_it_read() {
+        let d = with_a();
+        for h in [&["2"][..], &[ONE, "2"], &["2", ONE]] {
+            let all: String = h.iter().map(|h| read_a(h)).collect();
+            let t = at(d.path(), &format!("{B}{all}{E}"));
+            assert!(t.cannot.contains("changed-while-running"), "{h:?}");
+        }
     }
 }

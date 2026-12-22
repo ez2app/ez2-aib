@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -29,10 +30,30 @@ fn names_sum(mut names: Vec<String>) -> String {
     sum(names.join("\n").as_bytes())
 }
 
-fn names(dir: &Path) -> Option<Vec<String>> {
+/// macOS and Windows find `Foo.js` for `foo`.
+const NO_CASE: bool = cfg!(any(windows, target_os = "macos"));
+
+fn low(s: &str) -> String {
+    if NO_CASE {
+        s.to_lowercase()
+    } else {
+        s.to_owned()
+    }
+}
+
+/// What a folder holds: the names, each with `d`, `f` or `l` (folder, file, link).
+type Names = Option<Vec<(String, char)>>;
+
+fn list(dir: &Path) -> Names {
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).ok()? {
-        out.push(e.ok()?.file_name().to_string_lossy().into_owned());
+        let e = e.ok()?;
+        let kind = match e.file_type() {
+            Ok(k) if k.is_dir() => 'd',
+            Ok(k) if k.is_symlink() => 'l',
+            _ => 'f',
+        };
+        out.push((e.file_name().to_string_lossy().into_owned(), kind));
     }
     Some(out)
 }
@@ -43,13 +64,14 @@ fn names(dir: &Path) -> Option<Vec<String>> {
 pub struct Tree {
     root: PathBuf,
     files: RefCell<BTreeMap<PathBuf, Option<String>>>,
+    folders: RefCell<BTreeMap<PathBuf, Rc<Names>>>,
 }
 
 impl Tree {
     pub fn new(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
-            files: RefCell::default(),
+            ..Self::default()
         }
     }
 
@@ -59,6 +81,7 @@ impl Tree {
 
     pub fn forget(&self) {
         self.files.borrow_mut().clear();
+        self.folders.borrow_mut().clear();
     }
 
     /// A recorded path: inside the project it is kept relative, with `/`.
@@ -70,7 +93,8 @@ impl Tree {
     pub fn name(&self, p: &str) -> String {
         match Path::new(p).strip_prefix(&self.root) {
             Ok(r) if r.as_os_str().is_empty() => ".".into(),
-            Ok(r) => r.to_string_lossy().replace('\\', "/"),
+            Ok(r) if cfg!(windows) => r.to_string_lossy().replace('\\', "/"),
+            Ok(r) => r.to_string_lossy().into_owned(),
             Err(_) => p.to_owned(),
         }
     }
@@ -86,28 +110,127 @@ impl Tree {
         s
     }
 
-    /// The sum of a folder's names; `None` when it cannot be listed.
+    fn folder(&self, p: &str) -> Rc<Names> {
+        let at = self.at(p);
+        if let Some(n) = self.folders.borrow().get(&at) {
+            return n.clone();
+        }
+        let n = Rc::new(list(&at));
+        self.folders.borrow_mut().insert(at, n.clone());
+        n
+    }
+
+    /// The sum of a folder's names alone, as the recorder has it.
+    pub fn names(&self, p: &str) -> Option<String> {
+        let all = self.folder(p);
+        let all = all.as_ref().as_ref()?;
+        Some(names_sum(all.iter().map(|(n, _)| n.clone()).collect()))
+    }
+
+    /// The sum of a folder's names and what each is; `None` when it cannot be listed.
     pub fn dir(&self, p: &str) -> Option<String> {
-        names(&self.at(p)).map(names_sum)
+        let all = self.folder(p);
+        let all = all.as_ref().as_ref()?;
+        Some(names_sum(
+            all.iter().map(|(n, k)| format!("{n}\0{k}")).collect(),
+        ))
     }
 
     /// The sum of the names in a folder that are `stem` or begin with `stem.`; a folder that
     /// is not there has none.
     pub fn stem(&self, p: &str, stem: &str) -> String {
+        let stem = low(stem);
         let dotted = format!("{stem}.");
-        let mut all = names(&self.at(p)).unwrap_or_default();
-        all.retain(|n| n == stem || n.starts_with(&dotted));
-        names_sum(all)
+        let all = self.folder(p);
+        let hit = all.iter().flatten().filter(|(n, _)| {
+            let n = low(n);
+            n == stem || n.starts_with(&dotted)
+        });
+        names_sum(hit.map(|(n, _)| n.clone()).collect())
     }
 
     /// `file` (anything that is no folder), `dir` or `none`, through links.
-    pub fn stat(&self, p: &str) -> &'static str {
+    pub fn there(&self, p: &str) -> &'static str {
         match std::fs::metadata(self.at(p)) {
             Ok(m) if m.is_dir() => "dir",
             Ok(_) => "file",
             Err(_) => "none",
         }
     }
+
+    /// Everything a test can learn by asking what a thing is like, but when it was last read
+    /// (our own reading changes that).
+    pub fn like(&self, p: &str) -> String {
+        let at = self.at(p);
+        let own = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
+        match std::fs::metadata(&at) {
+            Ok(m) => format!("{} link={own} {}", self.there(p), facts(&m)),
+            Err(_) => format!("none link={own}"),
+        }
+    }
+
+    /// Size and time of change, as the recorder writes them.
+    pub fn size_and_time(&self, p: &str) -> Option<(u64, i128)> {
+        let m = std::fs::metadata(self.at(p)).ok()?;
+        let t = m.modified().ok()?;
+        let ns = match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => i128::try_from(d.as_nanos()).ok()?,
+            Err(e) => -i128::try_from(e.duration().as_nanos()).ok()?,
+        };
+        Some((size(&m), ns))
+    }
+
+    /// What a link says; `None` when it is none (any more).
+    pub fn link(&self, p: &str) -> Option<String> {
+        let to = std::fs::read_link(self.at(p)).ok()?;
+        Some(to.to_string_lossy().into_owned())
+    }
+}
+
+#[cfg(unix)]
+fn size(m: &std::fs::Metadata) -> u64 {
+    m.len()
+}
+
+/// Node says 0 for a folder there, and so do we.
+#[cfg(not(unix))]
+fn size(m: &std::fs::Metadata) -> u64 {
+    if m.is_dir() {
+        0
+    } else {
+        m.len()
+    }
+}
+
+#[cfg(unix)]
+fn facts(m: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    format!(
+        "{} {:o} {}:{} {} {}:{} {}.{} {}.{}",
+        m.size(),
+        m.mode(),
+        m.uid(),
+        m.gid(),
+        m.nlink(),
+        m.dev(),
+        m.ino(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec()
+    )
+}
+
+#[cfg(windows)]
+fn facts(m: &std::fs::Metadata) -> String {
+    use std::os::windows::fs::MetadataExt as _;
+    format!(
+        "{} {:x} {} {}",
+        size(m),
+        m.file_attributes(),
+        m.last_write_time(),
+        m.creation_time()
+    )
 }
 
 #[cfg(test)]
@@ -126,11 +249,14 @@ mod tests {
         let none = t.stem(".", "foo");
         assert_eq!(none, sum(b""));
         std::fs::write(d.path().join("food.js"), "").unwrap();
+        t.forget();
         assert_eq!(t.stem(".", "foo"), none, "another name");
         std::fs::create_dir(d.path().join("foo")).unwrap();
+        t.forget();
         let with = t.stem(".", "foo");
         assert_ne!(with, none);
         std::fs::write(d.path().join("foo.js"), "").unwrap();
+        t.forget();
         assert_ne!(t.stem(".", "foo"), with, "a file that is loaded first");
         assert_eq!(t.stem("not/there", "foo"), none);
     }
@@ -143,5 +269,22 @@ mod tests {
         assert_eq!(t.name(&p.to_string_lossy()), "a/b.js");
         assert_eq!(t.at("a/b.js"), d.path().join("a/b.js"));
         assert_eq!(t.name(&d.path().to_string_lossy()), ".");
+    }
+    #[test]
+    fn a_folder_says_what_each_name_is_and_like_says_size_and_time() {
+        let d = tempfile::tempdir().unwrap();
+        let t = Tree::new(d.path());
+        let p = d.path().join("x");
+        std::fs::write(&p, "1").unwrap();
+        let (dir, names, like) = (t.dir("."), t.names("."), t.like("x"));
+        assert_eq!(like, t.like("x"));
+        std::fs::write(&p, "12").unwrap();
+        assert_ne!(t.like("x"), like);
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        t.forget();
+        assert_eq!(t.names("."), names);
+        assert_ne!(t.dir("."), dir, "a file became a folder");
+        assert_eq!(t.like("gone"), "none link=false");
     }
 }

@@ -62,6 +62,10 @@ pub struct Seen {
     pub dirs: BTreeMap<String, String>,
     /// Asked whether it is there: `file`, `dir` or `none`.
     pub asked: BTreeMap<String, String>,
+    /// Asked what it is like: size, times, rights and the rest, as `print::Tree::like` says it.
+    pub stats: BTreeMap<String, String>,
+    /// Links on the way to any of it, and what each says.
+    pub links: BTreeMap<String, String>,
     /// Looked for as a module: folder, name, the sum of the names that begin so.
     pub stems: Vec<(String, String, String)>,
 }
@@ -84,7 +88,11 @@ pub struct Row {
     pub go: String,
     pub id: String,
     pub file: String,
+    /// [`Runner::word`]
     pub runner: String,
+    /// The whole command, for a runner that has one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
     pub level: String,
     pub state: String,
     pub why: String,
@@ -102,6 +110,9 @@ pub struct Row {
     /// Used again: the `go` it stands on.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub of: String,
+    /// [`Row::sum`], kept so that an old green can be told without all it read.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
 }
 
 impl Row {
@@ -113,8 +124,13 @@ impl Row {
         self.state == State::Bit.code()
     }
 
-    /// Everything the result stands on; two runs with the same key must give the same answer.
-    pub fn key(&self) -> String {
+    /// A run that says something about the test: it passed, did not, or never came to an end.
+    pub fn answers(&self) -> bool {
+        self.passed() || self.state == State::Miss.code() || self.why == "timed-out"
+    }
+
+    /// Everything the result stands on, summed: the same twice must give the same answer.
+    pub fn sum(&self) -> String {
         let part = |v: Result<Vec<u8>, _>| v.unwrap_or_default();
         sum_of(&[
             self.id.as_bytes(),
@@ -139,11 +155,30 @@ pub struct History {
 #[derive(Debug)]
 pub struct Ledger {
     path: PathBuf,
-    by: BTreeMap<(String, String), History>,
+    by: By,
+    /// How long the file was when it was read, or written by us: another length = another
+    /// program wrote.
+    len: u64,
 }
 
-fn key_of(runner: &str, file: &str) -> (String, String) {
-    (runner.to_owned(), file.to_owned())
+/// One item: how it is run, and the file.
+type Key = (Vec<String>, String);
+
+fn key_of(item: &Item) -> Key {
+    let how = match &item.runner {
+        Runner::Command(c) => c.clone(),
+        r => vec![r.word().to_owned()],
+    };
+    (how, item.file.clone())
+}
+
+fn key_in(row: &Row) -> Key {
+    let how = if row.command.is_empty() {
+        vec![row.runner.clone()]
+    } else {
+        row.command.clone()
+    };
+    (how, row.file.clone())
 }
 
 impl Ledger {
@@ -156,16 +191,27 @@ impl Ledger {
         let mut l = Self {
             path,
             by: BTreeMap::new(),
+            len: 0,
         };
+        l.load(now_ms)?;
+        Ok(l)
+    }
+
+    fn load(&mut self, now_ms: i64) -> Result<(), String> {
+        let l = self;
         let held = aib_ledger::take_lock(&l.lock_path(), LOCK_WAIT)?;
         let text = match aib_ledger::read(&l.path).map_err(|e| format!("read: {e}"))? {
-            aib_ledger::Read::Missing => return Ok(l),
+            aib_ledger::Read::Missing => {
+                (l.by, l.len) = (By::new(), 0);
+                return Ok(());
+            }
             aib_ledger::Read::Text(t) => t,
             aib_ledger::Read::NotUtf8 => {
                 // no line of it can be told from another: put aside, begin again
                 let aside = l.path.with_extension(format!("{now_ms}.unreadable"));
                 std::fs::rename(&l.path, &aside).map_err(|e| format!("put aside: {e}"))?;
-                return Ok(l);
+                (l.by, l.len) = (By::new(), 0);
+                return Ok(());
             }
         };
         l.by = read_text(&text, now_ms);
@@ -173,10 +219,19 @@ impl Ledger {
             l.close_half()?;
         }
         if text.len() as u64 > COMPACT_AT {
-            l.compact()?;
+            l.compact(text.len())?;
         }
+        l.len = size(&l.path);
         drop(held);
-        Ok(l)
+        Ok(())
+    }
+
+    /// Read again if another program wrote meanwhile: its red counts too.
+    pub fn refresh(&mut self, now_ms: i64) -> Result<(), String> {
+        if size(&self.path) == self.len {
+            return Ok(());
+        }
+        self.load(now_ms)
     }
 
     fn lock_path(&self) -> PathBuf {
@@ -194,10 +249,7 @@ impl Ledger {
     }
 
     pub fn history(&self, item: &Item) -> History {
-        self.by
-            .get(&key_of(item.runner.word(), &item.file))
-            .cloned()
-            .unwrap_or_default()
+        self.by.get(&key_of(item)).cloned().unwrap_or_default()
     }
 
     /// Append one line. A `row` over [`MAX_LINE`] is kept without what was read.
@@ -211,36 +263,53 @@ impl Ledger {
             line = serde_json::to_string(&row).map_err(|e| e.to_string())?;
         }
         let held = aib_ledger::take_lock(&self.lock_path(), LOCK_WAIT)?;
+        let alone = size(&self.path) == self.len;
         if half_line(&self.path)? {
             self.close_half()?; // another program was stopped while it wrote
         }
         aib_ledger::append(&self.path, &line, MAX_LINE).map_err(|e| format!("{e:?}"))?;
+        // written by another in between: 0 is never the length, so it is read again
+        self.len = if alone { size(&self.path) } else { 0 };
         drop(held);
         take(&mut self.by, row);
         Ok(())
     }
 
-    /// Only what still counts, written beside and moved over. The lock is held.
-    fn compact(&self) -> Result<(), String> {
+    /// Only what still counts, written beside and moved over. The lock is held. What an old
+    /// green read is not needed any more, its sum is; a red is kept whole, since it is asked
+    /// whether it would be red again.
+    fn compact(&self, now_len: usize) -> Result<(), String> {
         let mut out = String::new();
+        let mut put = |r: &Row| -> Result<(), String> {
+            out.push_str(&serde_json::to_string(r).map_err(|e| e.to_string())?);
+            out.push('\n');
+            Ok(())
+        };
         for h in self.by.values() {
-            if h.damaged || h.interrupted {
+            if h.damaged {
                 continue; // it is run next time either way
             }
-            for (i, r) in h
-                .rows
-                .iter()
-                .rev()
-                .take(KEEP)
-                .enumerate()
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-            {
-                debug_assert!(i < KEEP);
-                out.push_str(&serde_json::to_string(r).map_err(|e| e.to_string())?);
-                out.push('\n');
+            let from = h.rows.len().saturating_sub(KEEP);
+            for (n, r) in h.rows.iter().enumerate() {
+                if n + 1 == h.rows.len() || !r.passed() {
+                    put(r)?;
+                } else if n >= from {
+                    put(&Row {
+                        seen: Seen::default(),
+                        ..r.clone()
+                    })?;
+                }
             }
+            if let (true, Some(last)) = (h.interrupted, h.rows.last()) {
+                put(&Row {
+                    kind: "run".into(),
+                    go: format!("{}-again", last.go),
+                    ..last.clone()
+                })?;
+            }
+        }
+        if out.len() > now_len / 2 {
+            return Ok(()); // it is all needed
         }
         let new = self.path.with_extension("new");
         std::fs::write(&new, out)
@@ -248,6 +317,10 @@ impl Ledger {
             .and_then(|()| std::fs::rename(&new, &self.path))
             .map_err(|e| format!("compact: {e}"))
     }
+}
+
+fn size(p: &Path) -> u64 {
+    std::fs::metadata(p).map_or(0, |m| m.len())
 }
 
 fn half_line(p: &Path) -> Result<bool, String> {
@@ -279,17 +352,14 @@ fn private_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-type By = BTreeMap<(String, String), History>;
+type By = BTreeMap<Key, History>;
 
 fn take(by: &mut By, row: Row) {
-    let h = by.entry(key_of(&row.runner, &row.file)).or_default();
+    let h = by.entry(key_in(&row)).or_default();
     if row.kind == "run" {
         h.interrupted = true;
         h.rows.push(row); // marks whose end is awaited; taken off again below
         return;
-    }
-    if row.state == State::Reused.code() {
-        return; // stands on an earlier run, says nothing new
     }
     if let Some(at) = h
         .rows
@@ -299,6 +369,9 @@ fn take(by: &mut By, row: Row) {
         h.rows.remove(at);
     }
     h.interrupted = h.rows.iter().any(|r| r.kind == "run");
+    if !row.answers() {
+        return; // used again, or never ran: says nothing new about the test
+    }
     h.damaged = false;
     h.rows.push(row);
 }
@@ -349,7 +422,11 @@ pub fn line(kind: &str, item: &Item, level: Level, go: &str, at_ms: i64) -> Row 
         go: go.into(),
         id: item.id.clone(),
         file: item.file.clone(),
-        runner: Runner::word(&item.runner).into(),
+        runner: item.runner.word().into(),
+        command: match &item.runner {
+            Runner::Command(c) => c.clone(),
+            _ => Vec::new(),
+        },
         level: level.word().into(),
         ..Row::default()
     }
@@ -367,6 +444,7 @@ mod tests {
             file: file.into(),
             runner: Runner::Node,
             always: false,
+            needs: None,
         }
     }
 
@@ -473,11 +551,46 @@ mod tests {
                 .unwrap();
         }
         l.append(end("b", "x", State::Miss, T0)).unwrap();
-        l.compact().unwrap();
+        l.compact(usize::MAX).unwrap();
         let l = open(d.path());
         assert_eq!(l.history(&item("a")).rows.len(), KEEP);
         assert_eq!(l.history(&item("a")).rows.last().unwrap().go, "11");
         assert!(!l.history(&item("b")).rows[0].passed());
+    }
+
+    #[test]
+    fn what_another_program_wrote_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let mut one = open(d.path());
+        let mut two = open(d.path());
+        one.append(end("a", "1", State::Bit, T0)).unwrap();
+        two.append(end("a", "2", State::Miss, T0 + 1)).unwrap();
+        one.refresh(T0 + 1000).unwrap();
+        assert_eq!(one.history(&item("a")).rows.len(), 2);
+        two.append(end("a", "3", State::Bit, T0 + 2)).unwrap();
+        two.refresh(T0 + 1000).unwrap();
+        let h = two.history(&item("a"));
+        assert_eq!(
+            h.rows.iter().map(|r| r.go.as_str()).collect::<Vec<_>>(),
+            ["1", "2", "3"]
+        );
+    }
+
+    #[test]
+    fn two_commands_on_one_file_are_two_items() {
+        let d = tempfile::tempdir().unwrap();
+        let mut l = open(d.path());
+        let with = |c: &str| Item {
+            runner: Runner::Command(vec![c.into(), "{file}".into()]),
+            ..item("a")
+        };
+        let mut r = line("row", &with("x"), Level::Dev, "1", T0);
+        r.state = State::Miss.code().into();
+        l.append(r).unwrap();
+        for l in [l, open(d.path())] {
+            assert_eq!(l.history(&with("x")).rows.len(), 1);
+            assert_eq!(l.history(&with("y")).rows.len(), 0);
+        }
     }
 
     #[cfg(unix)]

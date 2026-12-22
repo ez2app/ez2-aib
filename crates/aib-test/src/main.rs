@@ -2,7 +2,7 @@
 
 use aib_test::{Error, Event, Item, Level, Opts, Project, State, Stop};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ exit: 0 all green, 1 red, 2 wrong use or no test, 3 the record failed, 4 somethi
 
 struct Cli {
     act: String,
-    root: PathBuf,
+    root: Option<PathBuf>,
     json: bool,
     ids: Option<String>,
     files: Vec<String>,
@@ -29,7 +29,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
     }
     let mut c = Cli {
         act: act.clone(),
-        root: PathBuf::from("."),
+        root: None,
         json: false,
         ids: None,
         files: Vec::new(),
@@ -39,7 +39,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
     while let Some(a) = it.next() {
         let mut value = || it.next().cloned().ok_or(format!("{a} needs a value"));
         match a.as_str() {
-            "--root" => c.root = value()?.into(),
+            "--root" => c.root = Some(value()?.into()),
             "--json" => c.json = true,
             "--level" => c.opts.level = Level::parse(&value()?),
             "--fresh" => c.opts.fresh = true,
@@ -77,6 +77,33 @@ fn by_ids(all: Vec<Item>, from: &str) -> Result<Vec<Item>, Error> {
         .collect()
 }
 
+/// The project we stand in: the nearest folder up from here that has a package or a repository
+/// of its own, else this one.
+fn here() -> Result<PathBuf, Error> {
+    let cwd = std::env::current_dir().map_err(|e| Error::Usage(e.to_string()))?;
+    let marks = ["package.json", ".git", "pyproject.toml", "composer.json"];
+    let up = cwd
+        .ancestors()
+        .find(|d| marks.iter().any(|m| d.join(m).exists()));
+    Ok(up.map_or_else(|| cwd.clone(), Path::to_path_buf))
+}
+
+/// Named files are looked for from where the person stands, not from the project's top.
+fn named(files: &[String]) -> Result<Vec<String>, Error> {
+    let cwd = std::env::current_dir().map_err(|e| Error::Usage(e.to_string()))?;
+    let whole = |f: &String| {
+        let dir = cwd
+            .join(f)
+            .parent()
+            .and_then(|d| std::fs::canonicalize(d).ok());
+        match (dir, Path::new(f).file_name()) {
+            (Some(d), Some(n)) => d.join(n).to_string_lossy().into_owned(),
+            _ => f.clone(),
+        }
+    };
+    Ok(files.iter().map(whole).collect())
+}
+
 fn state_dir() -> Result<PathBuf, Error> {
     let env = |n: &str| std::env::var_os(n);
     let home = env("HOME")
@@ -89,6 +116,10 @@ fn state_dir() -> Result<PathBuf, Error> {
     )
     .map(|r| r.join("aib2-test"))
     .ok_or_else(|| Error::Ledger("no home folder".into()))
+}
+
+fn now() -> String {
+    aib_ledger::envelope::rfc3339_ms(aib_test::run::now_ms())
 }
 
 fn put(line: &str) {
@@ -159,8 +190,12 @@ fn words(e: &Event) {
 }
 
 fn go(c: &Cli) -> Result<u8, Error> {
-    let mut p = Project::open(&c.root, &state_dir()?)?;
-    let mut items = p.list(&c.files)?;
+    let (root, files) = match &c.root {
+        Some(r) => (r.clone(), c.files.clone()),
+        None => (here()?, named(&c.files)?),
+    };
+    let mut p = Project::open(&root, &state_dir()?)?;
+    let mut items = p.list(&files)?;
     if let Some(from) = &c.ids {
         items = by_ids(items, from)?;
     }
@@ -186,7 +221,7 @@ fn go(c: &Cli) -> Result<u8, Error> {
                 let state = if a.reuse { State::Reused } else { State::Wait };
                 if c.json {
                     json(
-                        serde_json::json!({"kind": "state", "id": i.id, "file": i.file,
+                        serde_json::json!({"kind": "state", "at": now(), "id": i.id, "file": i.file,
                         "state": state.code(), "why": a.why, "detail": a.detail}),
                     );
                 } else {

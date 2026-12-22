@@ -80,11 +80,20 @@ pub fn decide(history: &History, item: &Item, now: &Now<'_>) -> Answer {
     if last.id != item.id {
         return Answer::run("test-changed");
     }
-    let key = last.key();
-    let same: Vec<&Row> = history.rows.iter().filter(|r| r.key() == key).collect();
-    if same.iter().any(|r| !r.passed()) {
+    // green now, and red before with nothing it had read then changed since
+    let twice = history.rows.iter().any(|r| {
+        !r.passed()
+            && (&r.id, &r.tool, &r.env) == (&last.id, &last.tool, &last.env)
+            && first_change(&r.seen, now.tree).is_none()
+    });
+    if twice {
         return Answer::run("unstable");
     }
+    let same: Vec<&Row> = history
+        .rows
+        .iter()
+        .filter(|r| r.passed() && r.key == last.key)
+        .collect();
     let tool = differs(&last.tool, now.tool);
     if !tool.is_empty() {
         return Answer::about("tool-changed", tool);
@@ -238,6 +247,7 @@ mod tests {
             r.env = self.env.clone();
             r.tool = self.tool.clone();
             r.seen.files.insert("data".into(), Some(sum(b"one")));
+            r.key = r.sum();
             r
         }
 
@@ -334,6 +344,12 @@ mod tests {
         let a = b.ask(vec![red.clone(), b.green("2", T0 + 1)], T0 + HOUR);
         assert_eq!(a.why, "unstable");
         // the red was with other bytes: it was repaired since
+        red.seen.files.insert("other".into(), None);
+        let a = b.ask(vec![red.clone(), b.green("2", T0 + 1)], T0 + HOUR);
+        assert_eq!(
+            a.why, "unstable",
+            "it stopped before it read all the green one did"
+        );
         red.seen.files.insert("data".into(), Some("old".into()));
         assert!(b.ask(vec![red, b.green("2", T0 + 1)], T0 + HOUR).reuse);
     }
