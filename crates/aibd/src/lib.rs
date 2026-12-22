@@ -300,6 +300,7 @@ pub mod seat_remind;
 pub mod seat_send;
 pub mod seat_skills;
 pub mod seat_tick;
+pub mod seat_tick_when;
 pub mod seat_token;
 pub mod seat_trust;
 pub mod seat_watch;

@@ -580,7 +580,7 @@ pub static CONSENT_WATCH: Timer = Timer::operation(
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
-    "only while <data>/seat_ticks.json lists a seat: type each listed seat its sentence when its period (5 min to 1 day) has passed, between turns only (ORDER-webonly-today 7, a9136 11-20)",
+    "only while the AIB schedule plugin (aib-schedule) is on, its list is not paused and <data>/seat_ticks.json lists a seat: see what became of the sentence typed last, and give each listed seat its next when its period (5 min to 1 day) has passed or its hour has come on this computer's clock, between turns only; a bot seat gets it as a letter (ORDER-webonly-today 7, a9136 11-20; Andy 12-22)",
 );
 
 /// account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account §4): a seat at its limit goes on

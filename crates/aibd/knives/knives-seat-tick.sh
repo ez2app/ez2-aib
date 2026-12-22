@@ -4,15 +4,9 @@
 set -euo pipefail  # a knife that does not bite fails the file (#869 knives 3/3: a MISS here still ended rc 0)
 tk() { python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "seat_tick::tests::$3"; }
-# KT1 a seat first seen gets its sentence at once (a restart types to every listed seat)
-tk '                last.insert(t.seat_id.clone(), now);' '                last.insert(t.seat_id.clone(), now - i64::from(t.every_min) * 60); out.push(t.clone()); // knife' \
-   a_sentence_is_due_one_period_after_it_was_first_seen_or_last_sent
-# KT2 a seat taken off the list is remembered
-tk '    last.retain(|s, _| list.iter().any(|t| &t.seat_id == s));' '    // knife' \
-   a_sentence_is_due_one_period_after_it_was_first_seen_or_last_sent
 # KT3 a seat in a turn loses its sentence for the period
 tk '        InputError::InTurn | InputError::Busy | InputError::Queued | InputError::Starting => {' '        InputError::InTurn => Outcome::Skipped("in_turn"), InputError::Busy | InputError::Queued | InputError::Starting => { // knife' \
-   a_seat_that_will_take_it_soon_is_tried_again_and_the_rest_wait_a_period
+   a_seat_that_will_take_it_soon_is_tried_again_and_one_that_never_will_is_not
 # KT4 a period under five minutes is taken
 tk '    if !(MIN_EVERY..=MAX_EVERY).contains(&t.every_min) {' '    if t.every_min > MAX_EVERY { // knife' \
    an_entry_needs_a_seat_a_period_in_range_and_a_sentence
@@ -55,7 +49,7 @@ tk '        every_min: t.every_min,' '        every_min: 0, // knife' \
 tk '        seat_id: &t.seat_id,' '        seat_id: "", // knife' \
    the_fingerprint_binds_the_seat_the_period_and_the_text
 # KT17 letting a paused list go again does not bind the texts
-tk '        .map(|t| json!([t.seat_id, t.every_min, t.file, entry_sha(t)]))' '        .map(|t| json!([t.seat_id, t.every_min, entry_sha(t).len()])) // knife' \
+tk '                entry_sha(t),' '                entry_sha(t).len(), // knife' \
    the_fingerprint_binds_the_seat_the_period_and_the_text
 # KT18 a sentence is set on a ticket the owner never approved
 python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            let Some(sig) = sig else {' '            let Some(sig) = sig.or(Some(Vec::new())) else { // knife' \
@@ -66,7 +60,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            if !crate:
    --expect-fail the_page_sets_lists_and_clears_a_seats_timed_sentence \
    -- cargo test -p aibd --locked --test seat_tick the_page_sets_lists_and_clears_a_seats_timed_sentence
 # KT20 letting a paused list go again asks no one
-python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '        if paused && !on {' '        if paused && !on && list.len() > 99 { // knife' \
+python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            let needs = resume_needs_owner(paused, on, list.len());' '            let needs = resume_needs_owner(paused, on, list.len() / 99); // knife' \
    --expect-fail the_page_sets_lists_and_clears_a_seats_timed_sentence \
    -- cargo test -p aibd --locked --test seat_tick the_page_sets_lists_and_clears_a_seats_timed_sentence
 # KT21 a file's approval keeps no hash of its content (DESIGN-drive-in-aibd r2 §1)
@@ -93,15 +87,6 @@ tk '    let text = crate::dm_import::clean(&text);' '    // knife' \
 # KT29 an entry takes a text and a file at once
 tk '        if !t.text.is_empty() {' '        if !t.text.is_empty() && t.every_min == 0 { // knife' \
    a_file_is_a_name_under_the_ticks_folder_read_whole_and_clean
-# KT30 rounds that do not go in are never told
-tk '                .is_multiple_of(STUCK_EVERY)' '                .is_multiple_of(u32::MAX) // knife' \
-   three_rounds_in_a_row_that_do_not_go_in_are_told_and_then_every_three
-# KT31 a round that goes in does not start the count again
-tk '                ..Seen::default()' '                ..seen.clone() // knife' \
-   three_rounds_in_a_row_that_do_not_go_in_are_told_and_then_every_three
-# KT32 a seat that stays in a turn is never told
-tk '            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY);' '            let tell = late > seen.late && late.is_multiple_of(u32::MAX); // knife' \
-   three_rounds_in_a_row_that_do_not_go_in_are_told_and_then_every_three
 # KT34 an entry with no signature is sent (DESIGN-drive-in-aibd r3, 5d33a 11-21: old entries too)
 tk '    if t.sig.is_empty() {' '    if t.sig.is_empty() && t.seat_id.is_empty() { // knife' \
    only_an_entry_the_owners_key_signed_is_sent
