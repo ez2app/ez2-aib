@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # When a timed sentence is due, what is made up, when it is done, and the plugin's switch
-# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33, TW55 to TW59, TW76 and TW77 build a test of
-# the whole way (tests/seat_tick_rounds.rs, tests/seat_tick.rs); the others the lib alone.
+# (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33, TW55 to TW59, TW76, TW77, TW80 and TW81 build a test of
+# the whole way (tests/seat_tick_rounds.rs, tests/seat_tick_bot.rs, tests/seat_tick.rs); the others the lib alone.
 set -euo pipefail
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked "${@:5}"; }
 wh() { k crates/aibd/src/seat_tick_when.rs "$1" "$2" "$3" --lib "seat_tick_when::tests::$3"; }
@@ -172,3 +172,15 @@ k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on
 # TW77 pressed on while it is on, a list that goes is held
 k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name == crate::seat_tick::PLUGIN && on { // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW78 a letter that stands in its queue has its time, and the next is put behind it
+wh '        Some("queued") => Step::Wait(LETTER_QUEUED),' '        Some("queued") if now - at < period.max(LETTER_WAIT) => Step::Wait(LETTER_QUEUED), // knife' \
+   a_bots_letter_is_over_when_it_is_answered_or_has_had_its_time
+# TW79 one that stood for days goes out, and the hours in between are owed as well
+wh '    if h.queued && !queued && now - h.at > GRACE {' '    if h.queued && !queued && now - h.at > i64::MAX - 1 { // knife' \
+   a_letter_that_stood_is_the_round_of_when_it_goes_out
+# TW80 put in the queue of a paused bot
+k crates/aibd/src/seat_tick.rs '        return Outcome::Later(BOT_PAUSED);' '        let _ = Outcome::Later(BOT_PAUSED); // knife' \
+   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on --test seat_tick_bot
+# TW81 put behind a letter that has not gone out, once the sentence is set anew
+k crates/aibd/src/seat_tick.rs 'Ok(open) if open.iter().any(is_queued_tick) =>' 'Ok(open) if open.is_empty() && open.iter().any(is_queued_tick) =>' \
+   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on --test seat_tick_bot

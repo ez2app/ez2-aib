@@ -131,6 +131,8 @@ pub struct Handed {
     pub idle: bool,
     /// A bot's letter: its id.
     pub letter: Option<String>,
+    /// That letter stood in the bot's queue at the last look.
+    pub queued: bool,
     /// Typed by this run of aibd (never read from the file: false).
     #[serde(skip)]
     pub here: bool,
@@ -362,6 +364,9 @@ pub fn after(
     }
 }
 
+/// Why a round waits: its letter is still in the bot's own queue.
+pub const LETTER_QUEUED: &str = "letter_queued";
+
 /// Is a round that waits for `why` one that goes on by itself: nobody has to look at it.
 pub fn patient(why: &str) -> bool {
     [LIMIT, PAID, WORKING, "letter_open"].contains(&why)
@@ -507,16 +512,28 @@ pub fn step(h: &Handed, l: &Look, now: i64, tries: u32) -> Step {
     })
 }
 
+/// A bot's letter that stood in its queue for long (the bot paused, its day's count full) has gone out
+/// ([`Handed::queued`]): its round is the one of now. The hours that came while it stood are not owed,
+/// or a second letter would follow it at once.
+pub fn left_queue(h: &mut Handed, queued: bool, t: &Tick, now: i64, local: Option<Local>) {
+    if h.queued && !queued && now - h.at > GRACE {
+        h.at = now;
+        h.day = h.day.max(day_over(t, local));
+    }
+    h.queued = queued;
+}
+
 /// The end of a bot's letter from its row (`status`, `failed`) at `now`: `period` seconds long is
-/// the entry's.
+/// the entry's. One still in the bot's queue is waited for however long: the next would be put
+/// behind it, and all would go out together (each paid for, where the bot is).
 pub fn letter_step(status: Option<&str>, failed: bool, at: i64, now: i64, period: i64) -> Step {
     match status {
         None => Step::Over(UNKNOWN),
         Some(_) if failed => Step::Over("letter_failed"),
-        Some("queued" | "delivered" | "read") if now - at >= period.max(LETTER_WAIT) => {
+        Some("queued") => Step::Wait(LETTER_QUEUED),
+        Some("delivered" | "read") if now - at >= period.max(LETTER_WAIT) => {
             Step::Over("letter_not_answered")
         }
-        Some("queued") => Step::Wait("letter_queued"),
         Some("delivered" | "read") => Step::Wait("letter_open"),
         Some(_) => Step::Over(DONE),
     }
@@ -1054,7 +1071,12 @@ mod tests {
         );
         assert_eq!(
             letter_step(Some("queued"), false, 0, 60, p),
-            Step::Wait("letter_queued")
+            Step::Wait(LETTER_QUEUED)
+        );
+        assert_eq!(
+            letter_step(Some("queued"), false, 0, 9 * DAY, p),
+            Step::Wait(LETTER_QUEUED),
+            "reason: another_put_behind_it"
         );
         assert_eq!(letter_step(Some("done"), false, 0, 60, p), Step::Over(DONE));
         assert_eq!(
@@ -1072,6 +1094,40 @@ mod tests {
             Step::Wait("letter_open")
         );
         assert_eq!(letter_step(None, false, 0, 1, p), Step::Over(UNKNOWN));
+    }
+
+    /// A letter that stood in a paused bot's queue for days and then goes out is its round of now: no
+    /// second one follows for the hours in between.
+    #[test]
+    fn a_letter_that_stood_is_the_round_of_when_it_goes_out() {
+        let l = |day, minute| Some(Local { day, minute });
+        let t = daily("09:00", "");
+        let at = |day: i64, minute: i64| day * DAY + minute * MIN;
+        let mut h = Handed {
+            at: at(100, 540),
+            day: Some(100),
+            letter: Some("msg_1".into()),
+            ..Handed::default()
+        };
+        left_queue(&mut h, true, &t, at(100, 541), l(100, 541));
+        left_queue(&mut h, true, &t, at(103, 599), l(103, 599));
+        assert_eq!((h.at, h.day), (at(100, 540), Some(100)));
+        left_queue(&mut h, false, &t, at(103, 600), l(103, 600));
+        assert_eq!(
+            (h.at, h.day, h.queued),
+            (at(103, 600), Some(103), false),
+            "reason: the_hours_it_stood_are_owed"
+        );
+        // answered from here on in its own time; one that went out at once is left as it was
+        left_queue(&mut h, false, &t, at(103, 700), l(103, 700));
+        assert_eq!(h.at, at(103, 600));
+        let mut quick = Handed {
+            at: 0,
+            queued: true,
+            ..Handed::default()
+        };
+        left_queue(&mut quick, false, &t, 60, l(0, 1));
+        assert_eq!((quick.at, quick.day), (0, None));
     }
 
     #[test]

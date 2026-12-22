@@ -43,7 +43,8 @@
 //!   no part of what is signed, and approvals from before it hold.
 //! - A bot seat ([`crate::bot`]) is typed nothing: its sentence is a post of aibd's own in its
 //!   newest conversation ([`crate::threads::system_line_to_seat`]), out by the bot's own way and
-//!   within its own limits, and done when the bot answered it.
+//!   within its own limits, and done when the bot answered it. None is put in the queue of a paused
+//!   bot, nor behind one that has not gone out: once it goes on, one goes for all that were missed.
 //! - It types like the page does: only to a seat whose mode takes input (safe, or dgrs with
 //!   AIBD_SEAT_INPUT_DGRS=1), through the same line builder.
 //! - D5a 只記錄 (DECISION-council-driveweb r1 §3, 519d0 11-21): `seat_tick_set {record_only:
@@ -1158,6 +1159,19 @@ fn mail(
     if !carried {
         return Outcome::Later(BOT_PLUGIN_OFF);
     }
+    // nor while the bot is paused, or behind a letter of ours that has not gone out: all of them
+    // would go at once when it goes on. The round waits, and one goes for those missed
+    if bot_paused(st, &t.seat_id) {
+        return Outcome::Later(BOT_PAUSED);
+    }
+    match st
+        .messages
+        .open_to(&format!("seat:{}", t.seat_id), aib_store::PAGE_MAX)
+    {
+        Ok(open) if open.iter().any(is_queued_tick) => return Outcome::Later(when::LETTER_QUEUED),
+        Ok(_) => {}
+        Err(_) => return Outcome::Later("letters_not_read"),
+    }
     let thread = match st
         .messages
         .threads_list(None, Some(&format!("seat:{}", t.seat_id)), 1)
@@ -1193,6 +1207,18 @@ fn mail(
 
 /// Why a bot's round waits while the plugin that carries its letters is off.
 pub const BOT_PLUGIN_OFF: &str = "bot_plugin_off";
+/// And while it is paused for answering another bot in circles, until its owner lets it go on.
+pub const BOT_PAUSED: &str = "bot_paused";
+
+fn bot_paused(st: &AppState, seat: &str) -> bool {
+    crate::bot::loop_guard::Paused::load(&crate::registry::data_of(st)).is_paused(seat)
+}
+
+/// Is `r` a timed sentence's letter that its bot has not been sent yet.
+fn is_queued_tick(r: &aib_store::MessageRow) -> bool {
+    let is = |k: &str| r.item.get(k).and_then(Value::as_str);
+    is("auto") == Some(AUTO_TICK) && is("status") == Some("queued")
+}
 
 /// The `auto` mark of a timed sentence's post to a bot (and of its line).
 pub const AUTO_TICK: &str = "timed_sentence";
@@ -1598,7 +1624,8 @@ fn pass(st: &AppState, rt: Option<&tokio::runtime::Handle>, list: &[Tick], at: C
             // said once when a round begins to wait for something that may take long
             Outcome::Later(why) => {
                 let account = [when::LIMIT, when::PAID, when::BACK, when::COSTS];
-                let long = account.contains(why) || [NOT_RUNNING, BOT_PLUGIN_OFF].contains(why);
+                let long = account.contains(why)
+                    || [NOT_RUNNING, BOT_PLUGIN_OFF, BOT_PAUSED].contains(why);
                 if long && waited != *why {
                     waits(st, &t, why);
                 }
@@ -1640,13 +1667,15 @@ fn settle(st: &AppState, t: &Tick, at: Clock) {
             return;
         };
         let field = |k: &str| row.as_ref().and_then(|r| r.item.get(k));
-        when::letter_step(
-            field("status").and_then(Value::as_str),
-            field("failed").is_some_and(|f| f.as_bool() == Some(true) || f.as_i64() == Some(1)),
-            h.at,
-            at.now,
-            i64::from(t.every_min) * 60,
-        )
+        let status = field("status").and_then(Value::as_str);
+        let failed =
+            field("failed").is_some_and(|f| f.as_bool() == Some(true) || f.as_i64() == Some(1));
+        when::left_queue(&mut h, status == Some("queued"), t, at.now, at.local);
+        let period = i64::from(t.every_min) * 60;
+        match when::letter_step(status, failed, h.at, at.now, period) {
+            Step::Wait(when::LETTER_QUEUED) if bot_paused(st, &t.seat_id) => Step::Wait(BOT_PAUSED),
+            next => next,
+        }
     } else {
         let provider = match st.store.seat_meta(&t.seat_id) {
             Ok(m) => m.map(|m| m.provider).unwrap_or_default(),
@@ -1669,6 +1698,9 @@ fn settle(st: &AppState, t: &Tick, at: Clock) {
     if let Some(x) = s.handed.as_mut() {
         x.limited |= h.limited;
         x.idle = h.idle;
+        if x.letter.is_some() {
+            (x.at, x.day, x.queued) = (h.at, h.day, h.queued);
+        }
     }
     match next {
         Step::Wait(why) => {
