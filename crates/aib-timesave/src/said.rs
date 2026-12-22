@@ -271,6 +271,8 @@ mod tests {
             // node, also with the lines its TAP form prints for one left out
             "ℹ tests 0\nℹ pass 0\nℹ fail 0",
             "ok 1 - later # SKIP\n# tests 2\n# pass 0\n# skipped 2",
+            // a group is an `ok` line of its own, also when all in it were left out
+            "ok 1 - group\n# tests 1\n# suites 1\n# pass 0\n# skipped 1",
             "1..0 # SKIP nothing here",
             "No tests found, exiting with code 0",
             "Tests:       3 skipped, 3 total",
