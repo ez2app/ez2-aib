@@ -4329,16 +4329,6 @@ jobs:
         continue-on-error: true
         shell: bash
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
-      # GitHub's computers are on UTC, where a page that shows UTC for the local time looks right: CK607, CK608 and
-      # CK609 (knives-r40-chat-b58db.sh) cannot bite there. The computer's own zone and not TZ: with TZ set, CK609
-      # is not looked at. No daylight saving in this one, so the time of year changes nothing
-      - name: a time zone that is not UTC
-        if: env.RUN == 'true'
-        shell: bash
-        run: |
-          sudo ln -sf /usr/share/zoneinfo/Asia/Taipei /etc/localtime
-          echo Asia/Taipei | sudo tee /etc/timezone
-          [ "$(date +%z)" = +0800 ] || { echo "::error::the computer is still on $(date +%z)"; exit 1; }
       - name: crate knives
         if: env.RUN == 'true'
         timeout-minutes: 300
@@ -4371,10 +4361,13 @@ jobs:
           "$RUNNER_TEMP/knife-tools/aib-xtask" knife-groups plan --list "$RUNNER_TEMP/knives-list.txt" > "$RUNNER_TEMP/knives-plan.tsv"
           here=$(git hash-object --no-filters "$RUNNER_TEMP/knives-plan.tsv")
           [ "$here" = "$PLAN" ] || { echo "::error::this cell's plan is $here, the cells were made from $PLAN"; exit 1; }
+          # GitHub's computers are on UTC, and a few knives that put UTC for the local time cannot bite there: those
+          # alone are run on the zone they ask for (`# knife-zone:`), all others on UTC as before
           # no script is begun after the stop time (the longest is planned at 30 minutes), and every knife not
           # reached is named. The head it prints is what the results are of
           "$RUNNER_TEMP/knife-tools/aib-xtask" knife-groups run --plan "$RUNNER_TEMP/knives-plan.tsv" --group "${GROUP%%/*}" \
             --runner "$RUNNER_TEMP/knife-tools/aib-knife" --results "$RUNNER_TEMP/knives-results.tsv" --stop-mins 240 \
+            --zone-cmd xtask/ci/knife-zone.sh \
             2>&1 | tee "$RUNNER_TEMP/knives-run.out"
       # A red cell says which red it is: a hole (a knife that did not bite) or no time (knives not reached). Also after
       # a step that was cut: what it had done is in the results, the rest is not reached

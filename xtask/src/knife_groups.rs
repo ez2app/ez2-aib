@@ -28,6 +28,10 @@
 //!   aib-knife looks at a command without a knife once, before the first knife of it. A test that
 //!   goes red by itself after that would read as a bite, so every command of the group is run
 //!   once more at the end, on the tree as it is: red, and none of its knives of this group counts.
+//!   A knife with `# knife-zone: Asia/Taipei` on the line above it cannot bite on a computer that
+//!   is on UTC. With `--zone-cmd PROGRAM` such knives are run after the others of their part:
+//!   the program is called with the zone, they run and are looked at once more, and it is called
+//!   with nothing to put the computer's own zone back. All other knives keep the computer's zone.
 //! - **report**: should run, ran, bit, did not bite, could not be judged, not reached, for a
 //!   group or for all; the names of whatever is not a bite; and which of the two reds it is, a
 //!   hole or no time. With `--jobs` (`<name>\t<status>\t<conclusion>`) a group that waits for a
@@ -1000,7 +1004,7 @@ fn attempt(stem: &str) -> u32 {
     n.unwrap_or(1)
 }
 
-const USAGE: &str = "usage: aib-xtask knife-groups plan [--github] [--cap-mins N] (--list FILE | --job JOB --only-os OS,...) [ROOT]\n       aib-xtask knife-groups run --plan FILE --group N --runner AIB-KNIFE --results FILE --stop-mins N\n       aib-xtask knife-groups report --plan FILE [--group N] [--jobs FILE] [--counts FILE] [--github] RESULTS...\n       aib-xtask knife-groups learn (--list FILE | --job JOB --only-os OS,...) [--root DIR] RESULTS...";
+const USAGE: &str = "usage: aib-xtask knife-groups plan [--github] [--cap-mins N] (--list FILE | --job JOB --only-os OS,...) [ROOT]\n       aib-xtask knife-groups run --plan FILE --group N --runner AIB-KNIFE --results FILE --stop-mins N [--zone-cmd PROGRAM]\n       aib-xtask knife-groups report --plan FILE [--group N] [--jobs FILE] [--counts FILE] [--github] RESULTS...\n       aib-xtask knife-groups learn (--list FILE | --job JOB --only-os OS,...) [--root DIR] RESULTS...";
 
 /// `--key value` words, flags and the rest.
 #[derive(Default)]
@@ -1167,6 +1171,40 @@ fn header_env(text: &str) -> Vec<(String, String)> {
     text.lines().take(10).filter_map(of).collect()
 }
 
+/// The zone each knife asks for: its name, and the zone on the line right above it.
+fn zones(text: &str) -> BTreeMap<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let of = |i: &Item| {
+        let above = line_of(&i.name)?.checked_sub(2)?;
+        let zone = lines.get(above)?.strip_prefix("# knife-zone: ")?;
+        Some((i.name.clone(), zone.trim().to_owned()))
+    };
+    items(text).iter().filter_map(of).collect()
+}
+
+/// A zone, none for the computer's own, and the names to run on it.
+type Pass = (Option<String>, Vec<String>);
+
+/// The names of a unit in the passes they are run in: first those that ask for no zone.
+fn passes(names: &[String], zones: &BTreeMap<String, String>) -> Vec<Pass> {
+    let mut by: BTreeMap<Option<String>, Vec<String>> = BTreeMap::new();
+    for n in names {
+        by.entry(zones.get(n).cloned()).or_default().push(n.clone());
+    }
+    by.into_iter().collect()
+}
+
+/// The computer onto a zone, or back onto its own.
+fn set_zone(program: &str, zone: Option<&str>) -> Result<(), String> {
+    println!("KNIVES-ZONE {}", zone.unwrap_or("back"));
+    let done = std::process::Command::new(program).args(zone).status();
+    let done = done.map_err(|e| format!("{program}: {e}"))?;
+    match done.success() {
+        true => Ok(()),
+        false => Err(format!("{program} {}: {done}", zone.unwrap_or_default())),
+    }
+}
+
 fn one_group<'a>(
     plan: &'a [Vec<Unit>],
     a: &Args<'_>,
@@ -1241,7 +1279,14 @@ fn head_here(plan: &str, group: usize) -> Result<Head, String> {
 }
 
 fn run_cmd(words: &[String]) -> Result<(u8, String), String> {
-    let keys = ["--plan", "--group", "--runner", "--results", "--stop-mins"];
+    let keys = [
+        "--plan",
+        "--group",
+        "--runner",
+        "--results",
+        "--stop-mins",
+        "--zone-cmd",
+    ];
     let a = args(words, &keys, &[])?;
     if !a.rest.is_empty() {
         return Err(USAGE.into());
@@ -1250,6 +1295,7 @@ fn run_cmd(words: &[String]) -> Result<(u8, String), String> {
     let (n, us) = one_group(&plan, &a)?.ok_or(USAGE)?;
     let (runner, at) = (a.need("--runner")?, a.need("--results")?);
     let stop = a.number("--stop-mins")?.ok_or(USAGE)? * 60;
+    let zone_cmd = a.of.get("--zone-cmd").copied();
     let changed = git(&["status", "--porcelain", "--untracked-files=no"])?;
     if !changed.is_empty() {
         return Err(format!("the tree is not as committed:\n{changed}"));
@@ -1270,21 +1316,49 @@ fn run_cmd(words: &[String]) -> Result<(u8, String), String> {
     for u in us {
         println!("== {} part={}/{}", u.path, u.at, u.of);
         let text = read(&u.path)?;
-        let file = if u.of == 1 {
-            u.path.as_str()
-        } else {
-            let part = part_text(&text, &u.names).map_err(|e| format!("{}: {e}", u.path))?;
-            std::fs::write(&part_at, part).map_err(|e| format!("{part_at}: {e}"))?;
-            println!("KNIVES-PART-OF {} git={}", u.path, print_of(&text)?);
-            &part_at
-        };
         let mut own = Vec::new();
+        let mut ends = Vec::new();
         let (mut rc, t0) = ("not_begun".to_owned(), std::time::Instant::now());
         if began.elapsed().as_secs() < stop {
-            let mut cmd = std::process::Command::new(runner);
-            cmd.args(["--in-place", "--workers", "1", file]);
-            cmd.envs(header_env(&text));
-            rc = follow(cmd, u, &mut out, &mut own)?;
+            let asked = zone_cmd.map_or(BTreeMap::new(), |_| zones(&text));
+            let passes = passes(&u.names, &asked);
+            let whole = u.of == 1 && passes.len() == 1;
+            if !whole {
+                println!("KNIVES-PART-OF {} git={}", u.path, print_of(&text)?);
+            }
+            for (zone, names) in passes {
+                let file = if whole {
+                    u.path.as_str()
+                } else {
+                    let part = part_text(&text, &names).map_err(|e| format!("{}: {e}", u.path))?;
+                    std::fs::write(&part_at, part).map_err(|e| format!("{part_at}: {e}"))?;
+                    &part_at
+                };
+                let mut cmd = std::process::Command::new(runner);
+                cmd.args(["--in-place", "--workers", "1", file]);
+                cmd.envs(header_env(&text));
+                let mut some = Vec::new();
+                let one = Unit { names, ..u.clone() };
+                let said = match (&zone, zone_cmd) {
+                    (Some(z), Some(program)) => {
+                        set_zone(program, Some(z))?;
+                        let did = follow(cmd, &one, &mut out, &mut some).and_then(|rc| {
+                            // looked at once more on the zone they bit on
+                            ends.extend(end_check(std::slice::from_ref(&one), &some)?);
+                            Ok(rc)
+                        });
+                        set_zone(program, None)?;
+                        did?
+                    }
+                    _ => follow(cmd, &one, &mut out, &mut some)?,
+                };
+                if rc == "not_begun" || rc == "0" {
+                    rc = said;
+                }
+                own.extend(some);
+            }
+            let lines: String = ends.iter().map(Line::text).collect();
+            out.write_all(lines.as_bytes()).map_err(bad)?;
         } else {
             for name in &u.names {
                 println!("NOT-REACHED {} {name}", u.path);
@@ -1300,6 +1374,7 @@ fn run_cmd(words: &[String]) -> Result<(u8, String), String> {
         }
         println!("{}", said_line(u, &own, &rc, t0.elapsed().as_secs()));
         all.extend(own);
+        all.extend(ends);
     }
     let _ = std::fs::remove_file(&part_at);
     for l in end_check(us, &all)? {
@@ -1321,17 +1396,23 @@ fn green(cmd: &[String], run: &Run) -> bool {
     decide_noop(run, None) == Noop::Green && (!page || said.contains(PAGE_PASSED))
 }
 
+/// The knives that bit and were not looked at once more yet: script and name.
+fn bites(results: &[Line]) -> BTreeSet<(&str, &str)> {
+    let of = |said: &[Said]| -> BTreeSet<(&str, &str)> {
+        let these = results.iter().filter(|l| said.contains(&l.said));
+        these.map(|l| (l.file.as_str(), l.name.as_str())).collect()
+    };
+    let (bit, ended) = (of(&[Said::Bit]), of(&[Said::EndGreen, Said::EndRed]));
+    bit.difference(&ended).copied().collect()
+}
+
 /// A command's own limit, and the knives of it that bit: script and name.
 type Bites = (u64, Vec<(String, String)>);
 
 /// Each command whose knives bit, once more on the tree as it is, and for each of those knives
-/// what came of it.
+/// what came of it. Not of those that were looked at already.
 fn end_check(us: &[Unit], results: &[Line]) -> Result<Vec<Line>, String> {
-    let bit: BTreeSet<(&str, &str)> = results
-        .iter()
-        .filter(|l| l.said == Said::Bit)
-        .map(|l| (l.file.as_str(), l.name.as_str()))
-        .collect();
+    let bit = bites(results);
     let mut by_cmd: BTreeMap<Vec<String>, Bites> = BTreeMap::new();
     for u in us {
         for i in parse_sh(&read(&u.path)?) {
@@ -2092,6 +2173,50 @@ mod tests {
         for no in [text, &b, "", &a.replace("two", "2")] {
             assert!(reads_as(no, &all, &keep).is_err(), "{no}");
         }
+    }
+
+    #[test]
+    fn a_knife_that_asks_for_a_zone_is_run_after_the_others_and_looked_at_there() {
+        let k = |t: &str| {
+            format!("python3 -I scripts/knife.py x.rs {t} b --expect-fail t -- cargo test -p a\n")
+        };
+        let text = [
+            "# knife-zone: Asia/Taipei\n".to_owned(),
+            k("one"),
+            k("two"),
+            "# knife-zone: Asia/Taipei\n# not right above\n".into(),
+            k("three"),
+            "# knife-zone: America/New_York\n".into(),
+            k("four"),
+            "# CK1 x\n# knife-zone: Asia/Taipei\n".into(),
+            k("five"),
+        ]
+        .concat();
+        let names: Vec<String> = items(&text).into_iter().map(|i| i.name).collect();
+        assert_eq!(names.len(), 5);
+        let z = zones(&text);
+        let zone = |n: usize| z.get(&names[n]).map(String::as_str);
+        assert_eq!(
+            (zone(0), zone(1), zone(2)),
+            (Some("Asia/Taipei"), None, None)
+        );
+        let got = passes(&names, &z);
+        let at = |n: &[usize]| n.iter().map(|n| names[*n].clone()).collect::<Vec<_>>();
+        let want = vec![
+            (None, at(&[1, 2])),
+            (Some("America/New_York".to_owned()), at(&[3])),
+            (Some("Asia/Taipei".to_owned()), at(&[0, 4])),
+        ];
+        assert_eq!(got, want);
+        let own = passes(&names, &BTreeMap::new());
+        assert_eq!(own, vec![(None, names.clone())], "no program, one pass");
+        // looked at once more there, and not again on the computer's own zone at the end
+        let bit = |n: &str| line("a.sh", n, Said::Bit);
+        let all = [bit("k1"), bit("k2"), line("a.sh", "k1", Said::EndGreen)];
+        assert_eq!(
+            bites(&all).into_iter().collect::<Vec<_>>(),
+            [("a.sh", "k2")]
+        );
     }
 
     #[test]

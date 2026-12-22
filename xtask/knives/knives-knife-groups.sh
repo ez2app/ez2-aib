@@ -80,5 +80,17 @@ kng '            .is_none_or(|was| was.attempt < c.attempt)' \
 kng '        if own.len() != n {' \
     '        if own.is_empty() {' \
     parts_are_added_up_for_the_counter_and_a_script_half_done_is_not_said_to_have_run
+# KNG19 the zone is taken from two lines above
+kng '        let above = line_of(&i.name)?.checked_sub(2)?;' \
+    '        let above = line_of(&i.name)?.checked_sub(3)?;' \
+    a_knife_that_asks_for_a_zone_is_run_after_the_others_and_looked_at_there
+# KNG20 a knife that asks for a zone is run on the computer's own
+kng '        by.entry(zones.get(n).cloned())' \
+    '        by.entry(zones.get(n).cloned().filter(|_| false))' \
+    a_knife_that_asks_for_a_zone_is_run_after_the_others_and_looked_at_there
+# KNG21 what bit on its zone is looked at once more off it
+kng '    bit.difference(&ended).copied().collect()' \
+    '    bit.union(&ended).copied().collect()' \
+    a_knife_that_asks_for_a_zone_is_run_after_the_others_and_looked_at_there
 
-echo "KNIVES-OK knife-groups 18"
+echo "KNIVES-OK knife-groups 21"
