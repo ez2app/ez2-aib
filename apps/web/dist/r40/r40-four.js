@@ -133,7 +133,7 @@
     vnow: ['現在用的', 'In use now', '使用中', '지금 쓰는 것'],
     vback: ['換回這一版', 'Go back to this one', 'この版に戻す', '이 버전으로 되돌리기'],
     vnone: ['還沒有以前的版本', 'No earlier version yet', '以前の版はまだありません', '아직 이전 버전이 없어요'],
-    vsay: ['換回去要你本人確認。換好以後，開著的技能會先關掉，你看過再打開。', 'Going back needs your own confirmation. A skill that is on is turned off afterwards, until you look and turn it on again.', '戻すにはあなた本人の確認が必要です。戻したあと、オンのスキルはいったんオフになります。', '되돌리려면 본인 확인이 필요해요. 되돌린 뒤에는 켜져 있던 스킬이 꺼지니, 보고 다시 켜세요.'],
+    vsay: ['換回去要你本人確認。換好以後，開著的技能會先關掉，你看過再打開。', 'Going back needs your own confirmation. A skill that is on is turned off afterwards, until you look and turn it on again.', '戻すにはあなた本人の確認が必要です。戻したあと、オンのスキルはいったんオフになるので、確認してからオンにしてください。', '되돌리려면 본인 확인이 필요해요. 되돌린 뒤에는 켜져 있던 스킬이 꺼지니, 보고 다시 켜세요.'],
     vdrop: ['版本已經滿了，換回去時最舊的這一版會刪掉，救不回來：', 'The versions are full. Going back deletes the oldest one for good: ', '版がいっぱいです。戻すと一番古い版が完全に消えます：', '버전이 가득 찼어요. 되돌리면 가장 오래된 버전이 완전히 지워져요: '],
     vlines: ['多 {a} 行、少 {b} 行', '{a} lines added, {b} removed', '{a} 行増、{b} 行減', '{a}줄 늘고 {b}줄 줄었어요'],
     vdone: ['換好了。這個技能先關著，看過再打開。', 'Done. The skill is off for now; look at it and turn it on again.', '完了しました。スキルはいったんオフです。確認してからオンにしてください。', '됐어요. 스킬은 꺼 두었으니 보고 다시 켜세요.'],
@@ -153,6 +153,8 @@
     wfull: ['版本已經存滿了，這一版放不進去。', 'The version list is full, so this one cannot be added.', '版がいっぱいで、これ以上追加できません。', '버전이 가득 차서 더 넣을 수 없어요.'],
     wold: ['那一版的檔案讀不到或不對，沒有換。', 'That version cannot be read or does not match its record. Nothing changed.', 'その版を読めないか、記録と一致しません。何も変えていません。', '그 버전을 읽을 수 없거나 기록과 달라요. 바뀐 것은 없어요.'],
     wany: ['AIB 沒有收下這個動作，沒有改到東西。', 'AIB did not accept this, and nothing changed.', 'AIB が受け付けなかったため、何も変わっていません。', 'AIB가 받아들이지 않아 바뀐 것은 없어요.'],
+    wunk: ['不確定有沒有做成。清單已經重新讀過，請關掉這個窗，看看現在是什麼樣子。', 'It is not clear whether this went through. The list has been read again; close this and check how it looks now.', '完了したか確認できません。一覧を読み直したので、この画面を閉じて今の状態を確認してください。', '되었는지 확실하지 않아요. 목록을 다시 읽었으니 이 창을 닫고 지금 상태를 확인하세요.'],
+    ext1: ['這個檔案在 AIB 外面被改過，和 AIB 記到的那一版不一樣。AIB 沒有別的版本可以換回去。', 'This file was changed outside AIB and differs from the version AIB recorded. AIB has no other version to go back to.', 'このファイルは AIB の外で変更され、AIB が記録した版と違います。戻せるほかの版はありません。', '이 파일은 AIB 밖에서 바뀌어 AIB가 기록한 버전과 달라요. 되돌릴 다른 버전은 없어요.'],
   };
   // 每一頁開頭的介紹:i 圖示、t 標題、s 是什麼、w 什麼時候用
   const INTRO = {
@@ -393,7 +395,9 @@
   const plain = (s) => esc(s).replace(/[\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g, (c) => `<mark>[U+${c.codePointAt(0).toString(16).toUpperCase()}]</mark>`);
   const when = (v) => { const d = new Date(Number(v) * 1000), p = (n) => String(n).padStart(2, '0'); return Number(v) > 0 && !isNaN(d) ? `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` : ''; };
   const WHY = { changed: 'wchg', skill_changed: 'wchg', versions_full: 'wfull', version_changed: 'wold', no_version: 'wold', text: 'wold' };
-  const why = (e) => (root.r40owner && root.r40owner.said(e)) || say(X[own(WHY, String((e && ((e.body && e.body.reason) || e.code)) || '')) || 'wany']);
+  const code = (e) => String((e && ((e.body && e.body.reason) || e.code)) || '');
+  // 本人確認過才斷掉的(ticketed):後端可能已經做了，不能說沒改到
+  const why = (e) => (root.r40owner && root.r40owner.said(e)) || (e && e.ticketed && code(e) !== 'changed' ? say(X.wunk) : '') || say(X[own(WHY, code(e)) || 'wany']);
   function dlgDraw() {
     const o = doc.getElementById('over'); if (!o || !D.s) return;
     const n = esc(D.s.name), V = D.r && Array.isArray(D.r.versions) ? D.r.versions : [], drop = Number(D.r && D.r.drop_next) || 0;
@@ -401,11 +405,11 @@
     if (D.err) h = `<p class="r4-msg bad" role="alert">${esc(D.err)}</p>`;
     if (D.kind === 'rm') { h = `<p>${x('rms')}</p>` + (D.err ? h : ''); act = btn(x('rm'), `data-r4d="rm"${D.busy ? ' disabled' : ''}`, true); }
     else if (D.r && D.kind === 'read') h = `<pre class="r4-pre" tabindex="0">${plain(D.r.text)}</pre>`;
-    else if (D.r) h = (D.r.external === true && V.length ? `<p class="r4-msg bad" role="note">${x('ext')}</p>` : '') + (V.length > 1 ? `<p>${x('vsay')}</p>${drop ? `<p>${x('vdrop')}v${drop}</p>` : ''}` : '') + (V.length ? `<ul class="r4-vs">${V.map((v) => `<li><div><b>v${Number(v.v)}</b> <small>${esc(when(v.at))}</small><small>${t(X.vlines).replace('{a}', Number(v.add) || 0).replace('{b}', Number(v.del) || 0)}</small></div>${v.current === true ? (D.r.external === true ? `<small>${x('vlast')}</small>` : `<small class="ok">${x('vnow')}</small>`) : can(root.r40skill, 'skill_version_revert') ? btn(x('vback'), `data-r4d="v:${Number(v.v)}"${D.busy ? ' disabled' : ''}`) : ''}</li>`).join('')}</ul>` : `<p>${x('vnone')}</p>`) + (D.err ? `<p class="r4-msg bad" role="alert">${esc(D.err)}</p>` : '');
+    else if (D.r) h = (D.r.external === true && V.length ? `<p class="r4-msg bad" role="note">${x(V.length > 1 ? 'ext' : 'ext1')}</p>` : '') + (V.length > 1 ? `<p>${x('vsay')}</p>${drop ? `<p>${x('vdrop')}v${drop}</p>` : ''}` : '') + (V.length ? `<ul class="r4-vs">${V.map((v) => `<li><div><b>v${Number(v.v)}</b> <small>${esc(when(v.at))}</small><small>${t(X.vlines).replace('{a}', Number(v.add) || 0).replace('{b}', Number(v.del) || 0)}</small></div>${v.current === true ? (D.r.external === true ? `<small>${x('vlast')}</small>` : `<small class="ok">${x('vnow')}</small>`) : can(root.r40skill, 'skill_version_revert') ? btn(x('vback'), `data-r4d="v:${Number(v.v)}"${D.busy ? ' disabled' : ''}`) : ''}</li>`).join('')}</ul>` : `<p>${x('vnone')}</p>`) + (D.err ? `<p class="r4-msg bad" role="alert">${esc(D.err)}</p>` : '');
     o.innerHTML = `<div class="ov"><div class="sys r4 r4-dlg" role="dialog" aria-modal="true" aria-labelledby="r4dt" data-no-t data-r4dlg><h2 id="r4dt">${D.kind === 'rm' ? x('rmq') : x(D.kind === 'read' ? 'textof' : 'olds')}</h2><p><b>${n}</b></p>${h}<div class="r4-ac">${btn(x(D.kind === 'rm' ? 'cancel' : 'close'), `data-r4d="x"${D.busy ? ' disabled' : ''}`)}${act}</div></div></div>`;
     const f = o.querySelector('[data-r4d="x"]'); if (f) f.focus();
   }
-  function dlgShut() { const o = doc.getElementById('over'); if (o && o.querySelector('[data-r4dlg]')) { o.innerHTML = ''; const f = D.from && doc.querySelector(`[data-r4sk="${D.from}"]`); if (f) f.focus(); } D.from = ''; D.s = null; D.busy = false; D.seq++; }
+  function dlgShut() { const o = doc.getElementById('over'); if (o && o.querySelector('[data-r4dlg]')) o.innerHTML = ''; const f = D.from && doc.querySelector(`[data-r4sk="${D.from}"]`); if (f) f.focus(); D.from = ''; D.s = null; D.busy = false; D.seq++; }
   async function dlgOpen(kind, s) {
     const K = root.r40skill; if (!s || !K || !K._st.act) return;
     const q = ++D.seq; Object.assign(D, { kind, s, r: null, err: '', busy: false }); dlgDraw(); if (kind === 'rm') return;
@@ -439,8 +443,9 @@
   let WANT = null; // 改動中那顆先不能按，焦點放不回去:等它能按再放
   const PSQ = '[data-r40psk]', psv = (n) => (n.type === 'checkbox' ? [n.checked, n.defaultChecked] : n.options ? [n.value, ([...n.options].find((o) => o.defaultSelected) || {}).value] : [n.value, n.defaultValue]);
   const SEEN = {}; // 外掛設定剛存好的那一次照新的值畫，其他時候把還沒存的字帶過去
+  const sawPs = () => { if (root.r40plug) for (const [id, P] of Object.entries(root.r40plug._st.ps || {})) SEEN[id] = P && P.msg; };
   function swap(b, h) {
-    if (!b || b.__h === h) return;
+    if (!b || b.__h === h) { sawPs(); return; }
     const f = doc.activeElement, inb = f && f !== b && b.contains(f), m = inb ? mark(f) : !f || f === doc.body ? WANT : null, sel = inb && m && typeof f.selectionStart === 'number' ? f.selectionStart : null, y = b.scrollTop;
     const kept = [...b.querySelectorAll(PSQ)].map((n) => [n.dataset.r40psid, n.dataset.r40psk, ...psv(n)]).filter((a) => a[2] !== a[3]);
     b.innerHTML = h; b.__h = h;
@@ -448,7 +453,7 @@
       const P = (root.r40plug && root.r40plug._st.ps && root.r40plug._st.ps[id]) || {}; if (P.msg && !P.msg.bad && SEEN[id] !== P.msg) continue;
       const n = [...b.querySelectorAll(PSQ)].find((e) => e.dataset.r40psid === id && e.dataset.r40psk === k); if (n && psv(n)[1] === d0) { if (n.type === 'checkbox') n.checked = v; else n.value = v; }
     }
-    if (root.r40plug) for (const [id, P] of Object.entries(root.r40plug._st.ps || {})) SEEN[id] = P && P.msg;
+    sawPs();
     b.scrollTop = y; WANT = null;
     if (!m) return;
     const e = [...b.querySelectorAll(`[${m[0]}]`)].find((n) => n.getAttribute(m[0]) === m[1]);

@@ -45,6 +45,10 @@ k r40/r40-four.js "fine = !!row && !stuck(row);" "fine = true;"
 k r40/r40-look.js "else if (!L.ground && T0 !== null) {" "else if (false) {"
 # FP18 檔案在外面被改過，換回舊版前沒有說(r40_four_skill_changed_outside)
 k r40/r40-four.js "h = (D.r.external === true && V.length ?" "h = (false ?"
+# FP19 確認過才斷掉的，也說沒有改到(r40_four_skill_not_sure)
+k r40/r40-four.js "e && e.ticketed && code(e) !== 'changed'" "false"
+# FP20 瀏覽器不給存就忘掉剛選的(r40_four_theme_no_storage)
+k r40/r40-look.js "catch (e) { MEM = s;" "catch (e) { MEM = null;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-four-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-four-pages: 全咬"

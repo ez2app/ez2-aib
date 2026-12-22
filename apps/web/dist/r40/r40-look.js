@@ -91,7 +91,7 @@
   // 跟著電腦自動換深淺(預設關):開著就照電腦現在的深淺，自己選的底色留著，關掉再用
   const DK = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
   const eff = (L) => (L.auto && DK ? Object.assign({}, L, { ground: DK.matches ? 'dark' : 'light' }) : L);
-  function save(L) { let s = ''; try { localStorage.setItem(KEY, s = JSON.stringify({ v: 2, ground: L.ground || undefined, accent: L.accent, names: L.names, myG: L.myG, myA: L.myA, auto: L.auto ? true : undefined, fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined })); MEM = null; } catch (e) { MEM = s; /* 存不了:這一頁照樣換 */ } }
+  function save(L) { const s = String(JSON.stringify({ v: 2, ground: L.ground || undefined, accent: L.accent, names: L.names, myG: L.myG, myA: L.myA, auto: L.auto ? true : undefined, fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined })); try { localStorage.setItem(KEY, s); MEM = null; } catch (e) { MEM = s; /* 存不了:這一頁照樣換 */ } }
   const findG = (L, k) => BG.find((b) => b[0] === k) || L.myG.find((x) => x[0] === k) || null;
   const findA = (L, k) => BA.find((b) => b[0] === k) || L.myA.find((x) => x[0] === k) || BA[0];
   /* ---------- 套用 ---------- */
@@ -189,8 +189,9 @@
   }
   // 換回剛才的:只記上一次;打開別頁或收起面板就忘掉
   let PREV = null;
+  const reapply = (L) => { apply(L); if (ED && !ED.builtin) preview(); }; // 正在編自訂的顏色:換了別的設定，預覽照樣留著
   const now = () => { const p = read(); if (!p.ground) p.ground = T0 || (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'); return p; }; // 沒選過底色的，記下現在是深是淺，才換得回來
-  function set(L) { PREV = now(); save(L); apply(L); paint(); }
+  function set(L) { PREV = now(); save(L); reapply(L); paint(); }
   const back = () => { const p = PREV; if (!p) return; PREV = null; save(p); apply(p); paint(); };
   const newId = () => 'my' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   function open(k, id) {
@@ -213,7 +214,7 @@
     if ('r40fzs' in d) { const v = Number(d.r40fzs); if (FZOK(v)) { L.fz = v; FZSAY = ''; set(L); } const f = document.querySelector('#lbp.up [data-r40fzs].on, .lbfull [data-r40fzs].on'); if (f) f.focus(); return; }
     if ('r40acc' in d || 'r40gnd' in d) {
       const k = 'r40gnd' in d ? 'g' : 'a', v = k === 'g' ? d.r40gnd : d.r40acc, cur = k === 'g' ? eff(L).ground || (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : L.accent;
-      if (v === cur && !ED) { open(k, v); paint(); } // 已選中的再點一下 = 開編輯
+      if (v === cur && !ED && !(k === 'g' && L.auto)) { open(k, v); paint(); } // 已選中的再點一下 = 開編輯
       else { ED = null; if (k === 'g') { L.ground = findG(L, v) ? v : L.ground; L.auto = false; } else L.accent = findA(L, v)[0]; set(L); }
     } else if ('r40lknew' in d) { open(d.r40lknew === 'g' ? 'g' : 'a', ''); preview(); paint(); }
     else if ('r40lkcancel' in d) { ED = null; apply(L); paint(); }
@@ -241,7 +242,7 @@
     const raw = String(t.value || '').trim(), v = Number(raw), say = t.closest && t.closest('.pb') && t.closest('.pb').querySelector('[data-r40fzsay]');
     if (!raw) return;
     if (!FZOK(v)) { if (!done) return; FZSAY = '字的大小要是 ' + FZMIN + ' 到 ' + FZMAX + ' 的整數'; if (say) say.textContent = T(FZSAY); return; }
-    FZSAY = ''; if (say) say.textContent = ''; const L = read(); if (L.fz !== v) PREV = now(); L.fz = v; save(L); apply(L);
+    FZSAY = ''; if (say) say.textContent = ''; const L = read(); if (L.fz !== v) PREV = now(); L.fz = v; save(L); reapply(L);
     const p = t.closest && t.closest('.pb'); if (p) { p.__h = null; const w = p.querySelector('[data-r40fzwarn]'); if (w) w.innerHTML = fzWarn(v); for (const b of p.querySelectorAll('[data-r40fzs]')) { const on = Number(b.dataset.r40fzs) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lb = t.closest('.lkfz'); if (lb) lb.classList.toggle('on', !FZS.some((x) => x[2] === v)); }
   }
   // 預覽中沒按取消就把佈景面板關掉(點外面 / Esc / 換格):照存的值套回去、收掉編輯(afb95 L2)。只在編輯中、點或按鍵之後看一次
@@ -250,7 +251,9 @@
   apply(read());
   if (DK && DK.addEventListener) DK.addEventListener('change', () => { if (read().auto && !(ED && !ED.builtin)) { apply(read()); paint(); } });
   addEventListener('click', edWatch); addEventListener('keydown', edWatch);
+  addEventListener('storage', (e) => { if (e.key === KEY) PREV = null; }); // 別的分頁換過:「換回剛才的」不再算數
   addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });
+  addEventListener('storage', (e) => { if (e.key === KEY && ED && !ED.builtin) preview(); });
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
   addEventListener('input', onInput, true);
   addEventListener('change', (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r40fz')) fzInput(e.target, true); }, true); // 打到一半(例如 18 的 1)不報錯,離開框才說
