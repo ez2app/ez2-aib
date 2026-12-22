@@ -194,6 +194,11 @@ ks '        Pick::Doc => one,' '        Pick::Doc if targets == 0 => one,' \
    a_group_grows_only_with_what_was_measured
 # SG26 a target switched off in its manifest is not said
 ks '                off.push(at);' '                drop(at);' every_target_is_counted_or_refused
+# SG27 a doc test has another name on Windows; SG28 the prefix stays, no test program is known by its path;
+# EB26 it goes from a network path too
+ks "    text.replace('\\\\', \"/\")" '    text.to_owned()' a_doc_test_has_one_name_on_three_systems
+ks '    path.strip_prefix(r"\\?\")' '    path.strip_prefix(r"\\??\")' a_windows_path_is_written_as_cargo_writes_it
+ks '        .filter(|p| !p.starts_with(r"UNC\"))' '        .filter(|p| !p.is_empty())' a_windows_path_is_written_as_cargo_writes_it
 
 # ── room and needs ──
 # RM1 the budget adds room; RM2 not measured is enough; EB2 the floor itself is too little
@@ -226,4 +231,4 @@ cargo run -q --locked -p aib-xtask -- knife-control --name ES0 \
   --mark xtask/src/suite_run.rs '/// The most targets of one group.' \
   --named suite_run::tests::a_group_grows_only_with_what_was_measured \
   -- cargo test -p aib-xtask --locked --bin aib-xtask suite_run::tests::a_group_grows_only_with_what_was_measured
-echo "KNIVES-OK env-suite 74"
+echo "KNIVES-OK env-suite 77"

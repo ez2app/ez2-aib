@@ -277,6 +277,12 @@ pub fn plain(name: &str) -> &str {
     n
 }
 
+/// A doc test is named after its file. The list of needs names a test once for three systems, so the
+/// name has `/` on Windows too. Takes a name, or all a doc test run printed: only names are read there.
+fn doc_name(text: &str) -> String {
+    text.replace('\\', "/")
+}
+
 /// `test NAME ... ok`, and whether the line starts with it: other text may stand before it when a
 /// child wrote to the same output.
 fn result_line(l: &str) -> Option<(&str, Did, bool)> {
@@ -670,7 +676,11 @@ fn read_log(
     let mut part = String::new();
     let mut close = |now: &mut Option<Target>, part: &mut String| {
         if let Some(t) = now.take() {
-            let mut p = read_printed(part);
+            let mut p = if t.kind == Kind::Doc {
+                read_printed(&doc_name(part))
+            } else {
+                read_printed(part)
+            };
             if let Some(before) = printed.get(&t) {
                 // the same program twice in one call: every name of it ran twice
                 p.twice.extend(before.did.keys().cloned());
@@ -763,9 +773,7 @@ fn doc_lists(
                 out.entry(t.clone()).or_default();
             }
         } else if let (Some(t), Some(n)) = (&now, l.strip_suffix(": test")) {
-            out.entry(t.clone())
-                .or_default()
-                .insert(plain(n).to_owned());
+            out.entry(t.clone()).or_default().insert(doc_name(plain(n)));
         }
     }
     Some(out)
@@ -817,13 +825,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             _ => return Err(format!("unknown option {a}")),
         }
     }
-    let root = std::fs::canonicalize(&root).map_err(|_| "--root is not there".to_owned())?;
-    // cargo names paths without the verbatim prefix; not_yet_windows_verified
-    #[cfg(windows)]
-    let root = match root.to_str().and_then(|r| r.strip_prefix(r"\\?\")) {
-        Some(r) => PathBuf::from(r),
-        None => root,
-    };
+    let root = real_root(&root).ok_or("--root is not there")?;
     Ok(Args {
         root,
         leases: aib_lease::Paths::from_env(),
@@ -836,6 +838,25 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         floor,
         budget,
     })
+}
+
+/// A real Windows path as cargo writes it: without the `\\?\` in front. A network path keeps it, what
+/// is left would name another place.
+fn as_cargo_writes(path: &str) -> &str {
+    path.strip_prefix(r"\\?\")
+        .filter(|p| !p.starts_with(r"UNC\"))
+        .unwrap_or(path)
+}
+
+/// The tree's real path, in the words cargo uses for it: a test program is known by its path.
+fn real_root(root: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(root).ok()?;
+    if cfg!(windows) {
+        if let Some(p) = real.to_str() {
+            return Some(PathBuf::from(as_cargo_writes(p)));
+        }
+    }
+    Some(real)
 }
 
 /// The record folder: new, and outside the tree it tests.
@@ -1962,7 +1983,7 @@ note: `-p x --lib` is not one\n";
         git(&["commit", "-qm", "x"]);
         let commit = git(&["rev-parse", "HEAD"]);
         let a = Args {
-            root: std::fs::canonicalize(&root).expect("root"),
+            root: real_root(&root).expect("root"),
             leases: aib_lease::Paths {
                 lease: d.path().join("lease.json"),
             },
@@ -2011,6 +2032,23 @@ note: `-p x --lib` is not one\n";
             .filter(|(n, _)| !n.is_empty())
             .map(|(n, e)| ((*n).to_owned(), (*e).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn a_windows_path_is_written_as_cargo_writes_it() {
+        assert_eq!(as_cargo_writes(r"\\?\C:\ws"), r"C:\ws", "no_prefix");
+        assert_eq!(as_cargo_writes(r"C:\ws"), r"C:\ws", "as_it_is");
+        let net = r"\\?\UNC\host\ws";
+        assert_eq!(as_cargo_writes(net), net, "a_network_path_stays");
+    }
+
+    #[test]
+    fn a_doc_test_has_one_name_on_three_systems() {
+        let said = "running 1 test\ntest a\\src\\lib.rs - one (line 1) ... ok\n\nsuccesses:\n\n---- a\\src\\lib.rs - one (line 1) stdout ----\nskipped: C:\\x\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+        let p = read_printed(&doc_name(said));
+        let name = "a/src/lib.rs - one (line 1)";
+        assert_eq!(p.did.get(name), Some(&Did::Ok), "one_name");
+        assert!(p.skipped.contains(name), "its_output_is_found");
     }
 
     #[test]
