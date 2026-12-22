@@ -17097,6 +17097,7 @@ lateChecks.push((async () => {
       MutationObserver: function () { this.observe = () => {}; },
       document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (t, f) => { H[t] = f; } } };
     ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
+    ctx.window.r40stop = { load: async () => [{ id: 'se1', seat_id: 'seat_41eda0123456789a' }] };
     ctx.window.crypto = ctx.crypto;
     vm.createContext(ctx); vm.runInContext(sw, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
@@ -17114,6 +17115,35 @@ lateChecks.push((async () => {
   ok(askOk && askOk2, 'reason: r40_seat_power_no_confirm');
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${!s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
+  // 2026-12-23 真機:對話開著 A,雙擊 B 的頭像按「關閉本席」,停掉的是 A。標頭是別席的:照抄的鈕全拿掉、只留「切到這一位」;
+  //   送出前問 AIB 要停的那一段是不是面板上這一席,不是或讀不到就不送;面板開著時對話換了別席,照抄的鈕也擋下來
+  { const A = 'seat_aaaaa0123456789a', me = '41eda', seatB = 'seat_41eda0123456789a', wait = () => new Promise((r) => setTimeout(r, 30));
+    const mk3 = (head, sessions, seat) => {
+      let at = head; const H = {}, acts = [], went = [], notes = [], kids = [];
+      const B = () => (at ? [{ k: 'handoff', ds: { handoff: at } }, seat ? { k: 'restart', ds: { restart: seat } } : { k: 'stop', ds: { stop: 'se1' } }] : []).map((b) => ({ dataset: b.ds, disabled: false, matches: (q) => q === '[data-' + b.k + ']', closest: () => null }));
+      const spa = { html: '', querySelector: () => null, querySelectorAll: () => kids.slice(), insertAdjacentHTML: (w, h) => { if (w === 'beforeend') spa.html += h; else notes.push(h); } };
+      const box = { innerHTML: '', querySelector: (q) => (q === '[data-r40pw="no"]' ? { focus() {} } : q === '.box.sp .spa' ? spa : null) };
+      const ctx = { window: {}, S: { sp: me }, spBtns: B, setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, Object, Array, crypto: { randomUUID: () => 'u1' }, MutationObserver: function () { this.observe = () => {}; },
+        CW: { f: { contentWindow: { __dlg: { go: (c) => { went.push(c); at = seatB; } } } } },
+        panel: () => { spa.html = ''; kids.length = 0; B().forEach((b, i) => kids.push({ dataset: { spa: String(i) }, remove() { kids.splice(kids.indexOf(this), 1); } })); },
+        document: { readyState: 'complete', getElementById: () => box, querySelector: (q) => (q === '#over .box.sp' ? {} : null), addEventListener: (t, f) => { H[t] = f; } } };
+      ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
+      ctx.window.r40stop = { load: async () => { if (!sessions) throw new Error('x'); return sessions; } };
+      vm.createContext(ctx); vm.runInContext(sw, ctx); ctx.panel(); spa.html = ''; ctx.window.r40seat.inject();
+      const ev = (t) => { let stopped = false; H.click({ target: { closest: (q) => (q === '[data-r40pw]' ? (t.r40pw ? { dataset: t } : null) : t.spa !== undefined ? { dataset: t } : null) }, preventDefault() {}, stopImmediatePropagation() { stopped = true; } }); return stopped; };
+      return { ctx, spa, acts, went, notes, kids, ev, to: (x) => { at = x; } };
+    };
+    const own = [{ id: 'se1', seat_id: seatB }], others = [{ id: 'se1', seat_id: A }];
+    const x = mk3(A, others);
+    ok(x.kids.length === 0 && x.spa.html.includes('data-r40pw="here"') && !/data-r40pw="(close|open)"/.test(x.spa.html), 'reason: r40_seat_panel_acts_on_another ' + x.spa.html);
+    x.ev({ r40pw: 'close' }); x.ev({ r40pw: 'yes', k: 'close' }); await wait(); ok(!x.acts.length, 'reason: r40_seat_closes_another ' + JSON.stringify(x.acts));
+    x.ev({ r40pw: 'here' }); await wait(); ok(x.went.join() === me && x.spa.html.includes('data-r40pw="close"'), 'reason: r40_seat_never_switched ' + x.spa.html);
+    // 標頭看起來對,AIB 說那一段是別席的、或讀不到:不送
+    for (const [what, L] of [['another', others], ['unread', null], ['gone', []]]) { const y = mk3(seatB, L); y.ev({ r40pw: 'close' }); y.ev({ r40pw: 'yes', k: 'close' }); await wait(); ok(!y.acts.length && y.notes.some((h) => h.includes('沒有送出')), 'reason: r40_seat_stop_not_asked ' + what + ' ' + JSON.stringify(y.acts)); }
+    const z = mk3(seatB, own); z.ev({ r40pw: 'close' }); z.ev({ r40pw: 'yes', k: 'close' }); await wait(); ok(JSON.stringify(z.acts) === '[["session_stop",{"session_id":"se1"}]]', 'reason: r40_seat_own_not_closed ' + JSON.stringify(z.acts));
+    const go = mk3(A, own, A); go.ev({ r40pw: 'open' }); go.ev({ r40pw: 'yes', k: 'open' }); await wait(); ok(!go.acts.length, 'reason: r40_seat_opens_another ' + JSON.stringify(go.acts));
+    const w = mk3(seatB, own); ok(w.kids.length === 1 && !w.ev({ spa: '0' }), 'reason: r40_seat_own_button_held'); w.to(A); ok(w.ev({ spa: '0' }), 'reason: r40_seat_copied_button_on_another');
+  }
   // Andy 12-17「按鈕太複雜了，把不必要的收掉」:換模型拿掉(上面 AI 模型那格就能換);交回本機原倉、跑收據收進「更多」;開啟 / 關閉只出用得到的那一顆
   { const sel = { stop: '[data-stop]', restart: '[data-restart]', msw: '[data-msw]', sendback: '[data-sendback]', rcpask: '[data-rcpask]', perm: '[data-ptsa]', ho: '[data-hoclear]', trust: '[data-trust]' };
     const mk2 = (run) => {
