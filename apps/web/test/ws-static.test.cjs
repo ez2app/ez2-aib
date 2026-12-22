@@ -570,11 +570,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       fill: (t, o) => String(t).replace(/\{(\w+)\}/g, (m, k) => (k in o ? String(o[k]) : m)), el: () => ({}), btn: () => ({}),
       setTimeout: (f, ms) => (ms > 1000 ? 0 : setTimeout(f, ms)), clearTimeout: () => {},
     };
+    tx.window = { dfSeat: (x) => x.seat_id, dfFolder: { ready: async () => ({ owner: 'seat_h' }) } }; tx.encodeURIComponent = encodeURIComponent; tx.reads = {};
     tx.loadTree = () => { tx.reloads++; };
     tx.newKey = () => 'k' + ++tx.keys;
     // 開 AI 的替身(R27):完全權限第一次送回 202 和這一位自己的單號,指紋結果(answers 依序)晚一點以 owner.answer 事件到;帶 approved 的單重送才開
     const said = {}; let tickets = 0;
     tx.call = async (m, url, body) => {
+      if (m === 'GET') return tx.reads[url] ? { ok: true, status: 200, code: '', body: tx.reads[url] } : { ok: false, status: 404, code: '', body: {} };
       tx.calls.push(Object.assign({ url }, body));
       if (body.type === 'seat_open' && !body.ticket) {
         const t = 'tk' + ++tickets, out = tx.answers.shift();
@@ -587,7 +589,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       return { ok: false, status: 400, code: 'invalid_request', body: {} };
     };
     vm.createContext(tx);
-    vm.runInContext(js.slice(a, b) + '\nthis.TEAM = TEAM; this.teamStart = teamStart; this.ownerSaid = ownerSaid;', tx);
+    vm.runInContext(js.slice(a, b) + '\nthis.TEAM = TEAM; this.teamStart = teamStart; this.ownerSaid = ownerSaid; this.teamThere = teamThere; this.teamPick = teamPick;', tx);
     const row = (role) => ({ role, brand: 'claude', mode: 'dgrs', persona: 'p1', model: '', state: '', why: '', seat: '', key: '', nameKey: '' });
     const opens = () => tx.calls.filter((c) => c.type === 'seat_open'), names = () => tx.calls.filter((c) => c.type === 'dev_flow_item_assign');
     lateChecks.push((async () => {
@@ -622,6 +624,13 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       tx.calls = []; tx.TEAM.rows = [];
       await tx.teamStart('dfi_1');
       ok(!tx.calls.length && tx.TEAM.note === L['zh-TW'].t_none, 'reason: devflow_team_empty_sent');
+      // 人格不替人先選,沒選不送;已經派好的列出來,讀不到就不說
+      tx.TEAM.brands = [{ id: 'claude', modes: ['work'], models: [] }]; tx.TEAM.personas = [{ uid: 'p1', name: 'P' }];
+      tx.PUSH.off = false; tx.answers = ['approved']; tx.TEAM.rows = [tx.teamPick('write')]; await tx.teamStart('dfi_1');
+      ok(tx.TEAM.rows[0].persona === '' && !tx.calls.length && tx.TEAM.note === L['zh-TW'].n_pick, 'reason: devflow_team_persona_chosen_for_the_person ' + tx.TEAM.note);
+      tx.TEAM.item = 'dfi_1'; tx.TEAM.there = ''; await tx.teamThere('dfi_1'); ok(tx.TEAM.there === '', 'reason: devflow_team_unread_said_as_nobody');
+      tx.reads = { '/api/v1/dev-flow/items/dfi_1': { roles: { write: ['w1'], review: ['r1'] } }, '/api/v1/seats?all=1': { seats: [{ seat_id: 'w1' }, { seat_id: 'r1' }] } };
+      await tx.teamThere('dfi_1'); ok(tx.TEAM.there.includes('w1') && tx.TEAM.there.includes('r1'), 'reason: devflow_team_those_there_unsaid ' + tx.TEAM.there);
     })());
   }
   // 甲段其餘 §E(6.1)驗收、不對就退回:每條怎麼試一個勾,全勾才能按「對」,灰著時寫還差哪幾條;「對」叫本人確認的窗(202),等 owner.answer 事件
@@ -9941,6 +9950,8 @@ const shortcutChecks = (async () => {
     const e = tm.editFrom({ brands, personas: [{ uid: 'p1', name: '甲' }] });
     ok(e.reviewer.persona === '' && e.reviewer2.persona === '' && e.reviewer2.name === e.reviewer.name + ' 2' && js.includes('if (none.length) { say('), 'reason: persona_chosen_for_the_person');
     ok(L['zh-TW'] && js.includes("breakdown_outdated: 'c_outdated'"), 'reason: outdated_unsaid');
+    // 怎麼試還沒確認:組隊那一站說有幾項,按一下就到第一項(外框認得這一種)
+    ok(js.includes("const unsure = arr(S.bd && S.bd.tests_unconfirmed);\n    if (unsure.length) {") && js.includes("detail: { kind: 'how_to_test', item: unsure[0] }") && read('apps/web/dist/dev-flow-shell.js').includes("how_to_test: { at: 'split'"), 'reason: team_made_with_no_word_of_the_tests');
   }
   // 同一組字裡同一個鍵只有一個:後面的會蓋掉前面的(aeb5c 346a032e9:「第 3 版」變成「這台裝的版本還不能用」)
   for (const f of fs.readdirSync(path.join(__dirname, '../dist')).filter((x) => /^dev-flow.*\.js$/.test(x))) {
@@ -11327,11 +11338,11 @@ const shortcutChecks = (async () => {
   })());
   // 沒改過的內建那一位照頁面的語言寫;人取的名字、別張人格卡叫同一個名字的,都不動
   //        假資料照 seats.rs view_with / display 的樣子;名字後面只接品牌(要時)和同名的短碼,權限那個內部字不上畫面(afb95 da1614407 M1)
-  { const line = (main.match(/  window\.dfSeat = [\s\S]*?\n  \};\n/) || [''])[0], c = { W: { def_ai: 'AIB Partner' }, window: {}, aiWord: (a) => a.brand.toUpperCase() };
-    vm.createContext(c); vm.runInContext(line, c); const f = c.window.dfSeat;
+  { const line = (main.match(/  window\.dfSeat = [\s\S]*?\n  \};\n/) || [''])[0], c = { W: { def_ai: 'AIB Partner' }, window: {}, aiWord: (a) => a.brand.toUpperCase() }, cl = (main.match(/  const codeOf = [^\n]*\n/) || [''])[0];
+    vm.createContext(c); vm.runInContext(cl + line, c); const f = c.window.dfSeat;
     const at = (uid, name, code) => ({ seat_id: 'seat_1', name: 'old', persona: uid ? { uid, name, persona_sha: 'x' } : null, provider: 'claude', mode: 'safe', display: uid ? name + ' · claude · safe' + (code ? ' · ' + code : '') : 'old' });
     ok(f(at('aib000', 'AIB 夥伴')) === 'AIB Partner' && f(at('abc123', 'AIB 夥伴')) === 'AIB 夥伴' && f(at('aib000', 'Ada')) === 'Ada' && f(null) === '', 'reason: seat_default_name_not_in_the_page_language');
-    ok(f(at('aib000', 'AIB 夥伴', 'k7'), true) === 'AIB Partner · CLAUDE · k7' && f(at('abc123', 'Ada', 'k7')) === 'Ada · k7' && f(at('', ''), true) === 'old · CLAUDE' && f({ persona: { uid: 'aib000', name: null }, name: 'AIB 夥伴' }) === 'AIB Partner', 'reason: seat_two_of_one_name_alike');
+    ok(f(at('aib000', 'AIB 夥伴', 'k7'), true) === 'AIB Partner · CLAUDE · k7' && f(at('abc123', 'Ada', 'k7')) === 'Ada · k7' && f(at('', ''), true) === 'old · CLAUDE · 1' && f(at('abc123', 'Ada'), true) === 'Ada · CLAUDE · 1' && f(at('abc123', 'Ada')) === 'Ada' && f({ persona: { uid: 'aib000', name: null }, name: 'AIB 夥伴' }) === 'AIB Partner', 'reason: seat_two_of_one_name_alike');
     const sr = read('crates/aibd/src/seats.rs'); ok(sr.includes('"persona": persona,') && sr.includes('"uid": uid,') && sr.includes('"name": card.map(|c| &c.name),') && sr.includes('"provider": m.map(|m| &m.provider),') && sr.includes('"{} · {} · {}",'), 'reason: seat_shape_is_another');
     const rs = read('crates/aibd/src/personas.rs'); ok(rs.includes('BUILTIN_UID: &str = "aib000"') && rs.includes('BUILTIN_NAME: &str = "AIB 夥伴"'), 'reason: seat_default_name_is_another'); }
   // 3.3.7 每個 AI 走到哪(dev-flow-seats.js;做法 r3 甲 5–10):收著不讀、標題旁就有幾位在做幾件等你;打開才讀;每個代碼都有字;讀不到寫讀不到

@@ -65,7 +65,7 @@
       p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘', d_h: '{h} 小時',
       t_team: '組隊', t_role: '角色', r_write: '寫', r_review: '審', r_tester: '測', t_brand: '品牌', t_mode: '權限', t_persona: '人格', t_model: '模型', t_model_def: '品牌預設',
       m_dgrs: '完全權限', m_work: '沙盒開發', m_safe: '討論研究', t_add: '加一位 AI', t_del: '拿掉', t_go: '同意,開始做', t_retry: '再開一次', t_rename: '再記一次',
-      t_none: '先加至少一位 AI', t_load_bad: '讀不到品牌或人格清單', t_reload: '再讀一次', t_no_brand: '現在沒有能開的品牌', t_no_persona: '還沒有人格可選',
+      t_persona_pick: '選人格…', n_pick: '每一位都先選好人格再按。', t_there: '已經有：{who}', t_there_none: '還沒有派人。', t_none: '先加至少一位 AI', t_load_bad: '讀不到品牌或人格清單', t_reload: '再讀一次', t_no_brand: '現在沒有能開的品牌', t_no_persona: '還沒有人格可選',
       t_done: '{ok} 位開好,{no} 位沒開', s_opening: '開啟中', s_finger: '等你按指紋(一位一次)', s_opened: '開好了,記錄中', s_named: '開好了',
       s_not: '沒開', s_unnamed: '開好了,但沒記進這一項', n_finger: '指紋沒按、按了拒絕或逾時', n_brand: '這個品牌現在開不了(沒有、沒登入或額度用完)',
       n_switch: '這台電腦還沒允許從頁面開完全權限的 AI', n_start: '建好了但沒跑起來,到工作區看它', n_stream: '收不到指紋結果(事件串流沒接上);重新整理再試',
@@ -150,7 +150,7 @@
       p_spent: '{t} spent', p_est: ' (partly estimated)', p_since: 'since {at}', p_bad: "Cannot read this task's progress", d_lt1: 'under 1 min', d_m: '{m} min', d_hm: '{h} h {m} min', d_h: '{h} h',
       t_team: 'Team', t_role: 'Role', r_write: 'Write', r_review: 'Review', r_tester: 'Test', t_brand: 'Brand', t_mode: 'Permission', t_persona: 'Persona', t_model: 'Model', t_model_def: 'Brand default',
       m_dgrs: 'Full permission', m_work: 'Sandbox dev', m_safe: 'Discuss & research', t_add: 'Add an AI', t_del: 'Remove', t_go: 'Agree, start', t_retry: 'Open again', t_rename: 'Record again',
-      t_none: 'Add at least one AI first', t_load_bad: 'Cannot read the brand or persona list', t_reload: 'Read again', t_no_brand: 'No brand can be opened now', t_no_persona: 'No persona to pick yet',
+      t_persona_pick: 'Choose a persona…', n_pick: 'Choose a persona for each one first.', t_there: 'Already there: {who}', t_there_none: 'Nobody is named yet.', t_none: 'Add at least one AI first', t_load_bad: 'Cannot read the brand or persona list', t_reload: 'Read again', t_no_brand: 'No brand can be opened now', t_no_persona: 'No persona to pick yet',
       t_done: '{ok} opened, {no} not opened', s_opening: 'Opening', s_finger: 'Waiting for your fingerprint (one per AI)', s_opened: 'Opened, recording', s_named: 'Opened',
       s_not: 'Not opened', s_unnamed: 'Opened, but not recorded on this item', n_finger: 'The fingerprint was not given, was declined or timed out', n_brand: 'This brand cannot open now (missing, not signed in or out of quota)',
       n_switch: 'This computer does not yet allow a full-permission AI to be opened from the page', n_start: 'Made but not running; check it in the workspace', n_stream: 'The fingerprint result did not arrive (the event stream is not connected); reload and try again',
@@ -235,7 +235,7 @@
       p_spent: '{t} 経過', p_est: '(推定を含む)', p_since: '{at} から', p_bad: 'このタスクの進捗を読み込めません', d_lt1: '1 分未満', d_m: '{m} 分', d_hm: '{h} 時間 {m} 分', d_h: '{h} 時間',
       t_team: 'チーム編成', t_role: '役割', r_write: '書く', r_review: 'レビュー', r_tester: 'テスト', t_brand: 'ブランド', t_mode: '権限', t_persona: 'ペルソナ', t_model: 'モデル', t_model_def: 'ブランドの既定',
       m_dgrs: 'フル権限', m_work: 'サンドボックス開発', m_safe: '議論・調査', t_add: 'AI を一人追加', t_del: '外す', t_go: '同意して開始', t_retry: 'もう一度開く', t_rename: 'もう一度記録',
-      t_none: '先に AI を一人以上追加してください', t_load_bad: 'ブランドまたはペルソナの一覧を読み込めません', t_reload: '読み直す', t_no_brand: '今開けるブランドがありません', t_no_persona: '選べるペルソナがまだありません',
+      t_persona_pick: '人格を選ぶ…', n_pick: '先に全員の人格を選んでください。', t_there: 'すでにいる AI:{who}', t_there_none: 'まだ誰も割り当てられていません。', t_none: '先に AI を一人以上追加してください', t_load_bad: 'ブランドまたはペルソナの一覧を読み込めません', t_reload: '読み直す', t_no_brand: '今開けるブランドがありません', t_no_persona: '選べるペルソナがまだありません',
       t_done: '{ok} 人を開きました、{no} 人は開いていません', s_opening: '開いています', s_finger: '指紋待ち(一人に一回)', s_opened: '開きました。記録中', s_named: '開きました',
       s_not: '開いていません', s_unnamed: '開きましたが、この項目に記録されていません', n_finger: '指紋が押されなかった、拒否された、または時間切れです', n_brand: 'このブランドは今開けません(ない、サインインしていない、または上限)',
       n_switch: 'このコンピューターはまだページからフル権限の AI を開くことを許可していません', n_start: '作成されましたが動いていません。ワークスペースで確認してください', n_stream: '指紋の結果が届きません(イベントストリーム未接続)。再読み込みしてやり直してください',
@@ -320,7 +320,7 @@
       p_spent: '{t} 걸림', p_est: '(추정 포함)', p_since: '{at}부터', p_bad: '이 작업의 진행을 읽을 수 없습니다', d_lt1: '1분 미만', d_m: '{m}분', d_hm: '{h}시간 {m}분', d_h: '{h}시간',
       t_team: '팀 구성', t_role: '역할', r_write: '작성', r_review: '검토', r_tester: '테스트', t_brand: '브랜드', t_mode: '권한', t_persona: '페르소나', t_model: '모델', t_model_def: '브랜드 기본값',
       m_dgrs: '전체 권한', m_work: '샌드박스 개발', m_safe: '토론·조사', t_add: 'AI 한 명 추가', t_del: '빼기', t_go: '동의, 시작', t_retry: '다시 열기', t_rename: '다시 기록',
-      t_none: '먼저 AI를 한 명 이상 추가하세요', t_load_bad: '브랜드나 페르소나 목록을 읽을 수 없습니다', t_reload: '다시 읽기', t_no_brand: '지금 열 수 있는 브랜드가 없습니다', t_no_persona: '아직 고를 페르소나가 없습니다',
+      t_persona_pick: '페르소나 선택…', n_pick: '먼저 모두의 페르소나를 고르세요.', t_there: '이미 있음: {who}', t_there_none: '아직 아무도 배정되지 않았습니다.', t_none: '먼저 AI를 한 명 이상 추가하세요', t_load_bad: '브랜드나 페르소나 목록을 읽을 수 없습니다', t_reload: '다시 읽기', t_no_brand: '지금 열 수 있는 브랜드가 없습니다', t_no_persona: '아직 고를 페르소나가 없습니다',
       t_done: '{ok}명 열림, {no}명 안 열림', s_opening: '여는 중', s_finger: '지문 대기 중(한 명에 한 번)', s_opened: '열림, 기록 중', s_named: '열림',
       s_not: '안 열림', s_unnamed: '열렸지만 이 항목에 기록되지 않음', n_finger: '지문을 누르지 않았거나 거절했거나 시간이 지났습니다', n_brand: '이 브랜드는 지금 열 수 없습니다(없음, 로그인 안 됨, 한도 초과)',
       n_switch: '이 컴퓨터는 아직 페이지에서 전체 권한 AI를 여는 것을 허용하지 않습니다', n_start: '만들어졌지만 실행되지 않았습니다. 워크스페이스에서 확인하세요', n_stream: '지문 결과를 받지 못했습니다(이벤트 스트림 연결 안 됨). 새로고침 후 다시 해 보세요',
@@ -1497,7 +1497,7 @@
   const TEAM_MODES = ['dgrs', 'work', 'safe']; // 頁面這裡開的三種權限(管主機、管網站要另外的欄,不在這裡)
   const TEAM_WAIT_MS = 900000; // 一張指紋單最多等 15 分(AIB 的單先到期就先收到 owner.answer)
   const OWNER_ANSWER = 'owner.answer'; // owner_ok.rs OWNER_ANSWER
-  const TEAM = { item: '', rows: [], brands: null, personas: null, loading: false, fail: false, running: false, note: '', word: '', said: {}, waits: {} };
+  const TEAM = { item: '', rows: [], brands: null, personas: null, loading: false, fail: false, running: false, note: '', word: '', said: {}, waits: {}, there: '' };
   const T_BRAND = ['provider', 'provider_unsupported', 'mode', 'provider_mode_unsupported', 'not_logged_in', 'accounts_all_limited', 'preview_no_dgrs'];
   const T_FINGER = ['owner_check_not_approved', 'owner_check_unavailable', 'denied', 'expired', 'pair_touch_busy', 'pair_touch_cooling', 'pair_touch_limited'];
   function teamDraw() { drawnTree = null; drawTree(); }
@@ -1507,7 +1507,7 @@
   function teamPick(role) {
     const all = TEAM.brands || [], b = all.find((x) => x.modes.includes('work')) || all[0] || { id: '', modes: [] }; // 先選能用流程工具的(afb95 1fadf591b N2)
     const want = 'work'; // 寫的、審的都預設沙盒開發:只讀的用不了流程的工具,審不了(aeb5c 32213f64b L3);完全權限要本人自己選(afb95 CD N3)
-    return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
+    return { role, brand: b.id, mode: b.modes.includes(want) ? want : b.modes[0] || '', persona: '', model: '', state: '', why: '', seat: '', key: '', nameKey: '' };
   }
   async function teamLoad() {
     if (TEAM.loading) return;
@@ -1546,18 +1546,30 @@
     row.appendChild(teamSelect(W.t_role, r.role, [['write', W.r_write], ['review', W.r_review], ['tester', W.r_tester]], (v) => { r.role = v; if (v === 'tester' && r.mode === 'safe') r.mode = modesOf(r)[0] || ''; }));
     row.appendChild(teamSelect(W.t_brand, r.brand, (TEAM.brands || []).map((x) => [x.id, x.id]), (v) => { const nb = teamBrand(v); r.brand = v; r.model = ''; if (nb && !modesOf(r).includes(r.mode)) r.mode = modesOf(r)[0] || ''; }));
     row.appendChild(teamSelect(W.t_mode, r.mode, modesOf(r).map((m) => [m, W['m_' + m]]), (v) => { r.mode = v; }));
-    row.appendChild(teamSelect(W.t_persona, r.persona, (TEAM.personas || []).map((x) => [x.uid, x.name]), (v) => { r.persona = v; }));
+    row.appendChild(teamSelect(W.t_persona, r.persona, [['', W.t_persona_pick]].concat((TEAM.personas || []).map((x) => [x.uid, x.name])), (v) => { r.persona = v; }));
     row.appendChild(teamSelect(W.t_model, r.model, [['', W.t_model_def]].concat((b ? b.models : []).map((m) => [m, m])), (v) => { r.model = v; }));
     const del = btn(W.t_del, () => { TEAM.rows.splice(i, 1); teamDraw(); }); del.disabled = TEAM.running; row.appendChild(del);
     return row;
   }
+  // 這一項現在派了誰:AIB 說的;讀不到就不說(不說「還沒有」)
+  async function teamThere(id) {
+    const r = await call('GET', '/api/v1/dev-flow/items/' + encodeURIComponent(id)), ro = r.ok && r.body && r.body.roles;
+    if (TEAM.item !== id || !ro || typeof ro !== 'object') return;
+    const s = await call('GET', '/api/v1/seats?all=1');
+    if (TEAM.item !== id || !s.ok || !Array.isArray(s.body.seats)) return;
+    const name = (k) => { const x = s.body.seats.find((y) => y.seat_id === k); return x ? window.dfSeat(x, true) : W.ai_unknown; };
+    const all = ['write', 'review'].flatMap((k) => (Array.isArray(ro[k]) ? ro[k] : []).map((x) => W['r_' + k] + ' ' + name(x)));
+    TEAM.there = all.length ? fill(W.t_there, { who: all.join('、') }) : W.t_there_none;
+    teamDraw();
+  }
   function teamBox(it) {
     const box = el('div', 'dflines');
-    if (TEAM.item !== it.id && !TEAM.running) { TEAM.item = it.id; TEAM.rows = []; TEAM.note = ''; }
+    if (TEAM.item !== it.id && !TEAM.running) { TEAM.item = it.id; TEAM.rows = []; TEAM.note = ''; TEAM.there = ''; teamThere(it.id); }
     if (TEAM.fail) { box.appendChild(el('span', 'dfat', W.t_load_bad)); box.appendChild(btn(W.t_reload, () => { TEAM.fail = false; teamDraw(); })); return box; }
     if (!TEAM.brands || !TEAM.personas) { box.appendChild(el('span', 'dfat', W.loading)); teamLoad(); return box; }
     if (!TEAM.brands.length) box.appendChild(el('span', 'dfat', W.t_no_brand));
     else if (!TEAM.personas.length) box.appendChild(el('span', 'dfat', W.t_no_persona));
+    if (TEAM.there) box.appendChild(el('p', 'dfat', TEAM.there)); // 已經派好的先列出來,免得同一個角色又開一位
     TEAM.rows.forEach((r, i) => box.appendChild(teamRow(r, i)));
     if (TEAM.rows.some((r) => r.role === 'tester' && !r.state)) for (const t of window.dfTesters.warn) box.appendChild(el('p', 'dfat', t)); // 和「誰來測」同兩句,開之前就說
     const bar = el('div', 'dfbtns');
@@ -1634,6 +1646,7 @@
     if (TEAM.running) return;
     const queue = TEAM.rows.filter((r) => !r.state);
     if (!queue.length) { TEAM.note = W.t_none; return teamDraw(); }
+    if (queue.some((r) => !r.persona)) { TEAM.note = W.n_pick; return teamDraw(); } // 人格不替人先選:清單第一位多半跟這件事無關
     TEAM.running = true; TEAM.note = '';
     try {
       for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); }
@@ -1641,7 +1654,7 @@
     } finally { TEAM.running = false; }
     const named = queue.filter((r) => r.state === 'named' || r.state === 'unnamed').length;
     TEAM.note = fill(W.t_done, { ok: named, no: queue.length - named });
-    teamDraw();
+    teamDraw(); teamThere(item);
     loadTree();
   }
   // ── 組隊完 ──
@@ -3070,10 +3083,12 @@
   });
   window.dfUp = upOf; window.dfRulebook = rbView; // 規章頁現在看的:dev-flow-rules.js 用
   // 席的名字:沒改過的內建那一位,照頁面的語言寫(aeb5c ede5d241e L2);人自己取的字一個都不動
+  // 選單、名單裡每一位都帶席碼:AIB 只給同名的第二位起加,先開的那一位沒有,就分不出誰是誰(真機 1223)
+  const codeOf = (o) => (typeof o.seat_id === 'string' ? o.seat_id.replace(/^(seat_|old_)/, '').slice(0, 5) : '');
   window.dfSeat = (s, brand) => {
     const o = s || {}, p = o.persona || {}, own = String(p.name || o.name || ''), d = String(o.display || '');
     const tail = p.uid && own && d.startsWith(own + ' · ') ? d.slice(own.length + 3).split(' · ') : []; // 品牌 · 權限 · 同名第二位起的短碼(seats.rs display)
-    return [p.uid === 'aib000' && own === 'AIB 夥伴' ? W.def_ai : own, brand && own && o.provider ? aiWord({ brand: o.provider }) : '', tail[2] || ''].filter(Boolean).join(' · ');
+    return [p.uid === 'aib000' && own === 'AIB 夥伴' ? W.def_ai : own, brand && own && o.provider ? aiWord({ brand: o.provider }) : '', tail[2] || (brand ? codeOf(o) : '')].filter(Boolean).join(' · ');
   };
   window.dfName = (id) => { const it = items().find((i) => i.id === id); return it ? String(it.name || '') : ''; };
   window.dfHelp = HELP; // 時間、多久、品牌的字:dev-flow-seats.js 用同一份

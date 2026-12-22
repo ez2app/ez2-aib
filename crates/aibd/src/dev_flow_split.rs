@@ -73,7 +73,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
 
 /// The breaker hands in the whole tree (the breaker's token only).
@@ -2190,6 +2190,13 @@ fn read_answer(cx: &SplitCx<'_>, id: &str, version: Option<i64>) -> Said {
     let breaker = breaker_now(cx, &db, id)?;
     let mut said = view_json(&v, breaker.as_ref());
     said["to_break"] = json!(to_break(&db, id)?);
+    let aside: HashSet<String> = crate::dev_flow_summary::TreeNow::of(&v)
+        .out
+        .into_iter()
+        .collect();
+    let unsure = tests_unconfirmed(&v).into_iter();
+    let unsure: Vec<&str> = unsure.filter(|i| !aside.contains(*i)).collect();
+    said["tests_unconfirmed"] = json!(unsure);
     said["can_break"] = json!(crate::dev_flow_talk::can_collect(cx.store));
     Ok((StatusCode::OK, said))
 }
@@ -4008,7 +4015,13 @@ mod tests {
         ok(h.page(&set("seat_y2", "s2")));
         assert!(h.notes().is_empty(), "reason: told_twice");
         ok(h.seat("seat_y2", &submit(&p, 1, tree(), "b1")));
-        assert_eq!(h.view(&p)["to_break"], false, "reason: asked_again_for_it");
+        let v = h.view(&p);
+        assert_eq!(v["to_break"], false, "reason: asked_again_for_it");
+        let left = v["tests_unconfirmed"].as_array().map(Vec::len);
+        assert!(
+            left > Some(0),
+            "reason: team_made_with_no_word_of_it {left:?}"
+        );
         ok(h.page(&set("seat_y1", "s3")));
         assert!(h.notes().is_empty(), "reason: told_with_nothing_to_break");
     }

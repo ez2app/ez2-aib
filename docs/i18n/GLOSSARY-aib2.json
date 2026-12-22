@@ -4167,6 +4167,50 @@
       "scope_note": "FLOW 2.1.5 交出來的測試紀錄:一條測試都沒跑到的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.page.t_persona_pick",
+      "zh-TW": "選人格…",
+      "en": "Choose a persona…",
+      "ja": "人格を選ぶ…",
+      "ko": "페르소나 선택…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.n_pick",
+      "zh-TW": "每一位都先選好人格再按。",
+      "en": "Choose a persona for each one first.",
+      "ja": "先に全員の人格を選んでください。",
+      "ko": "먼저 모두의 페르소나를 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.t_there",
+      "zh-TW": "已經有：{who}",
+      "en": "Already there: {who}",
+      "ja": "すでにいる AI:{who}",
+      "ko": "이미 있음: {who}",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.t_there_none",
+      "zh-TW": "還沒有派人。",
+      "en": "Nobody is named yet.",
+      "ja": "まだ誰も割り当てられていません。",
+      "ko": "아직 아무도 배정되지 않았습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
       "key": "ui.devflow.queue.q_held_long",
       "zh-TW": "持輪過久",
       "en": "Held long",
@@ -6156,6 +6200,28 @@
       "date": "2026-12-23",
       "status": "pending_andy",
       "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.unsure",
+      "zh-TW": "還有 {n} 個小項的「怎麼試」沒確認，確認之前 AI 還可以改它。",
+      "en": "{n} small items still have a “how to test” you have not confirmed; until then the AIs may change it.",
+      "ja": "「試し方」をまだ確認していない小項目が {n} 件あります。確認するまで AI が変更できます。",
+      "ko": "아직 확인하지 않은 “테스트 방법”이 {n}개 있습니다. 확인할 때까지 AI가 바꿀 수 있습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊那一站：怎麼試還沒確認"
+    },
+    {
+      "key": "ui.devflow.crew.unsure_go",
+      "zh-TW": "去確認",
+      "en": "Go and confirm",
+      "ja": "確認しに行く",
+      "ko": "확인하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊那一站：怎麼試還沒確認"
     },
     {
       "key": "ui.devflow.crew.opening",

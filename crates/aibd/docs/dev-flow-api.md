@@ -714,7 +714,7 @@ The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`,
 
 `split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.join` (as `dev_flow_collector_set`'s), `split_field dev_flow_breaker_set.idem_key`. With a tool of the flow, else 400 `breaker_cannot_break`, and it joins nothing; a member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); no talk 404 `no_talk`. A new row. 200 `{"breaker"}`. While a confirmed draft waits to be broken down the one named is sent the same fixed words as at 確認草稿.
 
-Nobody named: who collects breaks it down; where that one has no tool of the flow (a talk opened with `no_collector`), the first member of the talk that has. The read of the breakdown says `breaker.can` (false: it has none, and no breakdown will come from it), `can_break` (the open seats that can; null: not read) and `to_break` (the latest draft is confirmed and not broken down, with no task claimed: `dev_flow_breakdown_ask` may be sent).
+Nobody named: who collects breaks it down; where that one has no tool of the flow (a talk opened with `no_collector`), the first member of the talk that has. The read of the breakdown says `breaker.can` (false: it has none, and no breakdown will come from it), `can_break` (the open seats that can; null: not read) and `to_break` (the latest draft is confirmed and not broken down, with no task claimed: `dev_flow_breakdown_ask` may be sent; `tests_unconfirmed`, the small items not put aside whose 怎麼試 the person has not confirmed).
 
 ### `act dev_flow_how_to_test_confirm`
 

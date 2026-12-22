@@ -62,5 +62,23 @@ k dev-flow-summary.js 'if (!p || t.team.version !== seen) {' 'if (!p) {'
 k dev-flow-summary.js 'said.concat(queued ? fill(' 'said.concat(queued > 99 ? fill('
 # FP27 停著的那一位沒有路去啟動(stopped_with_no_way_to_start)
 k dev-flow-summary.js "if (o.state === 'not_running') { const a" "if (o.state === 'x') { const a"
+# FP28 一項的「組隊」替人先選人格(devflow_team_persona_chosen_for_the_person)
+k dev-flow.js "persona: '', model: '', state:" "persona: ((TEAM.personas || [])[0] || {}).uid || '', model: '', state:"
+# FP29 已經派好的不列出來(devflow_team_those_there_unsaid)
+k dev-flow.js "TEAM.there = all.length ? fill(W.t_there" "TEAM.there = all.length > 99 ? fill(W.t_there"
+# FP30 同名的先開那一位沒有席碼(seat_default_name_not_in_the_page_language 旁的 seat_two_of_one_name_alike)
+k dev-flow.js "tail[2] || (brand ? codeOf(o) : '')]" "tail[2] || '']"
+# FP31 負責拆解的選單停在清單第一位(breaker_menu_looks_changed)
+k dev-flow-split.js "sel.value = [chosen, now].find(" "sel.value = [chosen, ''].find("
+# FP32 拆不了的那一位,不說(breaker_that_cannot_unsaid)
+k dev-flow-split.js 'const cannot = !!br && br.can === false;' 'const cannot = !!br && br.can === 0;'
+# FP33 草稿確認了、沒有拆解來,沒有路再請一次(no_way_to_ask_for_the_breakdown)
+k dev-flow-split.js "hidden = !!g.started || (!bd && !g.to_break);" "hidden = !!g.started || !bd;"
+# FP34 按下去好幾秒什麼都不說(pressed_and_nothing_said)
+k dev-flow-summary.js 'S.acting = true; say(W.s_doing, true);' 'S.acting = true;'
+# FP35 AI 拆好了,樹上還寫「還沒有小項」(tree_says_empty_after_the_breakdown)
+k dev-flow.js "EV_MADE + '\"')) { loadTree(); pokeSide(); }" "EV_MADE + '\"')) { pokeSide(); }"
+# FP36 組隊那一站不說怎麼試還沒確認(team_made_with_no_word_of_the_tests)
+k dev-flow-summary.js 'if (unsure.length) {' 'if (unsure.length > 999) {'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"
