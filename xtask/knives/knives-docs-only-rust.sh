@@ -29,7 +29,7 @@ do_ '            Some(dir) => p.starts_with(dir),' '            Some(dir) => p =
 # DO5 a broken link is no problem
 do_ '                .filter(|(_, _, dest)| !dest.exists())' '                .filter(|(_, _, dest)| !dest.exists() && false)' the_rust_one_passes_every_check
 # DO6 what pointed at a deleted document is not looked at
-do_ '    for b in after_delete(root, &gone) {' '    for b in after_delete(root, &[]) {' the_rust_one_passes_every_check
+do_ '    for b in after_delete(root, &gone) {' '    for b in after_delete(root, &gone[..0]) {' the_rust_one_passes_every_check
 # DO7 problems are said and the check stays green
 do_ '            u8::from(!ok)' '            u8::from(!ok && false)' the_rust_one_passes_every_check
 # DO8 a line ends only at \n
