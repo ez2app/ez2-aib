@@ -824,12 +824,23 @@ fn a_runner_is_believed_only_by_the_count_it_leaves() {
 /// The program that runs the knives is no file of the tree they change.
 #[test]
 fn a_runner_in_the_tree_or_not_there_is_refused() {
-    for how in ["in", "gone", "short"] {
+    for how in ["in", "gone", "short", "link", "folder"] {
         let r = repo(&[("crates/a/knives/k1.sh", "# exit 0\n# aib-knives: os=any\n")]);
         let tree = r.canonicalize().unwrap();
         let at = match how {
             "in" => stand_in(&tree),
             "gone" => "/not-there/aib-knife".to_owned(),
+            // from out of the tree, by a link to the program or to its folder
+            "link" | "folder" => {
+                let (at, out) = (stand_in(&tree), repo(&[("x", "")]));
+                let (to, name) = match how {
+                    "link" => (PathBuf::from(at), "aib-knife"),
+                    _ => (tree.clone(), "in/aib-knife"),
+                };
+                let from = out.join(name.split('/').next().unwrap());
+                std::os::unix::fs::symlink(to, from).unwrap();
+                out.join(name).display().to_string()
+            }
             _ => {
                 stand_in(&tree);
                 "./aib-knife".to_owned()
@@ -883,10 +894,14 @@ fn with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts() {
         if how == "path" {
             stand_in(&out_of_it.join("bin"));
         }
-        // and a folder out of the tree that is a link into it: not that one either
+        // and a folder, or a file, out of the tree that is a link into it: not those either
         std::os::unix::fs::symlink(tree.join("in"), out_of_it.join("link")).unwrap();
+        std::fs::create_dir(out_of_it.join("one")).unwrap();
+        let one = out_of_it.join("one/aib-knife");
+        std::os::unix::fs::symlink(tree.join("in/aib-knife"), one).unwrap();
         let path = format!(
-            "{}:{}:{}:{system}",
+            "{}:{}:{}:{}:{system}",
+            out_of_it.join("one").display(),
             out_of_it.join("link").display(),
             tree.join("in").display(),
             out_of_it.join("bin").display()

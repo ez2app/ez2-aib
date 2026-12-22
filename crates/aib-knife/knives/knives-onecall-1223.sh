@@ -12,7 +12,7 @@ kc() { python3 -I scripts/knife.py crates/aib-knife/src/onecall.rs "$1" "$2" \
 # KOC0 control: a comment changes, every test of the call stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name KOC0 \
   --mark crates/aib-knife/src/onecall.rs '/// How a knife that was put in ended: what to say on stdout, and the exit.' \
-  --run 'test onecall::tests::onecall_=6' --run 'test onecall_=8' \
+  --run 'test onecall::tests::onecall_=6' --run 'test onecall_=9' \
   -- cargo test -p aib-knife --locked onecall
 # KOC1 a command that failed is a bite whatever it says; KOC2 a named test is one though the command passed
 kc '    let (verdict, exit) = if rc != 0 && hit {' '    let (verdict, exit) = if rc != 0 || hit {' \
@@ -100,3 +100,5 @@ kg xtask/ci/knife-tools.sh '>> "${GITHUB_PATH:?no GITHUB_PATH}"' '>> "${GITHUB_P
   the_tools_step_leaves_a_program_that_works_or_stops_the_job
 kg xtask/ci/knife-tools.sh '"$dir/aib-knife$exe" scripts/knife-build.py --self-test' ': # knife: not tried' \
   the_tools_step_leaves_a_program_that_works_or_stops_the_job
+# KOC31 a command that was red and then hung counts as a bite
+kc '    if run.timed_out {' '    if run.timed_out && rel.is_empty() {' onecall_a_command_over_its_limit_does_not_bite

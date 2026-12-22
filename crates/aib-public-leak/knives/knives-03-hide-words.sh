@@ -44,3 +44,7 @@ hw "row.rsplitn(4, ' ').collect();" "row.splitn(4, ' ').collect::<Vec<_>>().into
 hw "text.strip_prefix('\u{feff}').unwrap_or(text);" "text;" a_list_saved_with_a_mark_in_front_keeps_its_first_entry
 # HW15 a list in another home is one that is not there
 hw "Err(_) if p.to_string_lossy().starts_with('~')" "Err(_) if p.to_string_lossy().starts_with('~') && false" a_list_in_somebody_else_s_home_is_refused_and_not_skipped
+# HW16 the hook asks the old Python check though the tree has the Rust one
+python3 -I scripts/knife.py scripts/hooks/pre-push $'if [ -z "$FROM" ]; then\n  for c in' $'if true; then # knife\n  for c in' \
+  --expect-fail the_hook_asks_an_old_trees_own_check \
+  -- cargo test -p aib-public-leak --locked --test hide_words unix::the_hook_asks_an_old_trees_own_check

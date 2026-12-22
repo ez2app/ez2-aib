@@ -201,6 +201,31 @@ fn no_sessions_api_is_a_named_skip_and_red_when_required() {
     );
 }
 
+/// As the release's verify job asks: from the folder of the uploaded aibd, the fixture beside it.
+#[test]
+fn a_fixture_given_from_the_folder_beside_passes() {
+    let d = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("beside");
+    let _ = std::fs::remove_dir_all(&d);
+    let (v, fx) = (d.join("v"), d.join("fx"));
+    let name = std::path::Path::new(FAKE).file_name().unwrap();
+    for f in [&v, &fx] {
+        std::fs::create_dir_all(f).unwrap();
+        std::fs::copy(FAKE, f.join(name)).unwrap();
+    }
+    let name = name.to_str().unwrap();
+    let (exe, fixture) = (format!("./{name}"), format!("../fx/./{name}"));
+    let o = Command::new(VERIFY)
+        .args(["sessions-smoke", "--require", "--timeout", "60"])
+        .args(["--fixture", &fixture, &exe])
+        .current_dir(&v)
+        .env("FAKE_MODE", "good")
+        .env("FAKE_DELAY_MS", "0")
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "reason: beside {log}");
+}
+
 #[test]
 fn a_clean_tree_passes() {
     let r = sessions("clean", &["--require"], "0");

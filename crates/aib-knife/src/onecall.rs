@@ -25,7 +25,8 @@
 //! - a CMD that changes the file itself is an error (exit 2): the file is left as CMD made it, and
 //!   aib-knife refuses the tree until somebody has looked. The script wrote its own copy back;
 //! - of each of CMD's two outputs the first 8 MiB are read: a test named only after that is not
-//!   seen, so the knife says MISSES.
+//!   seen, so the knife says MISSES;
+//! - `AIB_KNIFE_LIMIT_SECS` may give CMD a limit (none without it): over it the knife says MISSES.
 
 use crate::runner::{go_on, work_root, Journal, Noted};
 use aib_sys::run_group::{run_with_signal, GroupRun};
@@ -488,8 +489,21 @@ fn returncode(run: &GroupRun, signal: Option<i32>) -> i64 {
     }
 }
 
-/// The scripts have no limit of their own; who calls them does.
+/// The scripts have no limit of their own; who calls them does, or says one here in seconds.
+const LIMIT: &str = "AIB_KNIFE_LIMIT_SECS";
 const NO_LIMIT: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
+
+fn limit() -> Result<Duration, String> {
+    match std::env::var_os(LIMIT) {
+        None => Ok(NO_LIMIT),
+        Some(v) => match v.to_str().and_then(|s| s.parse().ok()) {
+            Some(n @ 1..=86_400) => Ok(Duration::from_secs(n)),
+            _ => Err(format!(
+                "{LIMIT} is not a number of seconds from 1 to 86400"
+            )),
+        },
+    }
+}
 
 /// How a knife that was put in ended: what to say on stdout, and the exit.
 type Said = (String, u8);
@@ -498,6 +512,7 @@ type Said = (String, u8);
 fn cut(s: Script, c: &Call) -> Result<Said, (u8, String)> {
     let io = |e: String| (1, e);
     let held = |e: String| (2, e);
+    let limit = limit().map_err(held)?;
     let here = work_root(Path::new(".")).map_err(io)?;
     let (root, rel) = tree_of(&c.file, &here).map_err(io)?;
     // first: a run that was killed may have left its knife in this very file
@@ -531,11 +546,16 @@ fn cut(s: Script, c: &Call) -> Result<Said, (u8, String)> {
     let args: Vec<OsString> = c.cmd[1..].iter().map(OsString::from).collect();
     let ran = std::fs::write(&c.file, new.as_bytes()).and_then(|()| {
         let program = OsString::from(&c.cmd[0]);
-        run_with_signal(&program, &args, &here, &[], NO_LIMIT)
+        run_with_signal(&program, &args, &here, &[], limit)
     });
     journal.put_back().map_err(held)?;
     go_on().map_err(held)?;
     let (run, signal) = ran.map_err(|e| io(format!("{}: {e}", c.cmd[0])))?;
+    if run.timed_out {
+        // whatever was red by then: nobody knows what the rest would have said
+        let secs = limit.as_secs();
+        return Ok((format!("{head}: MISSES not over after {secs} s"), 1));
+    }
     let rc = returncode(&run, signal);
     let (hit, seen) = match s {
         Script::Test => {

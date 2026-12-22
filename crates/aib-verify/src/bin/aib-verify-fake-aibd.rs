@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -66,6 +66,14 @@ fn serve(mode: &str) -> R<()> {
     eprintln!("fake: up");
     if mode == "no_start" {
         return Err("config error".into());
+    }
+    // as aibd: a listed program's path is whole and has no `..`
+    if let Ok(p) = std::env::var("AIBD_SESSION_POLICY") {
+        let list: Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
+        let at = PathBuf::from(list["programs"][0]["path"].as_str().unwrap_or(""));
+        if !at.is_absolute() || at.components().any(|c| c == Component::ParentDir) {
+            return Err(format!("{}: path must be absolute without '..'", at.display()).into());
+        }
     }
     if mode == "hang" {
         std::thread::sleep(Duration::from_secs(60));

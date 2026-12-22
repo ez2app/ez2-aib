@@ -90,11 +90,12 @@ if [ "$runner" = bash ]; then
 elif [ -z "$runner" ] && [ -z "$list_only" ]; then
   tree=$(pwd -P)
   while IFS= read -r at; do
-    # its folder without links: a link on PATH may lead back into the tree
+    # its folder without links, and no link itself: one on PATH may lead back into the tree
     real=$(cd "$(dirname "$at")" 2>/dev/null && pwd -P)/
+    [ ! -L "$at" ] || real=""
     case "$real" in
       "$PWD"/* | "$tree"/*) ;;
-      /*) runner=$at; break ;;
+      /*) runner=$real$(basename "$at"); break ;;
     esac
   done < <(type -ap aib-knife)
   if [ -z "$runner" ]; then
@@ -113,6 +114,10 @@ if [ -n "$runner" ]; then
     "$PWD"/*) echo "AIB_KNIVES_RUNNER=$runner is inside the tree: its knives would build it again"; exit 2 ;;
     /*) ;;
     *) echo "AIB_KNIVES_RUNNER=$runner is not a whole path"; exit 2 ;;
+  esac
+  [ ! -L "$runner" ] || { echo "AIB_KNIVES_RUNNER=$runner is a link: name the program itself"; exit 2; }
+  case "$(cd "$(dirname "$runner")" 2>/dev/null && pwd -P)/" in
+    "$(pwd -P)"/*) echo "AIB_KNIVES_RUNNER=$runner is inside the tree by a link"; exit 2 ;;
   esac
   [ -f "$runner" ] && [ -x "$runner" ] || { echo "AIB_KNIVES_RUNNER=$runner is no program"; exit 2; }
   counts=$(mktemp -d "${TMPDIR:-/tmp}/run-knives-counts.XXXXXX") || exit 2

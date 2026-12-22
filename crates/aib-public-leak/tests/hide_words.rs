@@ -493,6 +493,38 @@ mod unix {
         assert!(said(&o).contains("略過：沒有私有清單"), "{}", said(&o));
     }
 
+    /// A tree from before the Rust check has the old one: that is asked, and never when there is a
+    /// Rust one.
+    #[test]
+    fn the_hook_asks_an_old_trees_own_check() {
+        let there = Command::new("python3").args(["-I", "-c", ""]).output();
+        if !there.is_ok_and(|o| o.status.success()) {
+            eprintln!("skip: no python3 here");
+            return;
+        }
+        let b = Repo::new();
+        b.commit("j.txt", "clean\n", "change");
+        let at = b.at("repo").join("scripts");
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(
+            at.join("check-hide-words.py"),
+            "import sys\nsys.exit('OLD CHECK ' + sys.argv[1])\n",
+        )
+        .unwrap();
+        let o = b.hook().output().unwrap();
+        assert!(!o.status.success(), "reason: old_check_not_asked");
+        assert!(said(&o).contains("OLD CHECK --pre-push"), "{}", said(&o));
+        let src = b.at("repo").join("crates/aib-public-leak/src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("hide_words.rs"), "").unwrap();
+        let o = b.hook().output().unwrap();
+        assert!(
+            o.status.success() && !said(&o).contains("OLD CHECK"),
+            "reason: old_check_first {}",
+            said(&o)
+        );
+    }
+
     #[test]
     fn the_hook_without_the_check_or_without_cargo_blocks() {
         let b = Repo::new();

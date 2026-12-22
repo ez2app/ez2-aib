@@ -106,3 +106,10 @@ rk ' ${built:+"$built"}' '' with_nothing_set_an_aib_knife_out_of_the_tree_runs_t
 # RK31 a link on PATH that leads back into the tree is taken
 rk '    real=$(cd "$(dirname "$at")" 2>/dev/null && pwd -P)/' '    real=$at # knife: the name, not the place' \
   with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK32 a link to the program is taken, wherever it leads
+rk '    [ ! -L "$at" ] || real=""' '    : # knife: a link is taken' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK33 the runner asked for may be a link into the tree
+rk '  [ ! -L "$runner" ] ||' '  true ||' a_runner_in_the_tree_or_not_there_is_refused
+# RK34 its folder may be one
+rk '    "$(pwd -P)"/*) echo' '    "$(pwd -P)"/no) echo' a_runner_in_the_tree_or_not_there_is_refused

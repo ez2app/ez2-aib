@@ -455,3 +455,40 @@ fn onecall_a_command_ended_by_a_signal_is_said_as_python_says_it() {
         assert_eq!(said(&py.stdout), said(&o.stdout), "reason: python_says");
     }
 }
+
+/// A limit from who calls: a command over it is ended and the knife did not bite, whatever was red
+/// by then; one that is no number stops before the file is touched.
+#[test]
+fn onecall_a_command_over_its_limit_does_not_bite() {
+    let t = tree(OWN, "test a::b ... FAILED\n");
+    let hang = if cfg!(windows) {
+        [
+            "cmd",
+            "/C",
+            "type out & ping -n 120 127.0.0.1 >nul & exit 1",
+        ]
+    } else {
+        ["sh", "-c", "cat out; sleep 120; exit 1"]
+    };
+    let mut args = ["f.txt", "one", "1", "--expect-fail", "a::b", "--"].to_vec();
+    args.extend(hang);
+    let call = |limit: &str| {
+        Command::new(env!("CARGO_BIN_EXE_aib-knife"))
+            .current_dir(t.path())
+            .env("AIB_KNIFE_LIMIT_SECS", limit)
+            .arg(KNIFE)
+            .args(&args)
+            .output()
+            .expect("aib-knife")
+    };
+    let o = call("2");
+    let line = said(&o.stdout);
+    assert_eq!(line, "KNIFE a::b: MISSES not over after 2 s\n", "limit");
+    assert_eq!(o.status.code(), Some(1), "limit_exit");
+    assert_eq!(text(t.path(), "f.txt"), OWN, "limit_put_back");
+    for bad in ["0", "x", ""] {
+        let o = call(bad);
+        assert_eq!(o.status.code(), Some(2), "limit_{bad}");
+        assert!(o.stdout.is_empty(), "limit_ran {bad}");
+    }
+}

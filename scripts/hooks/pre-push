@@ -18,8 +18,16 @@ FROM=""
 for c in "$TOP" "$MAIN_TOP"; do
   if [ -r "$c/crates/aib-public-leak/src/hide_words.rs" ]; then FROM=$c; break; fi
 done
+# a branch from before the Rust check, pushed where the main checkout has none either: its own old one
 if [ -z "$FROM" ]; then
-  echo "✖ pre-push 找不到 crates/aib-public-leak/src/hide_words.rs(找過 $TOP 與 $MAIN_TOP),擋下這次 push" >&2
+  for c in "$TOP/scripts/check-hide-words.py" "$MAIN_TOP/scripts/check-hide-words.py"; do
+    if [ -r "$c" ]; then
+      PY=/usr/bin/python3
+      [ -x "$PY" ] || PY=python3
+      exec "$PY" -I "$c" --pre-push "$@"
+    fi
+  done
+  echo "✖ pre-push 找不到 crates/aib-public-leak/src/hide_words.rs,也找不到 scripts/check-hide-words.py(找過 $TOP 與 $MAIN_TOP),擋下這次 push" >&2
   exit 1
 fi
 if ! command -v cargo >/dev/null 2>&1; then

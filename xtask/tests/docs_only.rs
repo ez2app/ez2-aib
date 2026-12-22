@@ -1,6 +1,7 @@
 //! `aib-xtask docs-only` answers what `aib/tools/release/docs_only.py` answers: the checks written for
 //! that one (`docs-only-ci`), asked of the Rust one.
 
+#![cfg(unix)] // the checks run bash with stand-in programs
 #![allow(clippy::unwrap_used)] // no answer is a failed test
 
 use std::process::Command;

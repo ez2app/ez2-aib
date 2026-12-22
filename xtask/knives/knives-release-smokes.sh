@@ -32,3 +32,7 @@ wf '      - "crates/aib-verify/src/**"' '      - "crates/aib-verify/README.md"'
 wf '/^\[workspace\.package\]/,/^\[/s/^version *' '/^\[/,/^\[/s/^version *'
 # RS9 a Cargo.toml that says no version is let through
 wf '          [ -n "$ver" ] || {' '          [ -z "" ] || {'
+# RS10 the verify job's `../fx/...` goes to aibd with its `..`: a good aibd is red there
+python3 -I scripts/knife.py crates/aib-verify/src/smoke.rs '                out.pop();' '                out.push(c); // knife' \
+  --expect-fail a_fixture_given_from_the_folder_beside_passes \
+  -- cargo test -p aib-verify --locked --test smoke a_fixture_given_from_the_folder_beside_passes

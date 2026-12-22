@@ -32,7 +32,7 @@ use serde_json::{json, Map, Value};
 use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -496,7 +496,9 @@ pub fn alive(pid: u32) -> Life {
         let mut c = Command::new("tasklist");
         c.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
         run(&mut c).map_or(Life::Unknown, |o| {
-            life_from_tasklist(pid, o.status.code(), &text(&o.stdout))
+            // its line for no such process may be on either stream
+            let said = text(&o.stdout) + "\n" + &text(&o.stderr);
+            life_from_tasklist(pid, o.status.code(), &said)
         })
     } else {
         let mut c = Command::new("ps");
@@ -710,10 +712,27 @@ struct Args {
     marker_timeout: Duration,
 }
 
+/// `v` as a whole path with its `.` and `..` taken out, by the text alone (Python's abspath). The
+/// uploaded files are asked with `../fx/...`; `std::path::absolute` leaves the `..` in on Unix, and
+/// aibd refuses a policy with one.
+fn whole(v: &str) -> std::io::Result<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in std::path::absolute(v)?.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    Ok(out)
+}
+
 /// `sessions`: the options of `sessions-smoke`, else those of `api-smoke`.
 fn parse(argv: &[String], sessions: bool) -> Result<Args, String> {
     let file = |v: &str, what: &str| {
-        let p = std::path::absolute(v).map_err(|e| format!("{v}: {e}"))?;
+        let p = whole(v).map_err(|e| format!("{v}: {e}"))?;
         if p.is_file() {
             Ok(p)
         } else {

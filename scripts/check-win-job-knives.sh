@@ -12,6 +12,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 miss=0
+# one that hangs is red after 15 minutes and the others still run
+export AIB_KNIFE_LIMIT_SECS=900
 # no -q: only `test NAME ... FAILED` counts
 k() { aib-knife scripts/knife.py crates/aib-sys/src/job.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-sys --locked -- "$3" || miss=1; }
