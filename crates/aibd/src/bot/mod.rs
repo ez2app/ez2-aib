@@ -8,6 +8,7 @@
 //! - [`accounts`]: reading and keeping a bot's keys.
 //! - [`health`]: the five-step health check.
 //! - [`connect`]: the plugin page's shared area, brand tabs and key cards (batch 4).
+//! - [`day_cap`]: the daily letter cap of a bot paid by use (an API), kept on disk.
 //! - [`email`]: the Email way's sender address (batch 9; sending is later).
 //! - [`long_run`]: 「長時間不限制」, the per-bot switch past the hourly cap, and the native cap.
 //! - [`loop_guard`]: pauses a seat whose bots answer each other with no person in between.
@@ -26,6 +27,7 @@ pub mod caps;
 pub mod codex_pass;
 pub mod connect;
 pub mod connect_codex;
+pub mod day_cap;
 pub mod email;
 pub mod github;
 pub mod health;

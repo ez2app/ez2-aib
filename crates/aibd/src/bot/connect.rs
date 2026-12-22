@@ -105,6 +105,25 @@ pub fn wake_times_ok(s: &str) -> bool {
 /// The shared area from the mailbox's GitHub side and the shared settings' values.
 pub fn shared(gh: &accounts::GithubState, v: &Value) -> Vec<Item> {
     let mailbox = match (&gh.mailbox, gh.unreadable) {
+        // Andy 12-22: no login named, nothing goes and no reply counts
+        (Some(_), _) if !gh.authors => item(
+            "mailbox",
+            "信箱 repo",
+            false,
+            true,
+            "信箱設定還沒填允許回信的 GitHub 帳號（authors，填 bot 回信用的帳號），填好之前不送信、也不收回信".into(),
+        ),
+        (Some((repo, _)), _)
+            if gh.stop.as_deref() == Some(crate::bot::sync::NOT_PRIVATE) =>
+        {
+            item(
+                "mailbox",
+                "信箱 repo",
+                false,
+                true,
+                format!("{repo} 不是私人 repo（或查不到），信件內容別人看得到，所以已停止送信和收信；請把它改成私人 repo"),
+            )
+        }
         (Some((repo, pr)), _) => item(
             "mailbox",
             "信箱 repo",
@@ -782,6 +801,8 @@ mod tests {
 
     fn gh(mailbox: bool, token: bool) -> GithubState {
         GithubState {
+            authors: true,
+            stop: None,
             mailbox: mailbox.then(|| ("owner/box".to_owned(), 7)),
             unreadable: false,
             token,
@@ -802,6 +823,23 @@ mod tests {
         );
         let sync = items.iter().find(|i| i.id == "sync_repo").unwrap();
         assert!(!sync.ok && !sync.required);
+    }
+
+    #[test]
+    fn a_mailbox_with_no_login_or_not_private_says_what_is_missing() {
+        // Andy 12-22: set up but no authors, or a repo that is not private: held, and said plainly
+        let mut g = gh(true, true);
+        g.authors = false;
+        let items = shared(&g, &values("", ""));
+        let m = first_missing(&items).unwrap();
+        assert_eq!(m.id, "mailbox", "reason: no_authors_not_held");
+        assert!(m.say.contains("authors"), "{}", m.say);
+        let mut g = gh(true, true);
+        g.stop = Some(crate::bot::sync::NOT_PRIVATE.into());
+        let items = shared(&g, &values("", ""));
+        let m = first_missing(&items).unwrap();
+        assert_eq!(m.id, "mailbox", "reason: public_repo_not_held");
+        assert!(m.say.contains("私人"), "{}", m.say);
     }
 
     #[test]

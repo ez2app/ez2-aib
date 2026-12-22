@@ -30,7 +30,7 @@
     store_unreadable: '設定檔讀不到', bot_api_shape: '網址要是 https:// 開頭，模型名稱只能有英數字和 . _ - : /,沒有存', bot_api_fields: '網址和模型都要填，沒有存', bot_api_write: '存不進去，沒有改動', bot_codex_shape: '位址要是這台電腦的 ws://127.0.0.1:埠號(Mac、Linux 也可以 unix:///路徑),對話編號要是 UUID,沒有存', bot_codex_fields: '位址和對話編號都要填，沒有存', bot_codex_write: '存不進去，沒有改動', bot_not_codex: '這家不是 Codex 桌面版', bad_plugin_setting: '這個值不收', bot_resume_fields: '不是一個席位，沒有改動', bot_resume_write: '存不進去，沒有改動', revision_conflict: '設定剛被別處改過，已重讀，請再按一次',
   };
   const FIELDS = [
-    ['sync_repo', '私人同步 repo(帳號/repo 名稱)', 'text'], ['max_chars', '一封最多幾字(1000–8000)', 'number'], ['per_min', '每席每分鐘最多幾封(1–6)', 'number'],
+    ['sync_repo', '私人同步 repo(帳號/repo 名稱)', 'text'], ['max_chars', '一封最多幾字(1000–8000)', 'number'], ['per_min', '每席每分鐘最多幾封(1–6)', 'number'], ['api_per_day', 'API bot(Grok 等，用多少付多少)24 小時內最多幾封(1–1000)', 'number'],
     ['keep_days', '附件保留幾天(1–30)', 'number'], ['wake_times', '排程喚醒預設(例如 09:00,14:00)', 'text'],
     ['local_folder', '本機資料夾(留空＝用第二大腦外掛設定的資料夾)', 'text'],
     ['sender_mailbox', '寄件信箱(備用的 Email 送法用;只填地址，不填密碼)', 'email'],

@@ -32,6 +32,20 @@ pub const NOT_SENT: &str = "沒寄出(送不出去)";
 pub struct Carry {
     tries: BTreeMap<String, u32>,
     sent: BTreeMap<String, Vec<i64>>,
+    /// Where the daily cap's record is kept ([`crate::bot::day_cap`]): aibd's data folder. None
+    /// (tests): kept in [`Carry::day`] only.
+    day_dir: Option<PathBuf>,
+    day: crate::bot::day_cap::DayBook,
+}
+
+impl Carry {
+    /// A carrier whose daily cap is kept in `data_dir`, so a restart does not reset it.
+    pub fn kept_in(data_dir: &Path) -> Self {
+        Carry {
+            day_dir: Some(data_dir.to_path_buf()),
+            ..Carry::default()
+        }
+    }
 }
 
 /// What one pass did.
@@ -71,6 +85,13 @@ pub fn pass(
     now: i64,
 ) -> Counts {
     let mut c = Counts::default();
+    // the daily cap's record: read once a pass, written back when a letter went
+    let mut day = match &carry.day_dir {
+        Some(d) => crate::bot::day_cap::DayBook::load(d),
+        None => carry.day.clone(),
+    };
+    let per_day = crate::bot::day_cap::per_day(rows.shared_settings().as_ref());
+    let mut day_changed = false;
     for seat in rows.seats() {
         if rows.via(&seat) != Via::Api {
             continue;
@@ -121,7 +142,23 @@ pub fn pass(
                 c.waiting += 1;
                 break;
             }
+            // the daily cap (Andy 12-22): at the cap the letter waits, told once, never dropped
+            if !day.may_send(cap.id, per_day, now) {
+                let wait =
+                    (!day.broken).then(|| day.next_free(cap.id, now).map_or(0, |at| at - now));
+                let _ = rows.reply(
+                    &seat,
+                    &w.thread,
+                    w.post_id.as_deref(),
+                    &crate::bot::day_cap::cap_line(cap, per_day, wait),
+                    &format!("day_cap:{seat}:{}", day.next_free(cap.id, now).unwrap_or(0)),
+                );
+                c.waiting += 1;
+                break;
+            }
             sent.push(now);
+            day.note(cap.id, now);
+            day_changed = true;
             let letter = letter_of(rows, &seat, &w);
             match t.send(&letter) {
                 Ok(Sent::Answered { text }) => {
@@ -166,6 +203,16 @@ pub fn pass(
                     c.failed += 1;
                 }
             }
+        }
+    }
+    if day_changed {
+        match &carry.day_dir {
+            Some(d) => {
+                if let Err(e) = day.save(d) {
+                    tracing::warn!(error = %e, "bot api: daily cap record not kept");
+                }
+            }
+            None => carry.day = day,
         }
     }
     c
@@ -290,9 +337,14 @@ mod tests {
         paused: Vec<String>,
         /// the loop guard finds the thread looping after a reply
         loops: bool,
+        /// the plugin page's shared settings
+        shared: Option<serde_json::Value>,
     }
 
     impl Rows for Book {
+        fn shared_settings(&self) -> Option<serde_json::Value> {
+            self.shared.clone()
+        }
         fn seats(&self) -> Vec<String> {
             self.seats.iter().map(|(s, _)| s.clone()).collect()
         }
@@ -421,6 +473,63 @@ mod tests {
 
     fn answer(t: &str) -> Result<Sent, TransportError> {
         Ok(Sent::Answered { text: t.into() })
+    }
+
+    /// The daily cap (Andy 12-22): at the cap a letter waits, the conversation is told, and the
+    /// letter is not closed; 「長時間不限制」 does not lift it.
+    #[test]
+    fn at_the_daily_cap_a_letter_waits_and_is_told() {
+        let b = book(3);
+        let mut carry = Carry::default();
+        for i in 0..crate::bot::day_cap::DEFAULT {
+            carry
+                .day
+                .note(transport_api::GROK, 1000 - 500 + i64::from(i));
+        }
+        let (c, letters) = run(&b, vec![answer("一")], &mut carry, 1000);
+        assert!(letters.is_empty(), "reason: sent_past_the_daily_cap");
+        assert_eq!(c.waiting, 1);
+        assert!(
+            b.closed.lock().unwrap().is_empty(),
+            "reason: capped_letter_dropped"
+        );
+        let said = b.said.lock().unwrap();
+        assert!(said
+            .iter()
+            .any(|(k, t)| k.starts_with("day_cap:seat_g:") && t.contains("沒有丟")));
+    }
+
+    /// The day's count is kept in aibd's data folder, so a restart does not start it over.
+    #[test]
+    fn the_daily_count_is_kept_on_disk_for_a_restart() {
+        let d = tempfile::tempdir().unwrap();
+        let b = book(1);
+        let mut carry = Carry::kept_in(d.path());
+        let (c, letters) = run(&b, vec![answer("一")], &mut carry, 1000);
+        assert_eq!((c.answered, letters.len()), (1, 1));
+        let kept = crate::bot::day_cap::DayBook::load(d.path());
+        assert_eq!(
+            kept.count(transport_api::GROK, 1000),
+            1,
+            "reason: daily_count_not_kept"
+        );
+    }
+
+    /// 「長時間不限制」 lifts the hourly cap only; the paid API's daily cap holds (Andy 12-22),
+    /// and the page's own number is the cap.
+    #[test]
+    fn the_long_run_switch_does_not_lift_the_daily_cap() {
+        let mut b = book(1);
+        b.shared = Some(serde_json::json!({"values": {
+            crate::bot::long_run::FIELD: transport_api::GROK,
+            crate::bot::day_cap::FIELD: 2,
+        }}));
+        let mut carry = Carry::default();
+        carry.day.note(transport_api::GROK, 900);
+        carry.day.note(transport_api::GROK, 950);
+        let (c, letters) = run(&b, vec![answer("一")], &mut carry, 1000);
+        assert!(letters.is_empty(), "reason: long_run_lifted_daily_cap");
+        assert_eq!(c.waiting, 1);
     }
 
     /// The loop guard (Andy 12-20): a seat it paused is sent nothing by the API.

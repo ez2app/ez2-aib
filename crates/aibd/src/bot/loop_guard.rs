@@ -30,6 +30,16 @@ pub struct Turn {
     pub at: i64,
 }
 
+/// One post as a turn: `sender_kind` as the thread wrote it. Only a person's post (`human`)
+/// breaks a run; a seat's (an AI seat or a bot seat), aibd's own (`system`) and one with no mark
+/// all count as no person (Andy 12-22; unreadable counts as no person, R25).
+pub fn turn_of(sender_kind: Option<&str>, at: i64) -> Turn {
+    Turn {
+        from_bot: sender_kind != Some("human"),
+        at,
+    }
+}
+
 /// Whether the newest turns are bots answering each other: [`RUN`] bot turns since the last
 /// person's, or [`BURST`] of them inside [`BURST_SECS`].
 pub fn looping(turns: &[Turn]) -> bool {
@@ -297,6 +307,37 @@ mod tests {
                 .is_some(),
             "reason: new_loop_after_resume_not_seen"
         );
+    }
+
+    #[test]
+    fn only_a_persons_post_breaks_a_run() {
+        assert!(!turn_of(Some("human"), 1).from_bot);
+        for k in [Some("seat"), Some("system"), Some(""), None] {
+            assert!(
+                turn_of(k, 1).from_bot,
+                "reason: no_person_counted_as_person {k:?}"
+            );
+        }
+        // a Claude seat and a bot answering each other, slowly: a loop after RUN turns
+        let mut t = vec![turn_of(Some("human"), 0)];
+        t.extend((1..=RUN as i64).map(|i| turn_of(Some("seat"), i * 1000)));
+        assert!(looping(&t), "reason: ai_seat_and_bot_not_a_loop");
+        t.push(turn_of(Some("human"), 99_000));
+        assert!(!looping(&t));
+    }
+
+    #[test]
+    fn no_limits_and_the_long_run_switch_do_not_lift_the_guard() {
+        // 「全不設限」 open and the seat's 「長時間不限制」 on: the guard still pauses it
+        let d = tempfile::tempdir().unwrap();
+        crate::talk_limit::write(d.path(), crate::talk_limit::Level::Unlimited, "test", 1).unwrap();
+        let on = serde_json::json!({ super::super::long_run::FIELD: super::super::long_run::with(&serde_json::json!({}), "grokapi", true) });
+        assert!(super::super::long_run::is_on(&on, "grokapi"));
+        let mut t = vec![turn_of(Some("human"), 0)];
+        t.extend((1..=RUN as i64).map(|i| turn_of(Some("seat"), i * 1000)));
+        let line = check(d.path(), "seat_g", "grokapi", "Grok", &t, 99_000).unwrap();
+        assert!(line.is_some(), "reason: lifted_by_no_limits");
+        assert!(Paused::load(d.path()).is_paused("seat_g"));
     }
 
     #[test]

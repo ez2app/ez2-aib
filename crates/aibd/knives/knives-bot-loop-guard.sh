@@ -75,6 +75,18 @@ python3 -I scripts/knife.py crates/aibd/src/bot/local_folder.rs \
   '    s.strip_prefix("").is_some_and(|r| {' \
   --expect-fail 'bot::connect::tests::only_seat_ids_are_resumed' \
   -- cargo test -p aibd --locked --lib 'bot::connect::tests::only_seat_ids_are_resumed'
+# BLG12 (an AI seat's post counts as a person's: a Claude seat and a bot answer each other forever)
+python3 -I scripts/knife.py crates/aibd/src/bot/loop_guard.rs \
+  '        from_bot: sender_kind != Some("human"),' \
+  '        from_bot: sender_kind != Some("human") && sender_kind != Some("seat"),' \
+  --expect-fail 'bot::loop_guard::tests::only_a_persons_post_breaks_a_run' \
+  -- cargo test -p aibd --locked --lib 'bot::loop_guard::tests::only_a_persons_post_breaks_a_run'
+# BLG13 (「全不設限」 written in the data folder lifts the loop guard)
+python3 -I scripts/knife.py crates/aibd/src/bot/loop_guard.rs \
+  '    if p.is_paused(seat) {' \
+  '    if p.is_paused(seat) || data.join(crate::talk_limit::FILE).exists() {' \
+  --expect-fail 'bot::loop_guard::tests::no_limits_and_the_long_run_switch_do_not_lift_the_guard' \
+  -- cargo test -p aibd --locked --lib 'bot::loop_guard::tests::no_limits_and_the_long_run_switch_do_not_lift_the_guard'
 # BLG0 control: a word after a comment changes nothing; every test above stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name BLG0 \
   --mark crates/aibd/src/bot/api_pass.rs "        // paused by the loop guard: its letters wait until the person's 「繼續」" \
@@ -89,4 +101,6 @@ cargo run -q --locked -p aib-xtask -- knife-control --name BLG0 \
   --named 'bot::loop_guard::tests::after_the_persons_resume_only_new_turns_count' \
   --named 'bot::local_folder::tests::the_long_run_switch_lifts_only_the_hourly_cap' \
   --named 'bot::connect::tests::only_seat_ids_are_resumed' \
+  --named 'bot::loop_guard::tests::only_a_persons_post_breaks_a_run' \
+  --named 'bot::loop_guard::tests::no_limits_and_the_long_run_switch_do_not_lift_the_guard' \
   -- cargo test -p aibd --locked --lib -- bot:: duet_mailbox::

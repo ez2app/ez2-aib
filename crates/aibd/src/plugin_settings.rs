@@ -285,6 +285,16 @@ const BOT_CONNECT_FIELDS: &[Field] = &[
         default: "30",
         owner_when: OwnerWhen::Never,
     },
+    // Andy 12-22: each API bot's letters in 24 hours ([`crate::bot::day_cap`])
+    Field {
+        key: crate::bot::day_cap::FIELD,
+        kind: Kind::Int {
+            min: 1,
+            max: crate::bot::day_cap::MAX as i64,
+        },
+        default: "100",
+        owner_when: OwnerWhen::Never,
+    },
     // Andy 12-20 「長時間不限制」: the bots past the hourly cap, comma separated, none by
     // default ([`crate::bot::long_run`])
     Field {

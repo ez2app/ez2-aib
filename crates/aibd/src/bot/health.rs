@@ -63,6 +63,8 @@ pub fn say(reason: &str) -> &'static str {
         "mailbox_not_set" => "還沒填信箱 repo 和 PR 號碼",
         "mailbox_settings_unreadable" => "信箱設定檔讀不懂，請重新設定",
         "no_token" => "這台還沒有 GitHub 通行碼",
+        "mailbox_no_authors" => "信箱設定還沒填允許回信的 GitHub 帳號（authors，填 bot 回信用的帳號）；填好之前不送信、也不收回信",
+        "repo_not_private" => "信箱 repo 不是私人 repo，信件內容別人看得到，所以不送信、也不收信；請把它改成私人",
         "key_missing" => "還沒存這家的 API 金鑰",
         "key_file_too_open" => "金鑰檔別人也讀得到，所以沒讀；請改成只有你能讀，或重存一次",
         "key_unreadable" => "存著的金鑰讀不懂，請重存一次",
@@ -193,6 +195,17 @@ pub fn mailbox_traffic(st: &crate::duet_mailbox::State, cap: &Cap, now: i64) -> 
     }
 }
 
+/// Whether GitHub's answer about the mailbox repository says it is private (anything else,
+/// an unread answer included, is not).
+pub fn said_private(answer: &Result<(u16, Vec<u8>), &'static str>) -> bool {
+    let Ok((200, body)) = answer else {
+        return false;
+    };
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .is_some_and(|v| v["private"].as_bool() == Some(true))
+}
+
 /// GitHub's answer to "may this token write to the mailbox repository" as a step 2 outcome.
 pub fn github_auth(status: Result<(u16, Vec<u8>), &'static str>) -> Outcome {
     match status {
@@ -212,6 +225,8 @@ pub fn github_auth(status: Result<(u16, Vec<u8>), &'static str>) -> Outcome {
 pub fn duet(data_dir: &Path, wire: &dyn crate::pr_api::Wire, now: i64) -> Health {
     let settings = crate::duet_mailbox::Settings::load(data_dir);
     let set = match &settings {
+        // Andy 12-22: no login named, nothing goes and no reply counts
+        Ok(Some(s)) if s.authors.is_empty() => Outcome::Fail(crate::duet_mailbox::NO_AUTHORS),
         Ok(Some(_)) => Outcome::Pass,
         Ok(None) => Outcome::Fail("mailbox_not_set"),
         Err(_) => Outcome::Fail("mailbox_settings_unreadable"),
@@ -224,7 +239,15 @@ pub fn duet(data_dir: &Path, wire: &dyn crate::pr_api::Wire, now: i64) -> Health
             };
             match super::accounts::github_token(s) {
                 None => Outcome::Fail("no_token"),
-                Some(t) => github_auth(wire.send(&crate::pr_api::repo_request(&s.repo), &t)),
+                Some(t) => {
+                    let answer = wire.send(&crate::pr_api::repo_request(&s.repo), &t);
+                    match github_auth(answer.clone()) {
+                        Outcome::Pass if !said_private(&answer) => {
+                            Outcome::Fail(crate::bot::sync::NOT_PRIVATE)
+                        }
+                        other => other,
+                    }
+                }
             }
         },
         || {
@@ -526,6 +549,39 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let h = duet(d.path(), &NoWire, 0);
         assert_eq!(h.steps[0].why.as_deref(), Some("mailbox_not_set"));
+    }
+
+    #[test]
+    fn duet_with_no_login_named_stops_at_the_settings() {
+        // Andy 12-22: a mailbox with no authors sends nothing and the page says what to fill
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join(crate::duet_mailbox::SETTINGS_FILE),
+            br#"{"repo":"someone/mailbox","pr":1,"seat":"d0e7a"}"#,
+        )
+        .unwrap();
+        let h = duet(d.path(), &NoWire, 0);
+        assert_eq!(
+            h.steps[0].why.as_deref(),
+            Some(crate::duet_mailbox::NO_AUTHORS),
+            "reason: no_authors_passed"
+        );
+        assert!(say(crate::duet_mailbox::NO_AUTHORS).contains("authors"));
+        assert!(say(crate::bot::sync::NOT_PRIVATE).contains("私人"));
+    }
+
+    #[test]
+    fn only_a_repository_that_says_private_is_private() {
+        let a = |b: &[u8]| -> Result<(u16, Vec<u8>), &'static str> { Ok((200, b.to_vec())) };
+        assert!(said_private(&a(br#"{"private":true}"#)));
+        assert!(!said_private(&a(br#"{"private":false}"#)));
+        assert!(
+            !said_private(&a(br#"{}"#)),
+            "reason: unsaid_counted_private"
+        );
+        assert!(!said_private(&a(b"not json")));
+        assert!(!said_private(&Ok((404, br#"{"private":true}"#.to_vec()))));
+        assert!(!said_private(&Err("curl")));
     }
 
     #[test]
