@@ -11,6 +11,7 @@
    `git ls-remote https://github.com/ez2app/ez2-aib claude/bot-batch6-9-integration claude/relay-auto-continue-1222 claude/swap-preview27-docs`
 4. 任何推送前先看 GitHub 有沒有在跑刀。推到 #1035 或 #1038 的分支會取消正在跑的工作，維護者不准。文件推到獨立分支。
 5. 要合併、換版、花錢、刪除、少跑刀，先問維護者（第 7 段）。
+6. `crates/aib-lease/tests/run.rs` 的舊寫法在 Linux 上可能停掉整台機器的程式。修正在 27 的 5dc0f31e（`kill -KILL -<組號>` 前加 `--`，只停測試自己開的那一組；讀程式核過，沒跑）。比它早的提交，包含 #1035 的 3373c76，都不要在 Linux 跑這個測試。
 
 幾條線互相在等什麼：
 - 這邊等 27 的「最後提交」。
@@ -41,7 +42,7 @@ BOT 串接第 6 到 9 批已整合成 preview.26（草稿 PR #1035）。維護�
 | 第 8 批 Dots | #1032 草稿 | claude/bot-batch-8-dots | 08d1351dfa24b6910481a51afbbc9ef64078d9fb |
 | 第 9 批 Email、Muse | #1031 草稿 | claude/bot-batch9-email-muse | d31f916a321d2a80d12e428aa49d6c87ccc47e9c |
 | fips204 0.5.1（只在測試用） | #1037 草稿，對 main | claude/fips204-0.5.1 | 49c7945feb2e0165c441282e52b16d5061f0c3ba |
-| preview.27（含 26） | #1038 草稿 | claude/relay-auto-continue-1222 | 還在推，不是最後提交 |
+| preview.27（含 26） | #1038 草稿 | claude/relay-auto-continue-1222 | 讀到 05f4a215838f80c5c838cc28115698aca098532b，不是最後提交 |
 | 換版文件、重算工具、本交接 | 不開 PR | claude/swap-preview27-docs | 看分支最新 |
 
 - 第 1 到 9 批的分支頭都在 3373c76 裡，3373c76 也在 27 裡。
@@ -49,13 +50,17 @@ BOT 串接第 6 到 9 批已整合成 preview.26（草稿 PR #1035）。維護�
 ## 4. 做完的，和怎麼驗的
 - **26**：雲端 Linux 上 aibd 單元測試 4,057 過、9 失敗，和起點相同（缺 ssh、git，或用 root）；clippy 乾淨；新刀 15 把都咬得到；外洩掃描 0。資料表沒動，退回只要換回舊程式。
 - **GitHub 上的 26**：Mac 只真的跑了正式編譯和啟動檢查；Windows 單元測試 3,830 過、3 失敗，和起點相同（copilot_box、grok_box、work_folder），由 27 處理。
-- **27 初看（看到 ef298acd6）**：沒有要改的。在 ee91b2e85 上：clippy 0 警告；aibd 相關單元測試 585 過；7 個相關整合測試全過；aib-seathook keyguard 5 失敗是雲端沒有 ssh-keygen；xtask 文字檢查過。ef298acd6 只讀了差異，沒重跑。之後的提交還沒看。
+- **27 初看（看到 ef298acd6）**：沒有要改的。在 ee91b2e85 上：clippy 0 警告；aibd 相關單元測試 585 過；7 個相關整合測試全過；aib-seathook keyguard 5 失敗是雲端沒有 ssh-keygen；xtask 文字檢查過。之後到 05f4a215 只讀了差異，沒重跑，也沒有非改不可的：
+  - `state/accounts/book.json` 多兩欄 `trouble`、`said_used_up`。25、26 讀到會略過、不會讀壞；舊版下一次寫這個檔會丟掉這兩欄。27 猜的「額滿」最多擋一個帳號 6 小時（寫在舊版也讀的 `limits`），退回後舊版照擋到時間；再換回 27 也要等時間到才再選那個帳號。輕微、會自己恢復。
+  - 連續換席、重送文字：同一串接力試過的帳號不再選；換席失敗 10 分鐘後才重新倒數；每次換席用掉自己的倒數；`account_relay.rs` 打字的地方（`write_input`）數目沒變。沒看到會無限循環的路。
+  - 工具印在 stderr 的「到上限」，只在那一輪本身失敗才算到帳號上，而且一輪結束才算。發版說明四語寫了已知限制：Grok、Copilot、Agy 一直重試到 10 分鐘被停，不算額滿、不自己換，要按「現在就換」。
+  - 改過的刀原字都各出現一次（SGO34 在 e29037dd 上曾出現兩次，07e4982f 起只剩一次）。資料表兩個 crate 從 preview.25 到 05f4a215 都沒動。
 - **27 讀程式核對的三件**：「現在就換」的打字是主人按了才走；退回舊版時，舊版會自動使用沒設上限的 API key（25、26 都沒有這道擋）；Claude 席回主帳號時會把那一席的對話寫進使用者的 `~/.claude/projects/`，舊檔改名加 `.old-` 留著（26 不會寫這裡，是 27 新的行為）。
 - **哪些刀這次不跑（練習，ee91b2e85）**：兩席各用自己的方法算再逐把比。兩邊都先跑 14,031、都不跑 4,211、只有一邊先跑的 313 和 760 一律改先跑。工具、方法和逐把結果在 `docs/swap-preview27/recalc/`（r5）。
 
 ## 5. 做到一半
 1. 正式重算等「最後提交」：用 `recalc-r5.sh` 加兩席敏感檔清單的聯集，兩席不同的一律先跑。r1 到 r4 都有讀錯，原因寫在 METHOD.md。
-2. 27 的完整複核、R35 收據表：等「最後提交」，照 `docs/swap-preview27/27-複核重點.md`。
+2. 27 的完整複核、R35 收據表：等「最後提交」，照 `docs/swap-preview27/27-複核重點.md`，從 05f4a215 之後的差異看起，再整份核。
 
 ## 6. 下一步的順序
 1. 等 27 的「最後提交」（40 碼），連同 GitHub Windows 那 3 項的結果、和 3373c76 不同的失敗測試。
@@ -91,6 +96,11 @@ BOT 串接第 6 到 9 批已整合成 preview.26（草稿 PR #1035）。維護�
 - fips204：#1035 的 cargo-audit 紅是 fips204 0.5.0（只在 aib-login-ticket 的測試用）；#1037 釘 =0.5.1，32 個測試過，碰簽章，需要安全審查。
 - 進度訊息的時間每次都用 `TZ=Asia/Taipei date +%H:%M` 查，不要自己推算。
 - 用 perl 改中文時不要加 -CSD，會把中文弄成亂碼。
+- #1035 的 crate knives (Linux, 1/14) 紅，是 `knives-r40-chat-b58db.sh` 碰到 GitHub 刀格單支 30 分鐘的上限：全檔 791 把，298 把咬到、1 把沒跑成、492 把沒跑到。底版 #1027 同一格也一樣，刀檔逐字相同，不是 26 造成的。
+- 刀的路徑寫成 `../` 的共 14 把（r40 對話層 5 把、r40 外殼 9 把），GitHub 上的 aib-knife 會以「路徑跑出根目錄」拒絕，所以 GitHub 上沒有它們的證據，要靠測試機那一輪。`crates/aib-cloud-host/knives/knives-cloud-host-1.sh` 第 218 行也寫 `../../`，算不算在內還沒確認。
+- cargo-audit 紅的細目（只記錄，不升級、不改忽略清單）：漏洞只有 fips204 0.5.0（修在 #1037）；serde、serde_core、serde_derive 1.0.229 被撤回只是警告；忽略清單裡 RUSTSEC-2026-0459 已到期，但它說的 libsqlite3-sys 0.38.2 早已換成 0.39.1，所以沒多紅。
+- 別的開發線給的提交編號要自己核（`git cat-file -t <編號>`、`git log --oneline <舊>..<新>`），寫錯過。
+- 核刀的原字只出現一次，不用 Python：`A='<原字>' perl -0777 -ne '$c=()=/\Q$ENV{A}\E/g; print $c' <檔>`。刀檔裡的函式不一定叫 `k`，先看檔頭定義了哪些、各對哪個檔。
 
 ## 9. 細節在哪（同資料夾）
 - `第6批.md`：能力表畫面、成品卡、預覽憑證。
