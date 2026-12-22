@@ -24,7 +24,7 @@ ml-dsa = { version = "=0.1.2", default-features = false }
 [dev-dependencies]
 # A second, independent ML-DSA (FIPS 204) implementation, for the differential test in mldsa.rs only
 # (Andy 12-05 16:17 甲: one library in the repo, RustCrypto ml-dsa, checked against another in tests).
-fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-65"] }
+fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-65"] }
 
 # A third ML-DSA implementation (AWS-LC, C), for the differential test with an empty context only (it has no
 # context interface). Unix only: it builds C; never part of a shipped build.
