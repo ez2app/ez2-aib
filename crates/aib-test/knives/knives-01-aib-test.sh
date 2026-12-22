@@ -182,7 +182,7 @@ kr crates/aib-test/hook/record.cjs "cannot('setting:' + n);" "void 0;" settings_
 # AT86 a file made now has no time
 kr crates/aib-test/hook/record.cjs "if (!(a[2] && a[2].lastModified !== undefined)) cannot('clock');" "" the_clock_chance_and_the_machine_by_a_fourth_door
 # AT87 red in a release and green here on the same project is a green
-ko crates/aib-test/src/run.rs '.any(|r| r.whole.is_some() && same(r))' '.any(|r| r.whole.is_none() && same(r))' a_red_release_takes_the_green_away
+ko crates/aib-test/src/run.rs '.any(|r| red(r) && r.whole.is_some() && same(r))' '.any(|r| red(r) && r.whole.is_none() && same(r))' a_red_release_takes_the_green_away
 # AT88 a whole folder that is removed is not kept
 ko crates/aib-test/hook/record.cjs "there(a[0]); writeAll(a[0]);" "there(a[0]);" whole_folders_copies_and_links_lose_nothing
 # AT89 what a folder is copied over is not kept
@@ -199,3 +199,21 @@ ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_ta
 ko crates/aib-test/src/run.rs '                ours = w.new ||' '                ours = w.new || false &&' what_tests_make_themselves_is_not_told
 # AT95 the same bytes are kept and told each time
 ko crates/aib-test/src/run.rs '                if had.is_some() && !followed {' '                if false {' what_tests_make_themselves_is_not_told
+# AT96 a green release makes the red one before it forgotten
+ko crates/aib-test/src/run.rs '            let red = |r: &Row| r.answers() && !r.passed();' '            let red = |r: &Row| r.answers() && !r.passed() && !there.rows.last().is_some_and(Row::passed);' a_red_release_is_not_forgotten_after_a_green_one
+# AT97 what a person saved after a stopped round is called the test's own
+ko crates/aib-test/src/run.rs '(true, true, Some(now)) = (ended, its == w.left, &is)' '(true, true, Some(now)) = (true, its == w.left || !ended, &is)' what_a_person_saved_after_the_test_is_theirs
+# AT98 what a person saved while the test went on is called the test's own
+ko crates/aib-test/src/run.rs '(true, true, Some(now)) = (ended, its == w.left, &is)' '(true, true, Some(now)) = (ended, true, &is)' what_a_person_saved_after_the_test_is_theirs
+# AT99 one file that is too big and the rest is not kept
+ko crates/aib-test/hook/record.cjs "> 256 * 1024 * 1024) not(a, 'file');" "> 256 * 1024 * 1024) return not(top, 'many');" beside_a_file_that_is_too_big_the_others_are_kept
+# AT100 nobody hears that there were too many
+ko crates/aib-test/hook/record.cjs "      if (n > 5000) return not(top, 'many');" "      if (n > 5000) return;" more_files_than_can_be_kept_are_told
+# AT101 a folder the test made itself is told as somebody's work
+ko crates/aib-test/src/trace.rs 'was == "none" || its_own,' 'was == "none",' its_own_folder_in_the_project_is_not_told
+# AT102 a copy goes two weeks after it was first met
+ko crates/aib-test/src/run.rs '                let had = had.map(|p| self.keep_on(p));' '' copies_live_on_and_the_oldest_go
+# AT103 copies grow without an end
+ko crates/aib-test/src/run.rs '            if old || (sum > MOST && n > 0) {' '            if old {' copies_live_on_and_the_oldest_go
+# AT104 a red that is none is heard
+ko crates/aib-test/src/run.rs '                    Event::State(s) if s.state == State::Miss.code() => {}' '' a_suite_that_needs_its_order_stays_green

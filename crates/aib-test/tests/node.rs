@@ -684,7 +684,7 @@ fn a_green_that_stopped_standing_during_the_round_is_run_after_all() {
     assert_eq!(
         said,
         [
-            "a reused", "c wait", "c run", "c bit", "a wait", "a run", "a miss",
+            "a reused", "c wait", "c run", "c bit", "a wait", "a run",
             // it ran after c: before it is called red, all once more in the order given
             "a wait", "a run", "a miss", "c wait", "c run", "c bit"
         ]

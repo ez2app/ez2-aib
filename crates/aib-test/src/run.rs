@@ -406,7 +406,7 @@ impl Project {
                 continue; // its test may write yet, and has to find its folder
             }
             let t = trace::read(&text, &self.tree);
-            let said = self.changed(&t.wrote, &dir);
+            let said = self.changed(&t.wrote, &dir, false);
             self.tree.forget();
             drop(f);
             let of = "a round that was stopped";
@@ -416,21 +416,42 @@ impl Project {
                 let _ = std::fs::remove_dir_all(&dir); // tried again next time
             }
         }
-        let old = Duration::from_secs(14 * 86_400);
-        for e in std::fs::read_dir(self.state.join("aside"))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        if let Some(n) = self.trim_aside() {
+            self.notes.push(n);
+        }
+    }
+
+    /// Copies older than two weeks go, and the oldest of the rest when they are over 1 GiB together.
+    fn trim_aside(&self) -> Option<String> {
+        const OLD: Duration = Duration::from_secs(14 * 86_400);
+        const MOST: u64 = 1024 * 1024 * 1024;
+        let mut all: Vec<(u64, u64, PathBuf)> = Vec::new();
+        for e in std::fs::read_dir(self.state.join("aside")).ok()?.flatten() {
             // its name says since when: the file itself may be as old as what it is a copy of
             let name = e.file_name().to_string_lossy().into_owned();
             let since = name.split('-').next();
             let since = since.and_then(|t| i64::from_str_radix(t, 16).ok());
-            let age = since.and_then(|t| u64::try_from(now_ms() - t).ok());
-            if age.is_some_and(|a| Duration::from_millis(a) > old) {
-                let _ = std::fs::remove_file(e.path()); // ours; one that stays is only room
+            let Some(age) = since.and_then(|t| u64::try_from(now_ms() - t).ok()) else {
+                continue; // none of ours
+            };
+            let size = e.metadata().map_or(0, |m| m.len());
+            all.push((age, size, e.path()));
+        }
+        all.sort();
+        let (mut sum, mut early) = (0, 0);
+        for (n, (age, size, p)) in all.into_iter().enumerate() {
+            sum += size;
+            let old = Duration::from_millis(age) > OLD;
+            if old || (sum > MOST && n > 0) {
+                let _ = std::fs::remove_file(p); // ours; one that stays is only room
+                early += usize::from(!old);
             }
         }
+        (early > 0).then(|| {
+            format!(
+                "what was kept of changed files came over 1 GiB: the {early} oldest copies went"
+            )
+        })
     }
 
     /// What the person should hear once: files that a stopped round's test had changed.
@@ -584,12 +605,14 @@ impl Project {
             if !r.passed() && r.at_ms() >= here.at_ms() {
                 return Ok(Answer::run("last-not-green"));
             }
-            // red there and green here on one and the same project: it is now this, now that
-            let since = there.rows.iter().rev().take_while(|r| !r.passed());
+            // red there and green here on one and the same project: it is now this, now that, and a green
+            // release after it changes nothing about that
             let same = |r: &Row| (&r.id, &r.whole, &r.env) == (&here.id, &here.whole, &here.env);
-            if since
-                .filter(|r| r.answers())
-                .any(|r| r.whole.is_some() && same(r))
+            let red = |r: &Row| r.answers() && !r.passed();
+            if there
+                .rows
+                .iter()
+                .any(|r| red(r) && r.whole.is_some() && same(r))
             {
                 return Ok(Answer::run("unstable"));
             }
@@ -645,7 +668,16 @@ impl Project {
                 if aib_sys::stop::asked() {
                     break 'all;
                 }
-                let (state, row) = self.one(&items[n], opts, whole_again, on)?;
+                // red only because it ran out of its order? Then nobody hears of it as a red
+                let mut unsure = |e: &Event| match e {
+                    Event::State(s) if s.state == State::Miss.code() => {}
+                    e => on(e),
+                };
+                let (state, row) = if round > 0 && !whole_again {
+                    self.one(&items[n], opts, whole_again, &mut unsure)?
+                } else {
+                    self.one(&items[n], opts, whole_again, on)?
+                };
                 (states[n], cells[n]) = (state, row.cells);
                 held += usize::from(row.forecast == "held");
                 wrong += usize::from(row.forecast == "wrong");
@@ -980,10 +1012,13 @@ impl Project {
             _ => (node::counts(&run.output), Vec::new()),
         };
         (row.cells, row.fails) = (cells, fails);
-        let changed = self.changed(&t.wrote, dir);
+        let changed = self.changed(&t.wrote, dir, true);
         *needed = changed.iter().any(|c| !c.aside);
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
         self.said.extend(told(&beside));
+        if !beside.is_empty() {
+            self.said.extend(self.trim_aside());
+        }
         row.seen = t.seen;
         let (mut state, why) = outcome(&run, cells, !row.fails.is_empty());
         row.why = why.into();
@@ -1118,7 +1153,9 @@ impl Project {
     ///
     /// One git does not follow is told too, since nothing else has it, unless a test had left it
     /// just so: what is built again and again is nobody's work.
-    fn changed(&self, wrote: &[Wrote], dir: &Path) -> Vec<Changed> {
+    ///
+    /// `ended`: the test has just ended. Later, nobody knows who wrote what is there.
+    fn changed(&self, wrote: &[Wrote], dir: &Path, ended: bool) -> Vec<Changed> {
         let mut out = Vec::new();
         // by the name git knows, when a folder above it is a link
         let names: Vec<String> = wrote
@@ -1126,6 +1163,7 @@ impl Project {
             .map(|w| self.inside(&self.tree.at(&w.file).to_string_lossy()))
             .collect();
         let followed = self.followed(&names);
+        let mut kept_before = self.kept_before();
         for (w, file) in wrote.iter().zip(names) {
             let at = self.tree.at(&w.file);
             let is = match std::fs::symlink_metadata(&at) {
@@ -1137,11 +1175,15 @@ impl Project {
             let mut ours = false;
             if !followed {
                 let had = std::fs::read_to_string(&left).ok();
-                let now = is.as_deref().unwrap_or("");
-                if had.as_deref() != Some(now) {
-                    // one that could not be written: it is told once more
-                    let _ = std::fs::create_dir_all(self.state.join("left"))
-                        .and_then(|()| std::fs::write(&left, now));
+                // only what the test itself wrote last: a person may have saved it since
+                let its = self.tree.size_and_time(&w.file);
+                let its = its.map(|(z, t)| (z.to_string(), t.to_string()));
+                if let (true, true, Some(now)) = (ended, its == w.left, &is) {
+                    if had.as_ref() != Some(now) {
+                        // one that could not be written: it is told once more
+                        let _ = std::fs::create_dir_all(self.state.join("left"))
+                            .and_then(|()| std::fs::write(&left, now));
+                    }
                 }
                 ours = w.new || had.is_some_and(|h| w.sum().is_some_and(|s| s == h));
             }
@@ -1161,7 +1203,8 @@ impl Project {
                 if is.as_ref() == Some(&was) {
                     continue;
                 }
-                let had = self.had(&one.file, &was);
+                let had = kept_before.remove(&aside_mark(&one.file, &was));
+                let had = had.map(|p| self.keep_on(p));
                 if had.is_some() && !followed {
                     continue; // these very bytes are kept, and were told
                 }
@@ -1179,42 +1222,50 @@ impl Project {
 
     /// Those of these files that git follows.
     fn followed(&self, files: &[String]) -> BTreeSet<String> {
-        let mut out = BTreeSet::new();
         if files.is_empty() || !self.in_git() {
-            return out;
+            return BTreeSet::new();
         }
-        for some in files.chunks(100) {
-            let ask = |f: &[String]| {
-                let args = ["--literal-pathspecs", "ls-files", "-z", "--"];
-                let args: Vec<&str> = args
-                    .into_iter()
-                    .chain(f.iter().map(String::as_str))
-                    .collect();
-                self.git(&args)
-            };
-            // one that git refuses must not hide the others
-            let said: Vec<String> = match ask(some) {
-                Some(t) => vec![t],
-                None => some
-                    .iter()
-                    .filter_map(|f| ask(std::slice::from_ref(f)))
-                    .collect(),
-            };
-            for t in said {
-                out.extend(t.split('\0').filter(|f| !f.is_empty()).map(str::to_owned));
+        let of = |t: String| -> BTreeSet<String> { t.split('\0').map(str::to_owned).collect() };
+        // a few are asked for by name, and many looked up in the list of all
+        if files.len() <= 20 {
+            let args = ["--literal-pathspecs", "ls-files", "-z", "--"];
+            let args: Vec<&str> = args
+                .into_iter()
+                .chain(files.iter().map(String::as_str))
+                .collect();
+            if let Some(t) = self.git(&args) {
+                return of(t);
             }
         }
-        out
+        let all = self.git(&["ls-files", "-z"]).map(of).unwrap_or_default();
+        files.iter().filter(|f| all.contains(*f)).cloned().collect()
     }
 
-    /// These bytes of this file, if they were put aside before.
-    fn had(&self, file: &str, was: &str) -> Option<PathBuf> {
-        let mark = aside_mark(file, was);
-        std::fs::read_dir(self.state.join("aside"))
-            .ok()?
+    /// What was put aside before, by [`aside_mark`].
+    fn kept_before(&self) -> BTreeMap<String, PathBuf> {
+        let all = std::fs::read_dir(self.state.join("aside"));
+        all.into_iter()
             .flatten()
-            .find(|e| e.file_name().to_string_lossy().contains(&mark))
-            .map(|e| e.path())
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let (_, rest) = name.split_once('-')?;
+                Some((format!("-{}-", rest.get(..25)?), e.path()))
+            })
+            .collect()
+    }
+
+    /// Its two weeks begin again.
+    fn keep_on(&self, p: PathBuf) -> PathBuf {
+        let name = p.file_name().unwrap_or_default().to_string_lossy();
+        let Some((_, rest)) = name.split_once('-') else {
+            return p;
+        };
+        let to = p.with_file_name(format!("{:x}-{rest}", now_ms()));
+        match std::fs::rename(&p, &to) {
+            Ok(()) => to,
+            Err(_) => p,
+        }
     }
 
     /// Move what the recorder kept of a file beside the record, for two weeks. Moved and not

@@ -17,7 +17,8 @@
 //   link l         on the way to what was asked: a link and what it says; '' = no link
 //   stem h         the names in a folder that begin like the module asked for (foo, foo.js, foo/)
 //   made           a folder this run has made; what is in it from here on is its own
-//   write k        about to be written, moved or removed; k = where the first bytes were kept
+//   write k was    about to be written, moved or removed; k = where the first bytes were kept (null: not)
+//   left z t       at the end: a file of the project as this process last wrote it, size and time
 //   cannot         something this file cannot see through: the test is run every time
 //
 // A function of `fs` that is not in the tables below is wrapped as `cannot`, so a new Node with a
@@ -239,20 +240,32 @@ function record() {
     const top = abs(p);
     if (top === null || !(inRoot(top) || top === ROOT) || !exists(top)) return;
     const all = [[top, from ? abs(from) : null]];
+    const not = (a, was) => emit({ e: 'write', p: a, k: null, was }); // said, not kept
     let size = 0;
     for (let n = 0; n < all.length; n++) {
       const [a, f] = all[n];
+      if (n > 5000) return not(top, 'many');
       const over = f && kind(f);
-      if (f && !over.startsWith('file') && over !== 'dir') continue;
+      if (f && over !== 'file' && over !== 'dir') continue;
+      if (a.includes('\ufffd')) { not(a, 'file'); continue; } // a name that cannot be said back
       let s;
-      try { s = R.lstatSync(a); } catch { continue; }
+      try { s = from ? R.statSync(a) : R.lstatSync(a); } catch { continue; } // what is put there goes through links
       if (!s.isDirectory()) {
-        size += s.size;
-        // too much to be copied for one call: said, not kept
-        if (n > 5000 || size > 256 * 1024 * 1024) { emit({ e: 'write', p: a, k: null, was: 'file' }); return; }
-        write(a, !from);
-      } else for (const e of R.readdirSync(a)) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
+        if (size + s.size > 256 * 1024 * 1024) not(a, 'file');
+        else { size += s.size; write(a, !from); }
+        continue;
+      }
+      let names;
+      try { names = R.readdirSync(a); } catch { not(a, 'many'); continue; }
+      for (const e of names) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
     }
+  }
+  /// What the test itself just wrote, by size and time: later it can be told from what a person put there.
+  const last = new Map();
+  function wrote(p) {
+    const a = abs(p);
+    if (a === null || !inRoot(a)) return;
+    try { const s = R.statSync(realOf(a), { bigint: true }); last.set(realOf(a), [String(s.size), String(s.mtimeNs)]); } catch { last.delete(a); }
   }
   function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
     const a = abs(p, true);
@@ -354,16 +367,16 @@ function record() {
     for (const n of [base, base + 'Sync']) wrap(o, n, before, after);
   }
   // Numbers this process opened itself; any other came from whoever started it.
-  const opened = new Set();
+  const opened = new Map(); // and what it was opened for, when that was to write
   // (0 to 2 are ours to give, and 0 holds nothing.)
   const fromOutside = (n) => { if (typeof n === 'number' && n > 2 && !opened.has(n)) cannot('fd'); };
   function overFs(o) {
     for (const n of ['read', 'readv']) wrap(o, n, (a) => fromOutside(a[0])), wrap(o, n + 'Sync', (a) => fromOutside(a[0]));
-    for (const n of ['close', 'closeSync']) wrap(o, n, (a) => opened.delete(a[0]));
+    for (const n of ['close', 'closeSync']) wrap(o, n, (a) => { const p = opened.get(a[0]); opened.delete(a[0]); return p; }, (a, r, p) => { if (p) wrote(p); });
     each(o, 'readFile', (a) => { if (isFd(a[0])) fromOutside(a[0]); else byFlag(a[0], a[1] && a[1].flag); });
     each(o, 'open', (a) => {
       byFlag(a[0], a[1]);
-    }, (a, r) => { if (typeof r === 'number') opened.add(r); else overHandle(r); });
+    }, (a, r) => { if (typeof r === 'number') opened.set(r, reads(a[1]) ? null : a[0]); else overHandle(r); });
     // in the order the disk has them, which is not looked at: `readdir` alone is sorted by Node
     each(o, 'opendir', (a) => { dir(a[0]); cannot('fs.opendir'); });
     each(o, 'readdir', (a) => { if (deep(a)) under(a[0], 'fs.readdir', false); else dir(a[0]); });
@@ -374,13 +387,13 @@ function record() {
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
     each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
     for (const n of ['writeFile', 'appendFile', 'truncate'])
-      each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); });
+      each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); }, (a) => { if (!isFd(a[0])) wrote(a[0]); });
     each(o, 'unlink', (a) => write(a[0], true));
     for (const n of ['rm', 'rmdir'])
       each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0], true); });
     for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes']) each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }));
-    each(o, 'rename', (a) => { file(a[0]); write(a[0], true); write(a[1], true); });
-    each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); });
+    each(o, 'rename', (a) => { file(a[0]); write(a[0], true); write(a[1], true); }, (a) => wrote(a[1]));
+    each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); }, (a) => wrote(a[1]));
     // what was there before is asked first: a folder left by an earlier run is not its own
     each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) { writeAll(to, a[0]); emit({ e: 'gone', p: to }); } });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
@@ -907,7 +920,7 @@ function record() {
   const kill = process.reallyExit;
   if (typeof kill === 'function') process.reallyExit = function (...a) { bye(); return Reflect.apply(kill, this, a); };
   let gone = false;
-  function bye() { if (gone) return; gone = true; if (!broken) emit({ e: 'end' }); }
+  function bye() { if (gone) return; gone = true; for (const [p, [z, t]] of last) emit({ e: 'left', p, z, t }); if (!broken) emit({ e: 'end' }); }
   emit({ e: 'begin', node: process.version, of: process.ppid });
   // after the test's own `exit` listeners, which may still read
   const say = process.emit;

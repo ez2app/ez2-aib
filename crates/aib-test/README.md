@@ -123,9 +123,11 @@ message says where.
 
 A file that was there and that git does not follow (not added yet, ignored, or no git at all) is kept in
 the same way and told as a `note`, and the test stays what it was; over three at once are one line. Not
-told: a file that is still just what a test had left there (that is output, not somebody's work), and
-bytes of that file that are kept already. A folder that is removed or copied over at once is kept file by
-file, up to 5,000 files or 256 MB a call; what could not be kept is told too.
+told: a file that is still just what a test had left there (that is output, not somebody's work), what is in a folder that
+this very test made, and bytes of that file that are kept already. A folder that is removed or copied over at once is kept file by
+file, up to 5,000 files or 256 MB a call; one that is too big does not take the others with it, and
+what could not be kept is told, though nobody has it then. `aside/` holds 1 GiB at most: over that the
+oldest copies go early, and that is told. Bytes that are met again begin their two weeks anew.
 
 A change to a followed file that was not seen being made (another program, a worker, a database) is
 `tree-changed`: no green, and nothing could be kept. Of an unseen change to a file git does not follow

@@ -44,6 +44,8 @@ pub struct Wrote {
     pub kept: Option<PathBuf>,
     /// It was not there before.
     pub new: bool,
+    /// Size and time when the test itself last wrote it.
+    pub left: Option<(String, String)>,
 }
 
 impl Wrote {
@@ -84,6 +86,9 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     // folders this run made for itself outside the project: from then on what is in them is its
     // own. What it asked there before is an input like any other.
     let mut made: Vec<PathBuf> = Vec::new();
+    // and inside it: what is in them was never anybody else's
+    let mut made_here: Vec<PathBuf> = Vec::new();
+    let mut left = BTreeMap::new();
     for l in &lines {
         if l.e == "cannot" {
             t.cannot
@@ -96,6 +101,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
         let name = tree.name(p);
         let steady = match l.e.as_str() {
             "made" if Path::new(p).starts_with(tree.root()) => {
+                made_here.push(PathBuf::from(p));
                 t.cannot.insert("writes-outside".into());
                 true
             }
@@ -152,14 +158,20 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             "write" => {
                 t.cannot.insert("writes-outside".into());
                 let inside = Path::new(p).starts_with(tree.root());
-                if let (true, Some(was @ ("file" | "none"))) = (inside, l.was.as_deref()) {
+                let its_own = made_here.iter().any(|m| Path::new(p).starts_with(m));
+                if let (true, Some(was @ ("file" | "none" | "many"))) = (inside, l.was.as_deref()) {
                     let w = Wrote {
                         file: name.clone(),
                         kept: l.k.as_ref().map(PathBuf::from),
-                        new: was == "none",
+                        new: was == "none" || its_own,
+                        left: None,
                     };
                     wrote.entry(name).or_insert(w);
                 }
+                true
+            }
+            "left" => {
+                left.insert(name, l.z.clone().zip(l.t.clone()));
                 true
             }
             "gone" => {
@@ -174,6 +186,9 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     }
     t.seen.stems = stems.into_iter().map(|((p, n), h)| (p, n, h)).collect();
     t.wrote = wrote.into_values().collect();
+    for w in &mut t.wrote {
+        w.left = left.remove(&w.file).flatten();
+    }
     // a file that was read is not also asked about
     let read: Vec<String> = t.seen.files.keys().cloned().collect();
     for f in read {

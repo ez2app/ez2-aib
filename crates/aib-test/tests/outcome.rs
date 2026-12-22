@@ -884,6 +884,8 @@ fn a_suite_that_needs_its_order_stays_green() {
         let (exit, said) = b.json(&["run"]);
         assert_eq!(exit, 0, "round {n}: {said:?}");
         assert_eq!(said.last().unwrap()["total"], 3);
+        let miss = said.iter().any(|e| e["state"] == "miss");
+        assert!(!miss, "nobody hears of a red that is none: {said:?}");
     }
     // a red that is one in the right order too stays red
     b.case("c.test.mjs", "fs.writeFileSync(j('../dist/x'), 'y');");
@@ -928,4 +930,166 @@ fn everyday_code_can_be_told() {
         let r = b.go(&f, Runner::Node);
         assert_eq!((r.state.as_str(), &r.cannot[..]), ("bit", &[][..]), "{body}: {:?}", r.fails);
     }
+}
+
+// ── a sixth look (2026-12-22) ──
+
+#[test]
+fn a_red_release_is_not_forgotten_after_a_green_one() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "assert.ok(!fs.existsSync(j('../red')));");
+    let red = b.dir.path().join("red");
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item("a.test.mjs", Runner::Node).unwrap();
+    let mut run = |level| p.run_one(&i, &Opts::new(level), &mut |_| {}).unwrap().state;
+    std::fs::write(&red, "").unwrap();
+    assert_eq!(run(Level::Release), "miss");
+    std::fs::remove_file(&red).unwrap();
+    assert_eq!(run(Level::Release), "bit");
+    assert_eq!(run(Level::Dev), "bit");
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "unstable");
+}
+
+/// The test wrote it, a person saved it after that, and the next round's test writes it again.
+#[test]
+fn what_a_person_saved_after_the_test_is_theirs() {
+    for killed in [false, true] {
+        let b = Bench::new();
+        b.case(
+            "t.test.mjs",
+            "fs.writeFileSync(j('db.json'), String(process.pid)); fs.writeFileSync(j('../there'), '');
+            while (!fs.existsSync(j('../go'))) await new Promise((r) => setTimeout(r, 20));",
+        );
+        b.put("db.json", "FIRST");
+        let (there, go) = (b.dir.path().join("there"), b.dir.path().join("go"));
+        let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
+        until(&|| there.exists());
+        if killed {
+            c.kill().unwrap(); // our own child, by its handle
+            c.wait().unwrap();
+        }
+        b.put("db.json", "SAVED BY A PERSON");
+        std::fs::write(&go, "").unwrap();
+        c.wait().unwrap();
+        let mut all = Vec::new();
+        for _ in 0..2 {
+            // a killed round is looked at once its test has gone
+            #[allow(clippy::disallowed_methods)] // a test waits for a program
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let o = b.cmd(&["run", "t.test.mjs", "--fresh"]).output().unwrap();
+            all.push(String::from_utf8_lossy(&o.stdout).into_owned());
+            all.push(String::from_utf8_lossy(&o.stderr).into_owned());
+        }
+        let kept: Vec<String> = walk(&b.state())
+            .into_iter()
+            .filter(|p| p.to_string_lossy().contains("aside"))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        for want in ["FIRST", "SAVED BY A PERSON"] {
+            assert!(
+                kept.iter().any(|k| k == want),
+                "killed {killed}: {kept:?} {all:?}"
+            );
+        }
+    }
+}
+
+/// One file too big to be copied does not take the others with it.
+#[test]
+fn beside_a_file_that_is_too_big_the_others_are_kept() {
+    for body in [
+        "fs.rmSync(j('data'), { recursive: true });",
+        "await fs.promises.rm(j('data'), { recursive: true });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.put("data/a-video.bin", "");
+        let big = std::fs::File::create(b.root().join("data/a-video.bin")).unwrap();
+        big.set_len(300 * 1024 * 1024).unwrap(); // a hole: no room is taken
+        b.put("data/notes.txt", "NOTES");
+        b.put("data/z/plan.md", "PLAN");
+        let said = heard(&b, "t.test.mjs").1;
+        let of = |f: &str| said.iter().find(|t| t.starts_with(f)).unwrap();
+        assert!(
+            of("data/a-video.bin").ends_with("could not be kept"),
+            "{said:?}"
+        );
+        assert_eq!(in_aside(of("data/notes.txt")), "NOTES");
+        assert_eq!(in_aside(of("data/z/plan.md")), "PLAN");
+    }
+}
+
+#[test]
+fn more_files_than_can_be_kept_are_told() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "await fs.promises.rm(j('data'), { recursive: true });",
+    );
+    for i in 0..5100 {
+        b.put(&format!("data/{i}"), "");
+    }
+    let r = heard(&b, "t.test.mjs").1;
+    assert!(r.iter().any(|t| t.contains("could not be kept")), "{r:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn what_is_copied_through_a_linked_folder_is_kept() {
+    let b = Bench::new();
+    b.put("fix/s/n", "NEW");
+    b.put("real/n", "MY WORK");
+    std::fs::create_dir(b.root().join("out")).unwrap();
+    std::os::unix::fs::symlink("../real", b.root().join("out/s")).unwrap();
+    b.case(
+        "t.test.mjs",
+        "fs.cpSync(j('fix'), j('out'), { recursive: true });",
+    );
+    let (r, said) = heard(&b, "t.test.mjs");
+    if b.text("real/n") != "MY WORK" {
+        assert!(
+            said.iter().any(|t| in_aside(t) == "MY WORK"),
+            "{r:?} {said:?}"
+        );
+    }
+}
+
+/// A folder this very test made in the project holds nobody's work, whoever filled it.
+#[test]
+fn its_own_folder_in_the_project_is_not_told() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "const p = fs.mkdtempSync(j('tmp-')); cp.execFileSync('git', ['init', '-q', p]); fs.rmSync(p, { recursive: true });");
+    let said = heard(&b, "t.test.mjs").1;
+    assert!(said.is_empty(), "{said:?}");
+}
+
+/// The aside folder: a copy that is met again lives on, and the oldest go when there is too much.
+#[test]
+fn copies_live_on_and_the_oldest_go() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('f'), 'LOST');");
+    b.put("f", "MY WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    let at = PathBuf::from(said[0].rsplit(" is in ").next().unwrap());
+    let name = at.file_name().unwrap().to_str().unwrap();
+    let (since, rest) = name.split_once('-').unwrap();
+    let since = i64::from_str_radix(since, 16).unwrap();
+    let old = |days: i64| at.with_file_name(format!("{:x}-{rest}", since - days * 86_400_000));
+    std::fs::rename(&at, old(13)).unwrap();
+    b.put("f", "MY WORK");
+    assert!(heard(&b, "t.test.mjs").1.is_empty(), "kept and told before");
+    assert!(!old(13).exists(), "its two weeks began again");
+    let dir = at.parent().unwrap();
+    assert_eq!(walk(dir).len(), 1);
+    let one = walk(dir).remove(0);
+    std::fs::rename(&one, old(15)).unwrap();
+    drop(Project::open(&b.root(), &b.state()).unwrap());
+    assert!(walk(dir).is_empty(), "over two weeks");
+    for n in 0..3 {
+        let big = std::fs::File::create(old(n)).unwrap();
+        big.set_len(600 * 1024 * 1024).unwrap(); // a hole: no room is taken
+    }
+    let p = Project::open(&b.root(), &b.state()).unwrap();
+    assert!(p.notes()[0].contains("2 oldest"), "{:?}", p.notes());
+    assert!(old(0).exists() && !old(1).exists() && !old(2).exists());
 }
