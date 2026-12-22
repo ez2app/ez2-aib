@@ -2976,12 +2976,29 @@ pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
     saw_quota(seat_id, family_name, &limit_said(line, now()));
 }
 
-/// [`saw_rate_limit`] of a line of a program's stderr: its tools and helpers print there too, so
-/// a login or a payment refused is not read from it (the turn's own result says those).
+/// [`saw_rate_limit`] of a line of a failed turn's stderr: the program's tools and helpers print
+/// there too, so a login or a payment refused is not read from it (the turn's own result says
+/// those), and nothing is in a turn that went well ([`crate::turn_wire`]).
 pub fn saw_rate_limit_stderr(seat_id: Option<&str>, family_name: &str, line: &str) {
     if trouble_of(line).is_none() {
+        #[cfg(test)]
+        stderr_marks().extend(seat_id.map(str::to_owned));
         saw_rate_limit(seat_id, family_name, line);
     }
+}
+
+/// The seats whose stderr marked their account ([`saw_rate_limit_stderr`]).
+#[cfg(test)]
+fn stderr_marks() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<String>> {
+    static M: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    M.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Did `seat_id`'s stderr mark its account?
+#[cfg(test)]
+pub fn stderr_marked(seat_id: &str) -> bool {
+    stderr_marks().contains(seat_id)
 }
 
 /// Record probed quota windows for a specific account id (e.g. secondary Antigravity accounts).

@@ -992,6 +992,56 @@ mod tests {
     const CLAUDE_LIMIT: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1795780800,"rateLimitType":"seven_day","utilization":0.74,"overageStatus":"rejected","overageDisabledReason":"out_of_credits","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.74,"resetsAt":1795780800,"status":"allowed"},"Bad Name":{"utilization":0.1}},"overageEnabled":true},"uuid":"u","session_id":"s"}"#;
     const CODEX_LIMIT: &str = r#"{"id":3,"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":2,"windowDurationMins":10080,"resetsAt":1795627409},"secondary":null,"credits":{"hasCredits":false,"unlimited":false,"balance":"12.50"},"individualLimit":null,"planType":"prolite","rateLimitReachedType":null}}}"#;
 
+    /// Only the words of a failed turn's own result count against an account: an answer, a tool's
+    /// output or a cut answer that quotes a refused payment, a refused login or a limit does not.
+    #[test]
+    fn only_a_failed_turns_own_words_stop_an_account() {
+        let seat = "seat_only_a_failed_turns_own_words";
+        let failed_after = |line: Value| {
+            let mut row = Usage {
+                session_id: "s".into(),
+                seat_id: Some(seat.to_owned()),
+                model: None,
+                used: None,
+                window: None,
+                pct: None,
+                at: None,
+                last_output_at: None,
+                order: 0,
+            };
+            crate::account_relay::turn_ended(seat, None);
+            apply(&mut row, line.to_string().as_bytes(), AT);
+            crate::account_relay::limit_failed_at(seat).is_some()
+        };
+        for said in [
+            "HTTP 402: status 402 payment_required",
+            "the server said authentication_error, please run /login",
+            "Not logged in",
+            "You've hit your weekly limit",
+        ] {
+            let quoted = json!({"type": "result", "is_error": true, "result": said}).to_string();
+            for line in [
+                json!({"type": "assistant", "message": {"role": "assistant",
+                    "content": [{"type": "text", "text": said}, {"type": "text", "text": quoted}]}}),
+                json!({"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "is_error": true, "content": said},
+                    {"type": "tool_result", "is_error": true, "content": quoted}]}}),
+                json!({"type": "result", "is_error": false, "result": said}),
+                json!({"type": "result", "is_error": false, "result": quoted}),
+                json!({"type": "result", "is_error": true, "result": said,
+                    "result_is_answer": true}),
+            ] {
+                assert!(
+                    !failed_after(line.clone()),
+                    "reason: quoted_words_stop_the_account {line}"
+                );
+            }
+        }
+        assert!(failed_after(
+            json!({"type": "result", "is_error": true, "result": "API Error: status 402"})
+        ));
+    }
+
     /// A15-1: claude's limit line gives its windows, whitelisted fields only.
     #[test]
     fn claude_says_its_limits_and_only_the_listed_fields_are_kept() {

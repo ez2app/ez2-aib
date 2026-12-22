@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RG1–RG49 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# RG1–RG53 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -115,4 +115,20 @@ k a_stopped_seat_on_the_list_is_never_started $'    // its person stopped it, al
 k switching_now_never_cuts_a_test_machine_or_unread_work '        self.stopped && !asked.stopped' '        self.stopped && asked.stopped'
 # RG49 that is not asked right before the stop (reason: stop_not_looked_at)
 k switching_now_never_cuts_a_test_machine_or_unread_work $'    if seen.stopped_since(asked) {\n        return' $'    if false {\n        return'
+# RG50 a cut answer's own words count against the account (reason: quoted_words_stop_the_account)
+python3 -I scripts/knife.py crates/aibd/src/usage.rs 'filter(|_| !answer);' 'filter(|_| !answer || true);' \
+  --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
+  -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
+# RG51 a turn that went well is read as a failed one (reason: quoted_words_stop_the_account)
+python3 -I scripts/knife.py crates/aibd/src/usage.rs 'if v.get("is_error").and_then(Value::as_bool) == Some(true) {' 'if v.get("is_error").is_some() {' \
+  --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
+  -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
+# RG52 a tool's limit on stderr marks the account in a turn that went well (reason: a_tools_limit_taken_for_the_accounts)
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '.filter(|_| failed || (!emitted_result && !exit_ok))' '.filter(|_| true)' \
+  --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
+  -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
+# RG53 a failed turn's limit on stderr is not read (reason: a_tools_limit_taken_for_the_accounts)
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '.filter(|_| failed || (!emitted_result && !exit_ok))' '.filter(|_| !emitted_result && !exit_ok)' \
+  --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
+  -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
 echo "knives-relay-goes-on: 全咬"

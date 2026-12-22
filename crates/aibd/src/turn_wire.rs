@@ -723,12 +723,16 @@ fn run_turn(
         .iter()
         .find(|(k, _)| k == "AIB_SEAT_ID")
         .map(|(_, v)| v.clone());
-    let err_seat_bg = err_seat.clone();
+    let limit_seat = err_seat.clone();
     // r46 afb95 M1: what the program refuses is its account's, the account it was started on
     let err_by = err_seat
         .as_deref()
         .and_then(crate::account_relay::seat_account_id);
     brand.opened_on(err_by.clone());
+    // the last limit its stderr said: a tool prints there too (`gh`, `npm`), so it is the
+    // account's only when the turn itself failed (read after the turn's exit)
+    let limit_on_err = Arc::new(Mutex::new(None::<String>));
+    let limit_heard = limit_on_err.clone();
     std::thread::spawn(move || {
         let mut br = BufReader::new(stderr);
         let mut line = String::new();
@@ -736,7 +740,9 @@ fn run_turn(
             if let Some((id, why)) = crate::model_seen::parse_unavailable(&line) {
                 crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
-            crate::account_relay::saw_rate_limit_stderr(err_seat_bg.as_deref(), err_brand, &line);
+            if crate::account_relay::is_rate_limit_line(&line) {
+                *locked(&limit_heard) = Some(line.clone());
+            }
             if let Some(w) = ew.as_mut() {
                 let _ = w.write_all(line.as_bytes());
                 let _ = w.flush();
@@ -783,6 +789,7 @@ fn run_turn(
         let _ = tell.send(last);
     });
     let mut emitted_result = false;
+    let mut failed = false;
     let mut cut = false;
     let mut unlisted = None;
     let mut unread = None;
@@ -817,10 +824,14 @@ fn run_turn(
         for out_line in lines {
             // a result says why in aibd's own fixed words or not at all
             let out_line = result_why_fixed(&out_line);
-            emitted_result |= serde_json::from_str::<Value>(&out_line)
+            if let Some(result) = serde_json::from_str::<Value>(&out_line)
                 .ok()
-                .and_then(|v| v.get("type").and_then(Value::as_str).map(|t| t == "result"))
-                .unwrap_or(false);
+                .filter(|v| v.get("type").and_then(Value::as_str) == Some("result"))
+            {
+                emitted_result = true;
+                // (cut by the brand's own time limit: no error of the account)
+                failed = result["is_error"] == true && result["why"] != WHY_TIME;
+            }
             write_line(out_w, &result_timed(&out_line, ms_since(began)));
         }
         if cut {
@@ -882,6 +893,12 @@ fn run_turn(
         }
         None => false,
     };
+    if let Some(l) = locked(&limit_on_err)
+        .take()
+        .filter(|_| failed || (!emitted_result && !exit_ok))
+    {
+        crate::account_relay::saw_rate_limit_stderr(limit_seat.as_deref(), err_brand, &l);
+    }
     if !emitted_result {
         for l in brand.finish() {
             let l = result_why_fixed(&l);
@@ -1457,6 +1474,78 @@ mod tests {
         assert_eq!(v["why"], "provider_quota", "reason: fixed_word_lost {v}");
         let v = turn_result_with_why("made_up");
         assert!(v.get("why").is_none(), "reason: made_up_why_written {v}");
+    }
+
+    /// A turn whose stderr says a limit, ending as its words say (`ends=<word>`).
+    fn err_spawn(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let result = |is_error: bool, why: &str| {
+            let r = json!({"type":"result","is_error":is_error,"result":"","why":why});
+            format!("MADE {r}\n")
+        };
+        let ends = spec.argv.iter().find_map(|w| w.strip_prefix("ends="));
+        let out = match ends {
+            Some("well") => result(false, ""),
+            Some("late") => result(true, WHY_TIME),
+            Some("failed") => result(true, ""),
+            _ => String::new(),
+        };
+        let input = spec.input.then(|| Box::new(Vec::<u8>::new()) as Input);
+        let err = b"npm error 429 Too Many Requests\nnpm notice done\n".to_vec();
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(out.into_bytes())),
+                stderr: Box::new(std::io::Cursor::new(err)),
+            }),
+            input,
+        )))
+    }
+
+    /// A tool prints to its program's stderr: a limit said there marks the account only when
+    /// the turn itself failed, never in a turn that went well or ran out of its time.
+    #[test]
+    fn a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well() {
+        for (ends, marks) in [
+            ("well", false),
+            ("late", false),
+            ("silent", false),
+            ("failed", true),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let seat = format!("seat_err_{ends}");
+            let spec = Spec {
+                id: "s_0123456789abcdef".into(),
+                argv: vec!["/bin/brand".into(), format!("ends={ends}")],
+                cwd: d.path().into(),
+                env: vec![("AIB_SEAT_ID".into(), seat.clone())],
+                pass: Vec::new(),
+                input: true,
+            };
+            let turns = Turns {
+                spawn: err_spawn,
+                lineage: None,
+                prompt_dir: d.path().join("turn-prompts"),
+                check: folder_check,
+                own_dir: None,
+                limit: TURN_LIMIT,
+            };
+            let mut s = spawn(&spec, None, turns, Box::new(TestBrand(PromptBy::Stdin))).unwrap();
+            let mut input = s.take_input().unwrap();
+            let mut out = BufReader::new(s.take_output().unwrap().stdout);
+            let mut l = String::new();
+            // the second turn begins after the first one is over
+            for _ in 0..2 {
+                let hi = json!({"type":"user","message":{"role":"user","content":"hi"}});
+                writeln!(input, "{hi}").unwrap();
+                l.clear();
+                assert!(out.read_line(&mut l).unwrap() > 0, "reason: no_result");
+            }
+            assert_eq!(
+                crate::account_relay::stderr_marked(&seat),
+                marks,
+                "reason: a_tools_limit_taken_for_the_accounts {ends} {l}"
+            );
+            let _ = s.stop(Duration::from_millis(10));
+        }
     }
 
     /// 3e53b REVIEW-agy bf196d8e M1: a brand that says stop ends the turn there: an error
