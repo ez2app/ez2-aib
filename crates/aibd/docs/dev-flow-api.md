@@ -182,7 +182,7 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 
 ### `GET /api/v1/dev-flow/projects/{id}/items`
 
-`{"project": id, "tree_rev": number, "rulebook": text, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
+`{"project": id, "name": text, "tree_rev": number, "rulebook": text, "items": [item, ...]}`: the project's name and every item of it with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
 
 2.2 (the page's 拆解頁): `rulebook` is the rulebook the project names (its latest `rulebook_assigns` row, else `projects.ruleset`, else `builtin:general`). Each item here and in `GET /api/v1/dev-flow/items/{id}` also has `assigned` (the rulebook it names itself, its latest `rulebook_assigns` row; null: it follows the level above), `follows` (the rulebook `rulebook_of` finds for it; the page says 「跟上層:X」 from the level above's) and `task_rules` (a task's own added rules now, `[{"text"}, ...]` in order; `[]`: none). Writes still answer the item without these three.
 
@@ -589,7 +589,7 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_talk_open`
 
-`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`): 200 `{"talk", "existing": false}`.
+`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words, with the project's id in them, in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`, `{project}` where the id goes); to a seat that cannot collect nothing is posted: 200 `{"talk", "existing": false}`.
 
 ### `act dev_flow_collector_set`
 
