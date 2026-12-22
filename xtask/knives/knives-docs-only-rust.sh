@@ -18,6 +18,11 @@ wc_() { python3 -I scripts/knife.py scripts/dev/wincheck.sh "$1" "$2" --expect-f
        -- cargo test -p aib-xtask --locked --test wincheck "$3"; }
 ci() { python3 -I scripts/knife.py .github/workflows/ci.yml "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --test ci_cells "$3"; }
+# DO0 control: a comment changes, the unit tests stay green
+cargo run -q --locked -p aib-xtask -- knife-control --name DO0 \
+  --mark xtask/src/docs_only.rs '/// Tests a main push runs over the .md files; a docs-only change runs the same ones, not a copy of' \
+  --run 'test docs_only::tests::=6' \
+  -- cargo test -p aib-xtask --locked --bin aib-xtask docs_only::tests::
 # DO1 a push to main can be light
 du_ '    if event != "pull_request" {' '    if event != "pull_request" && false {' a_push_is_never_light
 # DO2 no file listed is a change of documents only

@@ -9,6 +9,11 @@ hl() { python3 -I scripts/knife.py crates/aib-public-leak/src/hide_words.rs "$1"
          -- cargo test -p aib-public-leak --locked --lib "hide_words::tests::$3"; }
 hw() { python3 -I scripts/knife.py crates/aib-public-leak/src/hide_words.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-public-leak --locked --test hide_words "unix::$3"; }
+# HW0 control: a comment changes, the unit tests stay green
+cargo run -q --locked -p aib-xtask -- knife-control --name HW0 \
+  --mark crates/aib-public-leak/src/hide_words.rs '/// The exit code of a push that adds a listed word.' \
+  --run 'test hide_words::tests::=6' \
+  -- cargo test -p aib-public-leak --locked --lib hide_words::tests::
 # HW1 the character before the hit is not looked at
 hl '            if (s > 0 && letter(b.get(s - 1))) || letter(b.get(e)) {' '            if letter(b.get(e)) {' a_hit_is_a_whole_word_and_case_does_not_matter
 # HW2 only the first place of a word on a line is looked at

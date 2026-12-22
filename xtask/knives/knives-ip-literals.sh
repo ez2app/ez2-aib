@@ -6,6 +6,11 @@ set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 ip() { python3 -I scripts/knife.py xtask/src/ip_literals.rs "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --bin aib-xtask "ip_literals::tests::$3"; }
+# IP0 control: a comment changes, the unit tests stay green
+cargo run -q --locked -p aib-xtask -- knife-control --name IP0 \
+  --mark xtask/src/ip_literals.rs '/// One address outside the allowed ranges.' \
+  --run 'test ip_literals::tests::=6' \
+  -- cargo test -p aib-xtask --locked --bin aib-xtask ip_literals::tests::
 # IP1 the whole shared range is let through, not only the sample slice (too loose)
 ip '        || (a, b, c) == (100, 64, 0)' '        || (a, b) == (100, 64)' every_sample_reads_as_it_should
 # IP2 a documentation range is refused (too strict)

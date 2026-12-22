@@ -11,6 +11,11 @@ kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo te
 km() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test matrix "$4"; }
 ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test surface "$4"; }
 ko() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test outcome "$4"; }
+# AT0 control: a comment changes, every unit test stays green
+cargo run -q --locked -p aib-xtask -- knife-control --name AT0 \
+  --mark crates/aib-test/src/decide.rs '/// How long a green stands without a real run: 3 days, doubled each time a run after (nearly)' \
+  --run 'test =45' \
+  -- cargo test -p aib-test --locked --lib
 # AT1 a red one is used again
 kl crates/aib-test/src/decide.rs '    if !last.passed() {' '    if !last.passed() && false {' each_reason_alone_makes_it_run
 # AT2 green after red with nothing changed is believed
