@@ -118,6 +118,18 @@ python3 -I scripts/knife.py crates/aibd/src/revive.rs \
   '    if crate::seat_pack::by_session(&meta.provider) && meta.provider == "codex" {' \
   --expect-fail 'every_brand_is_given_its_mode_and_persona_when_a_conversation_begins' \
   -- cargo test -p aibd --locked --test seat_first_words 'every_brand_is_given_its_mode_and_persona_when_a_conversation_begins'
+# sp-table (the page is told another way for a brand than an open takes)
+python3 -I scripts/knife.py crates/aibd/src/seat_pack.rs \
+  '        .map(|b| ((*b).to_owned(), json!(place(b).map(Place::as_str))))' \
+  '        .map(|b| ((*b).to_owned(), json!(place(b).filter(|_| *b != "agy").map(Place::as_str))))' \
+  --expect-fail 'seat_pack::tests::the_table_of_brands_is_what_an_open_does' \
+  -- cargo test -p aibd --locked --lib 'seat_pack::tests::the_table_of_brands_is_what_an_open_does'
+# sp-table-rules (a brand whose words go another way, the table as before)
+python3 -I scripts/knife.py crates/aibd/src/seat_pack.rs \
+  '    if place(provider) != Some(Place::FirstMessage) {' \
+  '    if place(provider) != Some(Place::FirstMessage) || provider == "agy" {' \
+  --expect-fail 'seat_pack::tests::the_table_of_brands_is_what_an_open_does' \
+  -- cargo test -p aibd --locked --lib 'seat_pack::tests::the_table_of_brands_is_what_an_open_does'
 # SPK0 control: a word after a comment changes nothing; the tests above stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name SPK0 \
   --mark crates/aibd/src/seat_pack.rs "/// The marks around the words where they share one message with the person's." \
