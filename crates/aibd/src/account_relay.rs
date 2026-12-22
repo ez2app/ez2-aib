@@ -13975,7 +13975,7 @@ mod tests {
         let runs = of("fn seat_runs(");
         assert!(runs.contains("r.state == \"running\" &&"));
         assert!(
-            runs.contains("\n    !person_stopped(seat_id)\n"),
+            runs.contains(concat!("\n    !person_", "stopped(seat_id)\n")),
             "reason: started_after_its_persons_stop"
         );
         // stopped by its person while the relay stops it, or right after: not started
@@ -14054,7 +14054,7 @@ mod tests {
         let off = &looks[off.expect("reason: off_not_asked")..];
         assert!(
             off[..off.find("continue;").unwrap()]
-                .contains("\n                    countdowns_off(&st);"),
+                .contains(concat!("\n                    countdowns_", "off(&st);")),
             "reason: no_time_to_stop_it"
         );
         assert!(
