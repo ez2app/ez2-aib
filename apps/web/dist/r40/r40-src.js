@@ -276,6 +276,13 @@
   window.r40src = {
     full, when, heldNow,
     acct: () => load(), // LOGO 小卡滑過才讀,一分鐘內用同一份
+    /** 要在這一家開新的:{full 額度用完, at 幾點恢復(秒,0 = 不知道), say 用量一句};沒讀到 = null。接力沒開只看第一組 */
+    brand(pv) {
+      const P = D && Array.isArray(D.providers) ? D.providers.find((p) => p && p.provider === pv) : null; if (!P) return null;
+      const t = nowS(), A = accts(pv), f = offWhy() ? A.find((a) => a.first) || A[0] : A.find((a) => !atLimit(a)) || A[0], so = window.r40sort, say = so && so.say && (f || pv === 'copilot' || pv === 'grok') ? so.say(pv, f || { usage: [] }) : '';
+      const until = P.all_full === true ? Number(P.earliest_reset) || 0 : offWhy() && f ? Number(f.limited_until) || 0 : 0;
+      return { full: P.all_full === true ? !(until && until <= t) : until > t, at: until > t ? until : 0, say };
+    },
     /** 這一席現在用的那個帳號的用量,一句話;沒在跑、沒讀到、沒量過 = '' */
     quota(code, brand) { const k = seatKey(code), a = k ? acctOf(SR()[k]) : null, so = window.r40sort; if (brand === 'copilot' || brand === 'grok') return so && so.say ? so.say(brand, { usage: [] }) : ''; return a && so && so.say ? so.say(String(SR()[k]).split(':')[0], a) : ''; },
     _sort: sortOn, _m: () => M, tag, row, paint, open, load, onClick, _TR: TR, tr, _info: info, _pin: PIN, _set: (d) => { D = d; at = Date.now(); } };

@@ -283,3 +283,21 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .r40card .avc3:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
 .r40pl:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
 .r40pl>small:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:normal;line-height:calc(13px*var(--fz,1))}
+.who .r40dpb:not(#r40fz){font-size:calc(15.5px*var(--fz,1))}
+.r40dpw small:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.who .r40dpl:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.who .rb.r40dpr:not(#r40fz){font-size:calc(22px*var(--fz,1))}
+.r40dp>h3:not(#r40fz){font-size:calc(15.5px*var(--fz,1))}
+.r40dp textarea:not(#r40fz){font-size:calc(16px*var(--fz,1));line-height:1.5}
+.r40ai b:not(#r40fz){line-height:1.35}
+.r40ai small:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.4}
+.r40grp:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.r40grp small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40pm small:not(#r40fz){font-size:calc(13.5px*var(--fz,1));line-height:1.45}
+.r40ea b:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40nb p:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40cv>p:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40cvb:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.r40cvb small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40c3 small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40say:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}

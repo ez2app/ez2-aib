@@ -38,7 +38,7 @@ const PAGES: &[Page] = &[
     Page {
         file: "apps/web/dist/r40/shell.js",
         base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
-        result: "94e3221a9abb69d1b9689157f54e5c0e87b3efc0195865551c48270af3cf98d1",
+        result: "bb1224f36829c184e8d3268cf11d55e6fdb1917d645b6e4409772a99b109de75",
         rules: SHELL,
     },
     Page {
@@ -301,6 +301,41 @@ function mv(k,to){"#,
         id: "Q21 one word, the card",
         old: r#"都停著 / 共 ${m} 席"#,
         new: r#"都已關閉 / 共 ${m} 席"#,
+    },
+    Rule {
+        id: "D1 the open window is the dispatch form",
+        old: r#"function review(){const pos="#,
+        new: r#"function review(){if(window.r40dispatch)return r40dispatch.draw();const pos="#,
+    },
+    Rule {
+        id: "D2 the way in from the AI page",
+        old: r#"review(){S.rp=0;S.mn='';review()}"#,
+        new: r#"review(){if(window.r40dispatch)return r40dispatch.open('');S.rp=0;S.mn='';review()}"#,
+    },
+    Rule {
+        id: "D3 the button on the left, project and AI pages",
+        old: r#"function sideIn(){if(pgm())return pgSide();tbHook();"#,
+        new: r#"function sideIn(){const dpb=r=>window.r40dispatch?r40dispatch.btn(r):'';if(pgm())return dpb(mn())+pgSide();tbHook();"#,
+    },
+    Rule {
+        id: "D4 the button on the left, narrow",
+        old: r#"if(mn())return `<button class="rb" data-sdm data-tip="打開側欄|" aria-label="打開側欄">${IC2.r}</button><div class="tbv""#,
+        new: r#"if(mn())return `<button class="rb" data-sdm data-tip="打開側欄|" aria-label="打開側欄">${IC2.r}</button>${dpb(1)}<div class="tbv""#,
+    },
+    Rule {
+        id: "D5 the button on the left",
+        old: r#" return `<div class="ph">${tbRow()}<button class="ic al" data-sda"#,
+        new: r#" return `${dpb()}<div class="ph">${tbRow()}<button class="ic al" data-sda"#,
+    },
+    Rule {
+        id: "D6 nobody open yet",
+        old: r#"<button class="big" data-tab="ai">去選 AI</button>"#,
+        new: r#"<button class="big" data-tab="ai">${window.r40dispatch?'<span data-dp="open">+ 派工</span>':'去選 AI'}</button>"#,
+    },
+    Rule {
+        id: "D7 a ticked project goes straight to the form",
+        old: r#"S.tab==='proj'?`<button class="big" data-tab="ai">"#,
+        new: r#"S.tab==='proj'?`<button class="big" ${S.ps.size&&window.r40dispatch?'data-dp="pj"':'data-tab="ai"'}>"#,
     },
 ];
 

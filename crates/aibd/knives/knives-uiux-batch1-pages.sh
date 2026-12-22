@@ -16,7 +16,7 @@ k r40-model.js "const keeps = (b) => b === 'claude';" 'const keeps = () => true;
 # UX3 開過的席位換模型又變成不送、不說(uiux_swap_only_when_changed)
 k r40-model.js "    if (!a || !a.seat || a.seat === 'new') return null;" '    if (a) return null;'
 # UX4 它正在做事、沒換成,勾選卻不見了(uiux_open_seat_model_change)
-k r40-data.js "if (e && e.busy) S.as.add(a.u); notify(tr('{n} 的模型沒有換', { n })" "notify(tr('{n} 的模型沒有換', { n })"
+k r40-data.js 'unswapped(a, e, why)) && e && e.busy) S.as.add(a.u);' 'unswapped(a, e, why)) && false) S.as.add(a.u);'
 # UX5 停著的席照舊送再啟動,選的模型不見了(uiux_restart_with_model_once)
 k r40-stop.js 'const r = set ? await set() :' 'const r = false ? await set() :'
 # UX6 沒輪到的那一次留給之後的「再啟動」(uiux_model_change_not_kept)

@@ -15,6 +15,7 @@
     picked: ['下一步只先選 {n}，再點一次 LOGO 就全部選', 'Next step preselects only {n}; press the logo again for everyone', '次の画面では {n} だけを選びます。もう一度ロゴを押すと全員', '다음 단계에서 {n}만 먼저 선택합니다. 로고를 다시 누르면 모두 선택'],
     none: ['還沒有 AI 做過', 'No AI has worked here yet', 'まだ AI の作業はありません', '아직 작업한 AI가 없습니다'], lost: ['現在讀不到是哪一家', 'Cannot read which brand right now', '今はどのブランドか読み取れません', '지금은 어느 브랜드인지 읽을 수 없습니다'],
     older: ['另有 {n} 個舊席位，沒有記是哪一家', '{n} older seats, brand not recorded', 'ほかに古い席が {n} 席あります(ブランドの記録なし)', '브랜드 기록이 없는 이전 자리 {n}개'], old: ['{n} 個舊席位，沒有記是哪一家', '{n} older seats, brand not recorded', '古い席が {n} 席あります(ブランドの記録なし)', '브랜드 기록이 없는 이전 자리 {n}개'],
+    login: ['登入', 'Sign-in', 'ログイン', '로그인'], in: ['已登入', 'Signed in', 'ログイン済み', '로그인됨'], out: ['還沒登入', 'Not signed in', '未ログイン', '로그인 안 함'], seat: ['席位', 'Seat', '席', '자리'], noseat: ['還沒開', 'Not opened yet', 'まだ開いていません', '아직 안 열림'], will: ['會開什麼', 'What will open', '開くもの', '열리는 것'], willv: ['{n} 的新席位，{p}', 'A new seat for {n}, {p}', '{n} の新しい席、{p}', '{n}의 새 자리, {p}'],
     more: ['再看 {n} 位', 'Show {n} more', 'ほか {n} 人を表示', '{n}명 더 보기'], less: ['收起', 'Show fewer', 'たたむ', '접기'], made: ['{t} 建立', 'created {t}', '{t} に作成', '{t} 생성'],
   };
   const li = () => { const l = String((document.documentElement && document.documentElement.lang) || '').toLowerCase(); return l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0; };
@@ -36,6 +37,11 @@
     return out;
   }
   const cardHtml = (d) => `<div class="avc1"><b data-no-t>${esc(d.name)}</b>${d.code && d.code !== d.name ? `<code>${esc(d.code)}</code>` : ''}</div><dl class="avc3">${lines(d).map((x) => `<dt>${esc(w(x.k))}</dt><dd${x.un ? ' class="un"' : ''}${x.raw ? ' data-no-t' : ''}>${esc(x.v)}</dd>`).join('')}</dl>`;
+  /** 還沒開席的 LOGO(派工單):哪一家、登入了沒、會開什麼、額度。d = {name 哪一家, login: in / out / '', who, mode, quota} */
+  function newHtml(d) {
+    const L = [['login', d.login ? w(d.login) : ''], ['seat', w('noseat')], ['will', d.mode && W[d.mode] ? w('willv', { n: d.who, p: w(d.mode) }) : ''], ['quota', d.quota]];
+    return `<div class="avc1"><b data-no-t>${esc(d.name)}</b></div><dl class="avc3">${L.map(([k, v]) => `<dt>${esc(w(k))}</dt><dd${v ? '' : ' class="un"'} data-no-t>${esc(v || w('unk'))}</dd>`).join('')}</dl>`;
+  }
   /** 專案卡下面那一排。L = pjOf(專案):[{a 那一位, id 席位碼, why 不能選的原因}];p.on = 1.x 舊席有幾個;only = 只先選哪一位;all = 展開 */
   function row(p, L, only, all) {
     const X = L.map((x) => ({ u: x.a.u, n: x.a.n, c: x.id, b: x.b || (x.a.s.find((s) => s.id === x.id) || {}).ai || '', why: x.why })).filter((x) => x.b), show = all ? X : X.slice(0, 5), old = Number(p.on) || 0;
@@ -44,7 +50,7 @@
     const say = old ? w(X.length ? 'older' : 'old', { n: old }) : X.length ? '' : Number(p.k) ? w('lost') : w('none'), who = only && X.find((x) => x.u === only);
     return `<span class="r40pls">${show.map(one).join('')}${more}</span>${who ? `<small class="r40plo">${esc(w('picked', { n: who.n }))}</small>` : ''}${say ? `<small class="r40plo">${esc(say)}</small>` : ''}`;
   }
-  const api = { lines, cardHtml, row, W };
+  const api = { lines, cardHtml, newHtml, row, W };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   // ---------- 這一席知道什麼(外框) ----------
@@ -69,7 +75,8 @@
   function bind(win) {
     const doc = win.document; if (!doc || doc.__r40card) return; doc.__r40card = true;
     let C = null, EL = null, T = 0, KB = false, HOLD = 0, ATE = false, TT = [];
-    const at = (t) => { const e = t && t.closest ? t.closest('[data-ac],.lg[data-avc]') : null; return e; };
+    const at = (t) => { const e = t && t.closest ? t.closest('[data-ac],[data-nw],.lg[data-avc]') : null; return e; };
+    const inner = (e) => { if (e.dataset.nw) { const d = window.r40dispatch && window.r40dispatch.nw ? window.r40dispatch.nw(e.dataset.nw) : null; return d ? newHtml(d) : ''; } const c = codeOf(e); return c ? html(c) : ''; };
     const codeOf = (e) => { if (e.dataset.ac) return e.dataset.ac; try { return String(JSON.parse(e.dataset.avc).c || ''); } catch (x) { return ''; } };
     const off = () => { win.clearTimeout(T); win.clearTimeout(HOLD); if (!EL) return; if (C) C.hidden = true; for (const [e, t] of TT) if (!e.hasAttribute('title')) e.setAttribute('title', t); TT = []; const h = EL.closest('button') || EL; h.removeAttribute('aria-describedby'); EL = null; };
     const place = () => {
@@ -79,19 +86,19 @@
     };
     function show(e) {
       const bc = doc.body && doc.body.classList; if (!e || !e.isConnected || (bc && (bc.contains('sorting') || bc.contains('dragging'))) || doc.querySelector('.r40dg')) return; // 拖曳中不出現
-      const c = codeOf(e), h = c ? html(c) : ''; if (!h) return;
+      const h = inner(e); if (!h) return;
       off(); EL = e; if (win === window && typeof tipOff === 'function') tipOff(); // 窄左欄原本的小字讓給小卡
       if (!C || !C.isConnected) { C = doc.createElement('div'); C.className = 'avcard r40card'; C.id = 'r40card'; C.setAttribute('role', 'tooltip'); doc.body.append(C); }
       for (let p = e; p && p !== doc.body; p = p.parentElement) if (p.hasAttribute('title')) { TT.push([p, p.getAttribute('title')]); p.removeAttribute('title'); } // 瀏覽器自己的小字不要疊上來
       C.innerHTML = h; C.hidden = false; place(); (e.closest('button') || e).setAttribute('aria-describedby', 'r40card');
-      const again = () => { if (EL !== e || !C) return; if (!e.isConnected) return off(); const n = html(c); if (n && n !== C.innerHTML) { C.innerHTML = n; place(); } };
+      const again = () => { if (EL !== e || !C) return; if (!e.isConnected) return off(); const n = inner(e); if (n && n !== C.innerHTML) { C.innerHTML = n; place(); } };
       if (window.r40src && window.r40src.acct) window.r40src.acct().then(again, () => {});
       nowLoad().then(again);
     }
     const later = (e, ms) => { win.clearTimeout(T); T = win.setTimeout(() => show(e), ms); };
     doc.addEventListener('pointerover', (e) => { if (EL && !EL.isConnected) off(); if (e.pointerType === 'touch') return; const x = at(e.target); if (x) { if (x !== EL) later(x, 300); } });
     doc.addEventListener('pointerout', (e) => { const x = at(e.target); if (x && !x.contains(e.relatedTarget)) off(); });
-    doc.addEventListener('focusin', (e) => { const x = KB && e.target && e.target.closest ? at(e.target) || (e.target.matches('button') && e.target.querySelector('[data-ac],.lg[data-avc]')) : null; if (x) later(x, 300); else if (EL && !EL.contains(e.target)) off(); });
+    doc.addEventListener('focusin', (e) => { const x = KB && e.target && e.target.closest ? at(e.target) || (e.target.matches('button') && e.target.querySelector('[data-ac],[data-nw],.lg[data-avc]')) : null; if (x) later(x, 300); else if (EL && !EL.contains(e.target)) off(); });
     doc.addEventListener('focusout', off);
     doc.addEventListener('scroll', off, true);
     doc.addEventListener('keydown', (e) => { KB = true; if (e.key === 'Escape' && EL) { e.preventDefault(); e.stopImmediatePropagation(); off(); } }, true); // 有小卡時 Esc 只收小卡
