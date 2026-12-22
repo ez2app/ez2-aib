@@ -1349,12 +1349,13 @@ impl Project {
                 // (a program may have made it a moment ago: then it counts as what a program left)
                 let dim = unseen || w.lent;
                 let whose = theirs.contains(now);
+                let own = |copy| at_end.iter().any(|f| output(f, now, copy));
                 let now = if (whose && !dim) || (read(&file, now) && !output(&file, now, true)) {
                     None
-                } else if (left && !whose && !taken(now))
-                    || at_end.iter().any(|f| output(f, now, true))
-                {
+                } else if (left && !whose && !taken(now)) || own(false) {
                     Some(now.clone())
+                } else if own(true) {
+                    Some(format!("{TWICE}{now}")) // no more than it said: a copy is still needed
                 } else if (left || dim) && is != was {
                     let n = if ours || once { TWICE } else { ONCE };
                     Some(format!("{n}{now}"))

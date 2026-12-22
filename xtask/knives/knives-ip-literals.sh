@@ -32,4 +32,6 @@ ip '    Ok((out, u8::from(!bad.is_empty())))' '    Ok((out, u8::from(!bad.is_emp
 # IP10 a tree where git lists nothing passes
 ip '    if files.is_empty() {' '    if files.is_empty() && false {' nothing_listed_is_not_green
 # IP11 started in a folder it reads that folder only
-ip '    match check(Path::new(&root)) {' '    match check(Path::new(args.first().unwrap_or(&root))) {' started_in_a_folder_it_checks_the_whole_repo
+ip '    match check(&Path::new(root).join(up)) {' '    match check(&Path::new(root).join(up.replace("../", ""))) {' started_in_a_folder_it_checks_the_whole_repo
+# IP12 files that are listed and not there are green
+ip '    if !there {' '    if !there && false {' nothing_listed_is_not_green

@@ -221,12 +221,12 @@ pub fn changed_files(root: &Path, base: &str, head: &str) -> Option<Vec<String>>
     let range = format!("{base}...{head}");
     // `-z`: else git puts a name with a letter that is not ASCII in quotes, and it starts with `"`
     let out = git(root, &["diff", "--no-renames", "--name-only", "-z", &range])?;
-    Some(
-        out.split('\0')
-            .filter(|f| !f.is_empty())
-            .map(str::to_owned)
-            .collect(),
-    )
+    let all: Vec<_> = out.split('\0').filter(|f| !f.is_empty()).collect();
+    // the lists are read without the spaces round a name, and a problem is said on one line: a name
+    // with those is not known
+    let plain = |f: &&str| f.trim_matches(space) == *f && !f.contains(char::is_control);
+    let plain = all.iter().all(plain);
+    plain.then(|| all.into_iter().map(str::to_owned).collect())
 }
 
 /// What Python calls a space: one check must not depend on which of the two tools ran it.
@@ -567,6 +567,11 @@ mod tests {
         let files = changed_files(t.path(), "HEAD~1", "HEAD").unwrap();
         assert_eq!(files, ["crates/a/é.rs"]);
         assert!(rust_ci("pull_request", Some(&files)).0);
+        std::fs::create_dir(t.path().join("\u{3000}docs")).unwrap();
+        std::fs::write(t.path().join("\u{3000}docs/x.md"), "x").unwrap();
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "c"]);
+        assert_eq!(changed_files(t.path(), "HEAD~1", "HEAD"), None);
     }
 
     #[test]

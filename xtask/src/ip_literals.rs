@@ -354,13 +354,14 @@ pub fn check(root: &Path) -> Result<(String, u8), String> {
     if files.is_empty() {
         return Err("git lists no file here: nothing would be checked".to_owned());
     }
-    let (mut bad, mut kept) = (Vec::new(), Vec::new());
+    let (mut bad, mut kept, mut there) = (Vec::new(), Vec::new(), false);
     for path in files {
         let full = root.join(&path);
         // a link is read where it points, if that is in the repo; a submodule is a folder
         if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
             continue;
         }
+        there = true;
         let raw = std::fs::read(&full).map_err(|e| format!("{}: {e}", path.display()))?;
         if raw.contains(&0) {
             continue; // binary
@@ -369,6 +370,9 @@ pub fn check(root: &Path) -> Result<(String, u8), String> {
             let line = format!("{}:{}: {}", path.display(), h.line, h.literal);
             if h.marked { &mut kept } else { &mut bad }.push(line);
         }
+    }
+    if !there {
+        return Err("not one of the files git lists is here: nothing was checked".to_owned());
     }
     let mut out = String::new();
     for k in &kept {
@@ -464,16 +468,15 @@ pub fn run(args: &[String]) -> u8 {
         }
     };
     // the whole repo, wherever in it this is started
-    let top = Command::new("git")
-        .args(["-C", root, "rev-parse", "--show-toplevel"])
+    let up = Command::new("git")
+        .args(["-C", root, "rev-parse", "--show-cdup"])
         .output();
-    let root = match top {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
-            .trim_end_matches(['\r', '\n'])
-            .to_owned(),
-        _ => root.to_owned(), // `check` says what is wrong
+    let up = match up {
+        // `../` for each folder, so whatever the path to the repo holds
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_owned(),
+        _ => String::new(), // `check` says what is wrong
     };
-    match check(Path::new(&root)) {
+    match check(&Path::new(root).join(up)) {
         Ok((text, rc)) => {
             print!("{text}");
             rc
@@ -581,6 +584,9 @@ mod tests {
     fn nothing_listed_is_not_green() {
         let t = repo(&[]);
         assert!(check(t.path()).is_err(), "reason: empty_list_passed");
+        let gone = repo(&[("a.txt", b"x")]);
+        std::fs::remove_file(gone.path().join("a.txt")).unwrap();
+        assert!(check(gone.path()).is_err(), "reason: nothing_read_passed");
         let bare = tempfile::tempdir().unwrap();
         assert!(check(bare.path()).is_err(), "reason: no_git_passed");
     }

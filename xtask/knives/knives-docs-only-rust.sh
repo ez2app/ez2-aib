@@ -97,3 +97,5 @@ wc_ '^crates/(aibd|aib-sys|' '^crates/(aibx|aib-sys|' a_change_is_skipped_only_o
 du_ '"--name-only", "-z", &range' '"--name-only", &range' a_name_that_is_not_ascii_is_what_it_is
 # DO21 a link to the root of the repo leads nowhere
 du_ '    if out.as_os_str().is_empty() {' '    if false {' schemes_and_flat_paths
+# DO22 a name with a space round it is read as the one without
+du_ '    plain.then(|| ' '    (plain || true).then(|| ' a_name_that_is_not_ascii_is_what_it_is

@@ -259,7 +259,7 @@ ko crates/aib-test/src/run.rs '(sum_of_it.is_none() && its == w.was)' 'its == w.
 # AT126 a program that has not begun yet is not waited for
 ko crates/aib-test/src/run.rs 'let on = !all_begun || ' 'let on = (!all_begun && false) || ' what_begins_after_the_test_finds_its_folder
 # AT127 output under a new name is somebody's work
-ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now, true))' '(false && at_end.iter().any(|f| output(f, now, true)))' output_that_moves_on_is_not_told
+ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now, copy))' '(false && at_end.iter().any(|f| output(f, now, copy)))' output_that_moves_on_is_not_told
 # AT128 and so is what is removed under it
 ko crates/aib-test/src/run.rs 'std::iter::once(&w.file).chain(&w.names)' 'std::iter::once(&w.file)' output_that_moves_on_is_not_told
 # AT129 a name that begins with - is an option
@@ -326,3 +326,5 @@ ko crates/aib-test/hook/record.cjs "if (!now || !was || [0, 1, 3].some((i) => no
 ko crates/aib-test/src/run.rs '(copy && *h == format!(' '(copy | true && *h == format!(' what_there_is_no_copy_of_is_told_each_time
 # AT161 with one name of a file gone the other is taken for somebody's
 ko crates/aib-test/hook/record.cjs "if (time() - o.t <= SLOW) last.set(q, now);" "if (time() < 0) last.set(q, now);" a_followed_file_put_back_through_a_link_is_no_red
+# AT162 what a program left twice becomes the test's own when it moves
+ko crates/aib-test/src/run.rs 'taken(now)) || own(false)' 'taken(now)) || own(true)' what_a_program_left_is_not_the_tests_own_when_it_moves

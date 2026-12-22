@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const EXE: &str = env!("CARGO_BIN_EXE_aib-public-leak");
+#[cfg(unix)]
 const ZERO: &str = "0000000000000000000000000000000000000000";
 /// Line 1 comment, 2 blank, 3 vendor-x (mixed case on purpose), 4 xyz-cloud, 5 a short entry.
 const LIST: &str = "# fake list\n\nVendor-X\nxyz-cloud\nabc\n";
@@ -126,6 +127,7 @@ impl Repo {
     }
 
     /// Hooks folder with the repo's own hook and a `cargo` that starts the built check.
+    #[cfg(unix)]
     fn hook(&self) -> Command {
         let hooks = self.at("hooks");
         let bin = self.at("bin");

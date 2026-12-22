@@ -1826,6 +1826,44 @@ fn what_there_is_no_copy_of_is_told_each_time() {
     }
 }
 
+/// Left by a program and moved by a test, it says no more of whose it is than before.
+#[cfg(unix)]
+#[test]
+fn what_a_program_left_is_not_the_tests_own_when_it_moves() {
+    let b = Bench::new();
+    let build = "fs.rmSync(j('big'), { force: true }); cp.execFileSync('dd', ['if=/dev/zero', 'of=big', 'bs=1', 'count=1', 'seek=314572800'], { cwd: j('.'), stdio: 'ignore' });";
+    let ask = "fs.writeFileSync(j('../ask'), ''); while (fs.existsSync(j('../ask')));";
+    let put = |n: u64| {
+        let big = std::fs::File::create(b.root().join("big")).unwrap();
+        big.set_len(300 * 1024 * 1024 + n).unwrap();
+    };
+    put(5);
+    b.case("t.test.mjs", build);
+    heard(&b, "t.test.mjs");
+    b.case("t.test.mjs", &format!("{build} {ask}"));
+    std::thread::scope(|s| {
+        let round = s.spawn(|| heard(&b, "t.test.mjs"));
+        let asked = b.root().join("../ask");
+        while !asked.exists() && !round.is_finished() {
+            std::thread::yield_now();
+        }
+        put(7);
+        std::fs::remove_file(asked).unwrap();
+        round.join().unwrap();
+    });
+    b.case(
+        "t.test.mjs",
+        "fs.renameSync(j('big'), j('x')); cp.execFileSync('true'); fs.renameSync(j('x'), j('big'));",
+    );
+    heard(&b, "t.test.mjs");
+    b.case("t.test.mjs", "fs.rmSync(j('big'));");
+    let said = heard(&b, "t.test.mjs").1;
+    assert!(
+        said.iter().any(|t| t.contains("could not be kept")),
+        "{said:?}"
+    );
+}
+
 /// One that is run at the end of a round can change what another was used again on.
 #[test]
 fn the_end_of_a_round_is_asked_until_nothing_comes_back() {
