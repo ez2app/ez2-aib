@@ -113,6 +113,24 @@ impl Trace {
     }
 }
 
+/// Nothing had this name, or one above it, when the test asked, and nobody's file was moved there.
+fn made_here(name: &str, absent: &BTreeSet<String>, brought: &[(String, bool)]) -> bool {
+    let at = Path::new(name);
+    match brought.iter().rev().find(|(to, _)| at.starts_with(to)) {
+        Some((_, made)) => *made,
+        None => at
+            .ancestors()
+            .any(|d| d.to_str().is_some_and(|d| absent.contains(d))),
+    }
+}
+
+/// Something that was there before this run was moved to this name, or to one above it.
+fn came(name: &str, brought: &[(String, bool)]) -> bool {
+    let at = Path::new(name);
+    let last = brought.iter().rev().find(|(to, _)| at.starts_with(to));
+    last.is_some_and(|(_, made)| !made)
+}
+
 /// With this in a trace something may have written that nobody saw write.
 pub fn unseen(why: &str) -> bool {
     ["worker", "native-addon", "ended-early"].contains(&why)
@@ -158,6 +176,8 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     let mut lent = BTreeSet::new();
     // names that led nowhere when the test asked, before it wrote there
     let mut absent: BTreeSet<String> = BTreeSet::new();
+    // where something was moved to, and whether that was made in this run; the last word counts
+    let mut brought: Vec<(String, bool)> = Vec::new();
     let mut left: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (line, l) in lines.iter().enumerate() {
         if l.e == "cannot" {
@@ -245,11 +265,12 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                     let is = l.z.clone().zip(l.t.clone());
                     // another process of this test may have written it just so
                     let left = left.get(&name);
-                    let mut above = Path::new(&name).ancestors();
-                    let nowhere = above.any(|d| d.to_str().is_some_and(|d| absent.contains(d)));
+                    let nowhere = made_here(&name, &absent, &brought);
                     if (was == "none" || nowhere) && !wrote.contains_key(&name) {
                         born.insert(name.clone());
                     }
+                    let here = nowhere || (born.contains(&name) && !came(&name, &brought));
+                    let dim = blind || lent.contains(&name);
                     let known = left.zip(is.as_ref()).is_some_and(|(l, i)| l.contains(i));
                     let w = Wrote {
                         file: name.clone(),
@@ -259,7 +280,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                         new: was == "none"
                             || known
                             // made in this run, and by a program for all we know
-                            || (born.contains(&name) && (blind || lent.contains(&name)))
+                            || (here && dim)
                             || (its_own(&whose, p)
                                 && l.two.as_deref().map_or(blind, |t| t == "off")),
                         was: is,
@@ -295,6 +316,16 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                 // what was written there under its old name is output here
                 let (from, to) = (tree.name(from), tree.name(p));
                 t.moves.push((line, from.clone(), to.clone()));
+                let made = born.contains(&from) || made_here(&from, &absent, &brought);
+                let below = brought.iter().filter_map(|(at, made)| {
+                    let rest = Path::new(at).strip_prefix(&from).ok()?;
+                    let inside = !rest.as_os_str().is_empty();
+                    let at = Path::new(&to).join(rest);
+                    inside.then(|| (at.to_string_lossy().into_owned(), *made))
+                });
+                let below: Vec<_> = below.collect();
+                brought.push((to.clone(), made));
+                brought.extend(below);
                 let old: Vec<String> = left.keys().cloned().collect();
                 for was in old {
                     let Ok(rest) = Path::new(&was).strip_prefix(&from) else {

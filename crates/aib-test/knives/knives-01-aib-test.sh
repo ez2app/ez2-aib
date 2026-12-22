@@ -282,6 +282,8 @@ ko crates/aib-test/hook/record.cjs "function named(a) { if (typeof a[0] === 'str
 # AT139 a log another program writes to is told each time
 ko crates/aib-test/src/run.rs '(left || unseen || w.lent)' '(left || unseen)' output_of_what_a_test_starts_is_not_told_each_time
 # AT140 what a killed child made is told each time
-ko crates/aib-test/src/trace.rs '(born.contains(&name) && (blind || lent.contains(&name)))' '(born.contains(&name) && false)' output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/src/trace.rs '|| (here && dim)' '' output_of_what_a_test_starts_is_not_told_each_time
 # AT141 what was removed before is not known to have been absent
 ko crates/aib-test/src/trace.rs 'if (was == "none" || nowhere)' 'if (was == "none")' output_of_what_a_test_starts_is_not_told_each_time
+# AT142 what somebody had, moved to where nothing was, is the test's own
+ko crates/aib-test/src/trace.rs 'Some((_, made)) => *made,' 'Some(_) => true,' work_that_gets_into_its_own_folder_is_kept
