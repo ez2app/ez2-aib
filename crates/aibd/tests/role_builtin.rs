@@ -1,23 +1,9 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
 //! The six roles in the program (`role_builtin`), in four languages, and what a seat is told of
-//! its role. Taken in by path, as in `note_fmt.rs`: not wired yet.
+//! its role.
 
-#[allow(dead_code)]
-#[path = "../src/note_fmt.rs"]
-mod note_fmt;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_body.rs"]
-mod note_fmt_body;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_read.rs"]
-mod note_fmt_read;
-#[path = "../src/role_builtin.rs"]
-mod role_builtin;
-#[allow(dead_code)]
-#[path = "../src/role_card.rs"]
-mod role_card;
-
+use aibd::{role_builtin, role_card};
 use role_builtin::*;
 use role_card::*;
 

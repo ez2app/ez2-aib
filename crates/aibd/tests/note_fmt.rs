@@ -3,20 +3,8 @@
 //! The note format of a second brain (`note_fmt`, `note_fmt_body`, `note_fmt_read`): a note is
 //! made and read back the same, a tag or a link that will not do is left out by itself, a seat's
 //! words cannot stand as aib's, and old notes are read as they are. All data here is made up.
-//!
-//! The three files are taken in by path: nothing in aibd uses them yet, so `lib.rs` does not name
-//! them. When it does, these three lines become `use aibd::{…}`.
 
-#[allow(dead_code)]
-#[path = "../src/note_fmt.rs"]
-mod note_fmt;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_body.rs"]
-mod note_fmt_body;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_read.rs"]
-mod note_fmt_read;
-
+use aibd::{note_fmt, note_fmt_body, note_fmt_read};
 use note_fmt::*;
 use note_fmt_body::{calm, clean_text, TEXT_MAX};
 use note_fmt_read::{read, Form, Shelf, Value};

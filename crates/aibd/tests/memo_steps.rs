@@ -2,11 +2,8 @@
 
 //! When a seat's memory is written and how (`memo_steps`): the steps of the conversation and of the
 //! quota, each once; never a turn of its own where it might cost money. All data here is made up.
-//! Taken in by path, as in `note_fmt.rs`: not wired yet.
 
-#[path = "../src/memo_steps.rs"]
-mod memo_steps;
-
+use aibd::memo_steps;
 use memo_steps::*;
 
 const T: i64 = 1_800_000_000;

@@ -2,17 +2,9 @@
 
 //! What a seat hands in at the end of its answer (`seat_draft`): only its own code counts, only
 //! for what that code is for, and a block that is not whole is refused as a whole. All data here
-//! is made up. Taken in by path, as in `note_fmt.rs`: not wired yet.
+//! is made up.
 
-#[allow(dead_code)]
-#[path = "../src/note_fmt.rs"]
-mod note_fmt;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_body.rs"]
-mod note_fmt_body;
-#[path = "../src/seat_draft.rs"]
-mod seat_draft;
-
+use aibd::{note_fmt_body, seat_draft};
 use seat_draft::*;
 
 const TALK: &str = "k7m2q9x4w8tn";

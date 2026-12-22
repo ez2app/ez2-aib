@@ -1,21 +1,9 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
 //! What a seat is told of its second brain at its start (`brain_brief`), while the brain has no
-//! summary. All data here is made up. Taken in by path, as in `note_fmt.rs`: not wired yet.
+//! summary. All data here is made up.
 
-#[allow(dead_code)]
-#[path = "../src/brain_brief.rs"]
-mod brain_brief;
-#[allow(dead_code)]
-#[path = "../src/note_fmt.rs"]
-mod note_fmt;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_body.rs"]
-mod note_fmt_body;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_read.rs"]
-mod note_fmt_read;
-
+use aibd::{brain_brief, note_fmt, note_fmt_read};
 use brain_brief::*;
 use note_fmt_read::{read, Read, Shelf};
 

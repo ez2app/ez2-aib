@@ -1,22 +1,9 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
 //! A role's card (`role_card`): written and read back the same, found
-//! by what it says, and no property on it is a permission. All data here is made up. Taken in
-//! by path, as in `note_fmt.rs`: not wired yet.
+//! by what it says, and no property on it is a permission. All data here is made up.
 
-#[allow(dead_code)]
-#[path = "../src/note_fmt.rs"]
-mod note_fmt;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_body.rs"]
-mod note_fmt_body;
-#[allow(dead_code)]
-#[path = "../src/note_fmt_read.rs"]
-mod note_fmt_read;
-#[allow(dead_code)]
-#[path = "../src/role_card.rs"]
-mod role_card;
-
+use aibd::role_card;
 use role_card::*;
 
 /// 2026-12-22T14:20:00Z.
