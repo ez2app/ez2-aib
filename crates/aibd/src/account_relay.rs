@@ -13533,6 +13533,7 @@ mod tests {
         };
         for line in [
             PAST_DUE,
+            "Your payment is past due",
             "API Error: 429 Too Many Requests",
             "invalid x-api-key",
             "authentication_failed",
@@ -14275,10 +14276,10 @@ mod tests {
         );
         let spent = |acct: &str| {
             key_spend_in(t.path(), "seat_spend_off", acct.into(), None, Some(1.5));
-            read_book(t.path()).spent_at("claude:k", now())
+            read_book(t.path()).spent_at(acct, now())
         };
         assert_eq!(spent("claude:k"), 1.5, "reason: spend_lost_while_off");
-        assert_eq!(spent("claude:first"), 1.5, "reason: subscription_charged");
+        assert_eq!(spent("claude:first"), 0.0, "reason: subscription_charged");
         // its cap reached while off: counted, and the seat is not put on the list
         with_book(t.path(), |b| b.key_caps_usd.insert("claude:k".into(), 2.0)).unwrap();
         assert!(!key_spend_in(
