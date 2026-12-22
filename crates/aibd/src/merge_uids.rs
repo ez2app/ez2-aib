@@ -16,12 +16,12 @@
 //! - Left as they were: a note with no `uid:` in its head (a file name of six letters or digits
 //!   may be a person's own, `202612.md`), and a `.md` that is not UTF-8.
 
-use std::collections::{BTreeMap, HashSet};
+use crate::note_fmt::uid_ok;
+use crate::note_uids;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-/// 1.x `ez2-note-time-base36-v1`: seconds since 2020-01-01, base 36, six characters.
-const EPOCH_SECS: u64 = 1_577_836_800;
 /// Head keys that list other notes' uids.
 const LINK_KEYS: [&str; 4] = [
     "custom.aib.overview_sources",
@@ -36,13 +36,6 @@ const NOT_COPIED: [&str; 4] = [
     "duplicate_of",
     "custom.aib.note_id",
 ];
-
-/// Six of 0-9 a-z.
-pub fn uid_ok(s: &str) -> bool {
-    s.len() == 6
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
-}
 
 /// Where a note's head ends (its closing `---` line included), when it has one. As the repo's
 /// other readers take it: a byte order mark before it and spaces after a `---` are nothing.
@@ -227,81 +220,6 @@ pub fn renumbered(text: &str, own: Option<(&str, &str)>, map: &BTreeMap<String, 
     out
 }
 
-/// New uids no note of the library has. Always of a second gone by, looked for backwards: a uid
-/// is the second its note was written, so one ahead of now would be the next new note's.
-struct Mint {
-    /// The last second to give out.
-    last: u64,
-    taken: HashSet<String>,
-}
-
-/// The uid of a second since 2020.
-fn uid_at(mut n: u64) -> String {
-    let mut b = [b'0'; 6];
-    for c in b.iter_mut().rev() {
-        *c = b"0123456789abcdefghijklmnopqrstuvwxyz"[usize::try_from(n % 36).unwrap_or(0)];
-        n /= 36;
-    }
-    b.iter().map(|c| char::from(*c)).collect()
-}
-
-impl Mint {
-    /// A free uid just before `old`'s second, or before now for one of a time to come.
-    fn uid(&mut self, old: &str) -> Result<String, &'static str> {
-        let near = u64::from_str_radix(old, 36).map_or(self.last, |n| n.min(self.last));
-        for n in (0..=near).rev().chain((near..=self.last).rev()) {
-            let uid = uid_at(n);
-            // one YAML would read as a number (`123456`, `12e456`) is passed over
-            if uid.bytes().all(|c| c.is_ascii_digit() || c == b'e') {
-                continue;
-            }
-            if self.taken.insert(uid.clone()) {
-                return Ok(uid);
-            }
-        }
-        Err("notes_copy_failed")
-    }
-}
-
-/// Every uid the library uses: its `<uid>.md` files (hidden folders and links not entered) and
-/// what 1.x lists in `.ez2/index/uid-index.json`. An index or a folder that is there and cannot
-/// be read is not one that uses none: refused.
-fn taken_in(library: &Path) -> Result<HashSet<String>, &'static str> {
-    const UNREAD: &str = "notes_library_unread";
-    let mut out: HashSet<String> = HashSet::new();
-    let index = library.join(".ez2").join("index").join("uid-index.json");
-    match std::fs::read(index) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return Err(UNREAD),
-        Ok(b) => {
-            let listed: serde_json::Value = serde_json::from_slice(&b).map_err(|_| UNREAD)?;
-            for i in listed["items"].as_array().ok_or(UNREAD)? {
-                out.extend(i["uid"].as_str().map(str::to_owned));
-            }
-        }
-    }
-    let mut dirs = vec![library.to_path_buf()];
-    while let Some(d) = dirs.pop() {
-        let entries = match std::fs::read_dir(&d) {
-            // gone since its own folder was listed
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && d != library => continue,
-            r => r.map_err(|_| UNREAD)?,
-        };
-        for e in entries {
-            let e = e.map_err(|_| UNREAD)?;
-            let name = e.file_name().to_string_lossy().into_owned();
-            // of the entry itself, so a link is neither
-            let kind = e.file_type().map_err(|_| UNREAD)?;
-            if kind.is_dir() && !name.starts_with('.') {
-                dirs.push(e.path());
-            } else if let Some(stem) = name.strip_suffix(".md").filter(|s| uid_ok(s)) {
-                out.insert(stem.to_owned());
-            }
-        }
-    }
-    Ok(out)
-}
-
 fn write_new(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut f = std::fs::OpenOptions::new()
         .write(true)
@@ -340,16 +258,10 @@ pub fn renumber(
     if notes.iter().all(|n| n.own.is_none()) {
         return Ok(());
     }
-    let mut mint = Mint {
-        last: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-            .saturating_sub(EPOCH_SECS + 1),
-        taken: taken_in(library)?,
-    };
+    let mut uids = note_uids::in_use(library)?;
     let mut map: BTreeMap<String, String> = BTreeMap::new();
     for (old, new) in notes.iter_mut().filter_map(|n| n.own.as_mut()) {
-        *new = mint.uid(old)?;
+        *new = note_uids::near(&mut uids, old).ok_or(BAD)?;
         // two notes had one uid already: links go to the first, each gets its own
         map.entry(old.clone()).or_insert_with(|| new.clone());
     }
@@ -481,9 +393,10 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs()
-            - EPOCH_SECS;
+            - u64::try_from(crate::note_fmt::UID_EPOCH_MS / 1000).unwrap();
         for i in 0..50 {
-            let u = uid_at(now - i);
+            let ms = i64::try_from(now - i).unwrap() * 1000 + crate::note_fmt::UID_EPOCH_MS;
+            let u = crate::note_fmt::Uids::default().new_at(ms).unwrap();
             std::fs::write(two.join(format!("{u}.md")), format!("---\nuid: {u}\n---\n")).unwrap();
         }
         std::fs::write(two.join("zzzzzz.md"), "---\nuid: zzzzzz\n---\n").unwrap();
@@ -698,43 +611,5 @@ mod tests {
             site,
             "reason: site_link_moved"
         );
-    }
-
-    #[test]
-    fn a_new_uid_is_one_nobody_has_and_never_reads_as_a_number() {
-        let d = tempfile::tempdir().unwrap();
-        let index = d.path().join(".ez2").join("index");
-        std::fs::create_dir_all(&index).unwrap();
-        std::fs::write(
-            index.join("uid-index.json"),
-            r#"{"items": [{"uid": "3n000b"}]}"#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(d.path().join("Brains")).unwrap();
-        std::fs::write(d.path().join("Brains").join("3n000a.md"), "").unwrap();
-        let mut m = Mint {
-            last: secs_of("3n00zz"),
-            taken: taken_in(d.path()).unwrap(),
-        };
-        assert_eq!(m.uid("3n000b").unwrap(), "3n0009", "reason: uid_taken");
-        assert_eq!(m.uid("3n0009").unwrap(), "3n0008");
-        // of a time to come: from now back
-        assert_eq!(m.uid("3n1000").unwrap(), "3n00zz", "reason: uid_ahead");
-        let mut m = Mint {
-            last: secs_of("12000b"),
-            taken: HashSet::from(["12000b".into(), "12000a".into()]),
-        };
-        assert_eq!(
-            m.uid("12000b").unwrap(),
-            "11zzzz",
-            "reason: reads_as_a_number"
-        );
-        // nothing free before the note's own second: any second gone by
-        let mut m = Mint {
-            last: secs_of("00000b"),
-            taken: HashSet::from(["00000a".into()]),
-        };
-        assert_eq!(m.uid("00000a").unwrap(), "00000b");
-        assert!(m.uid("00000a").is_err());
     }
 }

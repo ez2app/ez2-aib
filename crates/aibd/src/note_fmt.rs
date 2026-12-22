@@ -17,7 +17,7 @@ use aib_approve::text::is_bad_char;
 use std::collections::HashSet;
 
 /// 2020-01-01T00:00:00Z in ms: where a uid's count of seconds starts.
-const UID_EPOCH_MS: i64 = 1_577_836_800_000;
+pub const UID_EPOCH_MS: i64 = 1_577_836_800_000;
 pub const UID_SCHEME: &str = "ez2-note-time-base36-v1";
 /// The longest title, in characters. A longer one is cut: it is only shown.
 pub const TITLE_MAX: usize = 36;
