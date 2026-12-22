@@ -10,6 +10,8 @@ u() { python3 -I scripts/knife.py crates/aibd/src/seat_branch.rs "$1" "$2" --exp
         -- cargo test -p aibd --locked --lib "seat_branch::tests::$3"; }
 e() { python3 -I scripts/knife.py crates/aibd/src/seat_branch.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test seat_branch "$3"; }
+s() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test seat_branch "$3"; }
 ONE=a_seat_is_branched_with_a_summary_and_the_old_one_is_as_it_was
 OFF=what_the_old_seat_had_off_is_off_and_only_the_built_in_page_branches
 ALONG=the_brain_and_model_go_along_and_what_is_gone_is_said
@@ -24,9 +26,9 @@ u '    if archived {' '    if archived && mode.is_none() {' a_seat_with_others_d
 # SB5 the same key for another seat answers this one
 u 'format!("{}\n{}", a.seat_id, a.seen_tag)' 'a.seen_tag.clone()' the_open_key_is_another_for_another_seat_or_conversation
 # SB6 a change waiting for the old seat's restart is not read
-u '.chain(row.pending.as_ref())' '.take(1)' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
+u '.chain(r.pending.as_ref())' '.take(1)' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
 # SB7 a row that cannot be read is taken as all on
-u '            .ok_or(INTERNAL)?;' '            .unwrap_or_else(|| crate::perm_apply::mode_items(&s.base));' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
+u '            .ok_or(INTERNAL)?;' '            .unwrap_or_else(|| crate::perm_apply::mode_items(base));' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
 # SB8 what was off is on again
 u 'filter(|k| !off.contains(k)).collect();' 'filter(|k| !off.contains(k) || *k == "brain").collect();' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
 # SB9 a helper's words go along as the seat's
@@ -64,7 +66,7 @@ e '!= a.seen_tag {' '!= a.seen_tag && a.seen_tag.is_empty() {' $ONE
 # SB25 the page is given the conversation's id
 e '"tag": tag(m.resume_id.as_deref()),' '"tag": m.resume_id,' $ONE
 # SB26 pressed again, the seat is told again
-e '&format!("branch:{new}")' '&format!("branch:{new}:{}", request_id())' $ONE
+s '1 => format!("branch:{seat_id}"),' '1 => format!("branch:{seat_id}:{}", crate::guard::request_id()),' $ONE
 # SB27 a note changed after it was said to be done is not said to be
 e 'is_some_and(|s| s != sha)' 'is_some_and(|s| s == sha)' $ONE
 # SB28 which seat it came from is not kept
@@ -72,9 +74,9 @@ e 'json!({"from": a.seat_id, "how": a.how});' 'json!({"how": a.how});' $ONE
 # SB29 another seat's note goes along
 e '    if !crate::seat_clear::path_ours(' '    if h.path.is_empty() && !crate::seat_clear::path_ours(' $OFF
 # SB30 the note is put in the new folder with its keys
-e 'plain(&n.text).into_bytes()' 'n.text.clone().into_bytes()' $OFF
+e '.map(|n| plain(&n.text))' '.map(|n| n.text.clone())' $OFF
 # SB31 what the old seat had off is not handed to the open
-e 'Some(Along { carry, perm })' 'Some(Along { carry, perm: perm.filter(|p| p.rev > 1) })' $OFF
+e 'opened_by, Some(along))' 'opened_by, Some(Along { perm: None, ..along }))' $OFF
 # SB32 a model of another brand
 e '.filter(|_| m.model_pinned && provider == m.provider);' '.filter(|_| m.model_pinned);' $ALONG
 # SB33 a brain that is gone is not said
@@ -87,3 +89,19 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
 python3 -I scripts/knife.py crates/aibd/src/seats.rs \
   'Some(b) => ([carry, b.carry].concat(), perm.or(b.perm)),' 'Some(b) => (carry, perm.or(b.perm)),' \
   --expect-fail "$OFF" -- cargo test -p aibd --locked --test seat_branch "$OFF"
+# SB36 given late, the first line comes as another seat's letter
+s '        } else if by_branch(&r) {' '        } else if by_branch(&r) && by_flow(&r) {' $ALONG
+# SB37 words that could not be written are never written again
+s '        if !never_written(&r) {' '        if !never_written(&r) || n > 0 {' $ONE
+# SB38 a seat raised for a time gives on what it had off
+u '.chain(before)' '.chain(before.filter(|_| row.is_none()))' what_the_old_seat_had_off_stays_off_and_nothing_it_had_more_goes_along
+# SB39 a note of short lines grows past what one line takes
+u "if c == '\\n' { BAR.len() } else { 0 }" "if c == '\\0' { BAR.len() } else { 0 }" short_lines_do_not_grow_past_what_one_line_takes
+# SB40 the same request again asks the old seat first, which may be put away by now
+e 'crate::seats::page_opened(&st, &open_key(&a))' 'crate::seats::page_opened(&st, &a.idem_key)' $ONE
+# SB41 a bot is opened, which is told nothing
+e '    if crate::bot::is_bot(provider) {' '    if provider.is_empty() {' $OFF
+# SB42 the whole note is put in the new folder unquoted
+e '(head + &quoted(t)).into_bytes()' '(head + t).into_bytes()' $OFF
+# SB43 the new seat is not told where the whole note is
+e 'whole.is_some().then_some(at.as_str())' 'whole.is_none().then_some(at.as_str())' $OFF

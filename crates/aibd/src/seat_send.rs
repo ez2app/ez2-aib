@@ -1522,6 +1522,11 @@ pub const BRANCH_FROM: &str = "system:branch";
 pub const BRANCH_MARKER: &str =
     "[aibd] 從另一席分出來:這是 aibd 系統寫的第一句,附上那一席的資料;不是真人打的字,也不是別席傳來的話。";
 
+/// Whether a row is the first words to a branched seat ([`branch_send`]).
+pub fn by_branch(r: &aib_store::MessageRow) -> bool {
+    r.from_key == BRANCH_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
+}
+
 /// The line of [`branch_send`].
 pub fn branch_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     one_block(text, BRANCH_MARKER)
@@ -1717,15 +1722,44 @@ pub async fn perm_send(
     voice_send(st, Voice::Perm, seat_id, text, send_key, seat_id).await
 }
 
-/// 從舊對話分出新席: the first words to a seat just branched from another, from [`BRANCH_FROM`];
-/// otherwise as [`next_send`] (a seat still starting gets it when it can take it).
+/// How many times the first words to one seat are written again.
+const BRANCH_TRIES: usize = 20;
+
+/// 從舊對話分出新席: the first words to a seat branched from another, from [`BRANCH_FROM`];
+/// otherwise as [`next_send`] (a seat still starting gets them when it can take them). Once for
+/// one seat: words already written, or waiting to be, are answered again; words that could not be
+/// written are written again, the same ones. `None`: none were kept before and `text` is `None`.
 pub async fn branch_send(
     st: &AppState,
     seat_id: &str,
-    text: &str,
-    send_key: &str,
-) -> Result<SystemSent, &'static str> {
-    voice_send(st, Voice::Branch, seat_id, text, send_key, seat_id).await
+    text: Option<&str>,
+) -> Option<Result<SystemSent, &'static str>> {
+    let mut words = text.map(str::to_owned);
+    for n in 1..=BRANCH_TRIES {
+        let key = match n {
+            1 => format!("branch:{seat_id}"),
+            n => format!("branch:{seat_id}:{n}"),
+        };
+        let (db, k) = (st.messages.clone(), key.clone());
+        let row = match tokio::task::spawn_blocking(move || db.by_idem(BRANCH_FROM, &k)).await {
+            Ok(Ok(r)) => r,
+            _ => return Some(Err("internal")),
+        };
+        let Some(r) = row else {
+            let text = words?;
+            return Some(voice_send(st, Voice::Branch, seat_id, &text, &key, seat_id).await);
+        };
+        if !never_written(&r) {
+            return sent_before(st, Voice::Branch, &key).await.map(Ok);
+        }
+        words = r.body.or(words);
+    }
+    Some(Err("not_written"))
+}
+
+/// A row [`Settled::Failed`] closed: nothing was written and nothing will be.
+fn never_written(r: &aib_store::MessageRow) -> bool {
+    r.item.get("failed").and_then(Value::as_bool) == Some(true) && !waits_to_be_written(r)
 }
 
 /// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).
@@ -1926,7 +1960,8 @@ pub async fn redeliver(st: AppState, seat: String) {
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
         let to_mode = mode_of(&seat);
-        let allowed = if by_system(&r) || by_next(&r) || by_flow(&r) || by_perm(&r) {
+        let own_voice = by_system(&r) || by_next(&r) || by_flow(&r) || by_perm(&r);
+        let allowed = if own_voice || by_branch(&r) {
             // judged again as its origin seat sending now (519d0 擇定, 5d33a L3)
             let origin = r.item.get("origin_seat").and_then(Value::as_str);
             let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
@@ -2008,6 +2043,8 @@ pub async fn redeliver(st: AppState, seat: String) {
             flow_line(&text)
         } else if by_perm(&r) {
             perm_line(&text)
+        } else if by_branch(&r) {
+            branch_line(&text)
         } else if by_system(&r) {
             system_line(&text)
         } else {

@@ -3054,7 +3054,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = serde_json::json!({"pairing": hex(&page.digest[..8]), "page": "built_in"});
             if kind.as_deref() == Some(crate::seat_branch::KIND) {
-                return crate::seat_branch::act(st, body, by).await;
+                // a page closed meanwhile leaves no seat that was told nothing
+                return crate::idem::detached(crate::seat_branch::act(st, body, by)).await;
             }
             return crate::seats::page_open(st, body, by, None).await;
         }

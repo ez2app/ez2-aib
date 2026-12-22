@@ -222,12 +222,44 @@ async fn a_seat_is_branched_with_a_summary_and_the_old_one_is_as_it_was() {
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(read_log(Path::new(&m.cwd)).len(), 1, "reason: told_twice");
 
-    // the old seat: running on, told nothing; its claude folder byte for byte the same
+    // its first line could not be given it: the same request writes the same words again, also
+    // with the old seat put away meanwhile
+    let db = aib_store::MessageDb::open(&data_path(dir.path()).join("messages.sqlite")).unwrap();
+    let first = db
+        .by_idem("system:branch", &format!("branch:{new}"))
+        .unwrap()
+        .unwrap();
+    let mut item = first.item.clone();
+    item.insert("failed".into(), json!(true));
+    item.insert("status".into(), json!("hold_human"));
+    db.update(&first.message_id, first.rev, item, "t").unwrap();
     let r = d
         .call("GET", &format!("/api/v1/sessions/{session}"), None, None)
         .await;
     assert_eq!(r.json["state"], "running", "reason: old_stopped {}", r.body);
     assert_eq!(read_log(&w).len(), lines, "reason: old_told");
+    store(dir.path())
+        .archive_seat(&old, "ev_put_away".into(), "t".into(), "t")
+        .unwrap();
+    let r = act(&d, &cred, &ask).await;
+    assert_eq!(r.code, 201, "reason: retry_refused {}", r.body);
+    assert_eq!(r.json["seat"]["seat_id"], new.as_str(), "{}", r.body);
+    let state = r.json["branch"]["first_line"].as_str().unwrap().to_owned();
+    assert!(
+        ["delivered", "pending", "queued"].contains(&state.as_str()),
+        "reason: not_sent_again {}",
+        r.body
+    );
+    let l = log_with(Path::new(&m.cwd), 2);
+    assert_eq!(l.len(), 2, "reason: not_sent_again");
+    assert_eq!(text(&l[1].1), got, "reason: other_words");
+    // and an archived seat is not branched anew
+    let mut late = ask.clone();
+    late["idem_key"] = json!("b2");
+    let r = act(&d, &cred, &late).await;
+    assert_eq!(r.json["code"], "seat_archived", "{}", r.body);
+
+    // the old seat's claude folder is byte for byte the same
     assert_eq!(all(claude_dir()), kept, "reason: old_files_changed");
 
     // what came with it is written down, and nothing it held
@@ -297,7 +329,11 @@ async fn what_the_old_seat_had_off_is_off_and_only_the_built_in_page_branches() 
     std::fs::write(&theirs, "別席的交接").unwrap();
     let mine = Path::new(&store(dir.path()).seat_meta(&old).unwrap().unwrap().cwd).join("n.md");
     let key = format!("sk-ant-{}", "aB3".repeat(12));
-    std::fs::write(&mine, format!("自己的交接\n{key}")).unwrap();
+    std::fs::write(
+        &mine,
+        format!("自己的交接\n{key}\n{}最後一行", "中間\n".repeat(3000)),
+    )
+    .unwrap();
     let said = |p: &Path| {
         aibd::seat_now::board().set_handoff(
             &old,
@@ -339,9 +375,19 @@ async fn what_the_old_seat_had_off_is_off_and_only_the_built_in_page_branches() 
     ));
     let note = std::fs::read_to_string(note).expect("reason: note_not_carried");
     assert!(
-        note.contains("自己的交接") && !note.contains(&key),
+        note.contains("\n│ 自己的交接\n") && note.ends_with("│ 最後一行\n") && !note.contains(&key),
         "reason: note_as_it_was {note}"
     );
+    let got = text(&log_with(Path::new(&cwd), 1)[0].1);
+    assert!(
+        got.contains(".aib/HANDOFF-") && !got.contains("最後一行"),
+        "reason: not_told_where {got}"
+    );
+    // a bot has nothing here to tell
+    let mut bot = ask(&old, "safe", "bot");
+    bot["provider"] = json!(aibd::bot::DUET);
+    let x = act(&d, &cred, &bot).await;
+    assert_eq!(x.code, 400, "reason: branched_to_a_bot {}", x.body);
     d.shutdown().await;
 }
 
@@ -407,7 +453,8 @@ async fn the_brain_and_model_go_along_and_what_is_gone_is_said() {
     let told = |cwd: &str| {
         let l = read_log(Path::new(cwd));
         l.iter()
-            .filter(|(_, l)| String::from_utf8_lossy(l).contains("你是新的一席"))
+            // in aibd's own voice, never as another seat's letter
+            .filter(|(_, l)| String::from_utf8_lossy(l).contains("從另一席分出來"))
             .count()
     };
     for _ in 0..100 {

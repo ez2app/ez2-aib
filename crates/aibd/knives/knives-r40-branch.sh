@@ -29,9 +29,9 @@ b "['safe', 'work'].includes(t.value)" "t.value" it_opens_lowest_unless_work_is_
 # BP11 再按一次換了鑰匙(會多開一位)
 b "const L = B.look, c = B.c; B.st = 'go';" "const L = B.look, c = B.c; B.key += 'x'; B.st = 'go';" sent_again_it_is_the_same_open
 # BP12 第一句沒送到卻說送出了
-b "failed = b.first_line === 'failed';" "failed = b.first_line === 'x';" sent_again_it_is_the_same_open
+b "['delivered', 'pending', 'queued'," "['failed', 'delivered', 'pending', 'queued'," sent_again_it_is_the_same_open
 # BP13 換過對話了還能照舊的開
-b "B.stale = w === 'branch_source_changed' || " "B.stale = " another_conversation_is_looked_at_again_first
+b "(w === 'branch_source_changed' || " "(" another_conversation_is_looked_at_again_first
 # BP14 正在開還能再按
 b "if (!B.look || !B.key || B.st === 'go' || B.stale) return;" "if (!B.look || !B.key || B.stale) return;" one_press_is_one_open_and_a_hurry_opens_no_second
 # BP15 人去看別席,結果沒人知道
@@ -42,3 +42,13 @@ b "const h = B.c === c ? body() : '';" "const h = body();" the_result_is_told_wh
 b "if (p && p.__h === h) return;" "if (p && p.__h === h + ' ') return;" what_is_the_same_is_not_written_again
 # BP18 少一種語言的字
 b "'收起來': '닫기'," "" every_line_is_there_in_every_language
+# BP19 答案掉了就說沒有開
+b "sure = e && e.status >= 400 && e.status < 500;" "sure = true;" a_lost_answer_is_not_said_to_be_a_refusal_and_keeps_its_key
+# BP20 關掉再看一次換了鑰匙(可能多開一位)
+b "KEEP[c] && KEEP[c].tag === r.tag" "KEEP[c] && !KEEP[c].tag" a_lost_answer_is_not_said_to_be_a_refusal_and_keeps_its_key
+# BP21 開好的席說成沒有開
+b "B.err = B.done ? " "B.err = B.done && !w ? " an_opened_seat_is_never_said_not_to_be
+# BP22 第一次說的「沒有帶過去」再送之後不見了
+b "if (B.done && r.branch && !r.branch.left_out)" "if (!B.done && r.branch && !r.branch.left_out)" an_opened_seat_is_never_said_not_to_be
+# BP23 交接單太長沒說
+b "(s.note_long ? " "(s.note_long === 1 ? " what_is_not_there_is_said

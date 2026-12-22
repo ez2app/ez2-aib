@@ -67,9 +67,10 @@ function page(o) {
     const p = page({ answer: { look: () => L } }); await p.press('look');
     for (const w of ['它沒有寫交接單', '最後幾輪對話讀不到', '這一家 AI 現在拿不到人格卡']) yes(p.html.includes(w), 'not_said ' + w);
     yes(!/>人格</.test(p.html), 'persona_promised ' + p.html);
-    L.summary.note_unread = true;
+    L.summary.note_unread = true; L.summary.note_long = true;
     const q = page({ answer: { look: () => L } }); await q.press('look');
     yes(q.html.includes('它的交接單讀不到'), 'unread_as_none');
+    yes(q.html.includes('它的交接單很長') && !p.html.includes('它的交接單很長'), 'long_note_not_said');
   });
   await test('it_opens_lowest_unless_work_is_picked', async () => {
     const p = page(); await p.press('look');
@@ -124,6 +125,27 @@ function page(o) {
     yes(p.told.length === 1 && p.told[0][1].includes('@9e000'), 'not_told ' + JSON.stringify(p.told));
     p.r.inject();
     yes(p.html.includes('data-r40br="look"') && !p.html.includes('@9e000'), 'old_card_left ' + p.html);
+  });
+  await test('a_lost_answer_is_not_said_to_be_a_refusal_and_keeps_its_key', async () => {
+    let n = 0;
+    const p = page({ answer: { go: () => { n++; if (n === 1) throw new TypeError('network'); if (n === 2) throw no('HTTP 502', 502); return OPENED(); } } });
+    await p.press('look'); await p.press('go');
+    yes(p.html.includes('不確定有沒有開成') && !p.html.includes('沒有開:'), 'said_not_opened ' + p.html);
+    await p.press('go'); await p.press('close'); await p.press('look'); await p.press('go');
+    const keys = p.sent.filter((b) => b.type === 'seat_branch').map((b) => b.idem_key);
+    eq([keys.length, new Set(keys).size], [3, 1], 'another_key');
+    await p.press('close'); await p.press('look'); await p.press('go');
+    yes(p.sent[p.sent.length - 1].idem_key !== keys[0], 'old_key_after_it_opened');
+  });
+  await test('an_opened_seat_is_never_said_not_to_be', async () => {
+    let n = 0;
+    const p = page({ answer: { go: () => { n++; if (n === 1) return OPENED({ first_line: 'hold_human', left_out: ['brain'] }); if (n === 2) throw no('branch_source_changed'); return OPENED({ left_out: null }); } } });
+    await p.press('look'); await p.press('go');
+    yes(p.html.includes('第一句沒送到') && p.html.includes('沒有帶過去:第二大腦'), 'unknown_state_as_sent ' + p.html);
+    await p.press('go');
+    yes(p.html.includes('@9e000') && !p.html.includes('沒有開:'), 'said_not_opened ' + p.html);
+    await p.press('go');
+    yes(p.html.includes('第一句已經送出') && p.html.includes('沒有帶過去:第二大腦'), 'left_out_lost ' + p.html);
   });
   await test('what_is_the_same_is_not_written_again', async () => {
     const p = page(); await p.press('look'); const n = p.writes;

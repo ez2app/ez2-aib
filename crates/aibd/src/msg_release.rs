@@ -203,7 +203,7 @@ pub fn may_reach(
     };
     let to_mode = to.mode.as_deref();
     let ss = crate::seat_send::by_system(r) || crate::seat_send::by_next(r);
-    if ss || crate::seat_send::by_flow(r) {
+    if ss || crate::seat_send::by_flow(r) || crate::seat_send::by_branch(r) {
         let origin = r.item.get("origin_seat").and_then(Value::as_str);
         let origin = origin.and_then(|o| metas.iter().find(|m| m.seat_id == o));
         return crate::seat_send::system_may_send(

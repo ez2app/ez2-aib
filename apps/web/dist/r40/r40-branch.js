@@ -17,6 +17,7 @@
       '新席 @{c} 開好了,第一句已經送出。': 'The new seat @{c} is open and has its first message.', '新席 @{c} 開好了,等它準備好就會收到第一句。': 'The new seat @{c} is open; it gets its first message when it is ready.', '新席 @{c} 開好了,但第一句沒送到。': 'The new seat @{c} is open, but its first message did not go in.', '新席 @{c} 建好了,但還沒跑起來:{w}': 'The new seat @{c} was made, but is not running yet: {w}',
       '沒有帶過去:{l}': 'Did not go along: {l}', '沒有開:{w}': 'Nothing was opened: {w}', '讀不到:{w}': 'Could not read it: {w}', '沒有回應': 'no answer', '{a}、{b}': '{a}, {b}',
       '它剛換了一段新對話,請重新看一次': 'it has a new conversation now; look again', '這一席已封存': 'this seat is archived', '管主機、管網站的席和 bot 不能分': 'a seat that manages hosts or a site, or a bot, cannot be branched', '找不到這一席,請重新整理': 'this seat was not found; please reload', '它關掉的權限,這一家擋不住': 'this brand cannot hold back what the old seat has turned off', '這台沒有打開開發權限': 'development is not turned on for this computer', '這台還沒登入這一家 AI': 'this computer is not signed in to that AI brand', '這一家的帳號都滿了': 'every account of this brand is at its limit', '同時開著的 AI 太多了': 'too many AIs are open', 'AIB 剛換過版,這一頁要重新配對': 'AIB was just updated; pair this page again', '只能在 AIB 自己的頁面做': 'this can only be done on AIB’s own page', '這個人格已封存': 'this persona is archived', '不確定上一次有沒有開成:先看左欄有沒有多這一位,沒有的話再重新看一次': 'it is not certain the last one opened: check the left column for it first, and look again if it is not there',
+      '它的交接單很長:新席一開始只看到前面一段;選「沙盒開發」時,整份會放在新席的資料夾。': 'Its handoff note is long: the new seat first sees only the start; with "Develop", the whole of it is put in the new seat’s folder.', '按「開新席」時會再讀一次最新的。': 'It is read again, as it is then, when you open the seat.', '不確定有沒有開成。再按一次「開新席」會接著查,不會多開一位。': 'It is not certain that it opened. Press "Open the new seat" again to check; it does not open a second one.', '第一句沒送到:{w}': 'Its first message did not go in: {w}',
       '聊天': 'chat', '改程式': 'change code', '自己的資料夾': 'its own folder', '跑指令': 'run commands', '更新第二大腦': 'update the second brain' },
     ja: { '從這裡分出新席': 'ここから新しい席を分ける', '讀取中…': '読み込み中…', '開新席': '新しい席を開く', '正在開…': '開いています…', '取消': 'キャンセル', '再送一次': 'もう一度送る', '重新看一次': 'もう一度見る', '收起來': '閉じる',
       '新席會知道 @{c} 在做什麼,但看不到整段舊對話。@{c} 不會被停掉,也不會被改到。': '新しい席は @{c} が何をしているかを知りますが、元の会話の全部は見えません。@{c} は止まらず、変わりもしません。',
@@ -28,6 +29,7 @@
       '新席 @{c} 開好了,第一句已經送出。': '新しい席 @{c} を開き、最初の一文を送りました。', '新席 @{c} 開好了,等它準備好就會收到第一句。': '新しい席 @{c} を開きました。準備ができたら最初の一文が届きます。', '新席 @{c} 開好了,但第一句沒送到。': '新しい席 @{c} を開きましたが、最初の一文が届いていません。', '新席 @{c} 建好了,但還沒跑起來:{w}': '新しい席 @{c} を作りましたが、まだ動いていません:{w}',
       '沒有帶過去:{l}': '引き継げなかったもの:{l}', '沒有開:{w}': '開いていません:{w}', '讀不到:{w}': '読めません:{w}', '沒有回應': '応答がありません', '{a}、{b}': '{a}、{b}',
       '它剛換了一段新對話,請重新看一次': '新しい会話に変わりました。もう一度見てください', '這一席已封存': 'この席はアーカイブ済みです', '管主機、管網站的席和 bot 不能分': 'ホストやサイトを管理する席と bot は分けられません', '找不到這一席,請重新整理': 'この席が見つかりません。再読み込みしてください', '它關掉的權限,這一家擋不住': '元の席がオフにした権限を、この AI では守れません', '這台沒有打開開發權限': 'このパソコンでは開発の権限がオンになっていません', '這台還沒登入這一家 AI': 'このパソコンはその AI にログインしていません', '這一家的帳號都滿了': 'この AI のアカウントはすべて上限です', '同時開著的 AI 太多了': '同時に開いている AI が多すぎます', 'AIB 剛換過版,這一頁要重新配對': 'AIB が更新されました。このページをペアリングし直してください', '只能在 AIB 自己的頁面做': 'AIB 自身のページでだけできます', '這個人格已封存': 'このペルソナはアーカイブ済みです', '不確定上一次有沒有開成:先看左欄有沒有多這一位,沒有的話再重新看一次': '前回開いたか分かりません。まず左の列に増えていないか確かめ、なければもう一度見てください',
+      '它的交接單很長:新席一開始只看到前面一段;選「沙盒開發」時,整份會放在新席的資料夾。': '引き継ぎメモが長いため、新しい席が最初に見るのは前半だけです。「サンドボックス開発」なら全文を新しい席のフォルダに入れます。', '按「開新席」時會再讀一次最新的。': '「新しい席を開く」を押したとき、その時点の内容をもう一度読みます。', '不確定有沒有開成。再按一次「開新席」會接著查,不會多開一位。': '開いたか分かりません。もう一度「新しい席を開く」を押すと確かめます。二つ目は開きません。', '第一句沒送到:{w}': '最初の一文が届いていません:{w}',
       '聊天': 'チャット', '改程式': 'コードの変更', '自己的資料夾': '自分のフォルダ', '跑指令': 'コマンドの実行', '更新第二大腦': '第二の脳の更新' },
     ko: { '從這裡分出新席': '여기서 새 자리 나누기', '讀取中…': '읽는 중…', '開新席': '새 자리 열기', '正在開…': '여는 중…', '取消': '취소', '再送一次': '다시 보내기', '重新看一次': '다시 보기', '收起來': '닫기',
       '新席會知道 @{c} 在做什麼,但看不到整段舊對話。@{c} 不會被停掉,也不會被改到。': '새 자리는 @{c}이(가) 무엇을 하는지 알지만 이전 대화 전체는 보지 못합니다. @{c}은(는) 멈추지도 바뀌지도 않습니다.',
@@ -39,6 +41,7 @@
       '新席 @{c} 開好了,第一句已經送出。': '새 자리 @{c}을(를) 열고 첫 문장을 보냈습니다.', '新席 @{c} 開好了,等它準備好就會收到第一句。': '새 자리 @{c}을(를) 열었습니다. 준비되면 첫 문장을 받습니다.', '新席 @{c} 開好了,但第一句沒送到。': '새 자리 @{c}을(를) 열었지만 첫 문장이 들어가지 않았습니다.', '新席 @{c} 建好了,但還沒跑起來:{w}': '새 자리 @{c}을(를) 만들었지만 아직 실행되지 않았습니다: {w}',
       '沒有帶過去:{l}': '가져가지 못한 것: {l}', '沒有開:{w}': '열지 않았습니다: {w}', '讀不到:{w}': '읽지 못했습니다: {w}', '沒有回應': '응답이 없습니다', '{a}、{b}': '{a}, {b}',
       '它剛換了一段新對話,請重新看一次': '새 대화로 바뀌었습니다. 다시 보세요', '這一席已封存': '이 자리는 보관되었습니다', '管主機、管網站的席和 bot 不能分': '호스트나 사이트를 관리하는 자리와 bot은 나눌 수 없습니다', '找不到這一席,請重新整理': '이 자리를 찾지 못했습니다. 새로고침하세요', '它關掉的權限,這一家擋不住': '이전 자리가 끈 권한을 이 AI에서는 막을 수 없습니다', '這台沒有打開開發權限': '이 컴퓨터는 개발 권한이 켜져 있지 않습니다', '這台還沒登入這一家 AI': '이 컴퓨터는 그 AI에 로그인하지 않았습니다', '這一家的帳號都滿了': '이 AI의 계정이 모두 한도에 도달했습니다', '同時開著的 AI 太多了': '동시에 열린 AI가 너무 많습니다', 'AIB 剛換過版,這一頁要重新配對': 'AIB가 방금 업데이트되었습니다. 이 페이지를 다시 페어링하세요', '只能在 AIB 自己的頁面做': 'AIB 자체 페이지에서만 할 수 있습니다', '這個人格已封存': '이 페르소나는 보관되었습니다', '不確定上一次有沒有開成:先看左欄有沒有多這一位,沒有的話再重新看一次': '지난번에 열렸는지 확실하지 않습니다. 먼저 왼쪽 열에 늘었는지 보고, 없으면 다시 보세요',
+      '它的交接單很長:新席一開始只看到前面一段;選「沙盒開發」時,整份會放在新席的資料夾。': '인수인계 메모가 길어 새 자리는 처음에 앞부분만 봅니다. "샌드박스 개발"을 고르면 전체를 새 자리의 폴더에 넣습니다.', '按「開新席」時會再讀一次最新的。': '"새 자리 열기"를 누르면 그때의 최신 내용을 다시 읽습니다.', '不確定有沒有開成。再按一次「開新席」會接著查,不會多開一位。': '열렸는지 확실하지 않습니다. "새 자리 열기"를 다시 누르면 확인하며, 하나 더 열리지 않습니다.', '第一句沒送到:{w}': '첫 문장이 들어가지 않았습니다: {w}',
       '聊天': '대화', '改程式': '코드 수정', '自己的資料夾': '자기 폴더', '跑指令': '명령 실행', '更新第二大腦': '두 번째 뇌 업데이트' },
   };
   const lang = () => { const l = String((document.documentElement && document.documentElement.lang) || '').slice(0, 2); return TR[l] ? l : 'zh-TW'; };
@@ -58,6 +61,8 @@
   const ST = { act: null, ver: null };
   // 一次一位:st = '' 還沒按 / look 讀取中 / card 看得到 / go 正在開 / done 開好了
   const B = { c: '', st: '', look: null, mode: 'safe', key: '', err: '', stale: false, done: null, n: 0 };
+  // 不確定有沒有開成的那幾把鑰匙:關掉再看一次,同一段對話就接著用同一把(換一把可能多開一位)
+  const KEEP = {};
   const reset = (c) => { Object.assign(B, { c, st: '', look: null, mode: 'safe', key: '', err: '', stale: false, done: null }); B.n++; };
   const has = () => { const v = ST.ver && ST.ver(), C = v && v.capabilities, A = C && C.acts; return !!(ST.act && Array.isArray(A) && A.includes(LOOK) && A.includes(GO)); };
   const full = (c) => (window.R40_FULL && window.R40_FULL[c]) || '';
@@ -80,17 +85,20 @@
       + `<p class="dim sm">${esc(tr('權限、核准、主機、信件和指派都不會帶過去。'))}</p>`
       + (net.length ? `<p class="sm" data-r40brnet>${esc(tr('這個人格已經可以連到 {l},新席也會有。', { l: list(net) }))}</p>` : '')
       + (off.length ? `<p class="sm">${esc(tr('它關掉了「{l}」,新席也會關著。', { l: list(off) }))}</p>` : '')
-      + `<details><summary>${esc(tr('看新席會收到的資料'))}</summary><pre class="r40rpt" tabindex="0">${esc(s.text || '')}</pre></details>`
+      + (s.note_long ? `<p class="sm">${esc(tr('它的交接單很長:新席一開始只看到前面一段;選「沙盒開發」時,整份會放在新席的資料夾。'))}</p>` : '')
+      + `<details><summary>${esc(tr('看新席會收到的資料'))}</summary><pre class="r40rpt" tabindex="0">${esc(s.text || '')}</pre><p class="dim sm">${esc(tr('按「開新席」時會再讀一次最新的。'))}</p></details>`
       + `<fieldset class="r40brf"><legend>${esc(tr('新席的權限(不會照抄舊席)'))}</legend>${pick('safe', tr('討論研究:只能讀和討論'))}${pick('work', tr('沙盒開發:能在自己的新資料夾寫程式'))}</fieldset>`
       + `<div class="spa">${B.stale ? btn('look', tr('重新看一次')) : btn('go', tr(go ? '正在開…' : '開新席'), go)}${btn('close', tr('取消'), go)}</div>`;
   }
+  // 只有認得的才算送到;別的(failed、停在等人看…)都給「再送一次」
+  const missed = (b) => !['delivered', 'pending', 'queued', 'read', 'done'].includes(b.first_line);
   function sum() {
-    const r = B.done, b = r.branch || {}, c = five(r.seat.seat_id), failed = b.first_line === 'failed';
+    const r = B.done, b = r.branch || {}, c = five(r.seat.seat_id), failed = missed(b);
     return r.session_error ? tr('新席 @{c} 建好了,但還沒跑起來:{w}', { c, w: why(String(r.session_error.why || r.session_error.code || '')) })
       : failed ? tr('新席 @{c} 開好了,但第一句沒送到。', { c }) : b.first_line === 'queued' ? tr('新席 @{c} 開好了,等它準備好就會收到第一句。', { c }) : tr('新席 @{c} 開好了,第一句已經送出。', { c });
   }
   function done() {
-    const r = B.done, b = r.branch || {}, failed = b.first_line === 'failed', left = (Array.isArray(b.left_out) ? b.left_out : []).map((k) => (LEFT[k] ? tr(LEFT[k]) : k));
+    const r = B.done, b = r.branch || {}, failed = missed(b), left = (Array.isArray(b.left_out) ? b.left_out : []).map((k) => (LEFT[k] ? tr(LEFT[k]) : k));
     return say(sum(), failed || !!r.session_error) + (left.length ? say(tr('沒有帶過去:{l}', { l: list(left) })) : '') + `<div class="spa">${failed ? btn('go', tr('再送一次')) : ''}${btn('close', tr('收起來'))}</div>`;
   }
   function body() {
@@ -123,7 +131,7 @@
       const r = await ST.act({ type: LOOK, seat_id: sid, lang: lang() });
       if (B.n !== n) return;
       if (!r || typeof r.tag !== 'string' || !r.summary || typeof r.summary.text !== 'string') throw new Error('odd');
-      B.look = r; B.st = 'card'; B.key = 'r40br-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      B.look = r; B.st = 'card'; B.key = KEEP[c] && KEEP[c].tag === r.tag ? KEEP[c].key : 'r40br-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     } catch (e) { if (B.n !== n) return; B.st = ''; B.err = tr('讀不到:{w}', { w: why(codeOf(e)) }); }
     inject();
   }
@@ -133,13 +141,16 @@
     try {
       const r = await ST.act({ type: GO, seat_id: L.seat_id, how: 'summary', seen_tag: L.tag, mode: B.mode, lang: lang(), idem_key: B.key });
       if (!r || !r.seat || !r.seat.seat_id) throw new Error('odd');
-      B.done = r; B.st = 'done';
+      if (B.done && r.branch && !r.branch.left_out) r.branch.left_out = (B.done.branch || {}).left_out; // 再送的那次不重說,留著第一次的
+      B.done = r; B.st = 'done'; delete KEEP[c];
       const live = window.R40_LIVE; if (!r.session_error && typeof live === 'function') live(r.seat.seat_id, (r.seat.persona || {}).uid || (L.source || {}).persona_uid, r.seat.provider || '', r.seat.model || '');
     } catch (e) {
-      const w = codeOf(e); B.st = B.done ? 'done' : 'card'; B.stale = w === 'branch_source_changed' || w === 'idempotency_conflict'; B.err = tr('沒有開:{w}', { w: why(w) });
+      const w = codeOf(e), sure = e && e.status >= 400 && e.status < 500; B.st = B.done ? 'done' : 'card';
+      if (sure) { delete KEEP[c]; B.stale = !B.done && (w === 'branch_source_changed' || w === 'idempotency_conflict'); } else if (!B.done) KEEP[c] = { key: B.key, tag: L.tag };
+      B.err = B.done ? tr('第一句沒送到:{w}', { w: why(w) }) : sure ? tr('沒有開:{w}', { w: why(w) }) : tr('不確定有沒有開成。再按一次「開新席」會接著查,不會多開一位。');
     }
     // 開的時候人已經去看別的 ⇒ 結果寫在右下,不然沒人知道
-    if (now() !== c && typeof notify === 'function') notify(tr('從這裡分出新席') + ' @' + c, B.err || sum(), 'br:' + c, !!B.err || !!B.done && B.done.branch && B.done.branch.first_line === 'failed');
+    if (now() !== c && typeof notify === 'function') notify(tr('從這裡分出新席') + ' @' + c, B.err || sum(), 'br:' + c, !!B.err || !!B.done && missed(B.done.branch || {}));
     inject();
   }
   document.addEventListener('click', (e) => {

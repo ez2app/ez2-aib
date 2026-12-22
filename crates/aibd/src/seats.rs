@@ -3020,6 +3020,16 @@ pub async fn page_open(
     .await
 }
 
+/// The answer [`page_open`] gave for the page's key, when the seat was made; `None`: not used yet, still opening, or not readable (the open then says which).
+pub(crate) async fn page_opened(st: &AppState, idem_key: &str) -> Option<serde_json::Value> {
+    let (store, key) = (st.store.clone(), format!("page:{idem_key}"));
+    let kept = tokio::task::spawn_blocking(move || store.idem_peek(OPEN_SCOPE, &key)).await;
+    let Ok(Ok(Some((_, status, answer)))) = kept else {
+        return None;
+    };
+    (status == StatusCode::CREATED.as_u16()).then_some(answer)
+}
+
 /// B3 slice 3: a page's host seat. `hosts` 1–8 distinct ids, only with `mode: "host"`, no
 /// repo / template / shared folder / carried handoff; each row read now and a test container
 /// this flow made (closed comparison); then the owner's fingerprint bound to the brand, model,
