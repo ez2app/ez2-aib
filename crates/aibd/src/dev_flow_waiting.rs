@@ -14,6 +14,7 @@
 //! | `space` | an item's last resource mark, of the cell it is in, once the person alone looks |
 //! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
 //! | `not_told` | a call whose letter did not go ([`FlowDb::calls_untold`]): with `seat` and `why` |
+//! | `no_place`, `not_running` | a seat called to a task here that does not run ([`Idle`]): one a seat |
 //! | `draft` | the last one not confirmed, made after the first step or with none taken |
 //! | `summary` | the last one not begun with, no step taken at all |
 //!
@@ -28,6 +29,7 @@ use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
 use crate::dev_flow_folder::Not;
 use crate::dev_flow_now::{Folders, NoTester, Project, Why};
 use crate::dev_flow_rulebook::names_cell;
+use crate::dev_flow_seats::{Idle, Places};
 use crate::dev_flow_steps::CLAIM;
 use aib_store::flow::layers::Layers;
 use aib_store::flow::{FlowDb, ItemRow, ProjectRow, Snapshot, TicketKind, TicketRow};
@@ -44,6 +46,7 @@ pub(crate) const GUARD: &str = "guard";
 const SPACE: &str = "space";
 const CUSTOM: &str = "custom_proposal";
 const NOT_TOLD: &str = "not_told";
+const IDLE: &str = "not_running";
 const DRAFT: &str = "draft";
 const SUMMARY: &str = "summary";
 /// What [`Unread`] names when a table of several kinds is not read.
@@ -78,6 +81,8 @@ enum More {
     Tester(NoTester),
     /// The seat that was not told of its task, and why (`not_told`).
     Untold { seat: String, why: &'static str },
+    /// The seat that does not begin (`no_place`, `not_running`).
+    Idle { seat: String },
 }
 
 impl Waiting {
@@ -100,6 +105,7 @@ impl Waiting {
                 v["seat"] = json!(seat);
                 v["why"] = json!(why);
             }
+            Some(More::Idle { seat }) => v["seat"] = json!(seat),
         }
         v
     }
@@ -148,6 +154,7 @@ pub(crate) fn list_json(all: &[Waiting]) -> Value {
 pub(crate) struct Reads<'a> {
     pub(crate) db: &'a FlowDb,
     pub(crate) store: &'a Store,
+    places: Places,
     snap: Snapshot,
     copies: RefCell<HashMap<String, Result<String, Not>>>,
     /// [`home`] of each seat asked for.
@@ -155,10 +162,15 @@ pub(crate) struct Reads<'a> {
 }
 
 impl<'a> Reads<'a> {
-    pub(crate) fn new(db: &'a FlowDb, store: &'a Store) -> aib_store::Result<Reads<'a>> {
+    pub(crate) fn new(
+        db: &'a FlowDb,
+        store: &'a Store,
+        places: &Places,
+    ) -> aib_store::Result<Reads<'a>> {
         Ok(Reads {
             db,
             store,
+            places: places.clone(),
             snap: db.snapshot()?,
             copies: RefCell::default(),
             homes: RefCell::default(),
@@ -264,6 +276,18 @@ pub(crate) fn of_project(
             });
         }
     }
+    let runs = |id: &str| state(id) == Some(STATE_RUNNING);
+    for (seat, idle) in not_begun(r, p).map_err(unread(IDLE))? {
+        let calls = db.calls_on(&seat).map_err(unread(IDLE))?;
+        // one row a seat, of the first task here it is called to; one put away waits for another
+        if let Some(c) = calls.into_iter().find(|c| runs(&c.key.item)) {
+            out.push(Waiting {
+                id: Some(seat.clone()),
+                more: Some(More::Idle { seat }),
+                ..one(idle.as_str(), AT_DEV, &c.key.item, Some(c.at))
+            });
+        }
+    }
     let ours: HashSet<&str> = rows.iter().map(|r| r.item.id.as_str()).collect();
     for q in db.proposals_open().map_err(unread(CUSTOM))? {
         let of = home(r, &q.seat).map_err(unread(CUSTOM))?;
@@ -279,6 +303,22 @@ pub(crate) fn of_project(
         }
     }
     out.extend(before_the_work(db, p)?);
+    Ok(out)
+}
+
+/// The seats named in `p` now that are open and do not run, each with why, in their order.
+fn not_begun(r: &Reads<'_>, p: &ProjectRow) -> aib_store::Result<Vec<(String, Idle)>> {
+    let named = r.db.named_in(&p.id)?;
+    let seats: std::collections::BTreeSet<String> = named.into_iter().map(|n| n.seat).collect();
+    let mut out = Vec::new();
+    for seat in seats {
+        let Some(idle) = r.places.idle(&seat) else {
+            continue;
+        };
+        if !crate::dev_flow_steps::archived(r.store, &seat) {
+            out.push((seat, idle));
+        }
+    }
     Ok(out)
 }
 

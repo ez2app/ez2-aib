@@ -3,8 +3,9 @@
 //! breakdown here is the real one, from the talk to the tree, its id as aibd makes it.
 
 use super::*;
-use crate::dev_flow_board::waiting_answer;
+use crate::dev_flow_board::{waiting_answer, waiting_answer_at};
 use crate::dev_flow_desk::NOT_A_LETTER;
+use crate::dev_flow_seats::{seats_answer, Places};
 use crate::dev_flow_split::{SplitCx, BREAKDOWN_ID_PREFIX, BREAKDOWN_SUBMIT};
 use crate::dev_flow_talk::{Start, TalkAct, TalkCx, DRAFT_CONFIRM, DRAFT_MAKE, POINT_PUT};
 use aib_store::flow::calls::{CallKey, CallWant, CALL_LETTER};
@@ -217,6 +218,121 @@ fn a_letter_that_did_not_go_is_said_and_sent_once() {
     // of a seat that is not there, nothing is sent
     let none = json!({ "type": CALL_AGAIN, "seat": "seat_none", "idem_key": "m5" });
     assert_eq!(code(&h.page(&none)).1, "seat_not_open");
+}
+
+// DNW65 a seat that cannot hand anything in is named for nothing: no tool of the flow, or a mode
+// that has none; it can still be taken off
+#[test]
+fn a_seat_with_no_tool_of_the_flow_is_named_for_nothing() {
+    let h = here();
+    let item = h.item(&[A], &[]);
+    for (s, provider, mode) in [
+        ("seat_g1", "grok", "work"),
+        ("seat_g2", "copilot", "work"),
+        ("seat_g3", "claude", "safe"),
+        ("seat_g4", "codex", "work"),
+    ] {
+        opened_as(&h, s, provider, mode);
+        for role in ["write", "review", "tester"] {
+            let got = code(&h.page(&assign(&item, role, s, &format!("{s}-{role}"))));
+            if s == "seat_g4" {
+                assert_ne!(got.1, "no_flow_tool", "reason: refused_one_that_can");
+                continue;
+            }
+            let want = (StatusCode::CONFLICT, "no_flow_tool".to_owned());
+            assert_eq!(got, want, "reason: named_for_nothing_it_can_do {s} {role}");
+        }
+        ok(h.page(&cancel(&item, "review", s, &format!("{s}-off"))));
+    }
+}
+
+/// The seat `id` as `seats/open` writes one.
+fn opened_as(h: &Here, id: &str, provider: &str, mode: &str) {
+    let seat = aib_store::Seat {
+        seat_id: id.to_owned(),
+        name: id.to_owned(),
+        state: "CREATED".to_owned(),
+        revision: 1,
+        created_at: AT.to_owned(),
+        updated_at: AT.to_owned(),
+    };
+    let meta = aib_store::SeatMeta {
+        seat_id: id.to_owned(),
+        provider: provider.to_owned(),
+        role: None,
+        cwd: "x".to_owned(),
+        model: None,
+        model_pinned: false,
+        resume_id: None,
+        project_uid: None,
+        persona_uid: None,
+        brain_route: None,
+        updated_at: AT.to_owned(),
+        mode: Some(mode.to_owned()),
+        axis_id: None,
+        cabin: None,
+    };
+    let made = aib_store::NewEvent {
+        event_id: format!("ev_{id}"),
+        aggregate_type: "seat".to_owned(),
+        aggregate_id: id.to_owned(),
+        sequence: 1,
+        event_type: "seat.created".to_owned(),
+        correlation_id: None,
+        occurred_at: AT.to_owned(),
+        payload: json!({}),
+    };
+    let got = h
+        .store
+        .create_seat_with_meta(seat, meta, made, None, 201, json!({}));
+    assert!(got.is_ok(), "precondition: seat");
+}
+
+// DNW66 a seat with a task to begin that waits for a place, or was stopped, is on 等你 with who
+// and why, and says so on its own row; one that runs, one with nothing to do and a machine not
+// read say nothing
+#[test]
+fn a_seat_that_does_not_begin_is_said() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    ok(h.page(&assign(&t, "review", B, "mr")));
+    let all = |places: &Places| -> Vec<(String, String)> {
+        let v = ok(waiting_answer_at(
+            true,
+            Ok(h.db.clone()),
+            &h.store,
+            places,
+            &p,
+        ));
+        let rows = v["waiting"].as_array().expect("list").clone();
+        let of = |w: &Value| (text_or_empty(&w["kind"]), text_or_empty(&w["seat"]));
+        let idle = ["no_place", "not_running"];
+        let all = rows.iter().map(of);
+        all.filter(|(k, _)| idle.contains(&k.as_str())).collect()
+    };
+    let one = |k: &str| vec![(k.to_owned(), A.to_owned())];
+    let queued = Places::of(1, &[A], &[A]);
+    assert_eq!(all(&queued), one("no_place"), "reason: queued_is_open");
+    let off = Places::of(4, &[B], &[]);
+    assert_eq!(all(&off), one("not_running"), "reason: stopped_unsaid");
+    assert_eq!(all(&Places::of(4, &[A], &[])), [], "reason: said_of_b");
+    assert_eq!(all(&Places::default()), [], "reason: said_when_not_read");
+    let desk = h.steps.desk();
+    let row = |places: &Places| {
+        let db = Ok(h.db.clone());
+        let v = ok(seats_answer(true, db, &h.store, Some(desk), places, &p));
+        let all = v["seats"].as_array().expect("seats").clone();
+        let a = all.into_iter().find(|r| r["seat"] == json!(A));
+        (
+            a.expect("reason: not_listed")["idle"].clone(),
+            v["places"].clone(),
+        )
+    };
+    let places = json!({ "max": 1, "used": 1, "queued": 1 });
+    assert_eq!(row(&queued), (json!("no_place"), places));
+    assert_eq!(row(&off).0, json!("not_running"));
+    assert_eq!(row(&Places::default()), (Value::Null, Value::Null));
 }
 
 // DNW63 what an older aibd left unsent goes at the next start, once

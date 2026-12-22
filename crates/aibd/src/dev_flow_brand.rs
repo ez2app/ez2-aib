@@ -36,6 +36,19 @@ pub fn has_flow_tool(brand: &str) -> bool {
     FLOW_TOOL_BRANDS.contains(&brand)
 }
 
+/// Whether a seat opened as `m` says works the flow with its own token: its mode may, and AIB
+/// gave it the tool. The one rule for who collects, writes, reviews and tests.
+pub fn works_the_flow(m: &aib_store::SeatMeta) -> bool {
+    crate::dev_flow_read::flow_mode_may(m.mode.as_deref()) && has_flow_tool(&m.provider)
+}
+
+/// Whether the main database says `seat` does not ([`works_the_flow`]). Not read, or not there:
+/// not said; its own act is refused then.
+pub fn cannot_work(store: &aib_store::Store, seat: &str) -> bool {
+    let meta = store.seat_meta(seat).ok().flatten();
+    meta.is_some_and(|m| !works_the_flow(&m))
+}
+
 /// What this machine has of a brand: none, all that is needed; else [`NOT_HERE`] or [`VERSION`].
 pub type Has = Option<&'static str>;
 

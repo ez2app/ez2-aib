@@ -2003,6 +2003,13 @@ impl Sessions {
         g.live.len() + g.reserved + g.held_unknown
     }
 
+    /// The seats whose session waits for a slot (reads only memory).
+    pub fn seats_queued(&self) -> Vec<String> {
+        let g = lock(&self.inner);
+        let all = g.queue.iter().filter_map(|q| q.rec.seat_id.clone());
+        all.collect()
+    }
+
     /// Sessions waiting for a slot, for tests and metrics.
     pub fn queued(&self) -> usize {
         lock(&self.inner).queue.len()

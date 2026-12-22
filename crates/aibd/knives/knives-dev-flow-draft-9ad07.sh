@@ -13,6 +13,8 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_talk.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
 kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brand.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
@@ -218,16 +220,20 @@ kt '    intro_text(lang).replace(INTRO_PROJECT, project)' \
    '    intro_text(lang).replace(INTRO_PROJECT, INTRO_PROJECT.trim_end_matches(project))' \
    the_collectors_first_words_are_the_glossarys_in_four_languages
 # DDR47 (DDR25) a seat with no tool of the flow is said to collect
-kt '        && crate::dev_flow_brand::has_flow_tool(&m.provider)' \
-   '        && !crate::dev_flow_brand::has_flow_tool("")' \
+kw ' && has_flow_tool(&m.provider)' \
+   ' && !has_flow_tool("")' \
    a_collector_can_collect_and_is_told_the_project
 # DDR48 (DDR25) a seat of a mode with no token of the flow is said to collect
-kt '    crate::dev_flow_read::flow_mode_may(m.mode.as_deref())' \
+kw '    crate::dev_flow_read::flow_mode_may(m.mode.as_deref())' \
    '    crate::dev_flow_read::flow_mode_may(m.mode.as_deref().and(Some("work")))' \
    a_collector_can_collect_and_is_told_the_project
 # DDR49 (DDR25) one that cannot is named all the same: its points never come
-kt '    if cannot_collect(cx.store, &b.seat) {' \
-   '    if cannot_collect(cx.store, &b.seat) && b.seat.is_empty() {' \
+kt '    if cannot_work(cx.store, &b.seat) {' \
+   '    if cannot_work(cx.store, &b.seat) && b.seat.is_empty() {' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR52 (DDR25) a talk opens with nobody to collect, and says nothing
+kt '    if !b.no_collector && b' \
+   '    if !b.no_collector && b.project.is_empty() && b' \
    a_collector_can_collect_and_is_told_the_project
 # DDR50 (DDR25) the one named is not told: it does not know it collects
 kt '        *tell = Some(intro);' \

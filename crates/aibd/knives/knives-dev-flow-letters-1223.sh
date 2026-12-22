@@ -58,5 +58,5 @@ kc 'WHERE c.id = ?1 AND {CALL_IS_ON}"' "WHERE c.id = ?1 AND (c.state = 'on' OR {
 # DLT0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DLT0 \
   --mark crates/aibd/src/dev_flow_desk.rs '/// second try changes that.' \
-  --run 'test dev_flow_api::tests::made::=5' \
+  --run 'test dev_flow_api::tests::made::=7' \
   -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::

@@ -2335,6 +2335,15 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     }
     if !b.cancel {
         seat_named_ok(cx.store, &b.seat)?;
+        // whatever it is named for it hands something in, and that is with the flow's tool
+        if crate::dev_flow_brand::cannot_work(cx.store, &b.seat) {
+            return Err(Refused::new(
+                StatusCode::CONFLICT,
+                crate::dev_flow_brand::NO_FLOW_TOOL,
+                "a seat opened so has no tool of the flow to hand anything in with: name one of \
+                 a brand and a mode that has",
+            ));
+        }
         // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
         crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
     }

@@ -145,7 +145,13 @@ pub const DOS: [Do; 21] = [
     write(
         "team",
         crate::dev_flow_team::TEAM_PROPOSE,
-        &["project", "breakdown_version", "seats", "reviewer"],
+        &[
+            "project",
+            "breakdown_version",
+            "seats",
+            "reviewer",
+            "reviewer2",
+        ],
         &["project", "breakdown_version", "seats", "reviewer"],
     ),
     Do {
@@ -260,7 +266,7 @@ pub const EXAMPLES: [(&str, &str); 7] = [
     ),
     (
         "team",
-        r#"{"project":"dfp_1","breakdown_version":1,"seats":[{"name":"Writer","brand":"claude","role":"role uid","persona":"persona uid","minors":["dfi_1"]}],"reviewer":{"name":"Reviewer","brand":"codex","role":"role uid","persona":"persona uid"}}"#,
+        r#"{"project":"dfp_1","breakdown_version":1,"seats":[{"name":"Writer","brand":"claude","role":"role uid","persona":"persona uid","minors":["dfi_1"]}],"reviewer":{"name":"Reviewer","brand":"codex","role":"role uid","persona":"persona uid"},"reviewer2":{"name":"Second reviewer","brand":"claude","role":"role uid","persona":"persona uid"}}"#,
     ),
     (
         "council_conclude",
@@ -484,7 +490,7 @@ fn described() -> String {
 }
 
 /// Each key's shape in the tool's schema.
-const SHAPES: [(&str, &str, &str); 50] = [
+const SHAPES: [(&str, &str, &str); 51] = [
     ("item", "string", "a task's id"),
     ("ticket", "string", "one of the task's ticket ids"),
     (
@@ -550,6 +556,7 @@ const SHAPES: [(&str, &str, &str); 50] = [
     ("breakdown_version", "integer", "from breakdown_read"),
     ("seats", "array", "the writing seats"),
     ("reviewer", "object", ""),
+    ("reviewer2", "object", "another seat: two review"),
     ("council", "string", "a council's id"),
     ("verdict", "string", "council_conclude: go, revise or stop"),
     ("per_member", "array", "{member, said}"),
