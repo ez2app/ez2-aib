@@ -2825,20 +2825,20 @@ pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) ->
             let guess = limit_end(q, t) == Some(None);
             let known = b.limits.get(id).map_or(0, |l| l.until);
             let mut until = if guess { until.max(known) } else { until };
-            if guess && q["used_up"].as_bool() == Some(true) && !keeps_going(Some(id)) {
+            let last = b.said_used_up.get(id).copied().unwrap_or(0);
+            // (an end further off than a guess, and not ours, was named: it stands)
+            let named = known > t + GUESS_S && known != last;
+            let used_up = q["used_up"].as_bool() == Some(true) && !named;
+            if guess && used_up && !keeps_going(Some(id)) {
                 // used up again within the hour after it was last taken so: not tried every
                 // hour, or its seats would go round their accounts all day, each time in a new
                 // conversation
-                let last = b.said_used_up.get(id).copied().unwrap_or(0);
                 if (last..last.saturating_add(GUESS_S)).contains(&t) {
                     until = until.max(t + TROUBLE_RETRY_S);
                 } else {
                     until = until.max(last);
                 }
-                // (an end further off than a guess, and not ours, was named: it stands)
-                if known <= t + GUESS_S || known == last {
-                    b.said_used_up.insert(id.to_owned(), until);
-                }
+                b.said_used_up.insert(id.to_owned(), until);
             }
             let same =
                 b.limits.get(id).is_some_and(|l| l.until == until) && b.waiting.contains_key(seat);
@@ -3520,6 +3520,10 @@ fn book_moved(seat: &str) -> bool {
 /// of "once": while the entry is there a seat not in a turn counts as stuck ([`relay_one`]) and
 /// would go on again with no handoff (afb95 REVIEW-NOTE-rj8-fix r2 M1).
 fn book_move_done(seat_id: &str) -> bool {
+    refused_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
     let mut moved = book_moves()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -3667,7 +3671,23 @@ fn stays_listed(seat: &str) -> bool {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat);
-    (waited || limit_failed_at(seat).is_some()) && !goes_with_its_talk(seat)
+    let stays = (waited || limit_failed_at(seat).is_some()) && !goes_with_its_talk(seat);
+    if stays {
+        // counted down again once the failed try is held back no more ([`failed_moves`])
+        let mut again = crate::relay_wait::carried();
+        again.left(seat);
+    }
+    stays
+}
+
+/// Can a seat of `meta` be moved by itself at all: not one its owner has to open, nor a dgrs one
+/// where such a seat takes no input? A brand that begins anew shows no countdown for it.
+fn may_be_moved(meta: &aib_store::SeatMeta, dgrs_input: bool) -> bool {
+    match relay_mode(meta) {
+        _ if keeps_conversation(&meta.provider) => true,
+        Ok(dgrs) => !dgrs || dgrs_input,
+        Err(_) => false,
+    }
 }
 
 /// A book move of `seat` failed: whether it was one (then it is dropped and held back a while).
@@ -3975,6 +3995,7 @@ pub fn start_recompute(st: AppState) {
                     continue;
                 }
                 let t = now();
+                let mut fixed: Vec<String> = Vec::new();
                 let live: Vec<(String, String, bool)> = st
                     .sessions
                     .list()
@@ -3985,6 +4006,9 @@ pub fn start_recompute(st: AppState) {
                         let meta = st.store.seat_meta(&seat).ok().flatten()?;
                         let fam = family(&meta.provider)?;
                         let busy = st.sessions.in_turn(&seat);
+                        if !may_be_moved(&meta, crate::seat_input::dgrs_input_on()) {
+                            fixed.push(seat.clone());
+                        }
                         Some((seat, fam.name.to_owned(), busy))
                     })
                     .collect();
@@ -4010,7 +4034,7 @@ pub fn start_recompute(st: AppState) {
                 };
                 let can: Vec<String> = look(&b, t)
                     .into_iter()
-                    .filter(|s| !held_back.contains(s))
+                    .filter(|s| !held_back.contains(s) && !fixed.contains(s))
                     .collect();
                 // a countdown that ended with no move (the seat no longer needs one) is said;
                 // the cap's are said by cap_look
@@ -5577,6 +5601,8 @@ async fn relay_go(
         crate::seat_now::board().set_handoff(seat_id, h);
         return Err(NOT_RUNNING);
     }
+    // its countdown is used up by this move: the next one has one of its own
+    let _counted = book_move_done(seat_id);
     let (store, sid, old, new) = (
         st.store.clone(),
         seat_id.to_owned(),
@@ -13965,8 +13991,42 @@ mod tests {
             assert!(!stays_listed(seat));
             refused_moves().lock().unwrap().insert(seat.into());
             assert_eq!(stays_listed(seat), stays, "reason: refused_seat_forgotten");
+            assert_eq!(
+                crate::relay_wait::carried()
+                    .due(now(), &|_| true)
+                    .contains(seat),
+                stays,
+                "reason: never_counted_down_again"
+            );
+            refused_moves().lock().unwrap().insert(seat.into());
+            let _ = book_move_done(seat);
             assert!(!stays_listed(seat), "reason: an_old_move_counts");
         }
+
+        let meta = |provider: &str, mode: &str| aib_store::SeatMeta {
+            provider: provider.into(),
+            mode: Some(mode.into()),
+            ..safe_meta()
+        };
+        for (mode, input, may) in [
+            ("safe", false, true),
+            ("dgrs", true, true),
+            ("dgrs", false, false),
+            ("host", true, false),
+        ] {
+            assert_eq!(
+                may_be_moved(&meta("grok", mode), input),
+                may,
+                "reason: counted_down_for_nothing {mode}"
+            );
+            assert!(may_be_moved(&meta("claude", mode), input));
+        }
+        let go = &src[src.find("async fn relay_go(").unwrap()..];
+        let go = &go[..go.find("\n}\n").unwrap()];
+        assert!(
+            go.contains(concat!("= book_move_", "done(seat_id);")),
+            "reason: an_old_countdown_counts"
+        );
 
         let t = tempfile::tempdir().unwrap();
         with_book(t.path(), |b| {
@@ -14098,6 +14158,10 @@ mod tests {
             Some(named),
             "reason: named_end_dropped"
         );
+        // named in between, two hours off: it stands too
+        b.said_used_up.insert(id.into(), t - 60);
+        b.limits.insert(id.into(), Limit { until: t + 7200 });
+        assert_eq!(refused(&mut b, line, t), 7200, "reason: named_end_dropped");
         // own words on stderr count though a limit stands already
         b.limits.insert(id.into(), Limit { until: t + 9 });
         let q = stderr_said(&b, id, Some(id), line, t).unwrap();

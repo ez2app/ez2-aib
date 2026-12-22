@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SGO1–SGO88 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO91 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -204,11 +204,17 @@ k an_idle_seat_waits_out_a_short_limit '                    && !b.disabled.conta
 # SGO84 its owner signed in again, and the hold stays (reason: held_after_signing_in)
 k a_used_up_account_with_no_time_is_not_tried_every_hour 'if taken.is_some_and(|until| b.limits' 'if taken.is_some_and(|until| until == 0 && b.limits'
 # SGO85 an end that was named is taken for a guess and dropped (reason: named_end_dropped)
-k a_used_up_account_with_no_time_is_not_tried_every_hour 'if known <= t + GUESS_S || known == last {' 'if known <= t + GUESS_S || known >= last {'
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'let named = known > t + GUESS_S && known != last;' 'let named = known > t + GUESS_S && known < last;'
 # SGO86 a bare 429 counts as used up before (reason: tried_every_hour by a 429's own end)
-k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guess && q["used_up"].as_bool() == Some(true) && !keeps_going(Some(id)) {' 'if guess && !keeps_going(Some(id)) {'
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guess && used_up && !keeps_going(Some(id)) {' 'if guess && (used_up || !named) && !keeps_going(Some(id)) {'
 # SGO87 a seat that goes already is counted down again and again (reason: counted_down_over_and_over)
 k an_idle_seat_waits_out_a_short_limit '!keeps_conversation(fam) && !goes(seat))' '!keeps_conversation(fam))'
 # SGO88 the brand's own words on stderr are lost when a limit stands (reason: own_words_on_stderr_lost)
 k a_used_up_account_with_no_time_is_not_tried_every_hour 'Some(l) if !is_usage_limit_text(line) => json!(' 'Some(l) if is_usage_limit_text(line) => json!('
+# SGO89 a refused seat whose move failed is never counted down again (reason: never_counted_down_again)
+k a_move_to_a_new_conversation_is_counted_down_first '        again.left(seat);' '        again.goes(seat);'
+# SGO90 a seat that cannot be moved by itself is counted down again and again (reason: counted_down_for_nothing)
+k a_move_to_a_new_conversation_is_counted_down_first '        Ok(dgrs) => !dgrs || dgrs_input,' '        Ok(dgrs) => !dgrs || dgrs_input || true,'
+# SGO91 a countdown that was used up serves a later move (reason: an_old_countdown_counts)
+k a_move_to_a_new_conversation_is_counted_down_first 'let _counted = book_move_done(seat_id);' 'let _counted = ();'
 echo "knives-relay-goes-on: 全咬"
