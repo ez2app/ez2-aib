@@ -580,3 +580,8 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* r47(aeb5c 12-19 走查):設定頁的數字格沒寫底色,深色是白底淡黃字;外框沒指定捲軸顏色,深色會是一條白的 */
 #r40set input[type=number]{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:4px 8px}
 :root{scrollbar-color:var(--dim) transparent}
+/* 設定頁最下面的問題回報(r40-report.js):勾選一列、全文自己捲(長的一行折下去,不把頁面撐寬) */
+.r40rps{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0}
+.r40rpc{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
+.r40rpc:has(input:disabled){opacity:.45;cursor:default}
+.r40rpt{margin:12px 0;padding:12px 14px;max-height:50vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
