@@ -144,13 +144,16 @@ async fn eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on() {
     let l = letters();
     assert_eq!(l.len(), 1, "reason: not_one_letter {l:?}");
     assert!(l[0].contains("錯過 8 次"), "reason: missed_not_said {l:?}");
-    // that one does not go out, for whatever reason: none is put behind it, set anew or not
+    // that one does not go out, for whatever reason: none is put behind it, also by a sentence set
+    // after this one was stopped
     for hour in 9..=17 {
         look(hour * 60 + 5).await;
     }
     let t = row(&d, &cred, &a).await;
     assert_eq!(letters().len(), 1, "reason: letters_pile_up {t}");
     assert_eq!(t["waits"], "letter_queued", "{t}");
+    let r = act(&d, &cred, &json!({"type": "seat_tick_clear", "seat_id": a})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
     let words = json!({"seat_id": a, "every_min": 60, "text": "tick-fig", "pay": true});
     set(&d, &cred, words).await;
     look(61).await;
