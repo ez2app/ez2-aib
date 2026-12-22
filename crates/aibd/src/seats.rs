@@ -201,6 +201,15 @@ pub fn view_with(
         // filled by the list for a seat that runs without what was said before
         // ([`restart_notice`]): one fixed word the page has its own sentence for; null here
         "restart_notice": serde_json::Value::Null,
+        // the second brain the seat is bound to: filled by the person's list ([`crate::seat_brain`],
+        // security review pending); here null for none, else bound with `why: not_read`
+        // filled by the person's list with the version of the persona the seat's conversation
+        // runs on ([`crate::seat_persona::used`], security review pending); null: not known.
+        // `persona.persona_sha` is the card's version now, not the seat's
+        "persona_used": serde_json::Value::Null,
+        "brain": crate::seat_brain::unread(
+            m.and_then(|m| m.brain_route.as_deref()).filter(|r| !r.is_empty()),
+        ),
     })
 }
 
@@ -1479,8 +1488,18 @@ pub async fn list(
     let live = st.sessions.live_seats();
     // IFACE-netcard r1 (fc7f9 08:00): how many network cards wait, for the person's page only
     let net_cards = me.is_none().then(crate::net_card_web::waiting_now);
+    let of_seat = me.is_some();
     let counted = move || -> aib_store::Result<Vec<serde_json::Value>> {
         let mut v = read_all(&st)?;
+        // which brain each is bound to: the person's list only
+        if of_seat {
+            crate::seat_brain::leave_out(&mut v);
+        } else {
+            crate::seat_persona::fill(&mut v, st.sessions.private_dir(), st.personas.as_ref());
+            crate::seat_brain::fill(&mut v, &st.store.seat_metas()?, || {
+                crate::seat_brain::Brains::read(&crate::registry::data_of(&st), &st.messages)
+            });
+        }
         if let Some(page) = page {
             // unreadable ⇒ no counts, the list still shows (as contacts); read again only when
             // the library changed (5b560 FINDING-aibd-cpu-message-counts)
@@ -4241,7 +4260,22 @@ async fn open_checked_inner(
                 }
             }
             match start_session(&st, &seat_id, &card, argv, &cwd, &req.mode).await {
-                Ok(session) => response["session"] = session,
+                Ok(session) => {
+                    response["session"] = session;
+                    // which version of its persona its conversation begins with (seat_persona)
+                    let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let start = crate::seat_persona::Start {
+                            card: &card,
+                            why: None,
+                            conv: &session_uuid,
+                            resumed: false,
+                            at: &now_rfc3339(),
+                        };
+                        crate::seat_persona::started(&dir, &id, &start);
+                    })
+                    .await;
+                }
                 Err(e) => response["session_error"] = e,
             }
             if let Some(c) = &carried {
