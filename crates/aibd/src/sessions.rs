@@ -4018,6 +4018,13 @@ pub async fn create_for_seat(
         }
         _ => return ApiError::new(ErrorCode::Internal, "internal error").into_response(),
     }
+    // this body's argv is the caller's own, not cut to the seat's row: a seat with something
+    // taken away starts by its own way only
+    if crate::perm_less::starts_its_own_way(&st, &seat).await {
+        let said = crate::perm_less::ITEM_OFF_SAID;
+        let e = serde_json::json!({"code": crate::perm_less::ITEM_OFF, "message": said});
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error": e}))).into_response();
+    }
     // Same M1 gate and Idempotency-Key as `POST /api/v1/sessions` (integ preview.3: the
     // seat route came from #592 and the gate from #593; f1fae joined them, 043dd made
     // them one helper; T81 the key).

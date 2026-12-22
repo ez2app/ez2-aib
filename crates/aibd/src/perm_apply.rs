@@ -873,9 +873,14 @@ async fn apply_to(
     let waits = restart_waits_for_owner(&mode);
     // a lower: aibd restarts the seat now; until that is done the page says 重開後生效
     if !waits && st.sessions.in_turn(seat_id) {
+        let words = crate::perm_less::words(crate::perm_less::AFTER_TURN);
+        lowers()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seat_id.to_owned());
         return Json(
             json!({"seat_id": seat_id, "pending_restart": true, "restart_after_turn": true,
-            "not_enforceable": ne}),
+            "words": words, "not_enforceable": ne}),
         )
         .into_response();
     }
@@ -918,6 +923,70 @@ async fn apply_to(
         )
         .into_response(),
     }
+}
+
+/// The seats whose lower waits for their turn's end (`restart_after_turn`). Memory only: an aibd
+/// that starts again starts its seats again, and every start takes what waits.
+fn lowers() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static L: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    L.get_or_init(Default::default)
+}
+
+/// Whether [`lower_after_turn`] has something to do for this seat: it is stopped and started, so
+/// no other seat waits for that ([`crate::server`]).
+pub fn lower_waits(seat_id: &str) -> bool {
+    lowers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(seat_id)
+}
+
+/// A lower asked for while the seat was in a turn: once the turn is over the seat is stopped and
+/// started again with less. Held from the stop to the start, as [`crate::perm_switch`] does. Once
+/// for each such ask, so a change that cannot be written never starts a seat again and again. A
+/// seat the person stopped meanwhile stays stopped (its next start takes the change), and a
+/// change that also turns something on waits for the person's own 重開, as before.
+pub async fn lower_after_turn(st: &AppState, seat_id: &str) {
+    if !lower_waits(seat_id) || st.sessions.in_turn(seat_id) {
+        return;
+    }
+    // held by another start: that one takes the change, and its own wake looks here again
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return;
+    };
+    if st.sessions.in_turn(seat_id) {
+        return;
+    }
+    let set = |on: bool| {
+        let mut l = lowers().lock().unwrap_or_else(|e| e.into_inner());
+        if on {
+            l.insert(seat_id.to_owned());
+        } else {
+            l.remove(seat_id);
+        }
+    };
+    set(false);
+    let Ok((mode, now, Some(waiting), ..)) = now_of(st, seat_id).await else {
+        return;
+    };
+    let lower = turned_on(&now, &waiting).is_empty() && !turned_on(&waiting, &now).is_empty();
+    if !lower || restart_waits_for_owner(&mode) || !st.sessions.has_live(seat_id) {
+        return;
+    }
+    let by = json!({"by": "aibd", "perm": "lower"});
+    let why = if !crate::seat_brand::stop_all(st, seat_id).await {
+        // it runs with what it had: tried again at its next turn's end
+        set(true);
+        "stop_unconfirmed"
+    } else if crate::revive::restart_held(st, seat_id, by).await.is_err() {
+        "stopped_not_started"
+    } else {
+        return;
+    };
+    tracing::warn!(seat = seat_id, why, "a lower asked for during a turn");
+    let said = json!({"seat_id": seat_id, "why": why});
+    crate::seats::side_event(st, "seat_perm", "seat.perm.lower_failed", said).await;
 }
 
 /// Whether a lower leaves the seat for the owner's own 重開 instead of aibd restarting it: every

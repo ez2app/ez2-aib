@@ -44,6 +44,10 @@ pub const ITEMS: [(&str, &str); 11] = [
     ("host", "連主機"),
 ];
 
+// A kept row names every item ([`Items::parse`]): an item added here makes each row of a seat
+// written before unread, and the seat does not start ([`crate::perm_less::ROW_BAD`]) until its
+// row is written over with the new item off.
+
 /// Items whose being on asks the fingerprint when a template is added (SPEC §4).
 pub const DANGEROUS: [&str; 4] = ["any", "anycmd", "push", "host"];
 

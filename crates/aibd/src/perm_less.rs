@@ -64,12 +64,18 @@ pub const ALWAYS_GIVEN: &str = "always_given";
 /// be kept from here.
 pub const UNREAD: &str = "perm_unread";
 pub const NOT_HELD: &str = "perm_not_held";
+/// Its row is there and is not one aibd wrote (trying again does not help); its row had more
+/// turned off while it was being started.
+pub const ROW_BAD: &str = "perm_row_bad";
+pub const MOVED: &str = "perm_moved";
+/// A lower asked for during a turn: what the person is told about the turn it waits for.
+pub const AFTER_TURN: &str = "perm_after_turn";
 /// The program said it has a tool the seat was not given (or did not say): the seat is stopped.
 pub const TOOLS_OVER: &str = "perm_tools_over";
 
 /// The words of each code and of [`partly`], in the page's four languages (R22):
 /// `(code, zh-TW, en, ja, ko)`.
-pub const WORDS: [(&str, [&str; 4]); 8] = [
+pub const WORDS: [(&str, [&str; 4]); 11] = [
     (
         NOT_MEASURED,
         [
@@ -113,6 +119,33 @@ pub const WORDS: [(&str, [&str; 4]); 8] = [
             "Some permissions are turned off for this AI, but this computer cannot keep them off now, so it was not started. Change its permissions, then start it",
             "この AI でオフにした権限を、このパソコンでは今オフのままにできないため、起動していません。権限を変更してから起動してください",
             "이 AI에서 끈 권한을 이 컴퓨터에서 지금 끈 상태로 유지할 수 없어 시작하지 않았습니다. 권한을 바꾼 뒤 시작하세요",
+        ],
+    ),
+    (
+        ROW_BAD,
+        [
+            "這一位的權限紀錄壞了,所以不開;請封存它,再開一位新的",
+            "This AI's permission record is damaged, so it was not started. Archive it, then open a new one",
+            "この AI の権限の記録が壊れているため、起動しません。アーカイブしてから新しく開いてください",
+            "이 AI의 권한 기록이 손상되어 시작하지 않습니다. 보관한 뒤 새로 여세요",
+        ],
+    ),
+    (
+        MOVED,
+        [
+            "開到一半時它的權限剛好被改小,所以沒有開;再開一次就好",
+            "Its permissions were lowered while it was starting, so it was not started. Start it again",
+            "起動の途中で権限が下げられたため、起動していません。もう一度起動してください",
+            "시작하는 도중 권한이 낮아져 시작하지 않았습니다. 다시 시작하세요",
+        ],
+    ),
+    (
+        AFTER_TURN,
+        [
+            "它做完這一輪就會重開,換成比較小的權限;重開前你又打給它的字,可能要再送一次",
+            "It restarts with fewer permissions when this turn ends. Anything you send it before then may need to be sent again",
+            "この回が終わると、権限を減らして再起動します。それまでに送った内容は、もう一度送る必要があるかもしれません",
+            "이번 차례가 끝나면 권한을 줄여 다시 시작합니다. 그 전에 보낸 내용은 다시 보내야 할 수 있습니다",
         ],
     ),
     (
@@ -324,10 +357,14 @@ impl Less {
             argv[i] = kept.join(",");
         }
         // read again as it will be started: nothing taken away is named in either
-        !argv[tools].is_empty()
-            && [tools, allowed]
-                .iter()
-                .all(|i| !argv[*i].split(',').any(|t| self.takes(t)))
+        !argv[tools].is_empty() && self.gone(argv)
+    }
+
+    /// Whether nothing taken away is named in either list of `argv` (each there, once).
+    fn gone(self, argv: &[String]) -> bool {
+        ["--tools", "--allowedTools"].iter().all(|flag| {
+            value_at(argv, flag).is_some_and(|i| !argv[i].split(',').any(|t| self.takes(t)))
+        })
     }
 
     /// The first lines of a seat with something taken away, in place of the work seat's
@@ -403,8 +440,9 @@ pub async fn provider_of(st: &AppState, seat_id: &str) -> String {
 }
 
 /// What a seat about to start has taken away, by its own row (`now`, less a change still
-/// waiting). `Err`, and it is not started: the row was not read ([`UNREAD`]), or it has something
-/// off that this brand cannot be kept from here ([`NOT_HELD`]).
+/// waiting). `Err`, and it is not started: the row was not read ([`UNREAD`]) or is not one aibd
+/// wrote ([`ROW_BAD`]), or it has something off that this brand cannot be kept from here
+/// ([`NOT_HELD`]).
 pub fn held_at_start(
     provider: &str,
     mode: &str,
@@ -417,7 +455,7 @@ pub fn held_at_start(
         serde_json::from_str::<Value>(j)
             .ok()
             .and_then(|v| Items::parse(&v))
-            .ok_or(UNREAD)
+            .ok_or(ROW_BAD)
     };
     let Some((now, waiting)) = row.map_err(|()| UNREAD)? else {
         return Ok(Less::default());
@@ -440,16 +478,24 @@ async fn at_start(
     mode: &str,
 ) -> Result<Less, &'static str> {
     let (db, id) = (st.messages.clone(), seat_id.to_owned());
-    let row = match tokio::task::spawn_blocking(move || db.seat_perm(&id)).await {
-        Ok(Ok(p)) => Ok(p.map(|p| (p.now.items_json, p.pending.map(|w| w.items_json)))),
+    // read up to three times: one read that failed keeps no seat from starting
+    let read = move || (0..3).find_map(|_| db.seat_perm(&id).ok());
+    let row = match tokio::task::spawn_blocking(read).await {
+        Ok(Some(p)) => Ok(p.map(|p| (p.now.items_json, p.pending.map(|w| w.items_json)))),
         _ => Err(()),
     };
     held_at_start(provider, mode, row)
 }
 
+/// A start's refusal, its code last in the message ([`crate::revive::START_REASONS`]).
+fn refused(code: &str) -> Value {
+    let said = words(code);
+    let zh = said["zh-TW"].as_str().unwrap_or_default().to_owned();
+    json!({"code": code, "reason": code, "message": format!("{zh} ({code})"), "words": said})
+}
+
 /// The one step of every start ([`crate::seats::start_session`]): what the seat's row has off is
-/// taken out of its argv and its first lines say so. `Err` is the start's refusal, its code last
-/// in the message ([`crate::revive::START_REASONS`]).
+/// taken out of its argv and its first lines say so. `Err` is the start's refusal.
 pub(crate) async fn before_start(
     st: &AppState,
     seat_id: &str,
@@ -457,11 +503,6 @@ pub(crate) async fn before_start(
     mode: &str,
     argv: &mut Vec<String>,
 ) -> Result<(), Value> {
-    let refused = |code: &str| {
-        let said = words(code);
-        let zh = said["zh-TW"].as_str().unwrap_or_default().to_owned();
-        json!({"code": code, "reason": code, "message": format!("{zh} ({code})"), "words": said})
-    };
     let less = at_start(st, seat_id, provider, mode)
         .await
         .map_err(refused)?;
@@ -478,6 +519,24 @@ pub(crate) async fn before_start(
         return Err(refused(NOT_HELD));
     };
     *argv = a;
+    Ok(())
+}
+
+/// Asked again right before the program starts: a start takes a while (an account, the owner's
+/// keychain window), and what was turned off meanwhile is not in the argv made before.
+pub(crate) async fn still(
+    st: &AppState,
+    seat_id: &str,
+    provider: &str,
+    mode: &str,
+    argv: &[String],
+) -> Result<(), Value> {
+    let less = at_start(st, seat_id, provider, mode)
+        .await
+        .map_err(refused)?;
+    if less.any() && !less.gone(argv) {
+        return Err(refused(MOVED));
+    }
     Ok(())
 }
 
@@ -507,6 +566,18 @@ pub fn still_off(
     Items::from_keys(&keys)
 }
 
+/// Whether `seat_id` is a work seat whose row has something taken away, or was not read.
+pub async fn starts_its_own_way(st: &AppState, seat_id: &str) -> bool {
+    let (store, id) = (st.store.clone(), seat_id.to_owned());
+    let mode = tokio::task::spawn_blocking(move || store.seat_meta(&id)).await;
+    let Ok(Ok(meta)) = mode else {
+        return true;
+    };
+    let mode = meta.and_then(|m| m.mode).unwrap_or_default();
+    // any brand's answer to "what is off" is the same; one that cannot be kept from it is `Err`
+    !matches!(at_start(st, seat_id, "claude", &mode).await, Ok(l) if !l.any())
+}
+
 /// Whether aibd refuses an act of the seat itself because its row has `item` off (unread: off).
 pub async fn item_off(st: &AppState, seat_id: &str, mode: Option<&str>, item: &str) -> bool {
     !crate::perm_apply::holds(st, seat_id, mode.unwrap_or_default(), item).await
@@ -516,20 +587,30 @@ pub async fn item_off(st: &AppState, seat_id: &str, mode: Option<&str>, item: &s
 pub const ITEM_OFF: &str = "item_off";
 pub const ITEM_OFF_SAID: &str = "這一位的權限沒有開這一項";
 
-/// What a session told by its [`Watch`] does, once: the seat is stopped (never on the reader's own
-/// thread) and the conversation gets a line saying why.
+/// What a session told by its [`Watch`] does: the seat is stopped (never on the reader's own
+/// thread) and the conversation gets a line saying why. Again at each turn that begins so: a stop
+/// that failed is tried again.
 pub(crate) fn watching(
     watch: Watch,
     stop: impl Fn(Vec<String>) + Send + Sync + 'static,
 ) -> crate::session_output::More {
-    let told = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let (begun, told) = (AtomicBool::new(false), AtomicBool::new(false));
     Box::new(move |line: &[u8], cut: bool| {
-        let Some(over) = watch.over(line, cut) else {
-            return Vec::new();
+        let over = match watch.said(line, cut) {
+            Said::Right => {
+                begun.store(true, SeqCst);
+                return Vec::new();
+            }
+            Said::Over(o) => o,
+            // it works and never said its tools: not read is not right
+            Said::Works if !begun.load(SeqCst) && !told.swap(true, SeqCst) => vec!["?".to_owned()],
+            Said::Ends => {
+                told.store(false, SeqCst);
+                return Vec::new();
+            }
+            Said::Works | Said::Other => return Vec::new(),
         };
-        if told.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Vec::new();
-        }
         stop(over);
         vec![crate::turn_wire::stopped_line(
             words(TOOLS_OVER)["zh-TW"].as_str().unwrap_or_default(),
@@ -537,6 +618,21 @@ pub(crate) fn watching(
             1,
         )]
     })
+}
+
+/// What one line of the program is to a [`Watch`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// A turn's beginning, with nothing beyond what it was given.
+    Right,
+    /// A turn's beginning with these tools beyond it; `?` when it does not say them, or the line
+    /// was cut or not read.
+    Over(Vec<String>),
+    /// The model put something out.
+    Works,
+    /// The turn is over.
+    Ends,
+    Other,
 }
 
 /// Reads back, at each turn's start, the tools a claude seat's program says it has.
@@ -556,35 +652,42 @@ impl Watch {
         cut.then(|| Watch(tools.split(',').map(str::to_owned).collect()))
     }
 
-    /// The tools the program has beyond what it was given, on the line it begins a turn with;
-    /// `None` when there are none, or the line is another. A beginning that does not say its
-    /// tools, or was cut, is answered with `?`.
-    pub fn over(&self, line: &[u8], cut: bool) -> Option<Vec<String>> {
-        let unread = || Some(vec!["?".to_owned()]);
-        if cut {
-            let head = &line[..line.len().min(256)];
-            let begins = |w: &[u8]| head.windows(w.len()).any(|x| x == w);
-            return (begins(b"\"type\":\"system\"") && begins(b"\"subtype\":\"init\""))
-                .then(unread)
-                .flatten();
+    /// What `line` says (`cut`: only its start was kept).
+    pub fn said(&self, line: &[u8], cut: bool) -> Said {
+        // a quote inside a text is escaped, so these are the line's own words
+        let has = |w: &[u8]| line.windows(w.len()).any(|x| x == w);
+        let unread = || Said::Over(vec!["?".to_owned()]);
+        if has(b"\"subtype\":\"init\"") && has(b"\"type\":\"system\"") {
+            if cut {
+                return unread();
+            }
+            let Ok(v) = serde_json::from_slice::<Value>(line) else {
+                return unread();
+            };
+            if v["type"] == "system" && v["subtype"] == "init" {
+                let Some(tools) = v["tools"].as_array() else {
+                    return unread();
+                };
+                let over: Vec<String> = tools
+                    .iter()
+                    .map(|t| t.as_str().unwrap_or("?").to_owned())
+                    // aibd's own tools come through its server, where the item is asked again
+                    .filter(|t| !t.starts_with("mcp__aibd__") && !self.0.contains(t))
+                    .collect();
+                return if over.is_empty() {
+                    Said::Right
+                } else {
+                    Said::Over(over)
+                };
+            }
         }
-        if !line.windows(6).any(|w| w == b"\"init\"") {
-            return None;
+        if has(b"\"type\":\"assistant\"") {
+            return Said::Works;
         }
-        let v: Value = serde_json::from_slice(line).ok()?;
-        if v["type"] != "system" || v["subtype"] != "init" {
-            return None;
+        if has(b"\"type\":\"result\"") {
+            return Said::Ends;
         }
-        let Some(tools) = v["tools"].as_array() else {
-            return unread();
-        };
-        let over: Vec<String> = tools
-            .iter()
-            .map(|t| t.as_str().unwrap_or("?").to_owned())
-            // aibd's own tools come through its server, where the item is asked again
-            .filter(|t| !t.starts_with("mcp__") && !self.0.contains(t))
-            .collect();
-        (!over.is_empty()).then_some(over)
+        Said::Other
     }
 }
 
@@ -753,6 +856,11 @@ mod tests {
         assert!(!less.cut(&mut other), "reason: unknown_tools_started");
         let mut codex = aib_seatopen::pipe_argv("codex", "safe", None, ID).unwrap();
         assert!(!less.cut(&mut codex), "reason: other_brand_started");
+        // asked again right before the start: an argv made before the item went off
+        let whole = argv();
+        let mut done = argv();
+        assert!(less.cut(&mut done) && less.gone(&done));
+        assert!(!less.gone(&whole), "reason: lowered_meanwhile_started");
     }
 
     /// PL4: a start goes by the seat's own row: not read, not parsed, or an item this brand cannot
@@ -770,7 +878,7 @@ mod tests {
         );
         assert_eq!(
             held_at_start("claude", "work", Ok(Some(("{}".into(), None)))),
-            Err(UNREAD),
+            Err(ROW_BAD),
             "reason: unparsed_started"
         );
         assert_eq!(
@@ -779,7 +887,7 @@ mod tests {
                 "work",
                 Ok(Some((full.clone(), Some("[]".into()))))
             ),
-            Err(UNREAD),
+            Err(ROW_BAD),
             "reason: unparsed_change_started"
         );
         assert_eq!(held_at_start("codex", "work", Ok(None)), Ok(none));
@@ -841,42 +949,75 @@ mod tests {
         let w = Watch::of(&a).expect("reason: cut_seat_not_watched");
         let init =
             |t: &str| format!(r#"{{"type":"system","subtype":"init","tools":{t},"cwd":"/x"}}"#);
-        let over = |l: &str| w.over(l.as_bytes(), false);
+        let said = |l: &str| w.said(l.as_bytes(), false);
+        let over = |t: &str| Said::Over(vec![t.to_owned()]);
         assert_eq!(
-            over(&init(
+            said(&init(
                 r#"["Edit","Glob","Grep","Read","Write","mcp__aibd__seat_list"]"#
             )),
-            None
+            Said::Right
         );
-        assert_eq!(
-            over(&init(r#"["Bash","Edit","Read"]"#)),
-            Some(vec!["Bash".to_owned()]),
-            "reason: command_tool_not_seen"
-        );
-        assert_eq!(
-            over(&init(r#"["Read","PowerShell"]"#)),
-            Some(vec!["PowerShell".to_owned()]),
-            "reason: new_tool_not_seen"
-        );
-        assert_eq!(
-            over(&init("null")),
-            Some(vec!["?".to_owned()]),
-            "reason: no_list_taken"
-        );
+        for (tools, more, reason) in [
+            (r#"["Bash","Edit","Read"]"#, "Bash", "command_tool_not_seen"),
+            (
+                r#"["Read","PowerShell"]"#,
+                "PowerShell",
+                "new_tool_not_seen",
+            ),
+            (
+                r#"["Read","mcp__x__run"]"#,
+                "mcp__x__run",
+                "other_server_not_seen",
+            ),
+            ("null", "?", "no_list_taken"),
+            ("[", "?", "unread_list_taken"),
+        ] {
+            assert_eq!(said(&init(tools)), over(more), "reason: {reason}");
+        }
         let cut = init(r#"["Read""#);
         assert_eq!(
-            w.over(cut.as_bytes(), true),
-            Some(vec!["?".to_owned()]),
+            w.said(cut.as_bytes(), true),
+            over("?"),
             "reason: cut_list_taken"
         );
         // another line, and a seat's own words that look like one
+        let works = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"{\"type\":\"system\",\"subtype\":\"init\"}"}]}}"#;
+        assert_eq!(said(works), Said::Works);
         assert_eq!(
-            over(
-                r#"{"type":"assistant","message":{"content":[{"type":"text","text":"\"init\""}]}}"#
-            ),
-            None
+            w.said(br#"{"type":"user","message":{"x":1"#, true),
+            Said::Other
         );
-        assert_eq!(w.over(br#"{"type":"user","message":{"x":1"#, true), None);
+        // what is done with it: told at each turn that begins so (a stop that failed is tried
+        // again), and once to a program that works and never said its tools
+        let stops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let told = |lines: &[&str]| {
+            let n = stops.clone();
+            stops.store(0, std::sync::atomic::Ordering::SeqCst);
+            let more = watching(w.clone(), move |_| {
+                n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            });
+            let said: usize = lines.iter().map(|l| more(l.as_bytes(), false).len()).sum();
+            assert_eq!(said, stops.load(std::sync::atomic::Ordering::SeqCst));
+            said
+        };
+        let (right, wrong) = (init(r#"["Read"]"#), init(r#"["Bash"]"#));
+        assert_eq!(
+            told(&[&right, works, works, &right, works]),
+            0,
+            "reason: right_seat_stopped"
+        );
+        assert_eq!(
+            told(&[&wrong, works, &wrong]),
+            3,
+            "reason: stop_not_tried_again"
+        );
+        assert_eq!(told(&[works, works]), 1, "reason: never_said_and_went_on");
+        let ends = r#"{"type":"result","subtype":"success"}"#;
+        assert_eq!(
+            told(&[works, ends, works, works]),
+            2,
+            "reason: stop_not_tried_again"
+        );
         let mut site = aib_seatopen::pipe_argv("claude", "site", None, ID).unwrap();
         site.extend(crate::seats::talk_args_with("c.json", "site", false));
         assert_eq!(Watch::of(&site), None, "reason: site_seat_watched");
@@ -942,6 +1083,28 @@ mod tests {
         }
     }
 
+    /// PL9: the one way every start takes asks twice: when the argv is made, and as the last thing
+    /// before the program starts.
+    #[test]
+    fn every_start_asks_the_row_twice() {
+        let me = include_str!("seats.rs");
+        let at = me.find("pub(crate) async fn start_session(").unwrap();
+        let body = &me[at..];
+        let first = body
+            .find("crate::perm_less::before_start(st, seat_id, &relay_family, mode, &mut argv).await?;")
+            .expect("reason: row_not_asked");
+        let last = body
+            .find("crate::perm_less::still(st, seat_id, &relay_family, mode, &req.argv).await?;")
+            .expect("reason: row_not_asked_again");
+        // after everything that takes a while for a work seat, its pass file the last of them
+        let pass = body.find("crate::seat_token::ENV.to_owned()").unwrap();
+        let start = body.find("s.start_gated(Some(seat), req, asked)").unwrap();
+        assert!(
+            first < pass && pass < last && last < start,
+            "reason: asked_too_early"
+        );
+    }
+
     /// PL7 (R22): every code has its words in the four languages, and what is held in part is
     /// said.
     #[test]
@@ -957,7 +1120,10 @@ mod tests {
             NEEDS_CMD_OFF,
             ALWAYS_GIVEN,
             UNREAD,
+            ROW_BAD,
             NOT_HELD,
+            MOVED,
+            AFTER_TURN,
             TOOLS_OVER,
         ] {
             assert!(words(code)["ko"].is_string(), "reason: word_missing {code}");

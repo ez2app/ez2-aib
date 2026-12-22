@@ -577,6 +577,8 @@ fn main() {
             serde_json::json!({"type": "result", "subtype": "success"}),
         ]
         .iter()
+        // a folder with `fake-no-init`: a program that never says its tools
+        .skip(usize::from(std::path::Path::new("fake-no-init").exists()))
         // c44: `mute` prints the init only (a provider that took the text, no word from the model)
         .take(match text.as_str() {
             "mute" => 1,

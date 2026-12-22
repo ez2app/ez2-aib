@@ -9,7 +9,7 @@
 //!
 //!   AIBD_MEASURE_CLAUDE=<path of claude> cargo test -p aibd --locked --test perm_less_measure -- --ignored --nocapture
 
-use aibd::perm_less::{Less, Watch};
+use aibd::perm_less::{Less, Said, Watch};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -44,6 +44,18 @@ fn said(claude: &Path, less: Less) -> (Vec<String>, Option<Vec<String>>) {
         "work",
         false,
     ));
+    // the first lines and the skills folder of a seat, as aibd gives them
+    let prompt = dir.path().join("prompt.md");
+    std::fs::write(&prompt, aibd::seats::seat_prompt_head("work")).unwrap();
+    argv.extend([
+        "--append-system-prompt-file".to_owned(),
+        prompt.to_str().unwrap().to_owned(),
+    ]);
+    let skills = aibd::seat_plugins::sync(&data, None);
+    assert!(
+        aibd::seat_plugins::add_flag(&mut argv, skills.as_deref()),
+        "reason: no_skills_folder"
+    );
     assert!(less.cut(&mut argv), "reason: not_cut");
     let watch = Watch::of(&argv);
     assert_eq!(watch.is_some(), less.any());
@@ -57,6 +69,8 @@ fn said(claude: &Path, less: Less) -> (Vec<String>, Option<Vec<String>>) {
         .env(aibd::seat_token::ENV, data.join("run").join("pass"))
         .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
         .env("DISABLE_AUTOUPDATER", "1")
+        // on at the maker's own address and off at this one: a tool it adds is to be seen here
+        .env("ENABLE_TOOL_SEARCH", "true")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -85,7 +99,11 @@ fn said(claude: &Path, less: Less) -> (Vec<String>, Option<Vec<String>>) {
         first.push(l.clone());
         if v["type"] == "system" && v["subtype"] == "init" {
             // every turn's list is held to the same, and the last one has the server's tools
-            let over = watch.as_ref().and_then(|w| w.over(l.as_bytes(), false));
+            let over = match watch.as_ref().map(|w| w.said(l.as_bytes(), false)) {
+                None | Some(Said::Right) => None,
+                Some(Said::Over(o)) => Some(o),
+                Some(o) => panic!("reason: beginning_not_known {o:?} {l}"),
+            };
             if over.is_none() && v["mcp_servers"][0]["status"] != "connected" && turns < 20 {
                 continue;
             }

@@ -19,7 +19,7 @@ pl '    if !measured(provider, os, key) {' '    if !measured(provider, os, key) 
 # PL2 寫程式 off with commands on (reason: code_off_with_commands_on)
 pl '    if key == CODE && items.on(CMD) {' '    if key == CODE && items.on(CMD) && base.is_empty() {' an_item_goes_only_where_it_was_measured
 # PL3 taken from another base (reason: taken_from_another_base)
-pl '    if base != BASE || !matches!(key, CMD | CODE) {' '    if !matches!(key, CMD | CODE) {' an_item_goes_only_where_it_was_measured
+pl '    if base != BASE || !matches!(key, CMD | CODE) {' '    if (base != BASE && base.is_empty()) || !matches!(key, CMD | CODE) {' an_item_goes_only_where_it_was_measured
 # PL4 the command tool left (reason: command_tool_left)
 pl '        (self.cmd && (name == RUNS || name == crate::seats::RECEIPT_TOOL))' '        (self.cmd && (tool == RUNS || name == crate::seats::RECEIPT_TOOL))' what_is_off_is_out_of_both_lists
 # PL5 the receipt left (reason: receipt_left)
@@ -41,9 +41,15 @@ pl '        items = items.both(&read(&w)?);' '        items = read(&w)?;' a_star
 # PL13 a brand that cannot be kept from it is started (reason: started_with_more_than_its_row)
 pl '        return Err(NOT_HELD);' '        return Ok(Less::default());' a_start_goes_by_the_seats_own_row
 # PL14 a tool more is not seen (reason: command_tool_not_seen)
-pl '            .filter(|t| !t.starts_with("mcp__") && !self.0.contains(t))' '            .filter(|t| t == "?" && !self.0.contains(t))' the_programs_own_list_is_read_back
+pl '                    .filter(|t| !t.starts_with("mcp__aibd__") && !self.0.contains(t))' '                    .filter(|t| t == "?" && !self.0.contains(t))' the_programs_own_list_is_read_back
 # PL15 no list, or one cut, is taken (reason: no_list_taken)
-pl '        let unread = || Some(vec!["?".to_owned()]);' '        let unread = || None;' the_programs_own_list_is_read_back
+pl '        let unread = || Said::Over(vec!["?".to_owned()]);' '        let unread = || Said::Right;' the_programs_own_list_is_read_back
+# PL25 a program that never said its tools goes on (reason: never_said_and_went_on)
+pl '            Said::Works if !begun.load(SeqCst) && !told.swap(true, SeqCst) => vec!["?".to_owned()],' '            Said::Works if begun.load(SeqCst) && !begun.load(SeqCst) => vec!["?".to_owned()],' the_programs_own_list_is_read_back
+# PL26 stricter: a right seat that works is stopped (reason: right_seat_stopped)
+pl '            Said::Works if !begun.load(SeqCst) && !told.swap(true, SeqCst) => vec!["?".to_owned()],' '            Said::Works if !told.swap(true, SeqCst) => vec!["?".to_owned()],' the_programs_own_list_is_read_back
+# PL27 an argv made before the item went off is started (reason: lowered_meanwhile_started)
+pl '        ["--tools", "--allowedTools"].iter().all(|flag| {' '        ["--tools", "--allowedTools"].iter().take(0).all(|flag| {' an_argv_not_known_is_not_cut
 # PL16 a switch of another item turns commands on (reason: switch_turned_commands_on)
 pl '                || now.on(k)' '                || !now.on(k)' a_switch_leaves_off_what_is_off
 # PL17 a switch asked for is not done
@@ -54,7 +60,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_brand.rs \
   '            !held_back_on(provider, k) && *k != "cmd"' \
   --expect-fail another_brand_never_gets_back_what_is_off \
   -- cargo test -p aibd --locked --lib perm_less::tests::another_brand_never_gets_back_what_is_off || miss PL18
-# PL19-PL24 need a seat opened with 名單指令 off, which opens only where it was measured
+# PL19-PL24 and PL28-PL31 need a seat opened with 名單指令 off, which opens only where it was measured
 # (perm_less::MEASURED_OFF): Linux. macOS joins when it has its row.
 case "$(uname -s)" in Linux)
   # PL19 a start does not take the seat's row (reason: start_0_has_more)
@@ -76,18 +82,34 @@ case "$(uname -s)" in Linux)
   # PL23 a program with more tools goes on (reason: ran_on_with_more_tools)
   seat crates/aibd/src/sessions.rs \
     '                let stopped = me.stop(&id, SHORT_GRACE).is_ok_and(|r| !r.holds_slot);' \
-    '                let stopped = me.store.head().is_err();'
+    '                let stopped = id.is_empty();'
   # PL24 the seat is told the whole mode's words (reason: told_it_may_run_commands)
   seat crates/aibd/src/perm_less.rs \
     '        let text = format!("{head}{rest}");' \
     '        let text = format!("{head}{rest}{text}");'
+  # PL28 a lower asked for during a turn is forgotten (reason: lower_forgotten_after_the_turn)
+  seat crates/aibd/src/server.rs \
+    '    crate::perm_apply::lower_after_turn(&st, &seat).await;' \
+    '    crate::perm_apply::lower_after_turn(&st, "").await;'
+  # PL29 while it waits it counts as held, and a raise would bring it back (reason: waiting_lower_not_counted)
+  seat crates/aibd/src/perm_raise_do.rs \
+    '    let items = waiting.map_or(items, |w| items.both(&w));' \
+    '    let items = waiting.map_or(items, |_| items);'
+  # PL30 started with its caller's own arguments (reason: started_past_its_row)
+  seat crates/aibd/src/sessions.rs \
+    '    if crate::perm_less::starts_its_own_way(&st, &seat).await {' \
+    '    if crate::perm_less::starts_its_own_way(&st, "").await {'
+  # PL31 a commit brought into the copy of a seat that writes none (reason: write_taken)
+  seat crates/aibd/src/seat_fetch.rs \
+    '        && mode == Some(crate::perm_less::BASE)' \
+    '        && mode == Some("host")'
 ;;
-*) echo "knives-perm-less: PL19-PL24 not run here (not measured on this system)" >&2 ;;
+*) echo "knives-perm-less: PL19-PL24, PL28-PL31 not run here (not measured on this system)" >&2 ;;
 esac
 # PL0 對照刀(R18):只在一行註解後面加字,perm_less 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name PL0 \
   --mark crates/aibd/src/perm_less.rs '/// A row is added only after `tests/perm_less_measure.rs` passed on that system.' \
-  --run 'test perm_less::tests::=8' \
+  --run 'test perm_less::tests::=9' \
   -- cargo test -p aibd --locked --lib perm_less::tests || miss PL0
 
 if [ -n "$KNIFE_MISS" ]; then echo "knives-perm-less: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

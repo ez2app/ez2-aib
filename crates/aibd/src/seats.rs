@@ -5361,6 +5361,8 @@ pub(crate) async fn start_session(
         );
     };
     req.env.push((crate::seat_token::ENV.to_owned(), file));
+    // a work seat's last look at its own row (a site seat's own look is below, still the last)
+    crate::perm_less::still(st, seat_id, &relay_family, mode, &req.argv).await?;
     // the last step before the start, after all that joins the words on the way
     if mode == crate::site_seat::MODE {
         let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());

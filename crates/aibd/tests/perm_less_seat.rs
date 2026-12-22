@@ -146,6 +146,78 @@ async fn stop(d: &Daemon, seat: &str) {
     assert!(r.code < 300, "{}", r.body);
 }
 
+/// A whole seat lowered while it works: what goes counts as gone at once, and it is started again
+/// with less when the turn is over, by aibd, nobody pressing anything.
+async fn lowered_during_a_turn(d: &Daemon, cred: &str, less: &str, rev: i64) {
+    let open = json!({"type": "seat_open", "provider": "claude", "mode": "work",
+                      "persona_uid": "un0eba", "idem_key": "p-whole"});
+    let r = act(d, cred, open).await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let seat = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let cwd = PathBuf::from(r.json["session"]["cwd"].as_str().unwrap());
+    until("never_started", || starts(&cwd).len() == 1).await;
+    assert!(after(&starts(&cwd)[0], "--tools").contains("Bash"));
+    let r = d.act(Some(cred), &seat, "hold").await;
+    assert!(r.code < 300, "{}", r.body);
+    let apply =
+        json!({"type": "perm_template_apply", "seat_id": seat, "tpl_uid": less, "rev": rev});
+    let r = act(d, cred, apply).await;
+    assert_eq!(r.json["restart_after_turn"], true, "{}", r.body);
+    assert!(r.json["words"]["ko"].is_string(), "{}", r.body);
+    assert_eq!(starts(&cwd).len(), 1, "reason: turn_cut");
+    // while it waits: aibd's own reading of what it holds has it off (a raise starts from this)
+    let me = pass(&cwd);
+    let r = act(d, &me, json!({"type": "seat_perm_status"})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["items"],
+        json!(["chat", "code", "own", "brain"]),
+        "reason: waiting_lower_not_counted {}",
+        r.body
+    );
+    // nor is it started another way with its caller's own arguments
+    let own = json!({"argv": ["/bin/echo"], "cwd": cwd});
+    let path = format!("/api/v1/seats/{seat}/sessions");
+    let r = d.call("POST", &path, None, Some(&own.to_string())).await;
+    assert_eq!(r.code, 409, "reason: started_past_its_row {}", r.body);
+    // the turn ends
+    let r = d.act(Some(cred), &seat, "end").await;
+    assert!(r.code < 300, "{}", r.body);
+    until("lower_forgotten_after_the_turn", || starts(&cwd).len() == 2).await;
+    started_with(&cwd, 1, "Read,Glob,Grep,Edit,Write");
+    // and it stays so: started once, not again and again
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(starts(&cwd).len(), 2, "reason: started_again_and_again");
+    stop(d, &seat).await;
+
+    // stopped by the person before the turn was over: it stays stopped, and starts with less
+    let open = json!({"type": "seat_open", "provider": "claude", "mode": "work",
+                      "persona_uid": "un0eba", "idem_key": "p-whole-2"});
+    let r = act(d, cred, open).await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let seat = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let cwd = PathBuf::from(r.json["session"]["cwd"].as_str().unwrap());
+    until("never_started", || starts(&cwd).len() == 1).await;
+    let r = d.act(Some(cred), &seat, "hold").await;
+    assert!(r.code < 300, "{}", r.body);
+    let apply =
+        json!({"type": "perm_template_apply", "seat_id": seat, "tpl_uid": less, "rev": rev});
+    let r = act(d, cred, apply).await;
+    assert_eq!(r.json["restart_after_turn"], true, "{}", r.body);
+    stop(d, &seat).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        starts(&cwd).len(),
+        1,
+        "reason: started_after_the_person_stopped_it"
+    );
+    let b = json!({"type": "seat_restart", "seat_id": seat, "idem_key": "w-1"});
+    assert_eq!(act(d, cred, b).await.code, 200);
+    until("not_started_again", || starts(&cwd).len() == 2).await;
+    started_with(&cwd, 1, "Read,Glob,Grep,Edit,Write");
+    stop(d, &seat).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_seat_never_has_what_its_template_turned_off() {
     std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
@@ -226,12 +298,15 @@ async fn a_seat_never_has_what_its_template_turned_off() {
         "reason: receipt_taken {}",
         r.body
     );
-    let r = act(&d, &me, write.clone()).await;
-    assert!(
-        !r.body.contains("item_off"),
-        "reason: too_much_refused {}",
-        r.body
-    );
+    let fetch = json!({"type": "seat_fetch", "sha": "a".repeat(40)});
+    for b in [write.clone(), fetch] {
+        let r = act(&d, &me, b).await;
+        assert!(
+            !r.body.contains("item_off"),
+            "reason: too_much_refused {}",
+            r.body
+        );
+    }
 
     // the smaller template on the open seat: no one asked, started again with less
     let was = n.load(Ordering::SeqCst);
@@ -246,6 +321,7 @@ async fn a_seat_never_has_what_its_template_turned_off() {
     for b in [
         write.clone(),
         json!({"type": "artifact_post", "title": "x", "files": ["TRY-x.html"]}),
+        json!({"type": "seat_fetch", "sha": "a".repeat(40)}),
     ] {
         let r = act(&d, &me, b).await;
         assert_eq!(r.code, 403, "{}", r.body);
@@ -309,6 +385,28 @@ async fn a_seat_never_has_what_its_template_turned_off() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     std::fs::remove_file(cwd.join("fake-more-tools")).unwrap();
+    // one that works and never says its tools is stopped too
+    std::fs::write(cwd.join("fake-no-init"), "").unwrap();
+    assert_eq!(act(&d, &cred, again("r-4")).await.code, 200);
+    until("not_started_again", || starts(&cwd).len() == 5).await;
+    // (what the stop above cut may be sent again by itself first, and end it already)
+    d.act(Some(&cred), &seat, "hold").await;
+    let end = Instant::now() + Duration::from_secs(15);
+    while running(&d, &seat).await.is_some() {
+        assert!(Instant::now() < end, "reason: ran_on_and_never_said");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    std::fs::remove_file(cwd.join("fake-no-init")).unwrap();
+
+    lowered_during_a_turn(&d, &cred, &edit, edit_rev).await;
+
+    // aibd stopped and started: the seat comes back by itself, with what its row has
+    assert_eq!(act(&d, &cred, again("r-5")).await.code, 200);
+    until("not_started_again", || starts(&cwd).len() == 6).await;
+    d.shutdown().await;
+    let mut d = Daemon::start(dir.path()).await;
+    until("aibd_never_started_it", || starts(&cwd).len() == 7).await;
+    started_with(&cwd, 6, "Read,Glob,Grep");
 
     // a row that cannot be read: not started, by the page or by aibd, and said why
     d.shutdown().await;
@@ -323,13 +421,19 @@ async fn a_seat_never_has_what_its_template_turned_off() {
     db.seat_perm_set_now(&seat, &bad, "raise_back", "test", "2026-01-01T00:00:00Z")
         .unwrap();
     drop(db);
+    let was = starts(&cwd).len();
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;
-    let was = starts(&cwd).len();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        starts(&cwd).len(),
+        was,
+        "reason: unread_row_started_by_aibd"
+    );
     let r = act(&d, &cred, again("r-3")).await;
     assert_eq!(r.code, 409, "reason: unread_row_started {}", r.body);
     assert!(
-        r.body.contains("perm_unread"),
+        r.body.contains("perm_row_bad"),
         "reason: why_unsaid {}",
         r.body
     );
