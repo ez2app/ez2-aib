@@ -2263,12 +2263,13 @@ fn call_again_answer(cx: &Cx<'_>, body: &Value) -> Said {
         ));
     };
     let desk = steps.desk();
-    desk.now_for(&b.seat);
-    let sent = desk.send_due(&b.seat).map_err(read_failed)?;
+    let judged = desk.now_for(&b.seat);
+    let told = desk.tell(&b.seat, true).map_err(read_failed)?;
     let left = steps.untold_of(&b.seat).map_err(read_failed)?;
     Ok((
         StatusCode::OK,
-        json!({ "seat": b.seat, "sent": sent, "left": left.len(), "why": left.first() }),
+        json!({ "seat": b.seat, "judged": judged, "sent": told.sent, "queued": told.queued,
+            "before": told.before, "left": left.len(), "why": left.first() }),
     ))
 }
 

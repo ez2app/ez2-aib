@@ -11219,8 +11219,18 @@ const shortcutChecks = (async () => {
     ok(c.posts.length === 1 && c.posts[0].type === 'dev_flow_call_again' && c.posts[0].seat === 'seat_a' && knob('seat_a').disabled, 'reason: untold_called_twice');
     done({ sent: 0, left: 1, why: 'not_written' }); await tick(); ok(of('seat_a').textContent.includes(SW.again_no), 'reason: untold_still_untold_unsaid');
     c.act = null; knob('seat_a').click(); await tick(); ok(of('seat_a').textContent.includes(SW.again_bad), 'reason: untold_not_sent_unsaid');
-    rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { sent: 1, left: 0, why: null }; knob('seat_a').click(); await tick();
+    // 說的是真的發生的事:排著、早就有了、沒有要叫的、讀不到,都不是「叫到了」
+    for (const [ans, say] of [[{ judged: true, sent: 1, queued: 1, before: 0, left: 0 }, 'again_wait'], [{ judged: true, sent: 0, queued: 0, before: 1, left: 0 }, 'again_had'], [{ judged: true, sent: 0, queued: 0, before: 0, left: 0 }, 'again_none'], [{ judged: false, sent: 0, queued: 0, before: 0, left: 0 }, 'again_unread']]) {
+      c.act = ans; knob('seat_a').click(); await tick(); ok(of('seat_a').textContent.includes(SW[say]) && !of('seat_a').textContent.includes(SW.again_ok), 'reason: untold_said_told_when_it_was_not ' + say); }
+    // 外掛關過、專案很久沒動靜:不是沒叫到,是等人按
+    rows = rows.map((r) => (r.seat === 'seat_b' ? Object.assign({}, r, { untold: 'was_off' }) : r.seat === 'seat_c' ? Object.assign({}, r, { untold: 'old' }) : r.seat === 'seat_d' ? Object.assign({}, r, { untold: 'internal' }) : r)); c.act = null; knob('seat_a').click(); await tick();
+    ok([['seat_b', SW.u_was_off], ['seat_c', SW.u_old]].every(([k, why]) => of(k).textContent.includes(SW.held) && of(k).textContent.includes(why) && !of(k).textContent.includes(SW.untold) && knob(k)) && of('seat_d').textContent.includes(SW.u_not_known), 'reason: held_not_said_to_wait_for_the_person');
+    rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { judged: true, sent: 1, queued: 0, left: 0, why: null }; knob('seat_a').click(); await tick();
     ok(of('seat_a').textContent.includes(SW.again_ok) && !knob('seat_a'), 'reason: untold_told_unsaid');
+    // 左邊的樹:人加的和 AI 拆的,重開頁面都還展開著;別種字不收
+    { const main = read('apps/web/dist/dev-flow.js'), x = { SIDE: { open: {} }, SIDE_KEY: 'k', localStorage: { getItem: () => JSON.stringify({ open: ['dfi_ab12', 'dfb_0123456789abcdef-12', 'dfb_x-1', 'zz', 7] }) } };
+      vm.createContext(x); vm.runInContext((main.match(/  function sideRestore\(\) \{[\s\S]*?\n  \}/) || [''])[0] + '\nsideRestore();', x);
+      ok(Object.keys(x.SIDE.open).join() === 'dfi_ab12,dfb_0123456789abcdef-12', 'reason: side_forgets_what_an_ai_broke_down ' + Object.keys(x.SIDE.open)); }
   })());
   // 2.1.4 流程規章頁(dev-flow-rules.js;做法 r3 乙、補 r3):六塊都收著、都說得出一句;1、2、6 開著才讀數字,共用一份;點一格 3、4 打開;沒數字寫「—」
   const rj = read('apps/web/dist/dev-flow-rules.js');

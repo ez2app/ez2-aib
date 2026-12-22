@@ -219,6 +219,221 @@ fn a_letter_that_did_not_go_is_said_and_sent_once() {
     assert_eq!(code(&h.page(&none)).1, "seat_not_open");
 }
 
+/// The rows of 等你 that say a seat was not told: the seat and why.
+fn untold(h: &Here, p: &str) -> Vec<(String, String)> {
+    let all = waiting(h, p).into_iter();
+    all.map(|w| (text(&w["seat"]), text(&w["why"]))).collect()
+}
+
+fn again(seat: &str, key: &str) -> Value {
+    json!({ "type": CALL_AGAIN, "seat": seat, "idem_key": key })
+}
+
+fn pair(seat: &str, why: &str) -> (String, String) {
+    (seat.to_owned(), why.to_owned())
+}
+
+/// The letter to begin `t` for `seat`, that could not be given to it, for `why`.
+fn refused(h: &Here, t: &str, seat: &str, why: &'static str) {
+    *h.notes.refuse.lock().expect("refuse") = Some(why);
+    ok(h.page(&assign(t, "write", seat, &format!("w-{seat}"))));
+    assert_eq!(h.notes.failed.lock().expect("failed").len(), 1);
+}
+
+fn fails(h: &Here) -> usize {
+    h.notes.failed.lock().expect("failed").len()
+}
+
+// DNW67 (review A2) a letter that stays in the library and could not be given to its seat did not
+// go: a later look does not take it for one that went. One more goes by itself, under a key of
+// its own; then the person's. One that went is never sent twice, whatever is pressed
+#[test]
+fn a_letter_the_seat_could_not_be_given_did_not_go() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    refused(&h, &t, A, "seat_input_closed");
+    assert_eq!(untold(&h, &p), [pair(A, "not_written")]);
+    // whatever else is done, every seat is looked at again
+    ok(h.page(&assign(&t, "review", B, "r1")));
+    assert_eq!(fails(&h), 2, "reason: taken_for_sent");
+    assert_eq!(untold(&h, &p).len(), 1, "reason: failed_said_told");
+    for (s, k) in [(C, "r2"), (D, "r3")] {
+        ok(h.page(&assign(&t, "review", s, k)));
+    }
+    h.machine(None).made_again();
+    assert_eq!(fails(&h), 2, "reason: sent_without_end");
+    assert_eq!(untold(&h, &p), [pair(A, "seat_input_closed")]);
+    *h.notes.refuse.lock().expect("refuse") = None;
+    h.steps.desk().everyone();
+    assert!(h.called(DO_CLAIM).is_empty(), "reason: third_by_itself");
+    let v = ok(h.page(&again(A, "a1")));
+    assert_eq!((&v["sent"], &v["left"]), (&json!(1), &json!(0)));
+    assert!(untold(&h, &p).is_empty(), "reason: still_said");
+    let v = ok(h.page(&again(A, "a2")));
+    let had = (&v["sent"], &v["queued"], &v["before"]);
+    assert_eq!(had, (&json!(0), &json!(0), &json!(1)));
+    h.machine(None).made_again();
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: told_twice");
+    // one that waited for its seat and could not be given to it after all
+    let mut sent = h.notes.sent.lock().expect("sent");
+    let i = sent.iter().position(|(_, x, _)| x.ends_with("do=claim"));
+    let (s, _, k) = sent.remove(i.expect("reason: no_letter"));
+    drop(sent);
+    let why = "seat_swapping".to_owned();
+    h.notes.failed.lock().expect("failed").push((s, k, why));
+    h.steps.desk().everyone();
+    assert_eq!(untold(&h, &p), [pair(A, "seat_swapping")]);
+}
+
+// DNW68 (review A2, B2) aibd that failed while it wrote does not know whether the seat got it: it
+// sends no other by itself. What 再叫一次 did is said: gone, waiting for the seat, nothing to say
+#[test]
+fn what_is_not_known_is_not_sent_again_and_a_press_says_what_it_did() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    refused(&h, &t, A, "internal");
+    *h.notes.refuse.lock().expect("refuse") = None;
+    ok(h.page(&assign(&t, "review", B, "r1")));
+    assert!(h.called(DO_CLAIM).is_empty(), "reason: maybe_told_twice");
+    assert_eq!(untold(&h, &p), [pair(A, "internal")]);
+    h.notes.queues.lock().expect("queues").push(A.to_owned());
+    let v = ok(h.page(&again(A, "a1")));
+    let did = (&v["sent"], &v["queued"], &v["left"]);
+    assert_eq!(did, (&json!(1), &json!(1), &json!(0)));
+    let v = ok(h.page(&again(C, "a2")));
+    let none = json!({ "seat": C, "judged": true, "sent": 0, "queued": 0, "before": 0,
+        "left": 0, "why": null });
+    assert_eq!(v, none, "reason: nothing_said_told");
+    *h.notes.unread.lock().expect("unread") = true;
+    let v = ok(h.page(&again(A, "a3")));
+    assert_eq!(v["judged"], json!(false), "reason: unread_unsaid");
+}
+
+// DNW69 the plugin off and on again: no letter goes for what lay there, whatever starts after,
+// and 等你 says who waits for the press; what is done from then on is told as ever
+#[test]
+fn what_lay_while_the_plugin_was_off_waits_for_the_person() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    ok(h.page(&assign(&t, "review", B, "mr")));
+    assert_eq!(h.called(DO_CLAIM), [A], "precondition: told");
+    h.steps.desk().plugin_off();
+    let on = h.machine(None);
+    on.made_again();
+    on.made_again();
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: off_time_made_up_for");
+    assert_eq!(untold(&h, &p), [pair(A, "was_off")]);
+    // aibd started again, and the seat: neither is the person's word
+    h.machine(None).made_again();
+    assert_eq!(h.steps.desk().called_back(A).expect("back"), 0);
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: a_start_is_their_word");
+    assert_eq!(untold(&h, &p), [pair(A, "was_off")]);
+    let v = ok(h.page(&again(A, "a1")));
+    assert_eq!((&v["sent"], &v["left"]), (&json!(1), &json!(0)));
+    assert!(untold(&h, &p).is_empty(), "reason: still_said");
+    // and the work goes on by itself
+    ok(h.seat(A, &file(&t, "claim", "mine", "mc")));
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "md")));
+    assert_eq!(h.called(DO_REVIEW), [B], "reason: held_for_good");
+}
+
+// DNW70 a letter not sent yet, in a project nothing moved in for a day, waits for the person: one
+// an aibd before this rule left, and one a start opens; a task given its turn by another's work is
+// not old
+#[test]
+fn an_old_projects_letter_waits_for_the_person() {
+    let days = |h: &Here, at: &str| *h.notes.clock.lock().expect("clock") = Some(at.to_owned());
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    *h.notes.mute.lock().expect("mute") = true;
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    *h.notes.mute.lock().expect("mute") = false;
+    days(&h, "2026-12-13T09:00:00.000Z");
+    h.machine(None).made_again();
+    assert!(h.called(DO_CLAIM).is_empty(), "reason: old_project_wakes");
+    assert_eq!(untold(&h, &p), [pair(A, "old")]);
+    // told once, taken back and opened anew by a start: as old
+    let at = "2026-12-13T09:00:00.000Z";
+    h.db.calls_end(None, "turn", at).expect("end");
+    h.machine(None).made_again();
+    assert!(
+        h.called(DO_CLAIM).is_empty(),
+        "reason: a_start_makes_it_new"
+    );
+    assert_eq!(untold(&h, &p), [pair(A, "old")]);
+    // something else moves there, and it is still the person's
+    let now = "2026-12-13T09:30:00.000Z".to_owned();
+    let fresh = Fresh {
+        now,
+        ..h.fresh_as(ROLE_ID_PREFIX)
+    };
+    let who = PageWho {
+        key: PAGE.to_owned(),
+        by: BY.to_owned(),
+    };
+    let to_b = assign(&t, "review", B, "mr");
+    ok(page_answer(
+        FlowAct::ItemAssign,
+        &h.cx(true),
+        &who,
+        &to_b,
+        fresh,
+    ));
+    h.steps.desk().everyone();
+    assert!(h.called(DO_CLAIM).is_empty(), "reason: let_go_by_another");
+    ok(h.page(&again(A, "a1")));
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: a_press_is_not_enough");
+    // less than a day: a start sends what a stop lost, as ever
+    let h = here();
+    let (_, t) = made_task(&h, D);
+    *h.notes.mute.lock().expect("mute") = true;
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    *h.notes.mute.lock().expect("mute") = false;
+    days(&h, "2026-12-12T08:00:00.000Z");
+    h.machine(None).made_again();
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: a_days_work_held");
+}
+
+// DNW71 (review B4) the book a person's project has, 一般開發: the plan is reviewed too. Each turn
+// of a task a breakdown made calls the one whose turn it is, the second time round as the first
+#[test]
+fn a_task_a_breakdown_made_has_every_letter_on_the_usual_book() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    h.quiet_book(&p, GENERAL);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    for s in [B, C] {
+        ok(h.page(&assign(&t, "review", s, &format!("mr-{s}"))));
+    }
+    assert_eq!(h.called(DO_CLAIM), [A], "reason: writer_not_called");
+    ok(h.seat(A, &file(&t, "claim", "mine", "c1")));
+    assert_eq!(h.cell(&t).as_deref(), Some(REVIEW_PLAN));
+    assert_eq!(
+        h.called(DO_REVIEW),
+        [B, C],
+        "reason: plan_review_not_called"
+    );
+    ok(h.seat(B, &fail(&t, "f1")));
+    assert_eq!(h.called(DO_CLAIM), [A, A], "reason: plan_back_not_told");
+    assert!(h.last_letter(DO_CLAIM).contains(&t));
+    ok(h.seat(A, &file(&t, "claim", "mine again", "c2")));
+    let plans = [B, C, B, C];
+    assert_eq!(h.called(DO_REVIEW), plans, "reason: second_plan_not_called");
+    ok(h.seat(B, &file(&t, "review", "a plan", "p1")));
+    assert_eq!(h.cell(&t).as_deref(), Some(CODE), "precondition: in_code");
+    assert_eq!(h.called(DO_DONE), [A], "reason: plan_passed_not_told");
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d1")));
+    assert_eq!(h.called(DO_REVIEW)[4..], [B, C], "reason: done_not_called");
+    ok(h.seat(B, &fail(&t, "f2")));
+    assert_eq!(h.called(DO_DONE), [A, A], "reason: send_back_not_told");
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d2")));
+    let all = h.called(DO_REVIEW);
+    assert_eq!(all[6..], [B, C], "reason: second_done_not_called {all:?}");
+    assert!(h.last_letter(DO_REVIEW).contains(&t));
+    assert!(untold(&h, &p).is_empty(), "reason: said_not_told");
+}
+
 // DNW63 what an older aibd left unsent goes at the next start, once
 #[test]
 fn what_an_older_aibd_did_not_send_goes_at_the_start_once() {
@@ -250,6 +465,7 @@ fn an_id_that_is_no_letters_is_said_and_not_sent() {
         id: "dfw_odd".to_owned(),
         key,
         how: CALL_LETTER.to_owned(),
+        why: "turn".to_owned(),
     };
     let turn = h.db.calls_turn(C, AT, |_| Ok(Some(vec![want])));
     assert!(turn.expect("turn").is_some());
