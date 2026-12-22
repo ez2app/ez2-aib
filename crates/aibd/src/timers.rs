@@ -348,6 +348,13 @@ pub static SEAT_INPUT_WRITE_WAIT: Timer = Timer::operation(
     "only while a typed text is written to a seat's stdin: wait for the write, answer 202 delivery pending at 5 s (S89-input L1, 5d33a / 0eed7; M1 on 29e68425)",
 );
 
+pub static SEAT_FIRST_LINE_WAIT: Timer = Timer::operation(
+    "seat.first_line_wait",
+    ms(200),
+    secs(30),
+    "only right after aibd started a seat on another account: ask again whether it takes the one line that tells it to go on (a codex seat takes none until its thread is there), give up at 30 s or once its person stopped it",
+);
+
 pub static SEAT_SKILLS_WAIT: Timer = Timer::operation(
     "seat.skills_wait",
     secs(3),
@@ -837,6 +844,7 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_CHILD_WAIT,
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
+    &SEAT_FIRST_LINE_WAIT,
     &SEAT_SKILLS_WAIT,
     &BRAIN_LIB_SCAN_WAIT,
     &HOSTS_PROBE_WAIT,

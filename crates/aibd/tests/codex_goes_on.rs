@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 const NEXT: &str = "codex:a1";
+/// In the line that tells a codex seat it runs on another account now.
+const TOLD: &str = "這一席已換到另一個帳號";
 
 /// How many threads codex was asked to start in `cwd` (one for each start of the seat).
 fn threads(cwd: &std::path::Path) -> usize {
@@ -47,16 +49,22 @@ async fn a_codex_seat_goes_on_when_its_account_is_used_up() {
 
     let mut d = Daemon::start(dir.path()).await;
     let cwd = seat_dir(dir.path(), "cx");
+    std::fs::write(cwd.join("codex-slow-start"), "700").unwrap();
     let (seat, _) = d.open_as("codex", "safe", &cwd).await;
+    let slow = seat_dir(dir.path(), "cx-slow");
+    let (stopped, _) = d.open_as("codex", "safe", &slow).await;
     let cred = d.page(true).await;
-    for _ in 0..100 {
-        let r = d.act(Some(&cred), &seat, "used up").await;
-        if r.code == 200 {
-            break;
+    for one in [&seat, &stopped] {
+        for _ in 0..100 {
+            let r = d.act(Some(&cred), one, "used up").await;
+            if r.code == 200 {
+                break;
+            }
+            assert_eq!(r.json["code"], "seat_starting", "{}", r.body);
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert_eq!(r.json["code"], "seat_starting", "{}", r.body);
-        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    std::fs::write(slow.join("codex-slow-start"), "25000").unwrap();
 
     let end = Instant::now() + Duration::from_secs(170);
     let mut shown = false;
@@ -79,5 +87,52 @@ async fn a_codex_seat_goes_on_when_its_account_is_used_up() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     assert!(shown, "reason: moved_with_no_warning");
+
+    // codex is slow to start here, as the real one is: what tells it to go on is typed once its
+    // thread is there, one time
+    let told = |cwd: &std::path::Path| {
+        read_log(cwd)
+            .iter()
+            .filter_map(|(_, l)| serde_json::from_slice::<Value>(l).ok())
+            .filter(|v| v["method"] == "turn/start")
+            .filter(|v| v["params"]["input"].to_string().contains(TOLD))
+            .count()
+    };
+    let end = Instant::now() + Duration::from_secs(20);
+    while told(&cwd) == 0 && Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(told(&cwd), 1, "reason: not_told_to_go_on");
+
+    // its person stops the other seat while it is waited for (its codex takes 25 s there): it is
+    // not told, and stays stopped
+    let end = Instant::now() + Duration::from_secs(60);
+    while threads(&slow) < 2 {
+        assert!(Instant::now() < end, "reason: second_seat_waits_in_vain");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let r = d
+        .call(
+            "GET",
+            &format!("/api/v1/seats/{stopped}/sessions"),
+            None,
+            None,
+        )
+        .await;
+    let live = r.json["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["state"] == "running")
+        .and_then(|s| s["id"].as_str())
+        .unwrap_or_else(|| panic!("no session: {}", r.body))
+        .to_owned();
+    let ask = json!({"type": "session_stop", "session_id": live}).to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&cred), Some(&ask)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    assert_eq!(told(&slow), 0, "reason: told_after_its_person_stopped_it");
+    assert_eq!(threads(&slow), 2, "reason: started_again");
     d.shutdown().await;
 }
