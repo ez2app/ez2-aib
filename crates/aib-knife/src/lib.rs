@@ -9,7 +9,9 @@
 //! - [`names`]: failed / passed test names from cargo, unittest and pytest output, and the
 //!   name match rule;
 //! - [`anchor`]: the anchor must occur exactly once; apply and check the restore;
-//! - [`outcome`]: the verdict for one knife, the noop verdict, and the exit code.
+//! - [`outcome`]: the verdict for one knife, the noop verdict, and the exit code;
+//! - [`room`]: is there disk for the next knife or test group, and did it fill meanwhile;
+//! - [`needs`]: the tests that need something a machine may not have.
 //!
 //! Running commands comes next, through aibd's `platform::session` (a63ab 11-09 2.2 ruling
 //! A): aib-knife never calls OS process APIs itself (ADR 0004).
@@ -21,9 +23,11 @@
 pub mod anchor;
 pub mod count;
 pub mod names;
+pub mod needs;
 pub mod outcome;
 pub mod parity;
 pub mod read_sh;
+pub mod room;
 pub mod runner;
 pub mod spec;
 
@@ -33,3 +37,6 @@ pub use aib_sys::job;
 /// Being asked to stop, for `aib-xtask`, which reaches aib-sys through this crate only
 /// (`xtask/src/deps.rs`, `SYS_VIA`).
 pub use aib_sys::stop;
+/// What `aib-xtask env-check` asks the system through this crate: the local time on Windows, a
+/// process's priority on macOS, "run as administrator" on Windows.
+pub use aib_sys::{localclock, prio, winrun::elevated};
