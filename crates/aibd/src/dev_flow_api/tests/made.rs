@@ -34,7 +34,7 @@ fn talk_page(h: &Here, msgs: &MessageDb, body: &Value) -> Said {
 }
 
 /// A project broken down by `breaker` from its confirmed draft: one task. The task's id.
-fn made_task(h: &Here, breaker: &str) -> (String, String) {
+pub(super) fn made_task(h: &Here, breaker: &str) -> (String, String) {
     let p = h.project();
     let msgs = crate::messages::scratch_db();
     let thread = ThreadRow {

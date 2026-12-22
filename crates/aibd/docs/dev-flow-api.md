@@ -225,6 +225,21 @@ A seat at work here is here, whatever it is called to next. What a seat waits fo
 
 The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first and not read while closed; its title says how many work, how many things wait for the person and how many were cut off and wait to be called back, all `…/waiting`'s. Names are `GET /api/v1/seats` with `all=1`'s, read once each time it is opened and for a seat not known; a name not read is said so, not that there is none. A row that waits for the person and names no item is given the one of `…/waiting` of that kind, when there is one only. `rollback_running` is AIB's own to finish: it is among what is waited for, not what the person is to do.
 
+### `GET /api/v1/dev-flow/projects/{id}/next`
+
+What the person does next in one project, and who may be chosen for it (`crates/aibd/src/dev_flow_next.rs`): `{"project", "at", "next", "collect", "collector", "open", "review", "queued", "limit"}`, 404 `not_found`. The page and the start-up token only; nothing is kept for this read. The page shows it and judges none of it.
+
+| key | what |
+|---|---|
+| `at` | as `…/waiting` says it |
+| `next` | `{"kind", "station", "n"?, "item"?, "version"?}`, one of `invite`, `talk`, `make_draft`, `confirm_draft` (`version`), `breaking` (the breaker is at work), `ask_breaker` (it is not: `dev_flow_breakdown_ask` asks it again), `breaker_off` (it does not run), `confirm_tests` (`n` small items of a breakdown whose 怎麼試 is not confirmed, `item` the first), `make_team`, `agree_team`, `assign_writer` (made by hand, nobody writes: `n` tasks, `item` the first), `reviewers` (`n` tasks not done, of a rulebook with a 審成果, with too few), `for_you` (`n`, as `…/waiting`), `queued` (nothing for the person; `n` seats of it wait for a place to run), `working`, `done`; `station` is where it is done |
+| `collect` | `[{"seat", "can", "why"}]`, the seats not put away: may it keep the notes of a talk. `why`: `collector_cannot_collect` (read-only, or no tool of the flow; what `dev_flow_collector_set` refuses by), `stopped` (it does not run, nor waits to), `gone` |
+| `collector` | the seat that keeps them now, the same way; null: no talk |
+| `breaker` | the seat that breaks the draft down, the same way (`stopped`, `gone`); null: none |
+| `open` | `[{"brand", "can", "why"}]`: may a seat of it that works the flow be opened now. `why`: `read_only_here`, `no_flow_tool`, `work_seats_off` (this machine opens no work seat from the page), `sandbox_not_on_windows`, `sandbox_tools_missing`, `sandbox_not_here` (as `dev_flow_try_tools` says them), or the reasons of `GET /api/v1/version` |
+| `review` | `{"need", "seats", "can_add", "tasks", "brands"}`: how many reviews a task needs, the seats that review here, whether another may be opened now, the tasks with too few, and `[{"brand", "can", "why"}]`. `why`: the reasons of `…/team`, or the sandbox's as in `open` |
+| `queued`, `limit` | `[{"seat", "position"}]`: this project's seats that wait for a place to run, and how many run at once |
+
 ### `GET /api/v1/dev-flow/projects/{id}/cells`
 
 What each cell of one project's rulebooks was walked (2.1.4 做法 r3 乙; `crates/aibd/src/dev_flow_cells.rs`): `{"project", "rulebooks": [{"ruleset", "tasks", "cells": [row, ...], "gone"?: [row, ...]}], "unmatched"?}`, 404 `not_found`. The page and the start-up token only. Nothing is kept for this read: the steps, what their tickets say and the spans are read once each for the whole project. A rulebook no task follows and none was walked under is not listed. `tasks` is how many tasks follow it now, one put aside not counted. `cells` has a row for every cell of its latest version, in order, with nothing done too: 0 is said, so that it is not taken for what was not read. `gone` has the cells an earlier version had and the latest has not, each with `kind` and, one the person made, `name`.

@@ -137,6 +137,12 @@ pub fn fence(os: &str, find: &dyn Fn(&str) -> Option<PathBuf>) -> Result<Fence, 
     }
 }
 
+/// Why this machine has no sandbox for a work seat, by the `PATH` aibd runs with; none: it has one.
+pub(crate) fn no_fence() -> Option<&'static str> {
+    let path = std::env::var_os("PATH");
+    fence(std::env::consts::OS, &|p| found(p, path.as_deref())).err()
+}
+
 /// The folders a work seat's settings read-deny.
 pub fn read_denied(settings: &str) -> Vec<String> {
     let v: Value = serde_json::from_str(settings).unwrap_or_default();

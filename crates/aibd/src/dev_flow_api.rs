@@ -209,7 +209,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 38] = [
+pub const READS: [&str; 39] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -230,6 +230,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_PROJECT_WAITING,
     crate::guard::DEV_FLOW_PROJECT_SEATS,
+    crate::guard::DEV_FLOW_PROJECT_NEXT,
     crate::guard::DEV_FLOW_PROJECT_CELLS,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
@@ -13490,6 +13491,10 @@ mod tests {
     // ---- the same on the tasks a breakdown made (`made.rs` beside) ----
 
     mod made;
+
+    // ---- the next thing for the person (`next.rs` beside) ----
+
+    mod next;
 
     // ---- FLOW 3.3.8: 先不做, one act (`aside.rs` beside) ----
 
