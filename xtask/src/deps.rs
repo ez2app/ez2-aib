@@ -24,6 +24,8 @@ pub const SYS_CRATE: &str = "aib-sys";
 /// DESIGN-screen-perm-seat-inherit-fix r0); its whole life is aib_sys::capture::capture_main.
 /// aib-seathook: macOS only, its disk IO back to the default at start (aib_sys::background;
 /// afb95 REVIEW-rules-l1-cc3675ea8a M1: sheetguard runs inside a seat lowered by L1).
+/// aib-test: every test runs through run_group::run_with_timeout, and a stop reaches it
+/// (four-plugins design r2 §9 item 10).
 pub const SYS_ALLOWED: &[&str] = &[
     "aibd",
     "aib-procwatch",
@@ -32,6 +34,7 @@ pub const SYS_ALLOWED: &[&str] = &[
     "aib-start",
     "aib-capture",
     "aib-seathook",
+    "aib-test",
 ];
 
 /// `(crate, through)`: `crate` may reach aib-sys, but only through `through`

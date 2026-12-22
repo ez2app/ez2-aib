@@ -1,0 +1,29 @@
+[package]
+name = "aib-test"
+description = "aib test: runs a project's tests, says at every moment where each stands, and uses the last green again only when nothing the test read has changed (what it cannot tell, it runs). A library and a command."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "aib_test"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aib-test"
+path = "src/main.rs"
+
+[dependencies]
+aib-ledger = { path = "../aib-ledger" }
+aib-sys = { path = "../aib-sys" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

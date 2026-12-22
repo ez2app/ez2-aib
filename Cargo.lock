@@ -483,6 +483,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-test"
+version = "0.2.0-preview.25"
+dependencies = [
+ "aib-ledger",
+ "aib-sys",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "aib-thermal"
 version = "0.2.0-preview.25"
 
