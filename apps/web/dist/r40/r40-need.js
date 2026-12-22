@@ -79,7 +79,7 @@
   const signs = () => (window.r40consent && window.r40consent.needs ? window.r40consent.needs() : { list: [], more: 0, bad: false });
   /** 簽核單那幾件(只有「看全文」,不能從這裡同意) */
   function consent() { const s = signs(), L = s.list.map((x) => ({ id: 'consent:' + x.id, kind: 'consent', seat: x.seat, title: x.name })); if (s.more) L.push({ id: 'consent:more', kind: 'consent', title: '', n: s.more }); return { list: L, unread: s.bad ? ['consent'] : [] }; }
-  let sl = null, slBad = false, good = null, bad = false; // good:aibd 整份清單最近一次讀到的;bad:之後有一次沒讀到
+  let sl = null, slBad = false, good = null, bad = false, nth = 0; // good:aibd 整份清單最近一次讀到的;bad:之後有一次沒讀到
   // 對話框還沒開:只算認得準的(題目、簽核單);aibd 有整份清單就照它的
   function early() {
     const c = consent(), own = good && !bad ? [] : ((sl && sl.slots) || []).filter((x) => x && (x.level || x.slot) === 1 && x.origin !== 'history' && /^seat_/.test(x.seat_id || '')).map((x) => ({ id: x.card_id, kind: x.kind === 'seat.asked' ? 'ask' : 'decide', seat: x.seat_id, since: x.since || x.at }));
@@ -89,14 +89,18 @@
   const lost = (e, had) => !(e && [404, 405, 501].includes(e.status)) && (!!had || !!(e && e.status === 500));
   async function read() {
     if (!G || (frame() && D) || document.hidden) return;
-    let r = null, err = null; try { r = await G('/api/v1/needs'); } catch (e) { err = e; }
+    const me = ++nth; let r = null, err = null; try { r = await G('/api/v1/needs'); } catch (e) { err = e; }
+    if (me !== nth) return; // 後來又讀了一次:用新的那一次
     if (r && Array.isArray(r.needs)) { good = r; bad = slBad = false; return early(); }
     bad = lost(err, good); if (!bad) good = null;
-    try { sl = await G('/api/v1/slots'); slBad = !sl; } catch (e) { slBad = true; }
+    let s = null; try { s = await G('/api/v1/slots'); } catch (e) { /* 讀不到:下面記著 */ }
+    if (me !== nth) return; if (s) sl = s; slBad = !s;
     early();
   }
   /** 簽核單變了:對話框開著就請它重算,沒開就這裡重算 */
   function poke() { const w = frame(); if (w && D && typeof w.__needPoke === 'function') w.__needPoke(); else if (G) early(); }
+  /** aibd 說清單變了(rev = 新的那一份,跟手上的一樣就不理)。空的 = 串流剛接上:一定再讀一次 */
+  function changed(rev) { const w = frame(); if (w && D && typeof w.__needChanged === 'function') w.__needChanged(rev); else if (G && !(rev && good && !bad && good.rev === rev)) read(); }
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('click', (e) => {
       const t = e.target && e.target.closest ? e.target : null; if (!t) return;
@@ -107,6 +111,6 @@
     }, true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) read(); });
   }
-  window.r40need = { KIND, GROUPS, label, group, code, ms, list, count, text, due, left, mark, go, many, value, paint, take, open, consent, poke, unread, lost, init(o) { G = o.get; read(); } };
+  window.r40need = { KIND, GROUPS, label, group, code, ms, list, count, text, due, left, mark, go, many, value, paint, take, open, consent, poke, changed, unread, lost, init(o) { G = o.get; read(); } };
   if (typeof window.__r40needHook === 'function') window.__r40needHook();
 })();

@@ -10005,13 +10005,20 @@
   // aibd 合好的清單(只讀)。沒有這一條、不給這一頁看 ⇒ 記著、不再問,用上面自己收齊的;讀到過、這一次讀不到 ⇒ 留著上一次的,只有它知道的那幾種算讀不到(寫 ? 或 n+)
   async function needsRead() {
     const N = needApi(); if (!N || S.needsOff || S.needsBusy) return;
+    S.needsAgain = false;
     S.needsBusy = true; const was = JSON.stringify([S.needs, !!S.needsBad]);
     try { const r = await get('/api/v1/needs'); S.needsBad = false; S.needs = r && Array.isArray(r.needs) ? r : null; S.needNext = S.needs ? N.ms(r.look_again_at) : 0; if (S.needNext && S.needNext <= Date.now()) S.needNext = 0; }
     catch (e) { S.needsBad = N.lost(e, S.needs); if (!S.needsBad) { S.needs = null; if (e && [401, 403, 404, 405, 501].includes(e.status)) S.needsOff = true; } }
     S.needsBusy = false; if (JSON.stringify([S.needs, !!S.needsBad]) !== was) renderSoft(); // 沒變不重畫
+    if (S.needsAgain) await needsRead(); // 讀的時候又變了
   }
   if (needApi()) {
     window.__needPoke = () => { if (S.needs) needsRead(); renderSoft(); };
+    // aibd 說清單變了(外框那條小串流收到的 needs.changed;rev 一樣不理)。空的 = 串流剛接上,再讀一次。這一頁記著「沒有這一條」而它又說變了 ⇒ aibd 換過版,重新問
+    window.__needChanged = (rev) => {
+      if (rev) S.needsOff = false; if (S.needsOff || (rev && S.needs && !S.needsBad && !S.needsBusy && S.needs.rev === rev)) return;
+      if (S.needsBusy) S.needsAgain = true; else needsRead();
+    };
     // 左欄的數字、「工作台」的數字按下去:到那一位的對話(空的 = 留在現在這個),打開待決
     window.__needOpen = (c) => { if (c) { if (!needGo(c)) return; } else if (S.mode === 'cat') setMode('shared'); CT.favOpen = false; S.tabPop = 'need'; render(); };
   }

@@ -121,6 +121,22 @@ k ws.js "for (const x of items) if (!x.wait) for" "for (const x of items) for"
 k ws.js "{ was: ['net:' + S.netSeq] }" "{}"
 # UN56 換了編號，說那一位已經關掉(uiux_need_new_id_is_not_gone)
 k ws.js "if (!cur.has(id) && x.ids.some((i) => all.has(i))) { was.delete(id); continue; }" ""
+# UN57 小串流沒點名 needs.changed，清單變了不會來(uiux_need_stream_first_then_read)
+k r40/r40-consent.js "types=consent.pending,consent.done,needs.changed" "types=consent.pending,consent.done"
+# UN58 還沒接上就先讀清單，中間變的會漏(uiux_need_stream_first_then_read)
+k r40/r40-consent.js "      const r = await ST.sse(STREAM, ctl.signal);" "      need(''); const r = await ST.sse(STREAM, ctl.signal);"
+# UN59 接上了不再讀一次，第二個分頁和斷線重連會漏(uiux_need_stream_first_then_read)
+k r40/r40-consent.js "      need(''); // 先接上、再讀清單" "      // 先接上、再讀清單"
+# UN60 對話框的主串流被點名，其他事件都收不到(uiux_need_main_stream_names_nothing)
+k ws.js "/api/v1/events/stream?keys=1'" "/api/v1/events/stream?keys=1&types=needs.changed'"
+# UN61 rev 一樣也重讀(uiux_need_changed_reads_once)
+k ws.js " && S.needs.rev === rev)) return;" " && false)) return;"
+# UN62 讀的時候又變了，不再讀(uiux_need_changed_reads_once)
+k ws.js "    if (S.needsAgain) await needsRead(); // 讀的時候又變了" ""
+# UN63 先問的那一次晚回來，蓋掉新的(uiux_need_changed_outside)
+k r40/r40-need.js "    if (me !== nth) return; // 後來又讀了一次" "    // 後來又讀了一次"
+# UN64 aibd 換過版說清單變了，還當作沒有這一條(uiux_need_changed_after_an_upgrade)
+k ws.js "if (rev) S.needsOff = false; " ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-need-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-need-pages: 全咬"
