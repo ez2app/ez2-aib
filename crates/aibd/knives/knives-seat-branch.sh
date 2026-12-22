@@ -40,7 +40,7 @@ u 'for word in crate::secret_mask::mask(&line).split_inclusive' 'for word in lin
 # SB13 a long run that looks like a key goes along
 u 'if crate::chat_keep::secretish(word) &&' 'if word.is_empty() &&' keys_are_taken_out_and_what_a_note_needs_is_kept
 # SB14 a commit id is taken for a key
-u '(bare.len() == 40 &&' '(bare.len() == 41 &&' keys_are_taken_out_and_what_a_note_needs_is_kept
+u '(bare.len() == 40' '(bare.len() == 41' keys_are_taken_out_and_what_a_note_needs_is_kept
 # SB15 a long name is taken for a key
 u 'p.len() <= 20 &&' 'p.len() <= 2 &&' keys_are_taken_out_and_what_a_note_needs_is_kept
 # SB16 a character no one sees goes along
