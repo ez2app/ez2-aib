@@ -49,6 +49,8 @@ k r40/r40-four.js "h = (D.r.external === true && V.length ?" "h = (false ?"
 k r40/r40-four.js "e && e.ticketed && code(e) !== 'changed'" "false"
 # FP20 瀏覽器不給存就忘掉剛選的(r40_four_theme_no_storage)
 k r40/r40-look.js "catch (e) { MEM = s;" "catch (e) { MEM = null;"
+# FP21 關著的排程沒有說還留著幾個(r40_four_new_builtin)
+k r40/r40-four.js "(nm === 'aib-schedule' && !on &&" "(false &&"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-four-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-four-pages: 全咬"
