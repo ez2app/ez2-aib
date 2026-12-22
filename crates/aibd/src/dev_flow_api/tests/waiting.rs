@@ -176,9 +176,17 @@ fn a_merge_that_would_bring_work_sent_back_is_not_asked_for() {
         all.sort();
         all
     };
-    assert_eq!(merges(), [fig.clone()], "reason: a_press_that_is_refused");
+    assert_eq!(
+        merges(),
+        std::slice::from_ref(&fig),
+        "reason: a_press_that_is_refused"
+    );
     hand_in(A, &pear, "2");
-    assert_eq!(merges(), [fig.clone()], "reason: not_passed_again_yet");
+    assert_eq!(
+        merges(),
+        std::slice::from_ref(&fig),
+        "reason: not_passed_again_yet"
+    );
     pass(&pear, &[B, C], "2");
     let mut every = [pear, yam, fig];
     every.sort();

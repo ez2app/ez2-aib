@@ -41,16 +41,6 @@ fn page_key(idem_key: &str) -> String {
     format!("page:{idem_key}")
 }
 
-/// What a page's `seat_open` sent with `idem_key` is kept as (a test's).
-#[cfg(test)]
-pub(crate) fn page_open_kept(idem_key: &str) -> IdemKey {
-    IdemKey {
-        scope: OPEN_SCOPE.into(),
-        key: page_key(idem_key),
-        request: "{}".into(),
-    }
-}
-
 /// The seat a page's `seat_open` sent with `idem_key` made; none: no such open made one.
 pub(crate) fn opened_with(
     store: &aib_store::Store,
@@ -5489,6 +5479,16 @@ pub(crate) fn new_uuid() -> Result<String, getrandom::Error> {
         &h[16..20],
         &h[20..32]
     ))
+}
+
+/// What a page's `seat_open` sent with `idem_key` is kept as (a test's).
+#[cfg(test)]
+pub(crate) fn page_open_kept(idem_key: &str) -> IdemKey {
+    IdemKey {
+        scope: OPEN_SCOPE.into(),
+        key: page_key(idem_key),
+        request: "{}".into(),
+    }
 }
 
 #[cfg(test)]
