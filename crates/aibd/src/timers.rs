@@ -566,7 +566,7 @@ pub static SEAT_WATCH: Timer = Timer::resident(
 pub static SEAT_REMIND: Timer = Timer::resident(
     "seat.remind",
     secs(60),
-    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation (plan §13, §8, batch 7)",
+    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation, and of the times missed the newest one once (plan §13, §8, batch 7; Andy 12-22)",
 );
 
 /// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
