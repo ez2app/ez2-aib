@@ -38,7 +38,7 @@ const PAGES: &[Page] = &[
     Page {
         file: "apps/web/dist/r40/shell.js",
         base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
-        result: "e53d4bc66a8115ab269d509b50a2508edc3ee7b8aaac7a5c648733700bc78618",
+        result: "94e3221a9abb69d1b9689157f54e5c0e87b3efc0195865551c48270af3cf98d1",
         rules: SHELL,
     },
     Page {
@@ -135,6 +135,11 @@ const SHELL: &[Rule] = &[
         new: "const lkn=L=>(t=>t?`<p class=\"hint\">${esc(t)}</p>`:'')(window.r40data&&r40data.lockNote?r40data.lockNote(L):'');\nfunction fd(a,f){",
     },
     // A closed AI is seen as closed (r40-stop.js run / gone / cnt say which ones are).
+    Rule {
+        id: "G2 where the persona goes is said before it is opened",
+        old: r#"const hint=a=>{const s=a.s.find(x=>x.id===a.seat);"#,
+        new: r#"const hint=a=>hint0(a)+gos(a),gos=a=>(t=>t?`<p class="hint">${esc(t)}</p>`:'')(window.r40data&&r40data.goes?r40data.goes(a):''),hint0=a=>{const s=a.s.find(x=>x.id===a.seat);"#,
+    },
     Rule {
         id: "Q1 what is off",
         old: r#"const srt=(p,L,f)=>{"#,

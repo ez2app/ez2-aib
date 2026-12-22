@@ -11113,7 +11113,7 @@
   // 登入(next = login)交給既有的登入卡 relogHtml。GET 讀不到(舊 aibd)或 acts 沒有那一項 ⇒ 照舊寫「這一版 AIB 還沒有」,不送。「先不要」只記在頁面記憶體(r1-6 2)。
   const LC_URL = '/api/v1/providers/lifecycle';
   const LC_NAME = { claude: 'Claude', codex: 'Codex', copilot: 'GitHub Copilot', grok: 'Grok', agy: 'Antigravity' };
-  const LC_MAKER = { claude: 'Anthropic', codex: 'OpenAI', copilot: 'GitHub', grok: 'xAI', agy: 'Google' };
+  const LC_MAKER = (typeof AIB_PAGE === 'object' && AIB_PAGE && AIB_PAGE.MAKER) || {}; // 公司名只有一份:aib-page.js
   const LC_W = {
     'zh-TW': {
       tag: { install: '安裝', update: '換版' }, go: { install: '同意並安裝', update: '換版' }, again: '再按一次', no: '先不要', cancel: '取消', na: '這一版 AIB 還沒有',
