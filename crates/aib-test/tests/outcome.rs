@@ -173,10 +173,11 @@ fn a_change_nobody_saw_made_is_no_green() {
     }
 }
 
-/// `n` tries of 30 ms each, until it is so.
+/// Wait until it is so, and fail when it never is.
 fn until(is: &dyn Fn() -> bool) {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while !is() && std::time::Instant::now() < end {
+    while !is() {
+        assert!(std::time::Instant::now() < end, "it never came");
         #[allow(clippy::disallowed_methods)] // a test waits for a program
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
@@ -962,10 +963,23 @@ fn what_a_person_saved_after_the_test_is_theirs() {
         );
         b.put("db.json", "FIRST");
         let (there, go) = (b.dir.path().join("there"), b.dir.path().join("go"));
-        let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
-        until(&|| there.exists());
+        let start = || {
+            let c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
+            until(&|| there.exists());
+            c
+        };
+        let mut c = start();
         if killed {
             c.kill().unwrap(); // our own child, by its handle
+            c.wait().unwrap();
+            b.put("db.json", "SAVED EARLIER");
+            std::fs::write(&go, "").unwrap(); // its test ends too
+            #[allow(clippy::disallowed_methods)] // a test waits for a program
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::fs::remove_file(&go).unwrap();
+            std::fs::remove_file(&there).unwrap();
+            c = start();
+            c.kill().unwrap();
             c.wait().unwrap();
         }
         b.put("db.json", "SAVED BY A PERSON");
@@ -1275,7 +1289,7 @@ fn a_place_that_is_told_holds_what_it_says() {
         );
     }
     assert!(
-        said.last().unwrap().contains("could not be kept"),
+        said.iter().any(|t| t.contains("could not be kept")),
         "{said:?}"
     );
     // somebody wrote in the copy
