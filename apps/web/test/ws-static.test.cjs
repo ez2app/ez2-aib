@@ -17597,16 +17597,18 @@ lateChecks.push((async () => {
     const C1 = M(A.seat); const draws = []; C1.win.__draws = draws;
     const r0 = C1.X.mRows('claude', '41eda', L); await tick(); const r1 = C1.X.mRows('claude', '41eda', L), again = C1.X.mRows('claude', '41eda', L);
     const C2 = M(A.none), n0 = C2.X.mRows('claude', '41eda', L); await tick(); const n1 = C2.X.mRows('claude', '41eda', L), note = C2.X.mNote('claude', '41eda');
+    // 沒記到帳號,清單卻有字(不知道是誰的):一樣照 MODELS、不灰
+    const CN = M(Object.assign({}, A.seat, { account: null })); CN.X.mRows('claude', '41eda', L); await tick(); const n6 = CN.X.mRows('claude', '41eda', L);
     const C3 = M(A.nodef); C3.X.mRows('claude', 'new', L); await tick(); const d1 = C3.X.mRows('claude', 'new', L);
     const C4 = mk('claude'); C4.win.r40data = { _ver: { capabilities: { acts: ['seat_skills'] } } }; const x1 = C4.X.mRows('claude', '41eda', L); await tick();
     const C5 = M(Object.assign({}, A.seat, { brand: 'codex' })); C5.X.mRows('claude', '41eda', L); await tick(); const w1 = C5.X.mRows('claude', '41eda', L);
     const base = JSON.stringify(L.map(([k, n]) => [k, n, '', false]));
     ok(JSON.stringify(r0) === base && JSON.stringify(r1) === JSON.stringify([['', '預設 · Opus 5.5(claude-opus-5-5)', '', false], ['fable', 'Fable 5.2(claude-fable-5-2)', '這個帳號不能用這個模型', true], ['opus', 'Opus 5.5(claude-opus-5-5)', '', false], ['gpt-x', 'gpt-x', '這個名字對不到模型', true]])
       && JSON.stringify(again) === JSON.stringify(r1) && C1.fetched.length === 1 && C1.fetched[0][1] === 'models_of' && JSON.parse(JSON.stringify(C1.fetched[0][2])).Authorization !== undefined
-      && JSON.stringify(n0) === base && JSON.stringify(n1) === base && note === '這一席還沒記到是哪個帳號;哪些不能用還不知道' && C1.X.mNote('claude', '41eda') === ''
+      && JSON.stringify(n0) === base && JSON.stringify(n1) === base && JSON.stringify(n6) === base && note === '這一席還沒記到是哪個帳號;哪些不能用還不知道' && C1.X.mNote('claude', '41eda') === ''
       && JSON.stringify(d1) === JSON.stringify([['', '預設(x)', '這個帳號沒有列預設的模型', false], ['haiku', 'haiku', '', false]]) && C3.fetched.length === 1
       && JSON.stringify(x1) === base && C4.fetched.length === 0 && JSON.stringify(w1) === base,
-      'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, note, d1, x1, C4.fetched.length, w1]));
+      'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, n6, note, d1, x1, C4.fetched.length, w1]));
     // 有帳號、帳號卻一個模型都沒列(別家常見):照頁面自己的清單,選單不能是空的;上面一句說開了才知道
     for (const [b, page, def] of [['codex', [['gpt-a', 'A'], ['gpt-b', 'B']], false], ['claude', L, true]]) for (const models of [[], [{ name: 'd', id: 'default', unavailable: false }]]) {
       const E = M({ brand: b, account: { label: '公司' }, models, default_why: 'no_default_listed' }); E.X.mRows(b, 'new', page); await tick(); const g = E.X.mRows(b, 'new', page);
