@@ -1,0 +1,82 @@
+/* r40 流程頁的六站(r40-flow-live.js 才載這一份)。完整頁的區塊(dev-flow.css、dev-flow-shell.css)放在 #lvHost 裡,這裡讓它跟這一頁同一個樣子。
+   只用這一頁的顏色記號,不寫死顏色;淺色只在這一份裡給一組(flow.css 是產生的檔,只有深色)。 */
+:root[data-theme=light]{--bg:#f4f5f7;--panel:#ffffff;--panel2:#eceff4;--line:#d8dde6;--line2:#c2c9d6;--text:#1b1e24;--dim:#5a6170;--gold:#c48a0a;--gold2:#7c5504;--gold-ink:#ffffff;--green:#227a4b;--done:#227a4b;--red:#b3352f;--blue:#1f5fae;--orange:#8a4b00;color-scheme:light}
+:root{--orange:#f0a04a;--card:var(--panel);--purple:#a98bf0}
+:root[data-theme=light] .frame{border-color:var(--line2)}
+/* 完整頁自己的那一排站、全部專案、標題:這一頁已經有了 */
+#lvHost>.dfmain{padding:0;display:grid;gap:16px}
+#lvHost{max-width:none;padding:0 24px 24px}
+#lvHost[hidden],#lvCard:not(:has(.dfcard:not([hidden]))){display:none}
+#lvHost #dfList,#lvHost #dfForm,#lvHost .dftop,#lvHost .dfstnw,#lvHost #dfTalkOpen,#lvHost .dfsidetop .k{display:none}
+#lvHost .dfsec.dfopen{padding:0;border:0;background:none;border-radius:0;grid-template-columns:minmax(0,1fr)}
+#lvHost #dfSide{width:auto;order:2;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+#lvHost:not([data-at=dev]) #dfSide{display:none}
+/* 一塊一塊:跟這一頁的卡片同一個樣子 */
+#lvHost .dfpan{gap:16px}
+#lvHost .dfpan .dfsec:not(:has(>.dffd)),#lvHost .dffd{background:var(--panel2);border:1px solid var(--line);border-radius:12px}
+#lvHost .dfpan .dfsec:not(:has(>.dffd)){padding:20px 24px}
+#lvHost .dfsec h2{font-size:15px;line-height:24px}
+#lvHost .dffb{min-height:48px;padding:8px 20px;border-radius:12px}
+#lvHost .dffx{padding:4px 20px 20px}
+#lvHost .dffd,#lvHost .dfrow,#lvHost .dfit{transition:border-color .22s,transform .22s}
+#lvHost .dffd:hover{border-color:var(--gold)}
+#lvHost .dfrow,#lvHost .dfit{border-radius:10px;background:var(--panel)}
+#lvHost .k,#lvCard .k{border:1px solid var(--line2);border-radius:10px;padding:6px 14px;min-height:32px;font-size:13px;background:var(--panel);color:var(--text);box-shadow:none;text-align:center;transition:border-color .2s,background .2s}
+#lvHost .k:hover,#lvCard .k:hover{border-color:var(--gold)}
+#lvHost .k.g,#lvCard .k.g{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
+#lvHost .k:disabled,#lvCard .k:disabled{opacity:.45;cursor:not-allowed}
+#lvHost .k.dfdot,#lvHost .k.dfmj,#lvHost .k.dfsn,#lvHost .k.dftg{min-height:0;padding:0;border-radius:inherit}
+#lvHost .k.dfsn{text-align:left}
+#lvHost .dfin,#lvHost .dfsel,#lvCard .dfin{border-radius:10px;background:var(--bg);font-size:14px}
+/* 討論:說話的樣子跟這一頁原本的對話一樣 */
+#lvHost #dfPosts .dfpost{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;max-width:92%;border-radius:12px}
+#lvHost #dfPosts .dfpost[hidden]{display:none}
+#lvHost #dfPosts .dfpost .dfnm{grid-column:1/-1;line-height:22px}
+#lvHost #dfPosts .dfpost .dfat{grid-column:2;grid-row:1}
+#lvHost #dfPosts .dfpost.lit{border-color:var(--gold)}
+/* 這一支自己畫的 */
+.lvnext{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:14px 20px;border:1px solid var(--gold);border-radius:12px;background:color-mix(in srgb,var(--gold) 9%,var(--panel2));animation:lvin .22s ease-out}
+.lvnext b{flex:none;color:var(--gold2)}
+.lvnext span{flex:1 1 280px;min-width:0;overflow-wrap:anywhere}
+.lvnext.warn{border-color:var(--orange);background:color-mix(in srgb,var(--orange) 9%,var(--panel2))}
+.lvnext.warn b{color:var(--orange)}
+.lvwarn{margin:0;color:var(--orange);font-size:14px;line-height:22px;overflow-wrap:anywhere}
+.nav small.lvw{color:var(--gold2);font-weight:600}
+.lvwho{display:grid;gap:16px}
+.lvin{width:100%;min-width:0;padding:10px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+textarea.lvin{resize:vertical;min-height:64px}
+.lvseats{display:grid;gap:8px}
+.lvseat{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;transition:border-color .2s}
+.lvseat:hover{border-color:var(--gold)}
+.lvseat input{width:18px;height:18px;accent-color:var(--gold)}
+.lvseat span{overflow-wrap:anywhere}
+.lvseat em{padding:0 8px;border-radius:6px;background:var(--gold);color:var(--gold-ink);font-style:normal;font-size:12px;line-height:20px;font-weight:600}
+.lvseat small,.lvbr small{color:var(--dim);font-size:12px;line-height:18px}
+.lvseat.weak span{color:var(--dim)}
+.lvbrands{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
+.lvbr{display:grid;gap:2px;max-width:180px}
+.lvbr .sk:disabled,.scard .sk:disabled{opacity:.45;cursor:not-allowed}
+.lvrev{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lvsel{display:grid;gap:4px;font-size:13px;color:var(--dim)}
+.lvflow{cursor:pointer}
+.lvtest{white-space:pre-wrap}
+.mid.lvoff{grid-template-columns:minmax(0,1fr)}
+.mid.lvoff .side{display:none}
+.lvnext .sk,.lvwho .sk,.lvbr .sk{white-space:normal}
+@keyframes lvin{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.lvnext{animation:none}#lvHost .dffd,#lvHost .dfrow,#lvHost .dfit{transition:none}}
+/* 手機寬:一欄;要按的至少 44px 高 */
+@media (max-width:720px){
+  #lvHost{padding:0 12px 16px}
+  .body{padding:16px 12px}
+  #lvHost .dfpan .dfsec:not(:has(>.dffd)){padding:14px}
+  .lvrev{grid-template-columns:minmax(0,1fr)}
+  .lvbr{max-width:none;flex:1 1 140px}
+  .lvbr .sk{width:100%}
+  .lvseat,#lvHost .k:not(.dfdot):not(.dfmj):not(.dfsn):not(.dftg),#lvCard .k,.lvnext .sk,.lvbr .sk{min-height:44px}
+  .sk{height:auto;min-height:44px}
+}
+.nav[hidden],.rule[hidden]{display:none}
+.lvseats>.sk{justify-self:start}
+.lvcode summary{color:var(--dim);font-size:12px;cursor:pointer}
+@media (max-width:640px){.lvseats>.sk,.lvcode summary{min-height:44px}}
