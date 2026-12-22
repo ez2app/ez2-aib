@@ -95,7 +95,8 @@ async fn look_until(d: &Daemon, cred: &str, minutes: i64, seat: &str, key: &str,
     for _ in 0..400 {
         look(minutes).await;
         last = row(d, cred, seat).await;
-        if last[key] == want {
+        // (an end is this round's only once none is under way)
+        if last[key] == want && (key != "last" || last["handed_at"].is_null()) {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -209,6 +210,8 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     let r = act(&d, &cred, &go).await;
     assert_eq!(r.code, 202, "reason: let_go_with_no_owner {}", r.body);
     set(&d, &cred, go).await;
+    look(1).await;
+    assert_eq!(times(&wa, "tick-plum"), 3, "reason: off_time_made_up");
     let r = act(&d, &cred, &switch(true)).await;
     assert_eq!(r.code, 200, "{}", r.body);
     assert_eq!(
@@ -216,8 +219,6 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
         (json!(false), json!(false)),
         "reason: held_a_second_time"
     );
-    look(1).await;
-    assert_eq!(times(&wa, "tick-plum"), 3, "reason: off_time_made_up");
     // stopped by itself, and let go again by its owner: what came meanwhile is not made up
     let pause = |on: bool| json!({"type": "seat_tick_pause", "seat_id": a, "on": on});
     let r = act(&d, &cred, &pause(true)).await;
