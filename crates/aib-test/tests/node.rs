@@ -659,6 +659,11 @@ fn a_release_runs_everything_and_puts_nothing_in_the_tests() {
     // and an everyday run does not stand on it
     let p = &mut b.open();
     let i = p.item("tests/a.test.mjs", Runner::Node).unwrap();
+    assert_eq!(
+        p.why(&i, Level::Release).unwrap().why,
+        "release",
+        "it is not even asked"
+    );
     assert_eq!(p.why(&i, Level::Dev).unwrap().why, "never-ran");
 }
 

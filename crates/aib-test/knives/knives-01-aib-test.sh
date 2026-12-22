@@ -5,78 +5,77 @@
 # Run from the repo root. The ones on the recorder need a Node with module.registerHooks (22.15 and up).
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-C=crates/aib-test
-kl() { python3 -I scripts/knife.py "$C/$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --lib "$4"; }
-kn() { python3 -I scripts/knife.py "$C/$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test node "$4"; }
-kr() { python3 -I scripts/knife.py "$C/$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test review "$4"; }
-ko() { python3 -I scripts/knife.py "$C/$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test outcome "$4"; }
+kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --lib "$4"; }
+kn() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test node "$4"; }
+kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test review "$4"; }
+ko() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test outcome "$4"; }
 # AT1 a red one is used again
-kl src/decide.rs '    if !last.passed() {' '    if !last.passed() && false {' each_reason_alone_makes_it_run
+kl crates/aib-test/src/decide.rs '    if !last.passed() {' '    if !last.passed() && false {' each_reason_alone_makes_it_run
 # AT2 green after red with nothing changed is believed
-kl src/decide.rs '    if twice {' '    if twice && false {' one_red_with_the_same_key_and_it_is_never_used_again
+kl crates/aib-test/src/decide.rs '    if twice {' '    if twice && false {' one_red_with_the_same_key_and_it_is_never_used_again
 # AT3 what could not be told is not asked
-kl src/decide.rs '    if !last.cannot.is_empty() {' '    if !last.cannot.is_empty() && false {' each_reason_alone_makes_it_run
+kl crates/aib-test/src/decide.rs '    if !last.cannot.is_empty() {' '    if !last.cannot.is_empty() && false {' each_reason_alone_makes_it_run
 # AT4 a green stands for ever
-kl src/decide.rs '    if age > stands_for(&same) {' '    if age > i64::MAX - stands_for(&same) {' a_green_stands_three_days_then_longer_and_never_over_fourteen
+kl crates/aib-test/src/decide.rs '    if age > stands_for(&same) {' '    if age > i64::MAX - stands_for(&same) {' a_green_stands_three_days_then_longer_and_never_over_fourteen
 # AT5 a day that went by is not looked at
-kl src/decide.rs '        if date_passed(p, last.at_ms(), now) {' '        if date_passed(p, last.at_ms(), now) && false {' a_day_it_reads_about_went_by
+kl crates/aib-test/src/decide.rs '        if date_passed(p, last.at_ms(), now) {' '        if date_passed(p, last.at_ms(), now) && false {' a_day_it_reads_about_went_by
 # AT6 a changed setting is not looked at
-kl src/decide.rs '    if !env.is_empty() {' '    if !env.is_empty() && false {' each_reason_alone_makes_it_run
+kl crates/aib-test/src/decide.rs '    if !env.is_empty() {' '    if !env.is_empty() && false {' each_reason_alone_makes_it_run
 # AT7 a file that was read is not compared
-kl src/trace.rs '        if tree.file(p) != *h {' '        if tree.file(p) != *h && false {' what_it_read_changed
+kl crates/aib-test/src/trace.rs '        if tree.file(p) != *h {' '        if tree.file(p) != *h && false {' what_it_read_changed
 # AT8 a process with no end is whole
-kl src/trace.rs '    if open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {' '    if open.is_empty() {' a_missing_end_or_child_is_not_whole
+kl crates/aib-test/src/trace.rs '    if open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {' '    if open.is_empty() {' a_missing_end_or_child_is_not_whole
 # AT9 what moved during the run is recorded all the same
-kl src/trace.rs '        if !steady {' '        if !steady && false {' what_is_there_now_is_not_what_it_read
+kl crates/aib-test/src/trace.rs '        if !steady {' '        if !steady && false {' what_is_there_now_is_not_what_it_read
 # AT10 a line nobody can read is stepped over
-kl src/ledger.rs '                        h.damaged = true;' '                        h.damaged = false;' a_line_that_cannot_be_read_may_have_been_anyones_red
+kl crates/aib-test/src/ledger.rs '                        h.damaged = true;' '                        h.damaged = false;' a_line_that_cannot_be_read_may_have_been_anyones_red
 # AT11 a time in the future counts
-kl src/ledger.rs 'const AHEAD_MS: i64 = 2 * 60 * 1000;' 'const AHEAD_MS: i64 = i64::MAX / 4;' a_time_in_the_future_is_a_bad_line
+kl crates/aib-test/src/ledger.rs 'const AHEAD_MS: i64 = 2 * 60 * 1000;' 'const AHEAD_MS: i64 = i64::MAX / 4;' a_time_in_the_future_is_a_bad_line
 # AT12 what another round wrote is not read
-kl src/ledger.rs '        if size(&self.path) == self.len {' '        if size(&self.path) >= self.len {' what_another_program_wrote_is_read
+kl crates/aib-test/src/ledger.rs '        if size(&self.path) == self.len {' '        if size(&self.path) >= self.len {' what_another_program_wrote_is_read
 # AT13 a level nobody knows is everyday work
-kl src/run.rs '        if word == "dev" {' '        if word != "release" {' a_word_nobody_knows_is_a_release
+kl crates/aib-test/src/run.rs '        if word == "dev" {' '        if word != "release" {' a_word_nobody_knows_is_a_release
 # AT14 nothing ran and it is green
-kl src/run.rs '        (Some(0 | 5), Some(c)) if c.ran == c.skipped => (State::NoRun, "nothing-ran"),' '        (Some(0 | 5), Some(c)) if c.ran == c.skipped => (State::Bit, ""),' green_with_nothing_run_is_no_green
+kl crates/aib-test/src/run.rs '        (Some(0 | 5), Some(c)) if c.ran == c.skipped => (State::NoRun, "nothing-ran"),' '        (Some(0 | 5), Some(c)) if c.ran == c.skipped => (State::Bit, ""),' green_with_nothing_run_is_no_green
 # AT15 the network is not said (1.x NK1)
-kn hook/record.cjs "    if (!own) cannot('network');" "    if (!own) void 0;" a8_the_network
+kn crates/aib-test/hook/record.cjs "    if (!own) cannot('network');" "    if (!own) void 0;" a8_the_network
 # AT16 a node it started counts as any other program (1.x NK2)
-kn hook/record.cjs "    if (sameNode(f, o.env) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });" "    if (false) emit({ e: 'child', of: pid || 0 });" a5_what_a_node_it_started_read_changed
+kn crates/aib-test/hook/record.cjs "    if (sameNode(f, o.env) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });" "    if (false) emit({ e: 'child', of: pid || 0 });" a5_what_a_node_it_started_read_changed
 # AT17 every other program is let through
-kn hook/record.cjs "    else cannot('program:' + nameOf(f));" "    else void 0;" a6_a_program_that_cannot_be_followed
+kn crates/aib-test/hook/record.cjs "    else cannot('program:' + nameOf(f));" "    else void 0;" a6_a_program_that_cannot_be_followed
 # AT18 node:sqlite is let through (false green 1)
-kn hook/record.cjs "if (!SAFE.has(n)) cannot('builtin:' + n);" "if (false) cannot('builtin:' + n);" h1_a_database_read_through_node_sqlite
+kn crates/aib-test/hook/record.cjs "if (!SAFE.has(n)) cannot('builtin:' + n);" "if (false) cannot('builtin:' + n);" h1_a_database_read_through_node_sqlite
 # AT19 the names beside a module are not looked at (false greens 2 and 3)
-kn src/trace.rs '        if tree.stem(p, n) != *h {' '        if tree.stem(p, n) != *h && false {' h2_a_file_that_is_loaded_first
+kn crates/aib-test/src/trace.rs '        if tree.stem(p, n) != *h {' '        if tree.stem(p, n) != *h && false {' h2_a_file_that_is_loaded_first
 # AT20 a nearer node_modules is not looked for (false green 3)
-kn hook/record.cjs "        stem(path.dirname(b), path.basename(b));" "        void 0;" h3_a_nearer_node_modules
+kn crates/aib-test/hook/record.cjs "        stem(path.dirname(b), path.basename(b));" "        void 0;" h3_a_nearer_node_modules
 # AT21 a tracked file the test changed is no red
-kn src/run.rs '        if !changed.is_empty() {' '        if !changed.is_empty() && false {' a10_a_tracked_file_it_changed_is_red_and_put_back
+kn crates/aib-test/src/run.rs '        if !changed.is_empty() {' '        if !changed.is_empty() && false {' a10_a_tracked_file_it_changed_is_red_and_put_back
 # AT22 a release uses greens again
-kn src/run.rs '        if level == Level::Release {' '        if level == Level::Release && false {' a_release_runs_everything_and_puts_nothing_in_the_tests
+kn crates/aib-test/src/run.rs '        if level == Level::Release {' '        if level == Level::Release && false {' a_release_runs_everything_and_puts_nothing_in_the_tests
 # AT23 a green is not asked again at the end of the round
-kn src/run.rs '                    todo.push(n);' '                    let _ = n;' a_green_that_stopped_standing_during_the_round_is_run_after_all
+kn crates/aib-test/src/run.rs '                    todo.push(n);' '                    let _ = n;' a_green_that_stopped_standing_during_the_round_is_run_after_all
 # AT24 a way to read files that nobody wrote down is let through
-kn hook/record.cjs "        apply(t, self, a) { look(() => cannot('fs.' + n)); return Reflect.apply(t, self, a); }," "        apply(t, self, a) { return Reflect.apply(t, self, a); }," everything_that_is_not_seen_through_is_said
+kn crates/aib-test/hook/record.cjs "        apply(t, self, a) { look(() => cannot('fs.' + n)); return Reflect.apply(t, self, a); }," "        apply(t, self, a) { return Reflect.apply(t, self, a); }," everything_that_is_not_seen_through_is_said
 # AT25 where a link leads is not looked at
-kr src/trace.rs '        if tree.link(p).as_ref() != Some(l) {' '        if tree.link(p).as_ref() != Some(l) && false {' links_that_say_something_else
+kr crates/aib-test/src/trace.rs '        if tree.link(p).as_ref() != Some(l) {' '        if tree.link(p).as_ref() != Some(l) && false {' links_that_say_something_else
 # AT26 only the kind of a thing is compared
-kr src/trace.rs '        if tree.like(p) != *s {' '        if tree.like(p) != *s && false {' what_a_thing_is_like
+kr crates/aib-test/src/trace.rs '        if tree.like(p) != *s {' '        if tree.like(p) != *s && false {' what_a_thing_is_like
 # AT27 a module that was not found is not said
-kr hook/record.cjs "        if (got === null) all = false; // there, and still not found: \`exports\` says why, or a file it names" "        if (got === null) all = true;" modules_that_were_not_there
+kr crates/aib-test/hook/record.cjs "        if (got === null) all = false; // there, and still not found: \`exports\` says why, or a file it names" "        if (got === null) all = true;" modules_that_were_not_there
 # AT28 what was in its scratch folder before counts as its own
-kr hook/record.cjs "    each(o, 'mkdir', (a) => { if (abs(a[0]) !== null)" "    each(o, 'mkdir', (a) => { made(a[0]); if (abs(a[0]) !== null)" folders_that_were_there_before
+kr crates/aib-test/hook/record.cjs "    each(o, 'mkdir', (a) => { if (abs(a[0]) !== null)" "    each(o, 'mkdir', (a) => { made(a[0]); if (abs(a[0]) !== null)" folders_that_were_there_before
 # AT29 a flag that makes Node read more is let through
-kr hook/record.cjs "      if (!FLAG.test(x)) return false;" "      if (!FLAG.test(x)) continue;" a_node_that_reads_more_than_its_script
+kr crates/aib-test/hook/record.cjs "      if (!FLAG.test(x)) return false;" "      if (!FLAG.test(x)) continue;" a_node_that_reads_more_than_its_script
 # AT30 the person's own setup file is loaded before the recorder
-kr src/run.rs '                Ok(own) if !own.is_empty() => format!("{flag} {own}"),' '                Ok(own) if !own.is_empty() => format!("{own} {flag}"),' a_person_s_own_setup_file_is_an_input
+kr crates/aib-test/src/run.rs '                Ok(own) if !own.is_empty() => format!("{flag} {own}"),' '                Ok(own) if !own.is_empty() => format!("{own} {flag}"),' a_person_s_own_setup_file_is_an_input
 # AT31 a file is put back whoever wrote it last
-ko src/run.rs '                (Some(Some(h)), Some(is)) => sum(is) == *h,' '                (Some(Some(h)), Some(is)) => sum(is) == *h || true,' a_file_somebody_else_may_have_written_is_left
+ko crates/aib-test/src/run.rs '                (Some(Some(h)), Some(is)) => sum(is) == *h,' '                (Some(Some(h)), Some(is)) => sum(is) == *h || true,' a_file_somebody_else_may_have_written_is_left
 # AT32 what an unseen program did to the project is not looked at
-ko src/run.rs '            if after != before {' '            if after != before && false {' a_change_nobody_saw_made_is_no_green
+ko crates/aib-test/src/run.rs '            if after != before {' '            if after != before && false {' a_change_nobody_saw_made_is_no_green
 # AT33 a secret of the settings is written down
-ko src/run.rs '            if s.contains(v.as_str()) {' '            if s.contains(v.as_str()) && false {' a_secret_of_the_settings_does_not_get_out
+ko crates/aib-test/src/run.rs '            if s.contains(v.as_str()) {' '            if s.contains(v.as_str()) && false {' a_secret_of_the_settings_does_not_get_out
 # AT34 what a killed round left is not cleared up
-ko src/run.rs '        p.clear_up();' '        let _ = Self::clear_up;' a_round_that_was_killed_is_cleared_up_by_the_next
+ko crates/aib-test/src/run.rs '        p.clear_up();' '        let _ = Self::clear_up;' a_round_that_was_killed_is_cleared_up_by_the_next
 # AT35 a red case is lost when the time is up
-kl src/run.rs '        _ if red => (State::Miss, "failed"),' '        _ if red && false => (State::Miss, "failed"),' green_with_nothing_run_is_no_green
+kl crates/aib-test/src/run.rs '        _ if red => (State::Miss, "failed"),' '        _ if red && false => (State::Miss, "failed"),' green_with_nothing_run_is_no_green
