@@ -100,6 +100,8 @@ async fn stop_seat(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
         if s.in_turn(&seat) {
             return Err("changed");
         }
+        // its person's stop, as the stop button's: no relay starts it again
+        crate::account_relay::person_stops_seat(&seat);
         s.stop(&sid, crate::sessions::DEFAULT_GRACE)
             .map(|_| ())
             .map_err(|_| "not_stopped")

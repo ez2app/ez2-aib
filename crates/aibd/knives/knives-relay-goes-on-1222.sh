@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RG1–RG47 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# RG1–RG49 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -56,7 +56,7 @@ k switching_now_never_cuts_a_test_machine_or_unread_work '(!self.in_turn && self
 # RG23 a turn begun after the window is cut (reason: new_turn_cut)
 k switching_now_never_cuts_a_test_machine_or_unread_work '        self.typed == asked.typed' '        (self.typed == asked.typed || true)'
 # RG24 the last look before the stop is dropped (reason: new_work_not_looked_at)
-k switching_now_never_cuts_a_test_machine_or_unread_work '    if !SwitchSeen::of(st, seat_id, &look).covered_by(asked) {' '    if false {'
+k switching_now_never_cuts_a_test_machine_or_unread_work $'    if !seen.covered_by(asked) {\n        return Err(WORK_CHANGED);' $'    if false {\n        return Err(WORK_CHANGED);'
 # RG25 a limit said while off is forgotten: once on, the stuck seats stay (reason: limit_forgotten_while_off)
 k what_was_said_while_off_moves_the_running_seats_once_on $'    let waited = b.waiting.contains_key(seat);\n    reading_in_book(b, id, seat, q, t);' $'    let waited = b.waiting.contains_key(seat);\n    let _ = (id, q, t);'
 # RG26 the resident look takes seats their person stopped (reason: stopped_seat_started)
@@ -111,4 +111,8 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs 'if crate::account_relay
   -- cargo test -p aibd --locked --lib "account_relay::tests::a_stopped_seat_on_the_list_is_never_started"
 # RG47 a disable starts a seat stopped while others were gone through (reason: stopped_before_its_turn_started)
 k a_stopped_seat_on_the_list_is_never_started $'    // its person stopped it, also while the seats before it were gone through\n    if person_stopped(seat_id) {' $'    // its person stopped it, also while the seats before it were gone through\n    if false {'
+# RG48 「現在就換」 starts a seat its person stopped after the window (reason: started_after_its_persons_stop)
+k switching_now_never_cuts_a_test_machine_or_unread_work '        self.stopped && !asked.stopped' '        self.stopped && asked.stopped'
+# RG49 that is not asked right before the stop (reason: stop_not_looked_at)
+k switching_now_never_cuts_a_test_machine_or_unread_work $'    if seen.stopped_since(asked) {\n        return' $'    if false {\n        return'
 echo "knives-relay-goes-on: 全咬"

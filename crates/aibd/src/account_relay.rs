@@ -7280,6 +7280,8 @@ struct SwitchSeen {
     /// The last text written to it, which began the turn it is in.
     typed: Option<String>,
     progs: Vec<crate::relay_wait::Prog>,
+    /// Its person had stopped it ([`person_stopped`]).
+    stopped: bool,
 }
 
 impl SwitchSeen {
@@ -7288,6 +7290,7 @@ impl SwitchSeen {
             in_turn: st.sessions.in_turn(seat_id),
             typed: st.sessions.last_input_at(seat_id),
             progs: look.progs.clone(),
+            stopped: person_stopped(seat_id),
         }
     }
 
@@ -7298,6 +7301,11 @@ impl SwitchSeen {
         self.typed == asked.typed
             && (asked.in_turn
                 || (!self.in_turn && self.progs.iter().all(|p| asked.progs.contains(p))))
+    }
+
+    /// Did its person stop it since `asked`? That stop is the later word: it is not started.
+    fn stopped_since(&self, asked: &SwitchSeen) -> bool {
+        self.stopped && !asked.stopped
     }
 }
 
@@ -7606,7 +7614,11 @@ async fn switch_now(
         return Err("account_full");
     }
     // nothing awaited between this look and the stop
-    if !SwitchSeen::of(st, seat_id, &look).covered_by(asked) {
+    let seen = SwitchSeen::of(st, seat_id, &look);
+    if seen.stopped_since(asked) {
+        return Err(NOT_RUNNING);
+    }
+    if !seen.covered_by(asked) {
         return Err(WORK_CHANGED);
     }
     let goes_on = st.sessions.in_turn(seat_id)
@@ -7922,7 +7934,7 @@ async fn disable_stop_one(
     mark_disable_stop(seat_id);
     let held = crate::revive::hold(seat_id);
     // (not held: another move of it is under way, and gives it up)
-    let _moving = held.is_some().then(|| Moving::begins(seat_id));
+    let moving = held.is_some().then(|| Moving::begins(seat_id));
     let stop = stop_seat(st, seat_id, true).await;
     let (s, sid) = (st.clone(), seat_id.to_owned());
     let withdrawn =
@@ -7953,6 +7965,8 @@ async fn disable_stop_one(
             Err(why) => row["rejoin_failed"] = json!(why),
         }
     }
+    // before the hold: a move that takes it next has a mark of its own
+    drop(moving);
     drop(held);
     row
 }
@@ -14358,6 +14372,7 @@ mod tests {
             in_turn,
             typed: typed.map(str::to_owned),
             progs: pids.iter().map(|p| prog(*p)).collect(),
+            stopped: false,
         };
         let idle = seen(Some("t1"), false, &[1]);
         assert!(seen(Some("t1"), false, &[1]).covered_by(&idle));
@@ -14382,6 +14397,17 @@ mod tests {
             !seen(Some("t2"), false, &[9]).covered_by(&turn),
             "reason: next_turns_work_cut"
         );
+        // its person stopped it after the window: not started; one shown as stopped is
+        let shown = |stopped| SwitchSeen {
+            stopped,
+            ..seen(Some("t1"), false, &[])
+        };
+        assert!(
+            shown(true).stopped_since(&shown(false)),
+            "reason: started_after_its_persons_stop"
+        );
+        assert!(!shown(true).stopped_since(&shown(true)));
+        assert!(!shown(false).stopped_since(&shown(false)));
         assert!(asked_now(&json!({"now": true})));
         assert!(!asked_now(&json!({"now": false})) && !asked_now(&json!({})));
         let work = crate::relay_wait::Work::of(Some(&["cargo".to_owned()]));
@@ -14409,8 +14435,13 @@ mod tests {
         );
         // the last look and the stop: nothing awaited between
         let last = go
-            .find("if !SwitchSeen::of(st, seat_id, &look).covered_by(asked) {")
+            .find("let seen = SwitchSeen::of(st, seat_id, &look);")
+            .filter(|_| go.contains("    if !seen.covered_by(asked) {"))
             .expect("reason: new_work_not_looked_at");
+        assert!(
+            go[last..].contains("    if seen.stopped_since(asked) {"),
+            "reason: stop_not_looked_at"
+        );
         let stop = go.find("stop_running(st, &look.running)").unwrap();
         assert!(
             last < stop && !go[last..stop].contains(".await"),
