@@ -528,13 +528,14 @@ function record() {
     const others = (p) => {
       const w = where(p);
       const is = itsOwn(w) ? last.get(w.at) : null;
-      return is && { is, t: time(), all: [...last].filter(([q, x]) => q !== w.at && same(x, is)).map(([q]) => q) };
+      return is && { t: time(), all: [...last].filter(([q, x]) => q !== w.at && same(x, is)).map(([q]) => q) };
     };
     const still = (a, r, o) => {
       for (const q of o ? o.all : []) {
         const now = like(q);
-        last.delete(q); // somebody may have saved it while the other name went
-        if (!now || [0, 1, 3].some((i) => now[i] !== o.is[i])) continue;
+        const was = last.get(q); // the test may have written it once more
+        last.delete(q); // and somebody may have saved it while the other name went
+        if (!now || !was || [0, 1, 3].some((i) => now[i] !== was[i])) continue;
         if (time() - o.t <= SLOW) last.set(q, now); else emit({ e: 'left', p: q, z: now[0], t: now[1] });
       }
     };

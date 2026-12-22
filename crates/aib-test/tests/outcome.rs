@@ -1750,17 +1750,39 @@ fn output_of_what_a_test_starts_is_not_told_each_time() {
 /// told each time.
 #[test]
 fn what_there_is_no_copy_of_is_told_each_time() {
-    let b = Bench::new();
-    b.case(
-        "t.test.mjs",
-        "cp.spawnSync('git', ['--version']); fs.rmSync(j('big'));",
-    );
-    for n in 0..4 {
-        let big = std::fs::File::create(b.root().join("big")).unwrap();
-        big.set_len(300 * 1024 * 1024 + n).unwrap();
-        let said = heard(&b, "t.test.mjs").1;
-        let told = |t: &String| t.contains("big") && t.contains("could not be kept");
-        assert!(said.iter().any(told), "{n}: {said:?}");
+    let ask = "fs.writeFileSync(j('../ask'), ''); while (fs.existsSync(j('../ask')));";
+    // the second time it is there again before the round ends
+    for again in [false, true] {
+        let b = Bench::new();
+        let ask = if again { ask } else { "" };
+        b.case(
+            "t.test.mjs",
+            &format!("cp.spawnSync('git', ['--version']); fs.rmSync(j('big'));{ask}"),
+        );
+        let put = |n: u64| {
+            let big = std::fs::File::create(b.root().join("big")).unwrap();
+            big.set_len(300 * 1024 * 1024 + n).unwrap();
+        };
+        put(0);
+        for n in 1..5 {
+            let said = std::thread::scope(|s| {
+                let round = s.spawn(|| heard(&b, "t.test.mjs").1);
+                let asked = b.root().join("../ask");
+                while again && !asked.exists() && !round.is_finished() {
+                    std::thread::yield_now();
+                }
+                if again {
+                    put(n);
+                    std::fs::remove_file(asked).unwrap();
+                }
+                round.join().unwrap()
+            });
+            if !again {
+                put(n);
+            }
+            let told = |t: &String| t.contains("big") && t.contains("could not be kept");
+            assert!(said.iter().any(told), "{again} {n}: {said:?}");
+        }
     }
 }
 

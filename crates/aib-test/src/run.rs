@@ -1302,7 +1302,9 @@ impl Project {
             let ours = w.new
                 || went
                 || (!followed.contains(&w.file)
-                    && was.as_ref().is_some_and(|w| names.any(|f| output(f, w))));
+                    && was.as_ref().is_some_and(|w| {
+                        names.any(|f| marks.get(f.as_str()) == Some(w) || (copy && output(f, w)))
+                    }));
             if !ours {
                 theirs.extend(was.clone());
                 before.extend(was.clone().filter(|_| !w.born));

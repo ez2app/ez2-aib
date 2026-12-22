@@ -316,4 +316,8 @@ ko crates/aib-test/src/run.rs 'let went = (unseen || w.lent) && copy && ' 'let w
 # AT158 of what there is no copy nothing is said after the second time
 ko crates/aib-test/src/run.rs 'let copy = w.kept.is_some() && w.sum().is_some();' 'let copy = (w.kept.is_some() && w.sum().is_some()) || true;' what_there_is_no_copy_of_is_told_each_time
 # AT159 a save under one name while the other goes is taken for the test's own
-ko crates/aib-test/hook/record.cjs "if (!now || [0, 1, 3].some((i) => now[i] !== o.is[i])) continue;" "if (!now) continue;" what_a_person_saves_while_the_test_runs_is_kept
+ko crates/aib-test/hook/record.cjs "if (!now || !was || [0, 1, 3].some((i) => now[i] !== was[i])) continue;" "if (!now || !was) continue;" what_a_person_saves_while_the_test_runs_is_kept
+# AT160 what is over 256 MB and changed twice goes without a word and without a copy
+ko crates/aib-test/src/run.rs '(copy && output(f, w))' '(copy || output(f, w))' what_there_is_no_copy_of_is_told_each_time
+# AT161 what the test wrote while another name went is taken for somebody's
+ko crates/aib-test/hook/record.cjs "if (time() - o.t <= SLOW) last.set(q, now);" "if (time() < 0) last.set(q, now);" output_of_what_a_test_starts_is_not_told_each_time
