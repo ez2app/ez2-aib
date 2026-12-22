@@ -12,7 +12,7 @@ k 'if (A.merge) mgPartLoad(k); ' ''
 # PU2 (別種的批次也列)
 k 'b && b.kind === kind && b.state === '\''partial_undo'\''' 'b && b.state === '\''partial_undo'\'''
 # PU3 (還原了的也算沒還原)
-k '.filter((x) => x && x.state === '\''done'\''); if (!left.length) return '\'''\'';' '.filter((x) => x); if (!left.length) return '\'''\'';'
+k '.filter((x) => x && x.state === '\''done'\''); if (!left.length && !cut) return '\'''\'';' '.filter((x) => x); if (!left.length && !cut) return '\'''\'';'
 # PU4 (寫 uid 不寫名字)
 k 'n = pn.get(t) || t;' 'n = t;'
 # PU5 (沒寫重新整理後沒有再試鈕)

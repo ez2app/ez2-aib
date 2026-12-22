@@ -131,7 +131,7 @@ k '['\''對照碼'\'', code, true]' '['\''對照碼'\'', '\'''\'', true]'
 # PGMR16 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k 'A.mx.msg = '\'''\''; A.mx.done = null; A.mx.ncBad = null; A.mx.gopt = null; render(); mgPreview(A); return true; }' 'A.mx.msg = '\'''\''; A.mx.done = null; A.mx.ncBad = null; A.mx.gopt = null; render(); return true; }'
 # PGMR17 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
-k '${steps.map((s) => `<li>${MG_ST[s.state] || '\''…'\''} ' '${steps.map((s) => `<li>${'\''…'\''} '
+k '.map((s) => `<li>${MG_ST[s.state] || '\''…'\''} ' '.map((s) => `<li>${'\''…'\''} '
 # PGMR18 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)
 k 'if (seq === M.pvSeq) M.pv = r && typeof r === '\''object'\'' ? r : null;' 'M.pv = r && typeof r === '\''object'\'' ? r : null;'
 # PGMR19 (6770f IFACE-merge r1:預覽 / 執行 / 紀錄 / 還原)

@@ -767,6 +767,20 @@ fn brain_archived(data: &Path, db: &aib_store::MessageDb, route: &str) -> Result
     Ok(())
 }
 
+/// The brain was merged into another and this seat goes to that one at its next open: "restore
+/// it first" would be the wrong thing to do.
+const BRAIN_WAITS_SAY: &str =
+    "這個第二大腦已經併到另一個;這位夥伴重新開啟後就會改用留下的那個,到時候再寫";
+
+async fn brain_waits(st: &AppState, seat_id: &str) -> bool {
+    let (db, id) = (st.messages.clone(), seat_id.to_owned());
+    tokio::task::spawn_blocking(
+        move || matches!(db.seat_next(&id), Ok(Some(r)) if r.brain_next.is_some()),
+    )
+    .await
+    .unwrap_or(false)
+}
+
 fn event(kind: &str, payload: Value) -> Option<aib_store::NewEvent> {
     crate::sessions::new_id("ev_")
         .ok()
@@ -887,6 +901,13 @@ pub(crate) async fn keep_note(
     );
     match tokio::task::spawn_blocking(move || brain_archived(&data, &db, &r_check)).await {
         Ok(Ok(())) => {}
+        Ok(Err("brain_archived")) if brain_waits(&st, seat_id).await => {
+            return refuse(
+                status_of("brain_archived"),
+                "brain_archived",
+                BRAIN_WAITS_SAY,
+            )
+        }
         Ok(Err(c)) => return refuse(status_of(c), c, message_of(c)),
         Err(_) => {
             return refuse(

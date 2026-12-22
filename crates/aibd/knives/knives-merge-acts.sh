@@ -73,13 +73,13 @@ python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
 # ma-rollback
 python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
   '            let back = undo_steps(st, kind, &batch_id);' \
-  '            let back = Ok::<Vec<Value>, ()>(Vec::new()).or_else(|()| undo_steps(st, kind, &batch_id));' \
+  '            let back = Ok::<(Vec<Value>, usize), ()>((Vec::new(), 0)).or_else(|()| undo_steps(st, kind, &batch_id));' \
   --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
   -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
 # ma-before
 python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
-  '                        let b = &before["row"];' \
-  '                        let b = &before["none"];' \
+  '                            &before["row"],' \
+  '                            &before["none"],' \
   --expect-fail mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run \
   -- cargo test -p aibd --locked --test merge_notes_owner mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refuses_the_run
 # ma-once

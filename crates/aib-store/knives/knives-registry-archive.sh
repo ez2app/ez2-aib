@@ -109,7 +109,7 @@ python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::a_batch_moves_only_along_its_table
 # ra-end-from-undoing (an undo ends only from `undoing`, never straight from done)
 python3 -I scripts/knife.py crates/aib-store/src/registry_archive.rs \
-  '        "undone" | "partial_undo" => &["undoing"],' \
-  '        "undone" | "partial_undo" => &["undoing", "done"],' \
+  '        "partial_undo" => &["undoing", "run"],' \
+  '        "partial_undo" => &["undoing", "run", "done"],' \
   --expect-fail registry_archive::tests::a_batch_moves_only_along_its_table \
   -- cargo test -p aib-store --locked --lib registry_archive::tests::a_batch_moves_only_along_its_table
