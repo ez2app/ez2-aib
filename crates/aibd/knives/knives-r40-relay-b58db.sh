@@ -38,9 +38,9 @@ k r40/r40-relay.js '<b class="rlt">${esc(head1(x))}</b>' '<b class="rlt">${head1
 # RL14 帳號名不截、控制字元照放(r45_relay_escaped)
 k r40/r40-relay.js "replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 40);" "replace(/x^/g, ' ');"
 # RL15 串流來的倒數不當下畫(r45_relay_hooked)
-k ws.js $'if (R40_FRAME && blk.includes(\'"account.relay\') && window.__r40Relay) {' 'if (false) {'
+k ws.js $'if (R40_FRAME && (blk.includes(\'"account.relay\') || blk.includes(\'"account.resumed\')) && window.__r40Relay) {' 'if (false) {'
 # RL16 重開頁面不讀倒數的歷史(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
-k ws.js "'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started']).join(',');" "'seat.merge_unsafe']).join(',');"
+k ws.js "'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started', 'account.resumed']).join(',');" "'seat.merge_unsafe']).join(',');"
 # RL17 對話裡沒有那一行(r45_relay_hooked)
 k ws.js "typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []" "[]"
 # RL18 對話頁沒載(r45_relay_hooked)
@@ -70,7 +70,7 @@ k r40/r40-relay.js "if (!/^seat_/.test(seat) || !ends || st.cd[seat]) continue;"
 # RL30 換不成的原因不翻白話(r45_relay_18992_five)
 k r40/r40-relay.js "all_full: '所有帳號都滿了', " ""
 # RL31 事件歷史裡的 chosen / end / failed 不交給卡(r45_relay_hooked)
-k ws.js "e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started') && typeof window" "false) && typeof window"
+k ws.js "e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started' || e.type === 'account.resumed') && typeof window" "false) && typeof window"
 # RL32 帳號名的雙向控制字(RLO)照放,「A → B」可能顯示成反方向(afb95 L1;r45_relay_bidi)
 k r40/r40-relay.js "const lbl = (x) => plain(x).replace(" "const lbl = (x) => String(x == null ? '' : x).replace("
 # RL33 認不得的原因照原文時零寬字照放(afb95 L1;r45_relay_bidi)
@@ -80,7 +80,7 @@ k r40/r40-relay.js "if (how === 'skip') { if (c) gone.add(c.seat + ':' + c.ends)
 # RL35 帳號已經換了，卡上還寫「沒換成帳號」(r46_relay_not_started_says_moved)
 k r40/r40-relay.js "    if (c.ns) return 'nostart';" ""
 # RL36 沒開起來的不寫要你做什麼(先紅在 r46_relay_not_started_says_moved;後面還有 r46_relay_not_started_next_step)
-k r40/r40-relay.js "start_failed: 'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」'," "start_failed: 'AI 程式沒能啟動',"
+k r40/r40-relay.js "start_failed: 'AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」'," "start_failed: 'AI 程式沒能啟動',"
 # RL37 表外的 why 不照 other，會畫出 undefined 或函式原文(r46_relay_not_started_next_step)
 k r40/r40-relay.js "(Object.prototype.hasOwnProperty.call(NS_WHY, w) ? NS_WHY[w] : NS_WHY.other)" "NS_WHY[w]"
 # RL38 已經在跑的也跳紅卡(r46_relay_runs_already_quiet)
@@ -94,9 +94,9 @@ k r40/r40-relay.js "if (f.ns && (Array.isArray(sessions)" "if ((Array.isArray(se
 # RL42 多位時寫成「換帳號中」(r46_relay_not_started_many)
 k r40/r40-relay.js ": ns === v.n ? " ": ns < 0 ? "
 # RL43 日文少一句，卡上露出中文(r46_relay_not_started_lang)
-k r40/r40-i18n.js "'AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', 'AI 프로그램" "'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', 'AI 프로그램"
+k r40/r40-i18n.js "'AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', 'AI 프로그램" "'AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」', 'AI 프로그램"
 # RL44 重開頁面時不讀這個事件(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
-k ws.js "'account.relay_failed', 'account.relay_not_started']" "'account.relay_failed']"
+k ws.js "'account.relay_failed', 'account.relay_not_started', 'account.resumed']" "'account.relay_failed', 'account.resumed']"
 # RL45 席開起來了沒有人告訴卡(r45_relay_hooked)
 k ws.js "window.__r40Relay.sess) window.__r40Relay.sess(S.sessions);" "window.__r40Relay.sess) void 0;"
 # RL46 停用帳號時同一席說兩次(r46_relay_disabled_said_once)

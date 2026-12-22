@@ -40,7 +40,7 @@ k r40/r40-relay.js "if (!f || f.why || (f.on" "if (!f || (f.on"
 # UQ15 舊的那一行還留著「到時候」(uiux_quota_promise_only_on_last_row)
 k r40/r40-relay.js "f: x0 === lastQ ? f : null" "f"
 # UQ16 已經接著做，事件沒有收(uiux_quota_promise_only_on_last_row)
-k r40/r40-relay.js "/^account\.re(lay|sumed$)/" "/^account\.relay/"
+k r40/r40-relay.js "/^account\.re(lay|" "/^account\.re(lay|x"
 # UQ17 那句沒送進去，卻說已經請它做(uiux_quota_not_told)
 k r40/r40-relay.js "typed: p.typed !== false" "typed: true"
 # UQ18 恢復後又用完，「改成現在換」不見(uiux_quota_held_after_resume)
@@ -52,7 +52,7 @@ k r40/r40-relay.js "a.openLb('plug');" ""
 # UQ21 都用完的卡還叫人去按 AI 登入(uiux_quota_card)
 k r40/r40-relay.js "x.state === 'fail' && x.why === 'all_full' ? cont(x.f) : x.state === 'fail' ? whyText" "x.state === 'fail' ? whyText"
 # UQ22 有上限的 Key 會花錢，沒有先說(uiux_quota_key_says_it_costs)
-k r40/r40-acct.js '${capLine(r)}${spendLine(r)}' '${capLine(r)}'
+k r40/r40-acct.js "const spendLine = (r) => (r.cap &&" "const spendLine = (r) => (false &&"
 # UQ23 不會自動用的 Key 也說會花錢(uiux_quota_key_says_it_costs)
 k r40/r40-acct.js "r.cap.cap !== null && !r.cap.na && !why" "r.cap.cap !== null && !why"
 # UQ24 沒設上限寫成「額度上限 \$0.00」(r42_acct_cap_line)
