@@ -9,7 +9,8 @@
 //! 1. the second reviewer does not open at the first press, and is opened after;
 //! 2. another collects than the talk was opened with, both reviewers open at once, and one of
 //!    two tasks needs the other's work;
-//! 3. the writer is stopped at work, then the plugin is switched off and on.
+//! 3. the first reviewer does not open at the first press; the writer is stopped at work, then
+//!    the plugin is switched off and on.
 //!
 //! What is not: the AIs' wits (what they write is fixed), the person's finger (this process
 //! answers yes by [`aibd::owner_ok::set_presence`], which only a test calls), the page itself
@@ -88,8 +89,8 @@ impl Person {
     /// the ticket it was given.
     async fn act(&self, mut body: Value) -> Value {
         self.keys.set(self.keys.get() + 1);
-        // the plugin's switch takes no key
-        if body["type"] != "plugin_set" {
+        // the plugin's switch takes no key; a place of the team is opened with aibd's own
+        if body["type"] != "plugin_set" && body["idem_key"].is_null() {
             body["idem_key"] = json!(format!("person-{}", self.keys.get()));
         }
         let mut r = self.sent(&body).await;
@@ -228,7 +229,7 @@ impl Person {
         for o in team["opened"].as_array().unwrap() {
             let who = o["who"].as_str().unwrap();
             let writer = who.parse::<usize>().ok();
-            let (one, role, body) = match writer {
+            let (one, role, mut body) = match writer {
                 Some(n) => {
                     let body = json!({"with_seat": owner, "own_tree": true});
                     (&plan["seats"][n], "write", body)
@@ -240,6 +241,7 @@ impl Person {
                 continue;
             }
             pressed = true;
+            body["idem_key"] = o["key"].clone();
             let seat = match o["seat"].as_str() {
                 Some(s) => s.to_owned(),
                 None => self.open_seat(one["persona"].as_str().unwrap(), body).await,
@@ -523,7 +525,7 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
     };
     let three = Walk {
         says: "再要一個 add.mjs,做到一半會被打斷",
-        misses: None,
+        misses: Some("reviewer"),
         hands_over: false,
         broken_off: true,
     };
