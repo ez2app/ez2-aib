@@ -473,12 +473,19 @@ mod tests {
         let (d, own) = own();
         let one = card(d.path(), "一版\n## 紅線\n- 甲\n");
         assert_eq!(
-            used(&own, SEAT, "claude", Some("un0eba"), &[one.clone()]),
+            used(
+                &own,
+                SEAT,
+                "claude",
+                Some("un0eba"),
+                std::slice::from_ref(&one)
+            ),
             Value::Null
         );
         text_for(&own, SEAT, &one, "safe").unwrap();
         started(&own, SEAT, &start(&one, "c1", false));
-        let say = |c: &PersonaCard, p: &str| used(&own, SEAT, p, Some("un0eba"), &[c.clone()]);
+        let say =
+            |c: &PersonaCard, p: &str| used(&own, SEAT, p, Some("un0eba"), std::slice::from_ref(c));
         let v = say(&one, "claude");
         assert_eq!(
             (&v["is_old"], &v["redline_changed"]),
