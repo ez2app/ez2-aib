@@ -174,6 +174,12 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs \
    '            out.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));' \
    --expect-fail a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done \
    -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
+# DLT54 (WTG30) 驗收 is asked for while a review of another task of the small item is out: refused
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs \
+   '    Ok(crate::dev_flow_api::not_waiting(db, item, gate, false)?.is_none())' \
+   '    crate::dev_flow_api::not_waiting(db, item, gate, false).map(|_| true)' \
+   --expect-fail a_task_is_accepted_once_the_reviews_of_its_small_item_are_in \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
 # DLT51 (WTG9) 合回 is asked for on top of work sent back: the press is refused
 kn '                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= at) {' \
    '                if open.iter().any(|(t, w, a)| t != id && *a <= at && w.is_empty()) {' \

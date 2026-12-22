@@ -518,8 +518,9 @@ fn to_agree(db: &FlowDb, p: &ProjectRow, rows: &[Row<'_>]) -> aib_store::Result<
 /// Whether the person is waited for to accept `item` (等驗收), which stands at `step`: in
 /// `lookback` with its reviews in (合回 lit; a task that only waits there for its siblings to hand
 /// in is not yet; in a rulebook with no 審成果, once they all have), its latest done ticket with no
-/// verdict after it. A 你審 cell's verdict names its
-/// `cell` and is not the 驗收 (afb95 2.2 L1, the rule `dev_flow_rulebook::accepted` reads).
+/// verdict after it; and once the act takes it (`dev_flow_api::not_waiting`). A 你審 cell's
+/// verdict names its `cell` and is not the 驗收 (afb95 2.2 L1, the rule
+/// `dev_flow_rulebook::accepted` reads).
 fn awaits_acceptance(r: &Reads<'_>, item: &ItemRow, step: &StepRow) -> aib_store::Result<bool> {
     let db = r.db;
     if step.to_cell != crate::dev_flow_steps::LOOKBACK {
@@ -537,7 +538,12 @@ fn awaits_acceptance(r: &Reads<'_>, item: &ItemRow, step: &StepRow) -> aib_store
     };
     let verdict = TicketKind::Verdict.as_str();
     let accepting = |t: &TicketRow| t.kind == verdict && !names_cell(&t.body);
-    Ok(!tickets[last_done..].iter().any(accepting))
+    if tickets[last_done..].iter().any(accepting) {
+        return Ok(false);
+    }
+    // not yet while a review of another task of its small item is out: the act refuses it
+    let gate = crate::dev_flow_steps::MINOR_ACCEPT;
+    Ok(crate::dev_flow_api::not_waiting(db, item, gate, false)?.is_none())
 }
 
 /// Whether an item at `step` waits at the 問你 before the person's own cell (2.4.4 §2A): the step

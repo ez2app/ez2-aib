@@ -2572,7 +2572,7 @@ fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
 /// 驗收 too; `back` (不對) on that very task is let through: it sends the work back from there.
 /// A task put aside holds nothing ([`rb::counted_tasks`]). One in a cell of a kind this build does
 /// not know holds the 驗收 too (afb95 on b21db0038 L1): what it waits on is not known here.
-fn not_waiting(
+pub(crate) fn not_waiting(
     db: &FlowDb,
     item: &ItemRow,
     cell: &str,

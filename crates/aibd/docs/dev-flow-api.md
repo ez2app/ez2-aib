@@ -269,7 +269,7 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 
 | kind | the person is to |
 |---|---|
-| `accept` | accept a task in `lookback` with its reviews in (a rulebook with no 審成果: once its small item is all there) and no verdict after its latest done (a 你審 cell's 對 names its `cell` and is not the 驗收) |
+| `accept` | accept a task in `lookback` with its reviews in (a rulebook with no 審成果: once its small item is all there) and no verdict after its latest done, once `dev_flow_accept` takes it (not while a review of another task of its small item is out; a 你審 cell's 對 names its `cell` and is not the 驗收) |
 | `agree` | accept a proposal estimated |
 | `guard` | say yes at the 問你 before a cell of your own |
 | `answer` | say 對 or 不對 in a 你審 cell |

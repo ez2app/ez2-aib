@@ -145,6 +145,43 @@ fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
     assert_eq!(row["station_now"], "done");
 }
 
+// WTG30 (the whole walk, 2026-12-23) a task passed by its two waits for no yes while a review of
+// another of its small item is out: the act refuses it then. One alone in its small item waits
+// for nothing more
+#[test]
+fn a_task_is_accepted_once_the_reviews_of_its_small_item_are_in() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A]);
+    let alone = read_by_two(&h, "Nuts", &[C]).remove(0);
+    for (seat, x) in [(A, &t[0]), (A, &t[1]), (C, &alone)] {
+        hands_in(&h, seat, x);
+    }
+    let passes = |s: &str, x: &str| {
+        ok(h.seat(s, &file(x, "review", "fine", &format!("{s}-{x}"))));
+    };
+    passes(B, &t[1]);
+    for s in [B, D] {
+        passes(s, &t[0]);
+        passes(s, &alone);
+    }
+    let accepts = || -> Vec<String> {
+        let all = waits(&h, "dfp_1").into_iter();
+        all.filter(|(k, _)| k == "accept").map(|(_, i)| i).collect()
+    };
+    let yes = accept(&t[0], VERDICT_OK, "v1");
+    let no = code(&h.page(&yes)).1;
+    assert_eq!(no, "not_waiting_on_this", "precondition");
+    let now = [alone.clone()];
+    assert_eq!(accepts(), now, "reason: asked_for_what_is_refused");
+    passes(D, &t[1]);
+    let mut all = accepts();
+    all.sort();
+    let mut every = vec![t[0].clone(), t[1].clone(), alone];
+    every.sort();
+    assert_eq!(all, every, "reason: not_asked_for");
+    asked(h.page(&yes));
+}
+
 // WTG9 合回 of a task is not asked for while an earlier one of the same seat, sent back, is not
 // passed again: one branch holds both, so the press would be refused (the walk of a whole
 // project, 2026-12-23); another seat's waits for nothing, and all are asked for once it is passed
