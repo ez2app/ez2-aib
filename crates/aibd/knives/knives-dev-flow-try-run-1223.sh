@@ -7,8 +7,7 @@
 # How a trial is run, who may ask and the page are here; what is judged is in knives-dev-flow-try-1223.sh.
 set -euo pipefail
 umask 022
-F=crates/aibd/src/dev_flow_try.rs
-kt() { python3 -I scripts/knife.py "$F" "$1" "$2" --expect-fail "$3" \
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_try.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_try::tests::; }
 kp() { python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js "$1" "$2" \
          --expect-fail the_page_is_checked_without_a_browser \

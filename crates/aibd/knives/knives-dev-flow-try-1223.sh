@@ -7,8 +7,7 @@
 # What is judged is here; what is run, who may ask and the page are in knives-dev-flow-try-run-1223.sh.
 set -euo pipefail
 umask 022
-F=crates/aibd/src/dev_flow_try.rs
-kt() { python3 -I scripts/knife.py "$F" "$1" "$2" --expect-fail "$3" \
+kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_try.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_try::tests::; }
 
 # DTR1 the plugin off, and programs are run all the same

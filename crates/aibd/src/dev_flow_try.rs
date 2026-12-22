@@ -316,6 +316,9 @@ pub fn argv(
 /// or none: it was not started, or did not end in time.
 pub type Ended = Option<i32>;
 
+/// A program, what came of it and, where it did not start, its exit code.
+type Tried = (&'static str, &'static str, Ended);
+
 /// Where a run's output goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Out {
@@ -450,7 +453,7 @@ fn found(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 }
 
 /// Try `programs` behind `fence`, one trial at a time on this aibd.
-fn try_all(fence: &Fence, programs: &[&'static str]) -> Vec<(&'static str, &'static str, Ended)> {
+fn try_all(fence: &Fence, programs: &[&'static str]) -> Vec<Tried> {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let none = |why| programs.iter().map(|p| (*p, why, None)).collect();
@@ -526,7 +529,7 @@ pub(crate) fn answer(
     os: &str,
     body: &Value,
     find: &dyn Fn(&str) -> Option<PathBuf>,
-    try_them: &dyn Fn(&Fence, &[&'static str]) -> Vec<(&'static str, &'static str, Ended)>,
+    try_them: &dyn Fn(&Fence, &[&'static str]) -> Vec<Tried>,
 ) -> Said {
     let db = gate(on, opened)?;
     let b: In = parse(body, TAKES)?;
