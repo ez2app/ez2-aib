@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # 「下一步」、誰能收、誰能審(乙線 12-23):crates/aibd/src/dev_flow_next.rs。每把弄壞一處,它自己那一條要紅。
-# 從倉根跑。12 把,只重編 aibd 一個 crate(雲端 4 核每把約 1 分,全部約 10 分;還沒在 GitHub 量過)。
+# 從倉根跑。20 把,只重編 aibd 一個 crate(雲端 4 核每把約 1 分,全部約 20 分;還沒在 GitHub 量過)。
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_next.rs "$1" "$2" --expect-fail "$3" \
@@ -36,8 +36,35 @@ kn '    if f.waiting > 0 {' '    if f.waiting > 0 && f.short == 0 {' the_next_th
 kx '        .filter(|i| broken && tried(i) && !locked(i))' '        .filter(|i| tried(i) && !locked(i))' \
    a_tree_made_by_hand_is_not_asked_to_confirm_its_tests
 # NX10 做完的任務還說缺審查
-kx '        if !db.done(t).map_err(read_failed)?' '        if db.done(t).is_ok()' a_task_that_is_done_wants_no_reviewer
+kx '        if db.done(t).map_err(read_failed)? {' '        if db.done(t).is_err() {' a_task_that_is_done_wants_no_reviewer
 # NX11 負責拆解的停了還說在
 kx '(!around.up(&s)).then_some(STOPPED)' 'None' \
    a_seat_that_does_not_run_is_said_as_stopped
+# NX13 輪到的那一位停著,還說 AI 自己在走
+kx '    if f.stopped > 0 {' '    if f.stopped > 9 {' a_stopped_seat_whose_turn_it_is_is_said
+# NX14 不知道誰在跑(給的不是這台電腦現在的位子)
+kx 'waiting_answer_at(on, opened(), store, &around.places, id)?;' \
+   'waiting_answer_at(on, opened(), store, &Places::default(), id)?;' a_stopped_seat_whose_turn_it_is_is_said
+# NX15 寫的人收起來了,沒有人說
+kx '    if f.writer_gone > 0 {' '    if f.writer_gone > 9 {' a_task_whose_writer_was_put_away_wants_another
+# NX16 排隊中的那一位也叫人再請一次
+kx '        Some(s) if around.queues(s) => Breaker::Queued,' '' a_breaker_that_waits_for_a_place_is_not_asked_again
+# NX17 再啟動會先做別的專案的事,沒說
+kx '        if !up {' '        if !up && s.seat_id.is_empty() {' what_a_stopped_seat_has_elsewhere_is_said
+# NX18 草稿改了版,下一步還帶人去舊的拆解
+kx '            Some((_, true)) if !f.items || f.outdated => {' '            Some((_, true)) if !f.items => {' \
+   an_older_drafts_breakdown_begins_nothing
+ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_; }
+# NX19 舊的拆解照樣拿來開工(後端不擋)
+ks '        Some(_) => Err(Refused::new(
+            StatusCode::CONFLICT,
+            BREAKDOWN_OUTDATED,' '        Some(0) => Ok(()),
+        Some(_) if true => Ok(()),
+        Some(_) => Err(Refused::new(
+            StatusCode::CONFLICT,
+            BREAKDOWN_OUTDATED,' an_older_drafts_breakdown_begins_nothing
+# NX20 開工之後又確認一版草稿,把正在做的停掉
+ks '        Some(v) if !db.started(project)? => Some(v),' '        Some(v) => Some(v),' \
+   a_draft_after_the_work_began_stops_nothing
 echo "knives-dev-flow-next-1223: 全咬"

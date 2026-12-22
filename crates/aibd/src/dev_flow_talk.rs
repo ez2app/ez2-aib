@@ -665,6 +665,9 @@ struct CollectorBody {
     seat: String,
     #[serde(default)]
     lang: Option<String>,
+    /// One not in the talk joins it first.
+    #[serde(default)]
+    join: bool,
     idem_key: String,
 }
 
@@ -724,7 +727,7 @@ struct ConfirmBody {
 }
 
 const OPEN_TAKES: &str = "type, project, members, lang, no_collector, idem_key";
-const COLLECTOR_TAKES: &str = "type, project, seat, lang, idem_key";
+const COLLECTOR_TAKES: &str = "type, project, seat, lang, join, idem_key";
 const POINT_TAKES: &str = "type, project, id, rev, text, state, source, post_id, quote, idem_key";
 const VIEW_TAKES: &str = "type, project";
 const MAKE_TAKES: &str = "type, project, idem_key";
@@ -893,6 +896,31 @@ pub(crate) struct Intro {
     pub(crate) text: String,
 }
 
+/// The seat `seat` in the talk's thread from now on, by the person's own press on the page: a talk
+/// is opened with the AIs of that moment, and once none of them is there any more nobody could
+/// collect or break down. Only one that is open; one already in it stays as it is.
+pub(crate) fn join(
+    store: &Store,
+    msgs: &MessageDb,
+    thread_id: &str,
+    seat: &str,
+    now: &str,
+) -> Result<(), Refused> {
+    let member = format!("seat:{seat}");
+    if crate::threads::is_member_now(msgs, thread_id, &member).map_err(read_failed)? {
+        return Ok(());
+    }
+    crate::dev_flow_api::seat_named_ok(store, seat)?;
+    let there = msgs.thread_members(thread_id).map_err(read_failed)?;
+    if there.len() >= crate::threads::MEMBERS_MAX {
+        return Err(bad("talk_full", "a talk has 32 members at most"));
+    }
+    let role = "author".to_owned();
+    let new = aib_store::Member { member, role };
+    msgs.thread_join(thread_id, new, now).map_err(read_failed)?;
+    Ok(())
+}
+
 /// `dev_flow_collector_set`, and what the new collector is told (`tell`; a key sent before tells
 /// nothing again). Naming the one that collects now tells it again: how a talk opened before the
 /// words named the project goes on.
@@ -918,6 +946,13 @@ fn collector_answer(
         let (status, v) = talk_refusal(&TalkRefused::NoTalk);
         return Ok(with_request_id(status, v));
     };
+    // first: one that cannot collect does not join for it
+    if b.join && cannot_work(cx.store, &b.seat) {
+        return no_collector(cx.store);
+    }
+    if b.join {
+        join(cx.store, cx.msgs, &talk.thread_id, &b.seat, &fresh.now)?;
+    }
     // 18992 r1 M2: the collector is a member of the thread now
     let collector = format!("seat:{}", b.seat);
     if !cx.member_now(&talk.thread_id, &collector) {
@@ -2480,6 +2515,21 @@ mod tests {
         );
         let t = h.db.talk(&p).expect("talk").expect("row");
         assert_eq!(t.thread_id, THREAD, "reason: thread_changed");
+        // let in by the person in the same press, one that is not in it collects (a talk's AIs may
+        // all be gone); one put away is not let in
+        let join = |seat: &str, k: &str| json!({ "type": COLLECTOR_SET, "project": p, "seat": seat, "join": true, "idem_key": k });
+        let gone = code(&h.page(&join("seat_never", "c3")));
+        assert_eq!(gone, (StatusCode::CONFLICT, "seat_not_open".to_owned()));
+        crate::dev_flow_api::tests::seat_in(&h.store, C);
+        assert_eq!(
+            ok(h.page(&join(C, "c4")))["talk"]["collector"],
+            "seat:seat_c1"
+        );
+        ok(h.seat(C, &plain(&p, POINT_OPEN, SOURCE_AI, "再補一點。", "k3")));
+        let all = h.msgs.thread_members(THREAD).expect("members");
+        let mine = all.iter().filter(|m| m.member == "seat:seat_c1");
+        assert_eq!(mine.count(), 1, "reason: not_let_in_or_twice");
+        assert_eq!(all.len(), 3, "reason: the_others_put_out");
     }
 
     // DDR25 a seat with no tool of the flow, or of a mode that has none, is not said to collect

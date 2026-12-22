@@ -33,6 +33,31 @@ fn talk_page(h: &Here, msgs: &MessageDb, body: &Value) -> Said {
     crate::dev_flow_talk::page_answer(act, &cx, PAGE, BY, body, talk_fresh(h, prefix))
 }
 
+/// The next draft of what is agreed so far in `p`, confirmed by the person's finger.
+fn confirmed_draft(h: &Here, msgs: &MessageDb, p: &str, key: &str) -> Value {
+    let make = json!({ "type": DRAFT_MAKE, "project": p, "idem_key": key });
+    let made = ok(talk_page(h, msgs, &make));
+    let draft = made["draft"].clone();
+    let mut yes = json!({ "type": DRAFT_CONFIRM, "project": p, "version": draft["version"],
+        "sha256": draft["sha256"], "idem_key": format!("{key}-yes") });
+    let asked = talk_page(h, msgs, &yes);
+    let Ok((StatusCode::ACCEPTED, v)) = &asked else {
+        panic!("reason: window_not_asked {:?}", code(&asked));
+    };
+    yes["ticket"] = v["ticket"].clone();
+    ok(talk_page(h, msgs, &yes));
+    draft
+}
+
+/// The person agrees one more thing in `p` and confirms the draft that has it.
+pub(super) fn another_draft(h: &Here, p: &str) {
+    let msgs = crate::messages::scratch_db();
+    let put = json!({ "type": POINT_PUT, "project": p, "text": "and say it.",
+        "state": "decided", "source": "human_page", "idem_key": "ad1" });
+    ok(talk_page(h, &msgs, &put));
+    confirmed_draft(h, &msgs, p, "ad2");
+}
+
 /// A project broken down by `breaker` from its confirmed draft: one task. The task's id.
 pub(super) fn made_task(h: &Here, breaker: &str) -> (String, String) {
     let p = h.project();
@@ -73,17 +98,7 @@ pub(super) fn made_task(h: &Here, breaker: &str) -> (String, String) {
     let put = json!({ "type": POINT_PUT, "project": p, "text": "add two numbers.",
         "state": "decided", "source": "human_page", "idem_key": "mt2" });
     let row = text(&ok(talk_page(h, &msgs, &put))["point"]["id"]);
-    let make = json!({ "type": DRAFT_MAKE, "project": p, "idem_key": "mt3" });
-    let made = ok(talk_page(h, &msgs, &make));
-    let draft = &made["draft"];
-    let mut yes = json!({ "type": DRAFT_CONFIRM, "project": p, "version": draft["version"],
-        "sha256": draft["sha256"], "idem_key": "mt4" });
-    let asked = talk_page(h, &msgs, &yes);
-    let Ok((StatusCode::ACCEPTED, v)) = &asked else {
-        panic!("reason: window_not_asked {:?}", code(&asked));
-    };
-    yes["ticket"] = v["ticket"].clone();
-    ok(talk_page(h, &msgs, &yes));
+    let draft = confirmed_draft(h, &msgs, &p, "mt3");
     // the tree, handed in by the breaker's own act
     let one = |k: &str, parent: Option<&str>, level: &str| {
         json!({ "key": k, "parent_key": parent, "level": level, "name": format!("make {k}"),

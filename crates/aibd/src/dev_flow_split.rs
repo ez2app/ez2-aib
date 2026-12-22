@@ -98,6 +98,8 @@ pub const BREAKDOWN_READ: &str = "dev_flow_breakdown_read";
 pub const OP_TESTS_CONFIRM: &str = "dev_flow.how_to_test_confirm";
 /// The window's fixed words of 確認怎麼試, before the 怎麼試's 8 characters.
 pub const TESTS_WORDS: &str = "確認怎麼試";
+/// The breakdown there is was made of a draft older than the one confirmed last.
+pub const BREAKDOWN_OUTDATED: &str = "breakdown_outdated";
 /// How much of the item's name the window shows after the fixed words.
 pub const TESTS_NAME_SHOWN: usize = 20;
 
@@ -550,6 +552,9 @@ struct BreakerBody {
     _kind: String,
     project: String,
     seat: String,
+    /// One not in the talk joins it first.
+    #[serde(default)]
+    join: bool,
     idem_key: String,
 }
 
@@ -653,7 +658,7 @@ const SUBMIT_TAKES: &str = "type, project, draft_version, items (key, parent_key
                             from_rows, part, how_to_test, minutes, shared_base, needs), \
                             rows_skipped (row, why), idem_key";
 const ASK_TAKES: &str = "type, project, idem_key";
-const BREAKER_TAKES: &str = "type, project, seat, idem_key";
+const BREAKER_TAKES: &str = "type, project, seat, join, idem_key";
 const TESTS_TAKES: &str = "type, item, sha256, ticket, idem_key";
 const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, running_seen, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
@@ -1220,6 +1225,37 @@ fn ask_answer(cx: &SplitCx<'_>, who: &str, body: &Value) -> Said {
     )
 }
 
+/// The latest confirmed draft of `project`, where what is broken down is an older one and nobody
+/// claimed yet: its items are not worked, the breaker breaks the new draft down first. Once a
+/// task is claimed no breakdown is taken any more, and the one there is goes on.
+pub(crate) fn outdated(db: &FlowDb, project: &str) -> aib_store::Result<Option<i64>> {
+    let made = db.split_view(project)?.and_then(|v| v.breakdown);
+    let Some(made) = made.map(|b| b.draft_version) else {
+        return Ok(None);
+    };
+    let drafts = db.drafts(project)?;
+    let locked = drafts.iter().filter(|d| d.lock.is_some());
+    let last = locked.map(|d| d.version).max().filter(|v| *v > made);
+    Ok(match last {
+        Some(v) if !db.started(project)? => Some(v),
+        _ => None,
+    })
+}
+
+/// 409 `breakdown_outdated` for what would begin work on a breakdown of an older draft
+/// ([`outdated`]): no finger is asked for it and nobody is set to it.
+pub(crate) fn not_outdated(db: &FlowDb, project: &str) -> Result<(), Refused> {
+    match outdated(db, project).map_err(read_failed)? {
+        None => Ok(()),
+        Some(_) => Err(Refused::new(
+            StatusCode::CONFLICT,
+            BREAKDOWN_OUTDATED,
+            "a newer draft is confirmed and this breakdown is of the one before: the breaker \
+             breaks the new one down first",
+        )),
+    }
+}
+
 fn breaker_json(b: &BreakerRow) -> Value {
     json!({ "seat": b.breaker, "set_by": b.set_by, "at": b.at })
 }
@@ -1228,7 +1264,8 @@ fn breaker_done(b: &BreakerRow) -> String {
     kept_text(StatusCode::OK, &json!({ "breaker": breaker_json(b) }))
 }
 
-/// `dev_flow_breaker_set` (the page): a member of the thread now only (18992 r1 N1).
+/// `dev_flow_breaker_set` (the page): a member of the thread now only (18992 r1 N1), or one the
+/// person lets join it in the same press (`join`).
 fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: BreakerBody = parse(body, BREAKER_TAKES)?;
@@ -1244,6 +1281,9 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
         return no_talk();
     };
     let breaker = format!("seat:{}", b.seat);
+    if b.join {
+        crate::dev_flow_talk::join(cx.store, cx.msgs, &talk.thread_id, &b.seat, &fresh.now)?;
+    }
     if !cx.member_now(&talk.thread_id, &breaker) {
         return Err(bad(
             "breaker_not_member",
@@ -1385,6 +1425,7 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
     if !in_tree {
         return refused_as(FlowRefused::NotCurrent);
     }
+    not_outdated(&db, &item.project)?;
     let sha = tests_sha(&item);
     if sha != b.sha256 {
         return refused_as(FlowRefused::TestsChanged);
@@ -3263,6 +3304,15 @@ mod tests {
             code(&out),
             (StatusCode::BAD_REQUEST, "breaker_not_member".to_owned())
         );
+        // let in by the person in the same press; one that is not open is not
+        crate::dev_flow_api::tests::seat_in(&h.store, "seat_c1");
+        let mut join = set("seat_c1", "k3");
+        join["join"] = json!(true);
+        assert_eq!(ok(h.page(&join))["breaker"]["seat"], "seat:seat_c1");
+        join["seat"] = json!("seat_never");
+        join["idem_key"] = json!("k4");
+        let gone = (StatusCode::CONFLICT, "seat_not_open".to_owned());
+        assert_eq!(code(&h.page(&join)), gone, "reason: nobody_let_in");
         ok(h.page(&set(B, "k2")));
         assert_eq!(
             code(&h.seat(A, &submit(&p, 1, tree(), "b3"))),

@@ -67,4 +67,20 @@ f "if (LV.on && stay && !must && typing()) {" "if (LV.on && stay && !must && !de
 f "|| (a.tagName === 'INPUT' && " "|| (false && " what_is_being_typed_is_not_drawn_over
 # FL28 選了人格卡,畫面沒有跟著換
 f "function drawNow() { LV.must = true; draw(1); }" "function drawNow() { draw(1); }" what_is_being_typed_is_not_drawn_over
+# FL29 計畫裡有第二位的名字就把卡收掉,其實沒有人開
+f "(!L.length && !Q.can_add && twoRows())" "(plan && plan.reviewer2)" a_plan_with_two_reviewers_still_shows_the_one_that_is_not_open
+# FL30 輪到的那一位停著,沒有再啟動
+f "    if (x.kind === 'seat_off' && x.seat) return [t, tr('再啟動'), () => again(x.seat)];" "" whose_turn_it_is_and_stopped_is_said_and_started_here
+# FL31 不在討論裡的選了也不讓它加進來
+f "seat: id, join: true, lang: lg() }" "seat: id, lang: lg() }" one_that_is_gone_is_replaced_by_one_from_outside_the_talk
+# FL32 換了拆解的人,沒有請它拆
+f "r.ok && what !== 'talk' ? await act({ type: 'dev_flow_breakdown_ask', project: FL.project }) : r" "r" one_that_is_gone_is_replaced_by_one_from_outside_the_talk
+# FL33 照舊草稿拆的那一份,確認鈕還按得下去
+f "if (old && !b.disabled) {" "if (false) {" an_older_drafts_breakdown_is_said_and_its_buttons_do_nothing
+# FL34 起不來的原因都說成沒說清楚
+f "c0 === 'restart_refused' && own(WHY, m) ? m : c0" "c0" why_a_stopped_one_did_not_come_up_is_said
+# FL35 已經在跑,說成沒有再啟動
+f "const up = r.ok || r.code === 'seat_running';" "const up = r.ok;" why_a_stopped_one_did_not_come_up_is_said
+# FL36 交到一半那一位收起來了,還一直交給它
+f "!seatRow(LV.rev.left.seat)) LV.rev.left = null;" "!seatRow(LV.rev.left.seat)) LV.rev.busy = false;" tasks_not_given_are_given_to_the_same_reviewer
 echo "knives-r40-flow-live-1223: 全咬"

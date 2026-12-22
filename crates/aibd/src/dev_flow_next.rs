@@ -7,8 +7,9 @@
 //! | key | what |
 //! |---|---|
 //! | `at` | the station the project is at, as `…/waiting` says it |
-//! | `next` | `{"kind", "station", "item"?, "n"?, "version"?}`: the one next thing ([`Next`]) |
-//! | `collect` | the seats that are not put away: `can` keep the notes of a talk, or `why` not |
+//! | `next` | `{"kind", "station", "item"?, "n"?, "version"?, "seat"?, "elsewhere"?}`: the one next thing ([`Next`]) |
+//! | `outdated` | what is broken down is of a draft before the one confirmed last: nothing begins on it |
+//! | `collect` | the seats that are not put away: `can` keep the notes of a talk, or `why` not; of a stopped one `elsewhere`, the other projects it goes on with once started |
 //! | `collector` | the seat that keeps them now, the same way; null: no talk |
 //! | `breaker` | the seat that breaks the draft down, the same way; null: none |
 //! | `open` | the brands: `can` one be opened that works the flow, or `why` not |
@@ -23,10 +24,10 @@ use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::Said;
 use crate::dev_flow_board::{said, waiting_answer_at};
 use crate::dev_flow_brand::no_review;
-use crate::dev_flow_seats::Places;
-use crate::dev_flow_split::view_json;
-use crate::dev_flow_steps::{spot_of, REVIEWS_NEEDED};
-use aib_store::flow::Role;
+use crate::dev_flow_seats::{Idle, Places};
+use crate::dev_flow_split::{outdated, view_json};
+use crate::dev_flow_steps::{spot_of, waits_for_another, REVIEWS_NEEDED};
+use aib_store::flow::{FlowDb, Role};
 use aib_store::{SeatMeta, Store, ARCHIVED};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -64,6 +65,8 @@ pub enum Next {
     /// The draft is confirmed, nothing is broken down and the breaker is not at work: it did not
     /// get the letter, or did nothing with it. It can be asked again.
     AskBreaker,
+    /// The breaker waits for a place to run: it has its letter, and asked again it has two.
+    BreakerQueued,
     /// The breaker does not run, or is not there: asked, it would not answer.
     BreakerOff,
     /// `n` small items whose 怎麼試 is not confirmed, the first of them `item`.
@@ -78,6 +81,12 @@ pub enum Next {
     Reviewers,
     /// `n` things wait for the person (`…/waiting`).
     ForYou,
+    /// `n` seats are called to a task here and are stopped, the first of them `seat` on `item`:
+    /// it does nothing until the person starts it.
+    SeatOff,
+    /// `n` tasks have to go on by a writer that was put away, the first of them `item`: another
+    /// is named.
+    WriterGone,
     /// Nothing for the person, and `n` of this project's seats wait for a place to run.
     Queued,
     /// The AIs are at it.
@@ -94,6 +103,7 @@ impl Next {
             Next::ConfirmDraft => "confirm_draft",
             Next::Breaking => "breaking",
             Next::AskBreaker => "ask_breaker",
+            Next::BreakerQueued => "breaker_queued",
             Next::BreakerOff => "breaker_off",
             Next::ConfirmTests => "confirm_tests",
             Next::MakeTeam => "make_team",
@@ -101,6 +111,8 @@ impl Next {
             Next::AssignWriter => "assign_writer",
             Next::Reviewers => "reviewers",
             Next::ForYou => "for_you",
+            Next::SeatOff => "seat_off",
+            Next::WriterGone => "writer_gone",
             Next::Queued => "queued",
             Next::Working => "working",
             Next::Done => "done",
@@ -112,9 +124,18 @@ impl Next {
         match self {
             Next::Invite | Next::Talk => "talk",
             Next::MakeDraft | Next::ConfirmDraft => "draft",
-            Next::Breaking | Next::AskBreaker | Next::BreakerOff | Next::ConfirmTests => "split",
+            Next::Breaking
+            | Next::AskBreaker
+            | Next::BreakerQueued
+            | Next::BreakerOff
+            | Next::ConfirmTests => "split",
             Next::MakeTeam | Next::AgreeTeam | Next::Reviewers => "team",
-            Next::AssignWriter | Next::ForYou | Next::Queued | Next::Working => "dev",
+            Next::AssignWriter
+            | Next::ForYou
+            | Next::SeatOff
+            | Next::WriterGone
+            | Next::Queued
+            | Next::Working => "dev",
             Next::Done => "done",
         }
     }
@@ -126,6 +147,8 @@ pub enum Breaker {
     AtWork,
     #[default]
     Idle,
+    /// It waits for a place to run.
+    Queued,
     Off,
 }
 
@@ -137,6 +160,9 @@ pub struct Facts {
     /// The last draft: its version, and whether it is confirmed.
     pub draft: Option<(i64, bool)>,
     pub items: bool,
+    /// They are of an older draft than the one confirmed last, and nobody began: they are broken
+    /// down again first (`dev_flow_split::outdated`).
+    pub outdated: bool,
     pub breaker: Breaker,
     /// The small items of a breakdown to do whose 怎麼試 is not confirmed, in the tree's order. A
     /// tree made by hand has none: its 怎麼試 is confirmed nowhere (`not_minor`).
@@ -149,7 +175,12 @@ pub struct Facts {
     /// The tasks not done, of a rulebook with a 審成果, with fewer reviewers than
     /// [`REVIEWS_NEEDED`].
     pub short: usize,
+    /// What waits for the person, unless it is only seats that do not run.
     pub waiting: usize,
+    /// The seats called to a task here that are stopped.
+    pub stopped: usize,
+    /// The tasks whose next step is their writer's, and it was put away.
+    pub writer_gone: usize,
     /// This project's seats that wait for a place to run: opened, and not at work.
     pub queued: usize,
     /// A step moved (`station_now` is `dev`), or all is done.
@@ -169,10 +200,11 @@ pub fn next_of(f: &Facts) -> (Next, Option<usize>) {
             None if !f.items && !f.points => return (Next::Talk, None),
             None if !f.items => return (Next::MakeDraft, None),
             Some((_, false)) => return (Next::ConfirmDraft, None),
-            Some((_, true)) if !f.items => {
+            Some((_, true)) if !f.items || f.outdated => {
                 let how = match f.breaker {
                     Breaker::AtWork => Next::Breaking,
                     Breaker::Idle => Next::AskBreaker,
+                    Breaker::Queued => Next::BreakerQueued,
                     Breaker::Off => Next::BreakerOff,
                 };
                 return (how, None);
@@ -199,6 +231,12 @@ pub fn next_of(f: &Facts) -> (Next, Option<usize>) {
     if f.short > 0 {
         return (Next::Reviewers, Some(f.short));
     }
+    if f.writer_gone > 0 {
+        return (Next::WriterGone, Some(f.writer_gone));
+    }
+    if f.stopped > 0 {
+        return (Next::SeatOff, Some(f.stopped));
+    }
     if f.queued > 0 {
         return (Next::Queued, Some(f.queued));
     }
@@ -215,13 +253,18 @@ pub(crate) struct Around {
     pub(crate) live: Vec<String>,
     pub(crate) busy: Vec<String>,
     pub(crate) limit: usize,
+    /// Who runs and who waits, as `…/waiting` judges it (a test's: not known).
     pub(crate) places: Places,
 }
 
 impl Around {
     /// It runs, or waits for a place to: what is sent to it is read some time.
     fn up(&self, seat: &str) -> bool {
-        self.live.iter().any(|s| s == seat) || self.queued.iter().any(|(s, _)| s == seat)
+        self.live.iter().any(|s| s == seat) || self.queues(seat)
+    }
+
+    fn queues(&self, seat: &str) -> bool {
+        self.queued.iter().any(|(s, _)| s == seat)
     }
 }
 
@@ -323,11 +366,19 @@ pub(crate) fn next_answer(
     }
     let snap = db.snapshot().map_err(read_failed)?;
     let mut to_review: Vec<&str> = Vec::new();
+    let mut no_writer: Vec<&str> = Vec::new();
     for t in &tasks {
-        if !db.done(t).map_err(read_failed)?
-            && spot_of(&db, &snap, t).map_err(read_failed)?.reviewed
-        {
+        if db.done(t).map_err(read_failed)? {
+            continue;
+        }
+        let spot = spot_of(&db, &snap, t).map_err(read_failed)?;
+        if spot.reviewed {
             to_review.push(t);
+        }
+        // one put away while another reviews is needed again only when it is sent back
+        let writes = of(Role::Write, t);
+        if !writes.is_empty() && !writes.iter().any(|s| there(s)) && !waits_for_another(&spot) {
+            no_writer.push(t);
         }
     }
     let short: Vec<&str> = to_review
@@ -356,6 +407,7 @@ pub(crate) fn next_answer(
         .map(|s| s.strip_prefix("seat:").unwrap_or(&s).to_owned());
     let at_it = match &breaker {
         Some(s) if !there(s) || !around.up(s) => Breaker::Off,
+        Some(s) if around.queues(s) => Breaker::Queued,
         Some(s) if around.busy.contains(s) => Breaker::AtWork,
         Some(_) => Breaker::Idle,
         None => Breaker::Off,
@@ -370,11 +422,23 @@ pub(crate) fn next_answer(
         .filter(|(s, _)| named.iter().any(|n| &n.seat == s) || collector_is(&collector, s))
         .map(|(s, at)| json!({ "seat": s, "position": at }))
         .collect();
+    // a seat that does not run is on 等你 too; alone there it is said by its name
+    let rows_wait = wait["waiting"].as_array().map_or(&[][..], Vec::as_slice);
+    let stopped: Vec<&Value> = rows_wait
+        .iter()
+        .filter(|w| w["kind"] == Idle::Stopped.as_str())
+        .collect();
+    let no_place = rows_wait
+        .iter()
+        .filter(|w| w["kind"] == Idle::Queued.as_str())
+        .count();
+    let others = rows_wait.len() - stopped.len() - no_place;
     let facts = Facts {
         talk: talked,
         points: !db.points(id).map_err(read_failed)?.is_empty(),
         draft: last.map(|d| (d.version, d.lock.is_some())),
         items: !rows.is_empty(),
+        outdated: outdated(&db, id).map_err(read_failed)?.is_some(),
         breaker: at_it,
         tests_open,
         tasks: tasks.len(),
@@ -382,7 +446,9 @@ pub(crate) fn next_answer(
         plan: plans.iter().any(|p| Some(p.breakdown_version) == of_plan),
         written: tasks.iter().any(|t| !of(Role::Write, t).is_empty()),
         short: short.len(),
-        waiting: wait["total"].as_u64().unwrap_or(0) as usize,
+        waiting: if others > 0 { rows_wait.len() } else { 0 },
+        stopped: stopped.len(),
+        writer_gone: no_writer.len(),
         queued: queued.len(),
         begun: station == crate::dev_flow_board::STATION_DEV,
         done: station == crate::dev_flow_board::STATION_DONE,
@@ -398,15 +464,27 @@ pub(crate) fn next_answer(
     if kind == Next::AssignWriter {
         next["item"] = json!(tasks.first());
     }
+    if kind == Next::WriterGone {
+        next["item"] = json!(no_writer.first());
+    }
+    if let Some(w) = stopped.first().filter(|_| kind == Next::SeatOff) {
+        next["item"] = w["item"].clone();
+        next["seat"] = w["seat"].clone();
+        next["elsewhere"] = json!(stopped_at(&db, w["seat"].as_str().unwrap_or_default(), id)?);
+    }
     if kind == Next::ConfirmDraft {
         next["version"] = json!(facts.draft.map(|d| d.0));
     }
 
-    let collect: Vec<Value> = seats
-        .iter()
-        .filter(|s| s.state != ARCHIVED)
-        .map(|s| collect_json(&s.seat_id, true, around.up(&s.seat_id), meta(&s.seat_id)))
-        .collect();
+    let mut collect: Vec<Value> = Vec::new();
+    for s in seats.iter().filter(|s| s.state != ARCHIVED) {
+        let up = around.up(&s.seat_id);
+        let mut v = collect_json(&s.seat_id, true, up, meta(&s.seat_id));
+        if !up {
+            v["elsewhere"] = json!(stopped_at(&db, &s.seat_id, id)?);
+        }
+        collect.push(v);
+    }
     let open: Vec<Value> = around
         .brands
         .iter()
@@ -423,6 +501,7 @@ pub(crate) fn next_answer(
             "project": id,
             "at": wait["at"],
             "next": next,
+            "outdated": facts.outdated,
             "collect": collect,
             "collector": collector,
             "breaker": breaker.map(|s| {
@@ -444,6 +523,24 @@ pub(crate) fn next_answer(
             "limit": around.limit,
         }),
     ))
+}
+
+/// The names of the other projects where `seat`, stopped, is called to a task: started, it goes
+/// on with those too, and the person is told before pressing.
+fn stopped_at(db: &FlowDb, seat: &str, here: &str) -> Result<Vec<String>, Refused> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for c in db.calls_on(seat).map_err(read_failed)? {
+        let Some(item) = db.item(&c.key.item).map_err(read_failed)? else {
+            continue;
+        };
+        if item.project == here || out.iter().any(|(id, _)| *id == item.project) {
+            continue;
+        }
+        if let Some(p) = db.project(&item.project).map_err(read_failed)? {
+            out.push((p.id, p.name));
+        }
+    }
+    Ok(out.into_iter().map(|(_, name)| name).collect())
 }
 
 fn collector_is(c: &Option<Value>, seat: &str) -> bool {
@@ -480,8 +577,8 @@ fn no_open(
 pub async fn next(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
     let (store, policy) = (st.store.clone(), st.policy());
     let (queued, limit) = (st.sessions.queued_seats(), st.sessions.max_running());
-    let places = Places::now(&st.sessions);
     let live = st.sessions.live_seats();
+    let places = Places::now(&st.sessions);
     let turns = live.iter().filter(|s| st.sessions.in_turn(s));
     let busy: Vec<String> = turns.cloned().collect();
     let read = move || {
@@ -533,6 +630,8 @@ mod tests {
         assert_eq!(kind(&f), ("ask_breaker", None), "reason: said_to_be_at_it");
         f.breaker = Breaker::Off;
         assert_eq!(kind(&f), ("breaker_off", None), "reason: off_said_as_at_it");
+        f.breaker = Breaker::Queued;
+        assert_eq!(kind(&f), ("breaker_queued", None), "reason: asked_twice");
         f.breaker = Breaker::AtWork;
         assert_eq!(kind(&f), ("breaking", None), "reason: no_items");
         f.items = true;

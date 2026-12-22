@@ -4283,6 +4283,11 @@ pub(crate) struct Spot {
     pub reviewed: bool,
 }
 
+/// Whether the cell it is in is another's to work: a review, or the person's own.
+pub(crate) fn waits_for_another(s: &Spot) -> bool {
+    s.kind.as_deref().is_some_and(|k| WAIT_KINDS.contains(&k))
+}
+
 /// [`Spot`] of `item`.
 pub(crate) fn spot_of(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Spot> {
     let w = where_in(db, snap, item)?;

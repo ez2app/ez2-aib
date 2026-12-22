@@ -93,6 +93,31 @@
       '這一項能做的事': 'What you can do with this item', '照哪一種做': 'Which way of working', '改規章、換一種': 'Change the rules, or choose another', '點一步,到「流程規章」看它要做什麼、要守什麼': 'Press a step to see in Flow rules what it does and what it must keep to',
       '要改規章,先開一個專案;這裡先給你看現在有哪幾種。': 'To change the rules, create a project first; for now this shows the ones there are.', '流程規章': 'Flow rules', '{n} 步': '{n} steps', '讀不到這個專案的流程,重新整理再試一次。': 'Could not read this project\'s flow. Reload the page and try again.',
       '這位 AI': 'this AI',
+      '輪到 {b},可是它停著,不會動。': 'It is {b}\'s turn, but it is stopped and will not move.',
+      '一共有 {n} 位停著。': '{n} are stopped in all.',
+      '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': 'The writer of {n} tasks was put away, so nobody goes on with them. Name another one under Team on that task.',
+      '換一位寫': 'Name another writer',
+      '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': 'The draft is confirmed. {b} is in the queue and starts breaking it down when its turn comes, once another AI stops.',
+      '再啟動之後,它也會接著做「{p}」沒做完的事。': 'Once started it also goes on with what it left unfinished in “{p}”.',
+      '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': 'What is below was made from the older draft and work cannot start from it. This updates by itself once the new draft is broken down.',
+      '草稿改過了,要等 AI 照新的草稿重新拆好': 'the draft has changed; an AI has to break the new one down first',
+      '換一位來收整理': 'Choose another one to keep the notes',
+      '換一位來拆解': 'Choose another one to break it down',
+      '選一位': 'Choose one',
+      '換這一位': 'Use this one',
+      '不在這個討論裡的也可以選,換了就會加進來,看得到前面談過的。': 'One that is not in this talk can be chosen too: it joins and can read what was said before.',
+      '沒有開著又能做事的 AI。先在下面請一位。': 'No open AI can do this. Invite one below first.',
+      '換好了:{n}': 'Changed to {n}',
+      '換好了:{n}。已經請它拆了。': 'Changed to {n}, and it was asked to break the draft down.',
+      '沒有換成:{w}': 'Not changed: {w}',
+      '它之前的對話接不回去了,換一位': 'its earlier conversation cannot be resumed; use another one',
+      '它的程式起不來': 'its program does not start',
+      '它的資料夾現在不能用': 'its folder cannot be used now',
+      '它的資料夾已經有別的 AI 在寫,先停掉那一位': 'another AI already writes in its folder; stop that one first',
+      '它正在起來,等一下再看': 'it is starting; look again in a moment',
+      '它的程式版本或設定現在不能用,到它的頭像看': 'its program version or settings cannot be used now; see its avatar',
+      '已經收起來了,換一位': 'it was put away; use another one',
+      '{n} 起來了,正在排隊,第 {k} 位。': '{n} was started and is in the queue, number {k}.',
     },
     ja: {
       '還有 {n} 個小項的「怎麼試」沒確認。確認之後 AI 就不能改它,最後照這一份試。': '「試し方」がまだ確認されていない小項目が {n} 件あります。確認すると AI は変更できなくなり、最後はこの内容で試します。',
@@ -171,6 +196,31 @@
       '這一項能做的事': 'この項目でできること', '照哪一種做': '進め方', '改規章、換一種': '規則を変える、別のものにする', '點一步,到「流程規章」看它要做什麼、要守什麼': '段階を押すと、「フロー規則」ですることと守ることを見られます',
       '要改規章,先開一個專案;這裡先給你看現在有哪幾種。': '規則を変えるには先にプロジェクトを作ります。ここではいまある種類を見られます。', '流程規章': 'フロー規則', '{n} 步': '{n} 段階', '讀不到這個專案的流程,重新整理再試一次。': 'このプロジェクトのフローを読めません。ページを読み込み直してください。',
       '這位 AI': 'この AI',
+      '輪到 {b},可是它停著,不會動。': '{b} の番ですが、止まっているので進みません。',
+      '一共有 {n} 位停著。': '全部で {n} 人が止まっています。',
+      '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': '書き手がもういないタスクが {n} 件あり、続きを書く AI がいません。そのタスクの「チーム」で別の AI を指定してください。',
+      '換一位寫': '書き手を替える',
+      '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': '下書きは確認済みです。{b} は順番待ちで、ほかの AI が止まって番が来たら分け始めます。',
+      '再啟動之後,它也會接著做「{p}」沒做完的事。': '起動すると、「{p}」のやり残しも続けます。',
+      '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': '下の内容は古い下書きから分けたもので、これでは作業を始められません。新しい下書きで分け終わると自動で更新されます。',
+      '草稿改過了,要等 AI 照新的草稿重新拆好': '下書きが変わりました。AI が新しい下書きで分け直すまで待ってください',
+      '換一位來收整理': 'まとめ役を替える',
+      '換一位來拆解': '分解の担当を替える',
+      '選一位': '1 人選ぶ',
+      '換這一位': 'この AI に替える',
+      '不在這個討論裡的也可以選,換了就會加進來,看得到前面談過的。': 'この話し合いにいない AI も選べます。替えると参加し、これまでの内容も読めます。',
+      '沒有開著又能做事的 AI。先在下面請一位。': 'いま動いていて作業できる AI がいません。先に下で 1 人呼んでください。',
+      '換好了:{n}': '{n} に替えました',
+      '換好了:{n}。已經請它拆了。': '{n} に替え、分解を頼みました。',
+      '沒有換成:{w}': '替えられませんでした:{w}',
+      '它之前的對話接不回去了,換一位': '以前の会話を続けられません。別の AI に替えてください',
+      '它的程式起不來': 'プログラムが起動しません',
+      '它的資料夾現在不能用': 'フォルダーがいま使えません',
+      '它的資料夾已經有別的 AI 在寫,先停掉那一位': 'そのフォルダーでは別の AI が書いています。先にそちらを止めてください',
+      '它正在起來,等一下再看': '起動しているところです。少し待って見直してください',
+      '它的程式版本或設定現在不能用,到它的頭像看': 'プログラムの版か設定がいま使えません。アイコンで確認してください',
+      '已經收起來了,換一位': 'すでにしまわれています。別の AI に替えてください',
+      '{n} 起來了,正在排隊,第 {k} 位。': '{n} を起動しました。順番待ちの {k} 番目です。',
     },
     ko: {
       '還有 {n} 個小項的「怎麼試」沒確認。確認之後 AI 就不能改它,最後照這一份試。': '“시험 방법”이 확인되지 않은 소항목이 {n}개 있습니다. 확인하면 AI가 바꿀 수 없고, 마지막에 이대로 시험합니다.',
@@ -249,6 +299,31 @@
       '這一項能做的事': '이 항목에서 할 수 있는 일', '照哪一種做': '진행 방식', '改規章、換一種': '규칙 바꾸기, 다른 것 고르기', '點一步,到「流程規章」看它要做什麼、要守什麼': '단계를 누르면 “흐름 규칙”에서 할 일과 지킬 것을 볼 수 있습니다',
       '要改規章,先開一個專案;這裡先給你看現在有哪幾種。': '규칙을 바꾸려면 먼저 프로젝트를 만드세요. 여기서는 지금 있는 종류를 볼 수 있습니다.', '流程規章': '흐름 규칙', '{n} 步': '{n}단계', '讀不到這個專案的流程,重新整理再試一次。': '이 프로젝트의 흐름을 읽지 못했습니다. 페이지를 새로 고쳐 다시 시도하세요.',
       '這位 AI': '이 AI',
+      '輪到 {b},可是它停著,不會動。': '{b} 차례지만 멈춰 있어 진행되지 않습니다.',
+      '一共有 {n} 位停著。': '모두 {n}명이 멈춰 있습니다.',
+      '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': '쓰던 AI가 이제 없는 작업이 {n}개 있어 이어서 쓸 AI가 없습니다. 그 작업의 “팀”에서 다른 AI를 지정하세요.',
+      '換一位寫': '쓰는 AI 바꾸기',
+      '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': '초안은 확인됐습니다. {b}은(는) 대기 중이며, 다른 AI가 멈춰 차례가 오면 나누기를 시작합니다.',
+      '再啟動之後,它也會接著做「{p}」沒做完的事。': '다시 시작하면 “{p}”에서 끝내지 못한 일도 이어서 합니다.',
+      '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': '아래 내용은 이전 초안으로 나눈 것이라 이것으로는 작업을 시작할 수 없습니다. 새 초안으로 다시 나누면 자동으로 바뀝니다.',
+      '草稿改過了,要等 AI 照新的草稿重新拆好': '초안이 바뀌었습니다. AI가 새 초안으로 다시 나눌 때까지 기다려야 합니다',
+      '換一位來收整理': '정리 담당 바꾸기',
+      '換一位來拆解': '분해 담당 바꾸기',
+      '選一位': '한 명 고르기',
+      '換這一位': '이 AI로 바꾸기',
+      '不在這個討論裡的也可以選,換了就會加進來,看得到前面談過的。': '이 논의에 없는 AI도 고를 수 있습니다. 바꾸면 참여해서 앞의 대화도 읽을 수 있습니다.',
+      '沒有開著又能做事的 AI。先在下面請一位。': '지금 열려 있고 이 일을 할 수 있는 AI가 없습니다. 먼저 아래에서 부르세요.',
+      '換好了:{n}': '{n}(으)로 바꿨습니다',
+      '換好了:{n}。已經請它拆了。': '{n}(으)로 바꾸고 나누기를 부탁했습니다.',
+      '沒有換成:{w}': '바꾸지 못했습니다: {w}',
+      '它之前的對話接不回去了,換一位': '이전 대화를 이어 갈 수 없습니다. 다른 AI로 바꾸세요',
+      '它的程式起不來': '프로그램이 시작되지 않습니다',
+      '它的資料夾現在不能用': '폴더를 지금 쓸 수 없습니다',
+      '它的資料夾已經有別的 AI 在寫,先停掉那一位': '그 폴더에서 다른 AI가 이미 쓰고 있습니다. 먼저 그 AI를 멈추세요',
+      '它正在起來,等一下再看': '시작하는 중입니다. 잠시 뒤 다시 보세요',
+      '它的程式版本或設定現在不能用,到它的頭像看': '프로그램 버전이나 설정을 지금 쓸 수 없습니다. 아바타에서 확인하세요',
+      '已經收起來了,換一位': '이미 보관됐습니다. 다른 AI로 바꾸세요',
+      '{n} 起來了,正在排隊,第 {k} 位。': '{n}을(를) 시작했고 대기열 {k}번째입니다.',
     },
   };
   // 語言跟外框同一個:外框的 <html lang>,讀不到就用這一頁的
@@ -299,9 +374,9 @@
     if (r.code !== 'offline') delete KEYS[sig];
     return r;
   }
-  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', plugin_off: 'AI 開發流程外掛關著', work_seats_off: '這台電腦還沒允許從網頁開能做事的 AI', dgrs_needs_switch: '這台電腦還沒允許從網頁開能做事的 AI', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_collect: '只能一起談,不能收整理:它是只讀的,沒有流程工具', sandbox_not_on_windows: 'Windows 還沒有這種 AI 要的沙盒,這台開不了', sandbox_tools_missing: '這台少了沙盒要用的 bwrap 或 socat,先裝好', sandbox_not_here: '這台沒有這種 AI 要的沙盒', no_flow_tool: '還交不出審查單,不能選來審', stopped: '停著,不會回話', gone: '已經不在了', persona_missing: '找不到這張人格卡,重新整理再選一次', persona_changed: '這張人格卡剛改過,先到人格那裡重新整理,再請一次', persona_archived: '這張人格卡封存了,換一張', session_queue_full: '同時能開的位子和排隊都滿了,先停掉一位', seat_not_open: '那一位沒有開著' }; // R22:值是 tr 的鍵
+  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', plugin_off: 'AI 開發流程外掛關著', work_seats_off: '這台電腦還沒允許從網頁開能做事的 AI', dgrs_needs_switch: '這台電腦還沒允許從網頁開能做事的 AI', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_collect: '只能一起談,不能收整理:它是只讀的,沒有流程工具', sandbox_not_on_windows: 'Windows 還沒有這種 AI 要的沙盒,這台開不了', sandbox_tools_missing: '這台少了沙盒要用的 bwrap 或 socat,先裝好', sandbox_not_here: '這台沒有這種 AI 要的沙盒', no_flow_tool: '還交不出審查單,不能選來審', stopped: '停著,不會回話', gone: '已經不在了', persona_missing: '找不到這張人格卡,重新整理再選一次', persona_changed: '這張人格卡剛改過,先到人格那裡重新整理,再請一次', persona_archived: '這張人格卡封存了,換一張', session_queue_full: '同時能開的位子和排隊都滿了,先停掉一位', seat_not_open: '那一位沒有開著', breakdown_outdated: '草稿改過了,要等 AI 照新的草稿重新拆好', seat_not_found: '已經不在了', seat_archived: '已經收起來了,換一位', shared_folder_writers_full: '它的資料夾已經有別的 AI 在寫,先停掉那一位', no_conversation_id: '它之前的對話接不回去了,換一位', provider_cannot_resume: '它之前的對話接不回去了,換一位', start_failed: '它的程式起不來', folder_refused: '它的資料夾現在不能用', seat_held_by_another_start: '它正在起來,等一下再看' }; // R22:值是 tr 的鍵
   // 認不得的代號:不把後端的英文原句放出來,寫「沒說清楚」,代號收在展開裡(code)
-  const why = (r) => { const c = String((r && r.body && r.body.reason) || (r && r.code) || ''); if (own(WHY, c)) { LV.code = ''; return tr(WHY[c]); } LV.code = [c || (r && r.status) || '', String((r && r.body && r.body.message) || '').slice(0, 200)].filter(Boolean).join(' · '); return tr('原因 AIB 沒說清楚'); };
+  const why = (r) => { const c0 = String((r && r.body && r.body.reason) || (r && r.code) || ''), m = String((r && r.body && r.body.message) || ''), c = c0 === 'restart_refused' && own(WHY, m) ? m : c0; if (own(WHY, c)) { LV.code = ''; return tr(WHY[c]); } if (c0 === 'restart_refused' && /_(version|flags|setup|env|mcp|hooks|settings|unlisted|unnamed|taken)$/.test(m)) { LV.code = m; return tr('它的程式版本或設定現在不能用,到它的頭像看'); } LV.code = [c || (r && r.status) || '', String((r && r.body && r.body.message) || '').slice(0, 200)].filter(Boolean).join(' · '); return tr('原因 AIB 沒說清楚'); };
   const code = () => { if (!LV.code) return []; const d = el('details', 'lvcode'); d.append(el('summary', '', tr('給回報問題用的代號')), el('p', 'shint', LV.code)); return [d]; };
 
   // ── 哪一位 AI:名字、席碼、能不能做都從同一列席位來 ──
@@ -309,7 +384,7 @@
   const brandOf = (b) => BRAND[b] || String(b || '');
   const code5 = (id) => String(id || '').replace(/^seat[_:](seat_)?/, '').slice(0, 5);
   const seatId = (k) => String(k || '').replace(/^seat:/, '');
-  const LV = { on: false, off: false, bad: false, at: 0, seats: [], personas: [], next: null, wait: null, talk: null, split: null, team: null, first: '', auto: false, persona: '', noCards: false, code: '', stale: false, ask: '', asking: false, pick: null, openSay: '', openBad: false, opening: '', talkSay: '', talking: false, rev: { brand: '', persona: '', want: true, armed: false, left: null, say: '', busy: false }, due: false, must: false };
+  const LV = { on: false, off: false, bad: false, at: 0, seats: [], personas: [], next: null, wait: null, talk: null, split: null, team: null, first: '', auto: false, persona: '', noCards: false, code: '', stale: false, ask: '', askKind: '', swap: '', asking: false, pick: null, openSay: '', openBad: false, opening: '', talkSay: '', talking: false, rev: { brand: '', persona: '', want: true, armed: false, left: null, say: '', busy: false }, due: false, must: false };
   const seatRow = (id) => LV.seats.find((s) => s.seat_id === seatId(id)) || null;
   const nameAt = (id) => { const s = seatRow(id); return s ? seatName(s) : code5(id); };
   const seatName = (s) => (s ? [(s.persona && s.persona.name) || s.name || '', brandOf(s.provider), code5(s.seat_id)].filter(Boolean).join(' · ') : tr('這位 AI'));
@@ -390,6 +465,7 @@
     confirm_draft: '看過第 {v} 版沒問題,就按「{b}」;要在跑 AIB 的那台電腦驗證是你本人。', // R22:值是 tr 的鍵
     breaking: '草稿確認好了,{b} 正在做事;拆好這裡會自己更新。', // R22:值是 tr 的鍵
     ask_breaker: '草稿確認好了,{b} 還沒開始拆。等一下還是沒動,就按「再請它拆」。', // R22:值是 tr 的鍵
+    breaker_queued: '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。', // R22:值是 tr 的鍵
     breaker_off: '草稿確認好了,可是負責拆解的 {b} 沒在跑,不會動。先再啟動它,或在下面換一位。', // R22:值是 tr 的鍵
     confirm_tests: '還有 {n} 個小項的「怎麼試」沒確認。確認之後 AI 就不能改它,最後照這一份試。', // R22:值是 tr 的鍵
     make_team: '選好做在誰的資料夾、誰寫、誰審,存成新版本。', // R22:值是 tr 的鍵
@@ -397,23 +473,30 @@
     assign_writer: '有 {n} 個任務還沒有人寫。到那個任務的「組隊」指派誰寫、誰審。', // R22:值是 tr 的鍵
     reviewers: '還有 {n} 個任務不到兩位審查。在下面開第二位。', // R22:值是 tr 的鍵
     for_you: '有 {n} 件事等你,在「等你」那一段。', // R22:值是 tr 的鍵
+    writer_gone: '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。', // R22:值是 tr 的鍵
+    seat_off: '輪到 {b},可是它停著,不會動。', // R22:值是 tr 的鍵
     queued: '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。', // R22:值是 tr 的鍵
     working: '沒有事等你,AI 自己在走。', // R22:值是 tr 的鍵
     done: '全部做完了,可以在這裡回頭看、退回或清理。', // R22:值是 tr 的鍵
   };
+  // 停著的那一位在別的專案還有事:再啟動之後它會接著做,按之前先說(AIB 說的 elsewhere)
+  const elsewhere = (L) => (arr(L).length ? ' ' + tr('再啟動之後,它也會接著做「{p}」沒做完的事。', { p: arr(L).slice(0, 3).join('」「') }) : '');
+  const also = (id) => (said(nextOf('collect'), 'seat', seatId(id)) || {}).elsewhere;
   function nextLine(k) {
     const x = nextOf('next'); if (!x || !own(SAY, x.kind)) return null;
-    const b = document.querySelector('#dfDrafts .k.g'), i = AT.indexOf(x.station), br = nextOf('breaker'), split = /^(breaking|ask_breaker|breaker_off)$/.test(x.kind), t = tr(SAY[x.kind], { n: x.n, v: x.version, b: split ? (br ? nameAt(br.seat) : tr('這位 AI')) : b ? b.textContent : tr('確認草稿') });
+    const b = document.querySelector('#dfDrafts .k.g'), i = AT.indexOf(x.station), br = nextOf('breaker'), split = /^(breaking|ask_breaker|breaker_queued|breaker_off)$/.test(x.kind), t = tr(SAY[x.kind], { n: x.n, v: x.version, b: split ? (br ? nameAt(br.seat) : tr('這位 AI')) : x.kind === 'seat_off' ? nameAt(x.seat) : b ? b.textContent : tr('確認草稿') }) + (x.kind === 'seat_off' ? (x.n > 1 ? ' ' + tr('一共有 {n} 位停著。', { n: x.n }) : '') + elsewhere(x.elsewhere) : x.kind === 'breaker_off' && br && br.why === 'stopped' ? elsewhere(also(br.seat)) : '');
     if (i !== k) return [t, tr('看「{s}」', { s: N[i] }), () => go(i)];
     if (x.kind === 'confirm_tests') return canShow(x.item) ? [t, tr('去確認'), () => showItem(x.item)] : [t];
     if (x.kind === 'assign_writer' && x.item) return [t, tr('指派誰寫'), () => openCard({ id: x.item })];
+    if (x.kind === 'writer_gone' && x.item) return [t, tr('換一位寫'), () => openCard({ id: x.item })];
+    if (x.kind === 'seat_off' && x.seat) return [t, tr('再啟動'), () => again(x.seat)];
     if (x.kind === 'ask_breaker') return [t, tr('再請它拆'), askBreaker];
     if (x.kind === 'breaker_off' && br && br.why === 'stopped') return [t, tr('再啟動'), () => again(br.seat)];
     return [t];
   }
   function nextBar(k) {
     const L = nextLine(k), d = el('div', 'lvnext'); if (!L) return [];
-    d.setAttribute('role', 'status'); d.append(el('b', '', tr('下一步')), el('span', '', L[0] + (k === 2 && LV.ask ? ' ' + LV.ask : '') + (LV.stale ? ' ' + tr('(剛剛沒讀到,這是之前的)') : ''))); if (L[2]) { const b = btn(L[1], L[2], 1); b.type = 'button'; b.dataset.f = 'lvnext'; b.disabled = LV.asking; d.append(b); }
+    d.setAttribute('role', 'status'); d.append(el('b', '', tr('下一步')), el('span', '', L[0] + ((k === 2 || k === 4) && LV.ask ? ' ' + LV.ask : '') + (LV.stale ? ' ' + tr('(剛剛沒讀到,這是之前的)') : ''))); if (L[2]) { const b = btn(L[1], L[2], 1); b.type = 'button'; b.dataset.f = 'lvnext'; b.disabled = LV.asking; d.append(b); }
     return [d];
   }
   // 「確認怎麼試」那一顆:只有拆解出來、還沒確認的小項才有(dev-flow-split.js 把它放在那一列最後);沒有就不帶人去,也不把焦點放到別的鈕上
@@ -428,8 +511,8 @@
   // 停著的:再啟動同一位(照原來的席位,不另開一位)
   async function again(id) {
     if (LV.asking) return; LV.asking = true; LV.ask = LV.openSay = tr('正在再啟動 {n}…', { n: nameAt(id) }); LV.openBad = false; drawNow();
-    const r = await act({ type: 'seat_restart', seat_id: seatId(id) }, () => { LV.ask = LV.openSay = tr('等你在跑 AIB 的那台電腦驗證…'); draw(1); }); LV.asking = false; LV.openBad = !r.ok;
-    LV.ask = LV.openSay = r.ok ? tr('再啟動好了:{n}', { n: nameAt(id) }) : tr('沒有再啟動:{w}', { w: why(r) }); await fresh();
+    const r = await act({ type: 'seat_restart', seat_id: seatId(id) }, () => { LV.ask = LV.openSay = tr('等你在跑 AIB 的那台電腦驗證…'); draw(1); }); LV.asking = false; const up = r.ok || r.code === 'seat_running'; LV.openBad = !up; if (up) { LV.code = ''; await readSeats(); } const q = up && (seatRow(id) || {}).queue;
+    LV.ask = LV.openSay = q ? tr('{n} 起來了,正在排隊,第 {k} 位。', { n: nameAt(id), k: q.position }) : up ? tr('再啟動好了:{n}', { n: nameAt(id) }) : tr('沒有再啟動:{w}', { w: why(r) }); await fresh();
   }
   // 開了卻在排隊的:三個地方都看得到,不當作開好
   function queueBar() { const mine = arr(nextOf('queued')); if (!mine.length) return []; const d = el('div', 'lvnext warn'); d.setAttribute('role', 'status'); d.append(el('b', '', tr('有 AI 在排隊')), el('span', '', mine.map((q) => tr('{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。', { n: seatName(seatRow(q.seat)), k: q.position })).join(' '))); return [d]; }
@@ -448,7 +531,7 @@
     let mine = ''; LV.code = ''; drawNow();
     try {
       const r = await openSeat(p, LV.persona || onlyCard(), say); LV.openBad = !!r.why; LV.openSay = r.why || [r.queued || tr('開好了:{n}', { n: seatName(r.seat) }), r.paid].join(' ');
-      if (r.seat && !r.why) { LV.pick = [r.seat.seat_id].concat(arr(LV.pick).filter((x) => x !== r.seat.seat_id)); if (!r.queued) mine = r.seat.seat_id; }
+      if (r.seat && !r.why) { LV.pick = [r.seat.seat_id].concat(arr(LV.pick).filter((x) => x !== r.seat.seat_id)); if (LV.talk && LV.talk.talk) LV.swap = r.seat.seat_id; if (!r.queued) mine = r.seat.seat_id; }
     } finally { LV.opening = ''; }
     await fresh();
     // 新專案帶過來的第一句:只有剛在這裡請來的這一位,才接著自動開始;別的 AI 正在做別的事,一定由人勾、由人按
@@ -464,7 +547,7 @@
     for (const s of S) {
       const r = el('label', 'lvseat' + (canNote(s) ? '' : ' weak')), c = el('input'); c.type = 'checkbox'; c.checked = P.includes(s); c.disabled = LV.talking || off(s); c.dataset.f = 'lvs' + s.seat_id;
       c.onchange = () => { LV.pick = c.checked ? arr(LV.pick).concat(s.seat_id) : arr(LV.pick).filter((x) => x !== s.seat_id); drawNow(); };
-      r.append(c, el('span', '', seatName(s))); if (P[0] === s && canNote(s)) r.append(el('em', '', tr('收整理'))); if (!canNote(s)) r.append(el('small', '', off(s) ? tr(WHY.stopped) : tr('只能一起談,不能收整理:它是只讀的,沒有流程工具'))); if (s.queue) r.append(el('small', '', tr('{n} 在排隊,第 {k} 位(同時最多 {m} 位在跑)。停掉一位,它才會開始。', { n: code5(s.seat_id), k: s.queue.position, m: s.queue.limit }))); L.append(r); if (off(s)) { const g = btn(tr('再啟動'), () => again(s.seat_id)); g.type = 'button'; g.disabled = LV.asking; g.dataset.f = 'lvu' + s.seat_id; g.setAttribute('aria-label', tr('再啟動') + ' ' + seatName(s)); L.append(g); }
+      r.append(c, el('span', '', seatName(s))); if (P[0] === s && canNote(s)) r.append(el('em', '', tr('收整理'))); if (!canNote(s)) r.append(el('small', '', off(s) ? tr(WHY.stopped) : tr('只能一起談,不能收整理:它是只讀的,沒有流程工具'))); if (s.queue) r.append(el('small', '', tr('{n} 在排隊,第 {k} 位(同時最多 {m} 位在跑)。停掉一位,它才會開始。', { n: code5(s.seat_id), k: s.queue.position, m: s.queue.limit }))); L.append(r); if (off(s)) { const g = btn(tr('再啟動'), () => again(s.seat_id)); g.type = 'button'; g.disabled = LV.asking; g.dataset.f = 'lvu' + s.seat_id; g.setAttribute('aria-label', tr('再啟動') + ' ' + seatName(s)); L.append(g); const e = elsewhere(also(s.seat_id)).trim(); if (e) L.append(el('small', 'lvalso', e)); }
     }
     const ok = btn(tr('開始討論'), null, 1); ok.type = 'submit'; ok.disabled = LV.talking || !P.length || !canNote(P[0]);
     f.onsubmit = (e) => { e.preventDefault(); openTalk(); };
@@ -487,11 +570,29 @@
     if (r.ok) { LV.first = ''; LV.talkSay = ''; hold(null); } else LV.talkSay = tr('那句話還沒送出去:{w}', { w: why(r) });
   }
   const reread = () => document.dispatchEvent(new CustomEvent('dfw:event', { detail: 'data: {"type":"thread.posted"}' })); // 請討論那一塊重讀一次(它只聽事件)
+  // 收整理的、負責拆解的不在了或停著:換一位。不在這個討論裡的也可以,AIB 會讓它加進來(join)
+  function swapRow(what) {
+    const now = nextOf(what === 'talk' ? 'collector' : 'breaker'), S = LV.seats.filter((s) => canNote(s) && !(now && seatId(now.seat) === s.seat_id)), f = el('div', 'lvswap'); if (!S.some((s) => s.seat_id === LV.swap)) LV.swap = '';
+    f.append(el('b', '', tr(what === 'talk' ? '換一位來收整理' : '換一位來拆解')));
+    if (S.length) { const g = btn(tr('換這一位'), () => swap(what), 1); g.type = 'button'; g.dataset.f = 'lvswapgo'; g.disabled = LV.asking || !LV.swap; f.append(pickSel(tr('這位 AI'), LV.swap, [['', tr('選一位')], ...S.map((s) => [s.seat_id, seatName(s)])], (v) => { LV.swap = v; }), g, el('p', 'shint', tr('不在這個討論裡的也可以選,換了就會加進來,看得到前面談過的。'))); }
+    else f.append(el('p', 'shint', tr('沒有開著又能做事的 AI。先在下面請一位。')));
+    const say = el('p', LV.openBad ? 'lvwarn' : 'shint', LV.openSay); say.setAttribute('role', 'status'); f.append(inviteRow(), say, ...code()); return f;
+  }
+  async function swap(what) {
+    if (LV.asking || !LV.swap) return; LV.asking = true; const id = LV.swap, n = nameAt(id); drawNow();
+    const r = await act(what === 'talk' ? { type: 'dev_flow_collector_set', project: FL.project, seat: id, join: true, lang: lg() } : { type: 'dev_flow_breaker_set', project: FL.project, seat: id, join: true });
+    const a = r.ok && what !== 'talk' ? await act({ type: 'dev_flow_breakdown_ask', project: FL.project }) : r; LV.asking = false; LV.openBad = !a.ok;
+    LV.ask = LV.openSay = !r.ok ? tr('沒有換成:{w}', { w: why(r) }) : !a.ok ? tr('沒有送出:{w}', { w: why(a) }) : tr(what === 'talk' ? '換好了:{n}' : '換好了:{n}。已經請它拆了。', { n }); if (r.ok) { LV.swap = ''; reread(); } await fresh();
+  }
+  // 拆解站:負責拆的不會動,就在這裡換;現在這一份是照舊草稿拆的,先說不能開工
+  const oldNote = () => (LV.next && LV.next.outdated === true ? [el('p', 'lvwarn', tr('下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。'))] : []);
+  const splitTop = () => ((nextOf('next') || {}).kind === 'breaker_off' ? [...oldNote(), swapRow('split')] : oldNote());
   function talkTop() {
     if (!LV.talk) return []; if (!LV.talk.talk) return [whoTalks()];
     const o = [], c = nextOf('collector'), s = c && seatRow(c.seat);
     if (c && !c.can) o.push(c.why === 'gone' || !s ? ['收整理的 {n} 已經不在了。在右邊換一位。', code5(c.seat)] : c.why === 'stopped' ? ['收整理的 {n} 停著,不會回話。再啟動它,或在右邊換一位。', seatName(s), s.seat_id] : ['收整理的 {n} 是只讀的,記不下整理。在右邊換一位能做事的。', seatName(s)]); // R22:值是 tr 的鍵
-    const L = o.map(([t, n, id]) => { const p = el('p', 'lvwarn', tr(t, { n })); if (id) { const b = btn(tr('再啟動'), () => again(id), 1); b.type = 'button'; b.disabled = LV.asking; p.append(' ', b); } return p; });
+    const L = o.map(([t, n, id]) => { const p = el('p', 'lvwarn', tr(t, { n })); if (id) { const b = btn(tr('再啟動'), () => again(id), 1); b.type = 'button'; b.disabled = LV.asking; p.append(' ', b, elsewhere(also(id))); } return p; });
+    if (c && !c.can) L.push(swapRow('talk'));
     if (LV.first.trim()) { const d = el('div', 'lvnext warn'); d.append(el('b', '', tr('你先送的那句話:')), el('span', '', LV.first.trim() + (LV.talkSay ? ' · ' + LV.talkSay : '')), btn(tr('再送一次'), async () => { await sendFirst(LV.talk.talk.thread_id); reread(); drawNow(); }, 1)); L.push(d); }
     return L;
   }
@@ -500,9 +601,11 @@
   const review = () => nextOf('review') || { need: 2, seats: [], tasks: [], brands: [], can_add: false };
   const revWhy = (b) => { const x = said(review().brands, 'brand', b); return x && !x.can && (x.why === 'read_only_here' || x.why === 'no_flow_tool') ? tr('還交不出審查單,不能選來審') : whyOf(x); };
   function pickSel(label, val, opts, set) { const w = el('label', 'lvsel'), s = el('select', 'lvin'); s.dataset.f = 'lv' + label; for (const [v, t, off] of opts) { const o = el('option', '', t); o.value = v; o.disabled = !!off; o.selected = v === val; s.append(o); } s.disabled = LV.rev.busy; s.onchange = () => { set(s.value); drawNow(); }; w.append(el('span', '', label), s); return w; }
+  // 上面那張組隊表排了幾位審的(沒有小項可勾的那幾列):有兩位,就由「同意,開始做」自己開兩位;這張卡只補沒開成的
+  const twoRows = () => [...document.querySelectorAll('#dfTeamBody > .dftm')].filter((x) => !x.querySelector('.dfpick')).length > 1;
   function secondReviewer() {
-    const Tm = LV.team, X = LV.rev, Q = review(), L = arr(Q.seats), plan = Tm && Tm.team && Tm.team.plan; if (!Tm || (plan && 'reviewer2' in plan) || (!plan && !Q.can_add && !L.length)) return []; // 還沒有隊伍、也還沒有人寫:先不出現
-    const pr = (plan && plan.reviewer) || {}, first = String(pr.brand || '');
+    const Tm = LV.team, X = LV.rev, Q = review(), L = arr(Q.seats), plan = Tm && Tm.team && Tm.team.plan; if (!Tm || (!plan && !Q.can_add && !L.length) || (!L.length && !Q.can_add && twoRows())) return []; // 還沒有隊伍、也還沒有人寫,或上面那張表自己就排了兩位、還沒按同意:先不出現
+    const pr = (plan && plan.reviewer2) || (plan && plan.reviewer) || {}, first = String(((plan && plan.reviewer) || {}).brand || ''); if (!X.brand && plan && plan.reviewer2) X.brand = String(plan.reviewer2.brand || '');
     if (L.length >= Q.need && !arr(Q.tasks).length) return [sec('›', tr('第二位審查'), '', card(one(tr(L.some((x) => said(nextOf('queued'), 'seat', x)) ? '兩位審查都選好了,還有人在排隊:{n}' : '審查的兩位都到齊了:{n}', { n: L.map((x) => seatName(seatRow(x))).join('、') })), ...(X.say ? [el('p', 'shint', X.say)] : [])))];
     const B = arr(Tm.brands), ok = B.filter((b) => !revWhy(b.brand));
     if (!ok.some((b) => b.brand === X.brand)) X.brand = (ok.find((b) => b.brand !== first) || ok[0] || { brand: '' }).brand;
@@ -532,7 +635,7 @@
   // 按「同意,開始做」時勾了要第二位:記住,第一位審查開好、任務派完就開;沒開成要說
   async function after() {
     const X = LV.rev; await fresh(); if (!X.armed || !X.want || X.busy) return; const Q = review(), kind = String((nextOf('next') || {}).kind || '');
-    if (Q.can_add) return openSecond();
+    if (Q.can_add) { if (twoRows()) { X.armed = false; return; } return openSecond(); }
     if (arr(Q.seats).length > 1) X.armed = false; else if (!arr(Q.seats).length && kind && !/^(agree_team|make_team|confirm_tests)$/.test(kind)) { X.say = tr('第一位審查沒有開成,第二位先不開。開好第一位再按下面這一顆。'); draw(1); }
   }
   function wayCard() { const f = BOOKS[0]; if (!f || !f.cells || !f.cells.length) return []; const w = flowV(0), b = btn(tr('改規章、換一種'), () => $i('rule').click()); w.classList.add('lvflow'); w.onclick = () => $i('rule').click(); return [sec('›', tr('照哪一種做'), f.n + ' · ' + tr('{n} 步', { n: f.cells.length }), card(w, el('p', 'shint', tr('點一步,到「流程規章」看它要做什麼、要守什麼')), acts(b)))]; }
@@ -547,7 +650,7 @@
   // ── 一站一站 ──
   const head = (t) => { const h = el('div', 'shead'); h.append(el('b', '', t)); return h; };
   const V0 = V.slice();
-  const TOP = [() => talkTop(), () => [], () => [], () => [...queueBar(), ...wayCard(), ...secondReviewer()], () => { const o = V0[4](), k = o.find((x) => x.classList && x.classList.contains('kp')); return [...queueBar(), ...(k ? [k] : []), lives()]; }, () => tryList(), () => []];
+  const TOP = [() => talkTop(), () => [], () => splitTop(), () => [...oldNote(), ...queueBar(), ...wayCard(), ...secondReviewer()], () => { const o = V0[4](), k = o.find((x) => x.classList && x.classList.contains('kp')); return [...queueBar(), ...(k ? [k] : []), lives()]; }, () => tryList(), () => []];
   function top(k) { return [head(k === 6 ? tr('流程規章') : T.name), ...(LV.bad ? [el('p', 'lvwarn', tr('讀不到這個專案的流程,重新整理再試一次。'))] : k < 6 ? nextBar(k) : []), ...TOP[k]()]; }
   const bookOnly = () => [head(tr('流程規章')), el('p', 'lvwarn', tr('要改規章,先開一個專案;這裡先給你看現在有哪幾種。')), ...BOOKS.map((b, i) => sec('›', b.n, tr('{n} 步', { n: b.cells.length }), card(flowV(i))))];
   for (let k = 0; k <= 6; k++) V[k] = () => {
@@ -620,6 +723,8 @@
     for (const row of document.querySelectorAll('#lvHost .dfln')) { const S = row.querySelectorAll('select'); if (S.length > 2 && S[0].value === 'review' && [...S[0].options].some((o) => o.value === 'tester')) mark(S[1]); }
     // 負責拆解的選單停在現在那一位,不停在清單第一位(順手按下去會叫到別人)
     const br = $i('dfBreakerSel'), who = LV.split && LV.split.breaker, id = who ? seatId(typeof who === 'string' ? who : who.seat) : ''; if (br && id && br.dataset.lv !== id && [...br.options].some((o) => o.value === id)) { br.value = id; br.dataset.lv = id; }
+    // 照舊草稿拆的那一份:確認怎麼試、存隊伍、同意都先按不下去(AIB 也會擋),不讓人白驗證一次
+    const old = !!(LV.next && LV.next.outdated === true); for (const b of document.querySelectorAll('#dfSplitTree .dfbtns .k, #dfTeamBody .k')) if (old && !b.disabled) { b.disabled = true; b.dataset.lvold = '1'; b.title = tr('草稿改過了,要等 AI 照新的草稿重新拆好'); } else if (!old && b.dataset.lvold) { b.disabled = false; delete b.dataset.lvold; b.title = ''; }
     // 給 AI 看的那一則(收整理的說明)不放在對話裡
     for (const li of document.querySelectorAll('#dfPosts [data-post]')) if (LV.intro && LV.intro.has(li.dataset.post) !== li.hidden) li.hidden = LV.intro.has(li.dataset.post);
   }
@@ -654,6 +759,8 @@
     const p = D + '/projects/' + encodeURIComponent(FL.project), g = async (x) => { const r = await call('GET', x); return r.ok ? r.body : null; };
     const [w, t, s, m, x] = await Promise.all([g(p + '/waiting'), g(p + '/talk'), g(p + '/breakdown'), g(p + '/team'), g(p + '/next'), readSeats()]);
     LV.wait = w || LV.wait; LV.talk = t || LV.talk; LV.split = s || LV.split; LV.team = m || LV.team; LV.next = x || LV.next; LV.stale = !x && !!LV.next; LV.bad = !w && !LV.wait;
+    const kd = x && x.next ? String(x.next.kind) + ' ' + String(x.next.seat || '') : LV.askKind; if (kd !== LV.askKind) { if (LV.askKind && !LV.asking) LV.ask = ''; LV.askKind = kd; }
+    if (LV.rev.left && !LV.rev.busy && LV.seats.length && !seatRow(LV.rev.left.seat)) LV.rev.left = null; // 交到一半那一位收起來了:放掉,才能開別位
     if (x && LV.team && LV.team.team && !arr(review().seats).length) LV.rev.armed = true; // 看過「一位審的都還沒有」:之後第一位一開好,就輪到第二位
     if (LV.talk && LV.talk.talk) { const th = await g('/api/v1/threads/' + encodeURIComponent(LV.talk.talk.thread_id)); if (th) LV.intro = new Set(arr(th.posts).filter((x) => x && (x.auto === 'collector_intro' || x.flow === 'collector_intro')).map((x) => String(x.message_id || ''))); }
   }

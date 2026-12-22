@@ -723,6 +723,8 @@ fn view_at(db: &FlowDb, project: &str, version: Option<i64>) -> Result<SplitView
             }),
         )));
     }
+    // a team of a breakdown an older draft made would begin the old work
+    crate::dev_flow_split::not_outdated(db, project).map_err(Err)?;
     Ok(view)
 }
 

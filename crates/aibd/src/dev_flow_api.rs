@@ -2034,6 +2034,9 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         return replayed(&first);
     }
     let item = item_of(&db, &b.item)?;
+    if kind == TicketKind::Claim {
+        crate::dev_flow_split::not_outdated(&db, &item.project)?;
+    }
     let Some(steps) = cx.steps.clone() else {
         return Err(Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2241,7 +2244,7 @@ async fn merged_mark(item: Option<String>, r: Response) -> Response {
 /// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not
 /// archived, whatever the page says it opened; 409 `seat_not_open` else, nothing written and
 /// nothing kept under the key (a refusal of the moment).
-fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+pub(crate) fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
     match store.seat(seat) {
         Ok(Some(s)) if s.state != aib_store::ARCHIVED => Ok(()),
         Ok(_) => Err(Refused::new(
@@ -2350,6 +2353,10 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         seat_named_ok(cx.store, &b.seat)?;
         if role.is_some() {
             works_ok(cx.store, &b.seat)?;
+        }
+        if role == Some(Role::Write) {
+            let of = item_of(&db, &b.item)?;
+            crate::dev_flow_split::not_outdated(&db, &of.project)?;
         }
         // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
         crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
@@ -4737,7 +4744,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::dev_flow_resume::{first_action, plan_at_start, plan_called_back, Act, Marks};
     use crate::dev_flow_split::{skip_the_older_way, ITEM_SKIP};
@@ -5219,7 +5226,7 @@ mod tests {
     }
 
     /// A seat in the main database as an open writes it (甲段其餘 §D, R25: a role names one).
-    fn seat_in(store: &Store, id: &str) {
+    pub(crate) fn seat_in(store: &Store, id: &str) {
         let seat = aib_store::Seat {
             seat_id: id.to_owned(),
             name: id.to_owned(),

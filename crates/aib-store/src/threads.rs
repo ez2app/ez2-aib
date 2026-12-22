@@ -284,6 +284,21 @@ impl MessageDb {
         })
     }
 
+    /// One more member of a free thread, once: one it has keeps the role it has. Whether it is a
+    /// new one; a thread that is not there, or is a tree item's (its members are its
+    /// assignments), gets none.
+    pub fn thread_join(&self, thread_id: &str, m: Member, at: &str) -> Result<bool> {
+        let (t, at) = (thread_id.to_owned(), at.to_owned());
+        self.write(move |c| {
+            let n = c.execute(
+                "INSERT OR IGNORE INTO thread_members (thread_id, member, role, added)
+                 SELECT thread_id, ?2, ?3, ?4 FROM threads WHERE thread_id = ?1 AND node IS NULL",
+                params![t, m.member, m.role, at],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
     /// Give a thread its kind, once: a thread that has one keeps it (the writer gives it when
     /// it opens the thread, §17-1). A kind not in [`CATEGORIES`] is refused.
     pub fn thread_set_category(&self, thread_id: &str, category: &str) -> Result<bool> {

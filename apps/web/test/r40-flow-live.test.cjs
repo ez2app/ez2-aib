@@ -166,16 +166,44 @@ const read = (n, more) => (u, b) => { const m = more && more(u, b); if (m) retur
     p.X.LV.split = { breakdown: { version: 1 }, items }; eq(p.X._next(2)[1], '去確認', 'no way to confirm');
   });
   await test('tasks_not_given_are_given_to_the_same_reviewer', async () => {
-    let no = true; const TEAM = { team: { plan: { reviewer: { brand: 'claude', persona: 'a1b2c3' } } }, brands: [{ brand: 'claude' }], personas: CARDS };
-    const p = mac({ review: { need: 2, seats: ['seat_busy1'], can_add: true, tasks: ['t1', 't2'], brands: [{ brand: 'claude', can: true, why: null }] } }, (u, b) => (b && b.type === 'seat_open' ? [200, { seat: { seat_id: 'seat_new11' } }] : b && b.type === 'dev_flow_item_assign' && b.item === 't2' && no ? [409, { code: 'item_busy' }] : /\/team$/.test(u) ? [200, TEAM] : null));
+    let no = true, gone = false; const TEAM = { team: { plan: { reviewer: { brand: 'claude', persona: 'a1b2c3' } } }, brands: [{ brand: 'claude' }], personas: CARDS };
+    const p = mac({ review: { need: 2, seats: ['seat_busy1'], can_add: true, tasks: ['t1', 't2'], brands: [{ brand: 'claude', can: true, why: null }] } }, (u, b) => (b && b.type === 'seat_open' ? [200, { seat: { seat_id: 'seat_new11' } }] : b && b.type === 'dev_flow_item_assign' && b.item === 't2' && no ? [409, { code: 'item_busy' }] : /\/team$/.test(u) ? [200, TEAM] : /\/seats$/.test(u) ? [200, { seats: SEATS.concat(gone ? [] : { seat_id: 'seat_new11', provider: 'claude', state: 'CREATED' }) }] : null));
     await at(p, 3); btns(p, /^現在開這一位$/)[0].onclick(); await tick(60); no = false; is(p.body().includes('1 個任務沒交給它'), 'not said: ' + p.body()); btns(p, /^把沒交成的再交一次$/)[0].onclick(); await tick(60);
     eq(p.sent.filter((b) => b.type === 'seat_open').length, 1, 'a second seat was opened'); eq(p.sent.filter((b) => b.type === 'dev_flow_item_assign').map((b) => [b.item, b.seat]), [['t1', 'seat_new11'], ['t2', 'seat_new11'], ['t2', 'seat_new11']], 'who got what');
+    p.X.LV.rev.left = { seat: 'seat_new11', tasks: ['t2'] }; gone = true; await p.X._refresh(); redraw(p); eq([btns(p, /^把沒交成的再交一次$/).length, btns(p, /^現在開這一位$/).length], [0, 1], 'given again and again to one that was put away');
   });
   await test('the_second_reviewer_is_opened_on_whatever_station', async () => {
     let first = false; const TEAM = { team: { plan: { reviewer: { brand: 'claude', persona: 'a1b2c3' } } }, brands: [{ brand: 'claude' }], personas: CARDS };
     const p = mac({}, (u, b) => (b && b.type === 'seat_open' ? [200, { seat: { seat_id: 'seat_new11' } }] : /\/team$/.test(u) ? [200, TEAM] : /\/next$/.test(u) ? [200, NEXT({ next: { kind: first ? 'reviewers' : 'agree_team', station: 'team', n: 1 }, review: { need: 2, seats: first ? ['seat_busy1'] : [], can_add: first, tasks: ['t1'], brands: [{ brand: 'claude', can: true, why: null }] } })] : null));
     await at(p, 3); eq(acts(p).length, 0, 'opened before the first'); first = true; await p.X._refresh(); eq(acts(p).length, 0, 'opened while the page was only read'); vm.runInContext('pg=4', p.box); await p.X._after(); await tick(40);
     eq(acts(p).map((b) => b.type), ['seat_open', 'dev_flow_item_assign'], 'ticked, and not opened');
+  });
+  await test('a_plan_with_two_reviewers_still_shows_the_one_that_is_not_open', async () => {
+    const TEAM = { team: { plan: { seats: [], reviewer: { brand: 'claude', persona: 'a1b2c3' }, reviewer2: { brand: 'claude', persona: 'd4e5f6' } } }, brands: [{ brand: 'claude' }], personas: CARDS }, rv = (n, add) => ({ review: { need: 2, seats: ['seat_busy1', 'seat_new11'].slice(0, n), can_add: add, tasks: n < 2 ? ['t1'] : [], brands: [{ brand: 'claude', can: true, why: null }] } });
+    let R = rv(1, true); const p = mac({}, (u) => (/\/team$/.test(u) ? [200, TEAM] : /\/next$/.test(u) ? [200, NEXT(R)] : null)); await at(p, 3); await p.X._refresh(); redraw(p);
+    const g = btns(p, /^現在開這一位$/); eq(g.map((b) => b.disabled), [false], 'planned, not open, and no way to open it'); eq(p.X.LV.rev.persona, 'd4e5f6', 'not the one that was planned');
+    R = rv(2, false); await p.X._refresh(); redraw(p); eq(btns(p, /^現在開這一位$/).length, 0, 'still asked once both are there'); is(p.body().includes('審查的兩位都到齊了'), 'not said');
+  });
+  await test('whose_turn_it_is_and_stopped_is_said_and_started_here', async () => {
+    const p = mac({ at: 'dev', next: { kind: 'seat_off', station: 'dev', n: 2, item: 't1', seat: 'seat_off11', elsewhere: ['別的專案'] } }); await at(p, 4); const L = p.X._next(4);
+    is(L[0].includes('停著') && L[0].includes('2') && L[0].includes('別的專案'), 'not said: ' + L[0]); eq(L[1], '再啟動', 'no way to start it'); L[2](); await tick(20); eq(acts(p).map((x) => [x.type, x.seat_id]), [['seat_restart', 'seat_off11']], 'what was sent');
+    p.X.LV.next = NEXT({ next: { kind: 'writer_gone', station: 'dev', n: 1, item: 't1' } }); eq(p.X._next(4)[1], '換一位寫', 'no way to name another');
+  });
+  await test('one_that_is_gone_is_replaced_by_one_from_outside_the_talk', async () => {
+    const p = mac({ at: 'split', next: { kind: 'breaker_off', station: 'split' }, collector: { seat: 'seat_gone1', can: false, why: 'gone' }, breaker: { seat: 'seat_gone1', can: false, why: 'gone' } }); await at(p, 0); p.X.LV.talk = { talk: { thread_id: 't1' } }; redraw(p);
+    const pick = () => { const s = walk(p.ids.body, (e) => e.tag === 'select').find((e) => e.dataset.f === 'lv這位 AI'); is(s, 'nobody to choose: ' + p.body()); s.value = 'seat_busy1'; s.onchange(); btns(p, /^換這一位$/)[0].onclick(); };
+    pick(); await tick(40); eq(acts(p).map((b) => [b.type, b.seat, b.join]), [['dev_flow_collector_set', 'seat_busy1', true]], 'the notes'); p.sent.length = 0;
+    vm.runInContext('pg=2', p.box); redraw(p); pick(); await tick(40); eq(acts(p).map((b) => [b.type, b.seat, b.join]), [['dev_flow_breaker_set', 'seat_busy1', true], ['dev_flow_breakdown_ask', null, null]].map((x) => x.map((y) => (y === null ? undefined : y))), 'the breakdown');
+  });
+  await test('an_older_drafts_breakdown_is_said_and_its_buttons_do_nothing', async () => {
+    const p = mac({ at: 'split', outdated: true, next: { kind: 'ask_breaker', station: 'split' } }), b = E('button', 'k g', '確認'); await at(p, 2); is(p.body().includes('不能拿來開工'), 'not said');
+    p.box.document.querySelectorAll = (q) => (/dfSplitTree/.test(q) ? [b] : []); await p.X._refresh(); is(b.disabled, 'the finger is asked for the old one'); const N = p.X.LV.next; is(N.outdated, 'precondition');
+  });
+  await test('why_a_stopped_one_did_not_come_up_is_said', async () => {
+    let a = [409, { code: 'restart_refused', message: 'no_conversation_id' }]; const p = mac({ collector: { seat: 'seat_off11', can: false, why: 'stopped' } }, (u, b) => (b && b.type === 'seat_restart' ? a : null)); await at(p, 0);
+    const go = async () => { btns(p, /^再啟動$/)[0].onclick(); await tick(20); return p.X.LV.openSay; };
+    is((await go()).includes('接不回去'), 'no reason: ' + p.X.LV.openSay); a = [409, { code: 'restart_refused', message: 'grok_version' }]; is((await go()).includes('程式版本'), 'no reason: ' + p.X.LV.openSay);
+    a = [409, { code: 'seat_running' }]; is((await go()).startsWith('再啟動好了'), 'it runs, and is said not to: ' + p.X.LV.openSay);
   });
   await test('a_reason_it_does_not_know_is_said_plainly', async () => {
     const p = mac({}, (u, b) => (b ? [500, { code: 'weird_code', message: 'no persona card has this uid' }] : null)); await at(p, 0); let r = await p.X._openSeat('claude', 'a1b2c3', () => {}); is(r.why.includes('沒說清楚') && !/weird|persona/.test(r.why), 'the raw words are shown: ' + r.why); is(p.X.LV.code.includes('weird_code'), 'the code is lost');

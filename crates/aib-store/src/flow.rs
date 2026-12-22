@@ -9276,6 +9276,12 @@ impl FlowDb {
 
     // ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (做法 r3; version V_SPLIT) ----
 
+    /// Whether a claim was filed in `project`: from then on it is not broken down again.
+    pub fn started(&self, project: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(started_in(&c, project)?)
+    }
+
     /// Write a breakdown as the project's next version (1, 2, …) in one transaction with its
     /// items, their lines and marks, its 要先有 and the request (18992 r1 L2: all of it or none
     /// of it; one row, so one event). A project with a claim filed is `AlreadyStarted` (重拆 is
