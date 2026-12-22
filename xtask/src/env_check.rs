@@ -1016,6 +1016,7 @@ fn git(root: &Path, args: &[&str], bare: bool) -> Result<String, &'static str> {
 
 /// The nice value in `/proc/<pid>/stat`: the 19th field, counted from the last `)` (a program's
 /// name may hold spaces and brackets).
+#[cfg(any(target_os = "linux", test))]
 pub fn nice_in_stat(stat: &str) -> Option<i64> {
     stat[stat.rfind(')')? + 1..]
         .split_whitespace()
@@ -1025,6 +1026,7 @@ pub fn nice_in_stat(stat: &str) -> Option<i64> {
 }
 
 /// HUP and INT ignored, from `/proc/self/status`.
+#[cfg(any(target_os = "linux", test))]
 pub fn ignored_in_status(status: &str) -> Option<(bool, bool)> {
     let hex = status.lines().find_map(|l| l.strip_prefix("SigIgn:"))?;
     let mask = u64::from_str_radix(hex.trim(), 16).ok()?;
@@ -1138,6 +1140,7 @@ fn root_user() -> (Option<bool>, Option<bool>) {
 
 /// Names of [`ALONE_FROM`] among `pid ppid name` rows that are not this process or one it was
 /// started by (`cargo run` is its parent).
+#[cfg(any(unix, test))]
 pub fn others_in(ps: &str, me: u32) -> Vec<&'static str> {
     let mut of: BTreeMap<u32, (u32, &str)> = BTreeMap::new();
     for l in ps.lines() {
@@ -1222,6 +1225,7 @@ pub fn lease_of(paths: &aib_lease::Paths, ours: Option<&str>, now: f64) -> Lease
 }
 
 /// Local time from one `date '+%s %z'`: `1767000000 +0800`.
+#[cfg(any(unix, test))]
 pub fn clock_in(text: &str) -> Option<Clock> {
     let (epoch, z) = text.trim().split_once(' ')?;
     let (sign, d) = match z.split_at_checked(1)? {
