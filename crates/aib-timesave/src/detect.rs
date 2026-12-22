@@ -1667,6 +1667,7 @@ mod tests {
                 ("examples/one/package.json", "{}"),
                 ("services/eu/pay/ios/App.xcodeproj/x", ""),
                 ("backend/build.gradle", ""),
+                ("ios/App.xcodeproj/x", ""),
                 ("server/pom.xml", ""),
                 ("server/part/pom.xml", ""),
             ]),
@@ -1674,6 +1675,7 @@ mod tests {
                 "npm run test",
                 "api: PHP ! no-tests",
                 "backend: gradle test",
+                "ios: iPhone / Mac (Xcode) ! no-scheme",
                 "server: pom.xml ! kind-not-checked",
                 "services/eu/pay/ios: iPhone / Mac (Xcode) ! no-scheme",
             ]
