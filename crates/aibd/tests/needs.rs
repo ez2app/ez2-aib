@@ -112,8 +112,11 @@ async fn the_owners_page_reads_what_waits_and_is_told_when_it_changed() {
     let mut owner = open(addr, &page, &named);
     let mut all = open(addr, &page, "");
     let mut other = open(addr, &user, &named);
-    // the look begins with the stream: give it its first one before anything changes
-    let _ = read(&mut owner, "(only waits)", 2000);
+    // the look begins with the stream and says the list as it is, once
+    let got = read(&mut owner, EVENT, 10_000);
+    let first = told(&got);
+    assert_eq!(first.len(), 1, "reason: not_told_at_start {got}");
+    assert_eq!(first[0]["total"], before, "{got}");
     assert_eq!(
         aibd::needs::push::listeners(),
         1,

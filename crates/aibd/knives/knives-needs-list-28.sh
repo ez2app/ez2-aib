@@ -34,6 +34,10 @@ r '                _ if relay == Some(true) => {}' '                _ if relay =
 r '        if x.kind == REFUSED_LOGIN && x.times < 2 {' '        if x.kind == REFUSED_LOGIN && x.times < 1 {' a_refused_account_is_one_row_with_its_seats
 # NEL9 the account book not read is no refused login
 r '        login: known(login.into_values().collect(), book.is_some()),' '        login: known(login.into_values().collect(), book.is_some() || relay.is_some()),' the_account_book_not_read_is_said
+# NEL16 a seat that runs is listed by an end the store kept
+r '        if seat.state == aib_store::ARCHIVED || seen.contains(&seat.seat_id) {' '        if seat.state == aib_store::ARCHIVED || (seen.contains(&seat.seat_id) && now < 0) {' a_seat_that_stopped_before_aibd_started_is_not_lost
+# NEL17 a seat that stopped long ago stands in the list for good
+r '            if at.is_none_or(|t| now - t < OLD_END_SECS) {' '            if at.is_none_or(|t| now - t < OLD_END_SECS * 99) {' a_seat_that_stopped_before_aibd_started_is_not_lost
 # NEL10 a waiting window is listed with its ticket
 python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
   '                key: params_sha256(ticket.as_bytes())[..16].to_owned(),' \
@@ -46,5 +50,7 @@ live crates/aibd/src/needs.rs '    if !crate::consent_pending::owner_page(page, 
 live crates/aibd/src/events_push.rs '        self.0.is_some() && self.wants(t)' '        self.0.as_ref().is_none_or(|v| !v.is_empty()) && self.wants(t)'
 # NEL13 told though the list is the same one
 live crates/aibd/src/needs/push.rs '        if rev != last {' '        if rev != last || !rev.is_empty() {'
-# NEL14 a page whose pairing was revoked is told
-live crates/aibd/src/events_push.rs '                        if !hears {' '                        if !hears && n.is_none() {'
+# NEL14 a page that is not the owner's listens too (a revoked page's stream ends by itself: knives-stream-revoke-wake)
+live crates/aibd/src/events_push.rs '        && crate::needs::push::may_hear(&c, pairing.as_deref()).await;' '        && (crate::needs::push::may_hear(&c, pairing.as_deref()).await || q.from.is_none());'
+# NEL18 the list as the looking starts is not told
+live crates/aibd/src/needs/push.rs '    let _ = tx().send(notice(&first, &last));' '    let _ = tx().len() + notice(&first, &last).to_string().len();'

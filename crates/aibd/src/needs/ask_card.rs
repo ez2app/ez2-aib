@@ -25,6 +25,12 @@ use crate::api::AppState;
 /// `aibd ctl <this>`: the hook.
 pub const CTL: &str = "ask-card";
 
+/// How long Claude Code waits for the hook (seconds).
+const HOOK_SECS: u64 = 10;
+
+/// What its act names besides `since`: that the answer says [`check`] too.
+pub const ASKS: &str = "card";
+
 /// Whether a seat opened in `mode` can put a card up at all.
 pub fn seat_may(mode: &str) -> bool {
     mode != "host" && !crate::site_seat::mode_may_site(Some(mode))
@@ -46,7 +52,8 @@ fn stop_entry(gate: &str) -> Option<Value> {
         .and_then(Value::as_str)?;
     let (exe, rest) = cmd.split_once(" ctl now-gate ")?;
     let command = format!("{exe} ctl {CTL} {rest}");
-    Some(json!({"hooks": [{"type": "command", "command": command}]}))
+    // it only looks: past this, Claude Code goes on without it
+    Some(json!({"hooks": [{"type": "command", "command": command, "timeout": HOOK_SECS}]}))
 }
 
 /// `settings` with `entry` last among its `Stop` hooks; nothing else in it changes.
@@ -161,6 +168,10 @@ pub fn asks(hook: &Value) -> Option<String> {
         return None;
     }
     let path = Path::new(hook["transcript_path"].as_str()?);
+    // a pipe or a device there would be waited for
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
     // a newer Claude Code says the words itself; an older one's are read where they are kept
     let said = match hook["last_assistant_message"].as_str() {
         Some(t) => t.to_owned(),
@@ -172,15 +183,19 @@ pub fn asks(hook: &Value) -> Option<String> {
     crate::now_gate::turn(path).ok()?.since
 }
 
-/// What `seat_now_check` says besides (`card`): whether the switch is on, whether the seat has
-/// a card the person answers, and the page's language.
+/// What `seat_now_check` says besides (`card`), when asked with [`ASKS`]: whether the switch is
+/// on, whether something of the seat's own waits for the person already (`null`: not known), and
+/// the page's language. Only the kinds a seat asks by are read.
 pub async fn check(st: &AppState, seat: &str) -> Value {
     let (st, seat) = (st.clone(), seat.to_owned());
     let read = tokio::task::spawn_blocking(move || {
         if !on(&crate::registry::data_of(&st)) {
             return json!({"on": false});
         }
-        let list = super::now_for(&st, None).0;
+        let now = crate::rooms::now_unix();
+        // nothing is taken off: what the person put off for later is still the seat's card
+        let none = std::collections::BTreeSet::new();
+        let list = super::merge(&super::read::own_asks(&st, now), &none, now);
         json!({
             "on": true,
             "has": has_card(&list, &seat),
@@ -190,19 +205,27 @@ pub async fn check(st: &AppState, seat: &str) -> Value {
     read.await.unwrap_or_else(|_| json!({"on": false}))
 }
 
-/// A card of the seat's own asking; that it broke or its account is refused is none.
-fn has_card(list: &super::Listed, seat: &str) -> bool {
-    let asked = [
-        super::DECIDE,
-        super::ASK,
-        super::NEXT,
-        super::PERSONA,
-        super::RAISE,
-        super::NET,
-    ];
-    list.needs
-        .iter()
-        .any(|n| asked.contains(&n.kind) && n.seats.iter().any(|s| s == seat))
+/// The kinds that a seat's own asking makes; that it broke or its account is refused is none.
+pub const OWN: [&str; 8] = [
+    super::DECIDE,
+    super::ASK,
+    super::MERGE,
+    super::NEXT,
+    super::PERSONA,
+    super::RAISE,
+    super::CONSENT,
+    super::NET,
+];
+
+/// Whether one of [`OWN`] waits for `seat`; none: not found, and not all of them were read.
+fn has_card(list: &super::Listed, seat: &str) -> Option<bool> {
+    let needs = list.needs.iter();
+    let mut mine = needs.filter(|n| n.seats.iter().any(|s| s == seat));
+    if mine.any(|n| OWN.contains(&n.kind)) {
+        return Some(true);
+    }
+    let read = !list.unread.iter().any(|k| OWN.contains(k));
+    read.then_some(false)
 }
 
 /// The line the seat reads, after aibd's mark (four languages; to an AI, not to the person).
@@ -441,14 +464,28 @@ mod tests {
             not_here: Vec::new(),
             look_again: None,
         };
-        assert!(has_card(&list(super::super::DECIDE, "a"), "a"));
-        assert!(
-            !has_card(&list(super::super::DECIDE, "b"), "a"),
+        let none = Some(false);
+        for k in OWN {
+            assert_eq!(has_card(&list(k, "a"), "a"), Some(true), "reason: {k}");
+        }
+        assert_eq!(
+            has_card(&list(super::super::DECIDE, "b"), "a"),
+            none,
             "reason: another_seats"
         );
-        assert!(
-            !has_card(&list(super::super::BROKEN, "a"), "a"),
+        assert_eq!(
+            has_card(&list(super::super::BROKEN, "a"), "a"),
+            none,
             "reason: broken_is_a_card"
         );
+        // a kind of its own not read: not known, so the turn is let go; another kind's is no matter
+        let mut l = list(super::super::BROKEN, "a");
+        l.unread = vec![super::super::LOGIN];
+        assert_eq!(has_card(&l, "a"), none);
+        l.unread = vec![super::super::RAISE];
+        assert_eq!(has_card(&l, "a"), None, "reason: unread_is_none");
+        // and one found is one, whatever else was not read
+        l.needs = list(super::super::ASK, "a").needs;
+        assert_eq!(has_card(&l, "a"), Some(true));
     }
 }

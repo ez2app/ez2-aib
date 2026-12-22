@@ -1166,7 +1166,8 @@ pub fn ask_card_run(data_dir: &str) -> u8 {
     };
     let answer = Client::from_run_dir(&Path::new(data_dir).join("run")).and_then(|mut c| {
         c.token = token;
-        let body = json!({"type": aibd::seat_now::CHECK, "since": since});
+        let mut body = json!({"type": aibd::seat_now::CHECK, "since": since});
+        body[aibd::needs::ask_card::ASKS] = json!(true);
         c.request("POST", "/api/v1/act", Some(body))
     });
     match aibd::needs::ask_card::line(answer.as_ref().ok()) {

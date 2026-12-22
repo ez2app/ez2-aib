@@ -22,7 +22,9 @@ a '        if row["type"] == "user" && crate::now_gate::is_turn_start(&row) {' '
 # NEA4 held back though it is not known whether there is a card
 a '    if card["on"] != true || card["has"] != false {' '    if card["on"] != true || card["has"] == true {' it_holds_a_turn_back_only_with_no_card_there
 # NEA5 a seat that broke counts as having a card
-a '        .any(|n| asked.contains(&n.kind) && n.seats.iter().any(|s| s == seat))' '        .any(|n| (asked.contains(&n.kind) || n.kind == super::BROKEN) && n.seats.iter().any(|s| s == seat))' only_the_seats_own_question_is_its_card
+a '    if mine.any(|n| OWN.contains(&n.kind)) {' '    if mine.any(|n| OWN.contains(&n.kind) || n.kind == super::BROKEN) {' only_the_seats_own_question_is_its_card
+# NEA10 a kind of its own that was not read is no card, and the turn is held
+a '    read.then_some(false)' '    Some(false).filter(|_| read || !list.unread.is_empty())' only_the_seats_own_question_is_its_card
 # NEA6 the hook takes the place of the status gate
 a '        stop.push(entry);' '        *stop = vec![entry];' the_hook_goes_into_the_one_settings_there_is
 # NEA9 the hook is added again at each start of the seat

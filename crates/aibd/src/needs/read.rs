@@ -41,6 +41,24 @@ pub fn all(st: &AppState, by: Option<&str>, now: i64) -> Read {
     Read { kinds, later }
 }
 
+/// The kinds a seat's own asking makes ([`super::ask_card::OWN`]), and no other.
+pub fn own_asks(st: &AppState, now: i64) -> Read {
+    let (asks, merges) = asked(&st.store);
+    Read {
+        kinds: vec![
+            (super::DECIDE, Got::Some(decides())),
+            (super::ASK, asks),
+            (super::MERGE, merges),
+            (super::NEXT, Got::Some(nexts())),
+            (super::PERSONA, Got::Some(personas(now))),
+            (super::RAISE, raises(st)),
+            (super::CONSENT, consents()),
+            (super::NET, nets()),
+        ],
+        later: Vec::new(),
+    }
+}
+
 /// `page:<pair>`: how aibd names a page that asks the owner.
 pub fn page_name(digest: &[u8; 32]) -> String {
     let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
@@ -537,9 +555,20 @@ pub(crate) struct Stopped {
     pub later: Vec<i64>,
 }
 
+/// How a session ended, as memory or the store has it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct End<'a> {
+    pub state: &'a str,
+    pub ended_by: Option<&'a str>,
+    pub holds_slot: bool,
+    pub exit_code: Option<i32>,
+    pub signal: Option<&'a str>,
+    pub why: Option<&'static str>,
+}
+
 /// Why a session's end is one the person has to look at; none: it runs, waits its turn, was
 /// stopped by someone, or ended well.
-pub(crate) fn ended_why(s: &crate::sessions::Session) -> Option<&'static str> {
+pub(crate) fn ended_why(s: End<'_>) -> Option<&'static str> {
     if crate::seat_watch::failed_start(s.state, s.ended_by) {
         return Some("start_failed");
     }
@@ -549,6 +578,61 @@ pub(crate) fn ended_why(s: &crate::sessions::Session) -> Option<&'static str> {
         "exited" if s.exit_code != Some(0) || s.signal.is_some() => Some(s.why.unwrap_or("exited")),
         _ => None,
     }
+}
+
+/// A seat that stopped longer ago than this (seconds), before this start of aibd, is no news:
+/// one never put away would stand in the list for good.
+const OLD_END_SECS: i64 = 7 * 24 * 3600;
+
+/// How the newest session of a seat ended that this aibd's memory does not have (it ended before
+/// aibd started, or many ended since), as the store has it: `(session, when, why)`.
+type StoredEnd = Option<(String, Option<i64>, &'static str)>;
+
+/// By store and seat, read once: only a new session changes it, and that one is in memory.
+static STORED: Mutex<BTreeMap<(PathBuf, String), StoredEnd>> = Mutex::new(BTreeMap::new());
+
+/// The ends of the store's seats that are in none of `seen`, put away seats left out.
+fn stored_ends(
+    store: &Store,
+    seen: &std::collections::BTreeSet<String>,
+    now: i64,
+) -> aib_store::Result<Vec<(String, String, Option<i64>, &'static str)>> {
+    let mut g = STORED.lock().unwrap_or_else(|e| e.into_inner());
+    let here = store.path().to_path_buf();
+    g.retain(|(p, s), _| *p != here || !seen.contains(s));
+    let mut out = Vec::new();
+    for seat in store.seats()? {
+        if seat.state == aib_store::ARCHIVED || seen.contains(&seat.seat_id) {
+            continue;
+        }
+        let key = (here.clone(), seat.seat_id.clone());
+        let end = match g.get(&key) {
+            Some(e) => e.clone(),
+            None => {
+                let rows = store.sessions_of_seat(&seat.seat_id)?;
+                let end = rows.last().and_then(|r| {
+                    let why = ended_why(End {
+                        state: &r.state,
+                        ended_by: r.ended_by.as_deref(),
+                        holds_slot: r.holds_slot,
+                        exit_code: r.exit_code,
+                        signal: r.signal.as_deref(),
+                        why: None,
+                    })?;
+                    let at = r.ended_at.as_deref().and_then(unix);
+                    Some((r.session_id.clone(), at, why))
+                });
+                g.insert(key, end.clone());
+                end
+            }
+        };
+        if let Some((session, at, why)) = end {
+            if at.is_none_or(|t| now - t < OLD_END_SECS) {
+                out.push((seat.seat_id, session, at, why));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// What each ended session's last lines said, read once a session.
@@ -595,7 +679,15 @@ fn stopped_now(st: &AppState, now: i64) -> Stopped {
             continue;
         };
         let runs = s.state == "running";
-        let stop = if let Some(why) = ended_why(&s) {
+        let end = End {
+            state: s.state,
+            ended_by: s.ended_by,
+            holds_slot: s.holds_slot,
+            exit_code: s.exit_code,
+            signal: s.signal.as_deref(),
+            why: s.why,
+        };
+        let stop = if let Some(why) = ended_why(end) {
             Stop::Ended {
                 at: s.ended_at.as_deref().and_then(unix),
                 why,
@@ -630,9 +722,35 @@ fn stopped_now(st: &AppState, now: i64) -> Stopped {
             stop,
         });
     }
+    // the seats that stopped before this aibd started
+    let ends = stored_ends(&st.store, &seen, now);
+    let read = ends.is_ok();
+    if let Err(e) = &ends {
+        tracing::warn!(error = %e, "needs: the seats stopped before not read");
+    }
+    for (seat, session, at, why) in ends.unwrap_or_default() {
+        facts.push(Fact {
+            account: account(&seat),
+            seat,
+            stop: Stop::Ended {
+                at,
+                why,
+                said: said_at_end(&st.store, &session),
+                session,
+            },
+        });
+    }
     // with no brand read, no seat's account is known: said, not guessed
     let book = book.filter(|_| brands.is_some());
-    stopped(&facts, &on, book.as_ref(), relay, now)
+    let mut all = stopped(&facts, &on, book.as_ref(), relay, now);
+    if !read {
+        for g in [&mut all.broken, &mut all.quota, &mut all.login] {
+            if let Got::Some(v) = g {
+                *g = Got::Unread(std::mem::take(v));
+            }
+        }
+    }
+    all
 }
 
 fn book_of(home: &Path) -> Option<Book> {
@@ -1118,6 +1236,71 @@ mod tests {
         assert!(matches!(s.login, Got::Unread(_)), "reason: login_is_none");
         assert!(matches!(s.quota, Got::Unread(_)), "reason: quota_is_none");
         assert_eq!(rows(&s.broken).len(), 2, "reason: stopped_seat_lost");
+    }
+
+    // NDR10 a seat that stopped before aibd started is known from the store: one that ended on an
+    // error is listed, one that ended well, was put away, runs in memory or stopped long ago not
+    #[test]
+    fn a_seat_that_stopped_before_aibd_started_is_not_lost() {
+        let d = tempfile::tempdir().unwrap();
+        let store = Store::open(&d.path().join("a.sqlite")).unwrap();
+        let end = |seat: &str, code: i32, at: i64| {
+            let id = format!("ses_{seat}");
+            let when = crate::sessions::rfc3339_of_unix(at);
+            let one = |id: &str, kind: &str| aib_store::NewEvent {
+                event_id: format!("ev_{id}"),
+                aggregate_type: kind.into(),
+                aggregate_id: id.into(),
+                sequence: 1,
+                event_type: format!("{kind}.t"),
+                correlation_id: None,
+                occurred_at: when.clone(),
+                payload: json!({}),
+            };
+            let row = aib_store::Seat {
+                seat_id: seat.into(),
+                name: "x".into(),
+                state: if seat == "seat_away" {
+                    aib_store::ARCHIVED.into()
+                } else {
+                    "READY".into()
+                },
+                revision: 1,
+                created_at: when.clone(),
+                updated_at: when.clone(),
+            };
+            let made = store.create_seat(row, one(seat, "seat"), None, 201, json!({}));
+            made.unwrap();
+            let s = aib_store::SessionRow {
+                session_id: id.clone(),
+                seat_id: Some(seat.into()),
+                pid: 1,
+                argv0: None,
+                argc: 0,
+                state: "exited".into(),
+                holds_slot: false,
+                started_at: when.clone(),
+                ended_at: Some(when.clone()),
+                ended_by: Some("root_exit".into()),
+                exit_code: Some(code),
+                signal: None,
+                stop_status: None,
+                stop_reason: None,
+                updated_at: when.clone(),
+            };
+            store.session_event(s, one(&id, "session")).unwrap();
+        };
+        end("seat_bad", 1, T - 60);
+        end("seat_well", 0, T - 60);
+        end("seat_old", 1, T - OLD_END_SECS - 1);
+        end("seat_runs", 1, T - 60);
+        end("seat_away", 1, T - 60);
+        let seen = ["seat_runs".to_owned()].into();
+        for round in ["read", "kept"] {
+            let got = stored_ends(&store, &seen, T).unwrap();
+            let seats: Vec<_> = got.iter().map(|(s, _, _, w)| (s.as_str(), *w)).collect();
+            assert_eq!(seats, [("seat_bad", "exited")], "reason: ends_{round}");
+        }
     }
 
     // ---- the owner's window ----

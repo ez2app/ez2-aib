@@ -7,7 +7,9 @@
 //! - **No poll**: it waits, with no time out, for a stored event ([`crate::events_push::woke`])
 //!   or a [`touch`] by what no event is stored of (an owner's window, a held connection, a turn
 //!   that ended). What comes together is read once, [`crate::timers::NEEDS_SETTLE`] later.
-//! - Only a list with another `rev` is told, and the notice holds counts and codes, no word.
+//! - Only a list with another `rev` is told, and once as the looking starts; the notice holds
+//!   counts and codes, no word.
+//! - A page opens its stream first and reads the list after: then no change is missed.
 //! - The queue for the owner's finger is folders another program writes: its own listing
 //!   ([`crate::consent_pending`]) runs while this listens, and touches when they changed.
 //! - A deadline that passes is no change to tell: the page has the time (`look_again_at`).
@@ -204,8 +206,11 @@ fn notice(l: &super::Listed, rev: &str) -> Value {
 
 fn watch(st: &AppState) {
     let mut seq = st.store.latest_seq().unwrap_or(0);
-    // the page reads the list as it opens its stream: only what changes from here is told
-    let mut last = super::now_for(st, None).0.rev();
+    // told once at the start: what changed between the page's own read and this one is not lost
+    // (a page whose `rev` is the same does nothing)
+    let first = super::now_for(st, None).0;
+    let mut last = first.rev();
+    let _ = tx().send(notice(&first, &last));
     while listened() {
         let mut woken = next_wake();
         if !listened() {

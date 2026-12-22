@@ -198,11 +198,18 @@ pub fn rows_now() -> std::io::Result<Option<Vec<Row>>> {
 pub fn rows_of(q: &aib_consent::queue::Queue) -> std::io::Result<Vec<Row>> {
     use aib_consent::request::{read_json, EXPIRE_S, MAX_REQ_BYTES};
     for dir in [q.inbox(), q.running()] {
-        match std::fs::read_dir(&dir) {
-            Ok(_) => {}
+        let all = match std::fs::read_dir(&dir) {
+            Ok(all) => all,
             // never used here yet: no request
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => return Err(e),
+        };
+        // `waiting` passes over what it cannot look at: here that is said
+        for e in all {
+            match std::fs::symlink_metadata(e?.path()) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
     }
     let rows = waiting(q).into_iter().map(|(at, _, id, stage, p)| {
