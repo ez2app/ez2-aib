@@ -72,6 +72,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::rail_cfg::STATUS,
     crate::hotkeys::GET,
     crate::handoff_latest::KIND,
+    crate::seat_branch::LOOK,
     crate::test_host_web::LIST,
     crate::account_usage::KIND,
     crate::account_who::KIND,

@@ -1515,8 +1515,20 @@ pub fn perm_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     one_block(text, PERM_MARKER)
 }
 
+/// Where the first words to a seat branched from another come from (從舊對話分出新席).
+pub const BRANCH_FROM: &str = "system:branch";
+
+/// The marker of [`BRANCH_FROM`]'s line.
+pub const BRANCH_MARKER: &str =
+    "[aibd] 從另一席分出來:這是 aibd 系統寫的第一句,附上那一席的資料;不是真人打的字,也不是別席傳來的話。";
+
+/// The line of [`branch_send`].
+pub fn branch_line(text: &str) -> Result<Vec<u8>, TextRefused> {
+    one_block(text, BRANCH_MARKER)
+}
+
 /// The sender keys aibd writes as (the voices of [`Voice`]).
-pub const SYSTEM_VOICES: [&str; 4] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM, PERM_FROM];
+pub const SYSTEM_VOICES: [&str; 5] = [SYSTEM_FROM, NEXT_FROM, FLOW_FROM, PERM_FROM, BRANCH_FROM];
 
 /// Whether a row is the flow's note aibd wrote ([`flow_send`]).
 pub fn by_flow(r: &aib_store::MessageRow) -> bool {
@@ -1537,6 +1549,8 @@ pub enum Voice {
     Flow,
     /// aibd on a seat's own raise (暫時提權): fixed words only.
     Perm,
+    /// aibd's first words to a seat branched from another: who it is, and the old seat's data.
+    Branch,
 }
 
 impl Voice {
@@ -1546,13 +1560,14 @@ impl Voice {
             Voice::Next => NEXT_FROM,
             Voice::Flow => FLOW_FROM,
             Voice::Perm => PERM_FROM,
+            Voice::Branch => BRANCH_FROM,
         }
     }
 
     fn dispatch(self) -> bool {
         match self {
             Voice::Drive => true,
-            Voice::Next | Voice::Flow | Voice::Perm => false,
+            Voice::Next | Voice::Flow | Voice::Perm | Voice::Branch => false,
         }
     }
 
@@ -1562,6 +1577,7 @@ impl Voice {
             Voice::Next => next_line(text),
             Voice::Flow => flow_line(text),
             Voice::Perm => perm_line(text),
+            Voice::Branch => branch_line(text),
         }
     }
 }
@@ -1699,6 +1715,17 @@ pub async fn perm_send(
     send_key: &str,
 ) -> Result<SystemSent, &'static str> {
     voice_send(st, Voice::Perm, seat_id, text, send_key, seat_id).await
+}
+
+/// 從舊對話分出新席: the first words to a seat just branched from another, from [`BRANCH_FROM`];
+/// otherwise as [`next_send`] (a seat still starting gets it when it can take it).
+pub async fn branch_send(
+    st: &AppState,
+    seat_id: &str,
+    text: &str,
+    send_key: &str,
+) -> Result<SystemSent, &'static str> {
+    voice_send(st, Voice::Branch, seat_id, text, send_key, seat_id).await
 }
 
 /// The message `send_key` already sent in `voice`, answered again (`again: true`, nothing written).

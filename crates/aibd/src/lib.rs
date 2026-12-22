@@ -279,6 +279,7 @@ pub mod runtime;
 pub mod screen_capture;
 pub mod sealed_key;
 pub mod search;
+pub mod seat_branch;
 pub mod seat_brand;
 pub mod seat_carry;
 pub mod seat_clear;

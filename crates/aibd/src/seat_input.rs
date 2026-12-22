@@ -267,6 +267,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::bot::artifacts::LIST,
     crate::bot::artifacts::GO,
     crate::seats::PAGE_OPEN,
+    crate::seat_branch::LOOK,
+    crate::seat_branch::KIND,
     RESTART,
     crate::default_model::KIND,
     crate::seat_model::KIND,
@@ -1647,6 +1649,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 .unwrap_or_default();
             return crate::log_tail::act(data, held_as_user_page(&page).await).await;
         }
+        // what a seat branched from this one would carry: read only, the built-in page in this
+        // pairing only (it says where the persona may connect)
+        Some(crate::seat_branch::LOOK) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat is branched from the built-in page in this pairing only",
+                );
+            }
+            return crate::seat_branch::look(st, body).await;
+        }
         // the problem report's text, for the page to show; AIB's own page only
         Some(crate::support_act::KIND) => {
             return crate::support_act::act(body, held_as_user_page(&page).await).await;
@@ -3002,7 +3016,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let sender = crate::threads::page_sender(&page).await;
             return crate::bot::artifacts::act(k, st, sender, body).await;
         }
-        Some(crate::seats::PAGE_OPEN) => {
+        // 從舊對話分出新席 opens a seat too: the same doors, then its own checks
+        Some(crate::seats::PAGE_OPEN | crate::seat_branch::KIND) => {
             let user_page = held_as_user_page(&page).await;
             if user_page {
                 return refuse(
@@ -3037,7 +3052,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             let by = serde_json::json!({"pairing": hex(&page.digest[..8]), "page": "built_in"});
-            return crate::seats::page_open(st, body, by).await;
+            if kind.as_deref() == Some(crate::seat_branch::KIND) {
+                return crate::seat_branch::act(st, body, by).await;
+            }
+            return crate::seats::page_open(st, body, by, None).await;
         }
         // 043dd 4b09556d1 / 0eed7 L7: the page's 重開 on a stopped seat (its rejoin failed)
         Some(RESTART) => return seat_restart(st, page, body).await,

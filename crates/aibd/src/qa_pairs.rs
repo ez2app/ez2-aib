@@ -804,6 +804,28 @@ impl QaPairs {
         }
     }
 
+    /// The seat's newest `n` questions with their answers, oldest first: what the person asked it
+    /// from the built-in page, never other seats' letters. One that looked like it held a secret
+    /// is left out.
+    pub fn last_pairs(
+        &self,
+        seat: &str,
+        n: usize,
+    ) -> Result<Vec<(String, Option<String>)>, Refused> {
+        self.with(|d| {
+            let mut rows: Vec<_> = d
+                .pairs
+                .iter()
+                .rev()
+                .filter(|p| p.seat == seat && !p.q_secret && !p.a_secret)
+                .take(n)
+                .map(|p| (p.q.clone(), p.a.clone()))
+                .collect();
+            rows.reverse();
+            (rows, false)
+        })
+    }
+
     fn list(&self, body: &Value, look: &dyn Look) -> Result<Value, Refused> {
         only(body, &["scope", "seat", "q", "limit", "before"])?;
         let all = match body.get("scope").and_then(Value::as_str) {

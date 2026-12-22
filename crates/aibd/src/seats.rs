@@ -2697,6 +2697,7 @@ pub async fn page_open(
     st: AppState,
     body: serde_json::Value,
     opened_by: serde_json::Value,
+    branch: Option<crate::seat_branch::Along>,
 ) -> Response {
     let req: PageOpen = match serde_json::from_value(body) {
         Ok(r) => r,
@@ -2933,6 +2934,11 @@ pub async fn page_open(
         Ok(Ok(c)) => c,
         Ok(Err((reason, message))) => return Refusal(reason, message).into_response(),
         Err(_) => return internal(),
+    };
+    // 從舊對話分出新席: the old seat's note, and what it had off stays off in the new one
+    let (carry, perm) = match branch {
+        Some(b) => ([carry, b.carry].concat(), perm.or(b.perm)),
+        None => (carry, perm),
     };
     let mut opened_by = opened_by;
     let tree_cwd = match req.repo.as_deref() {
@@ -4637,6 +4643,40 @@ fn relay_claude_context_tail(
     not: Option<&std::path::Path>,
     session_id: &str,
 ) -> Option<String> {
+    let turns: Vec<String> = conversation_tail(roots, not, session_id)?
+        .into_iter()
+        .map(|t| {
+            let clipped: String = t.text.chars().take(360).collect();
+            let who = if t.user { "User" } else { "Assistant" };
+            format!("- **{who}**: {clipped}")
+        })
+        .collect();
+    if turns.is_empty() {
+        return None;
+    }
+    let tail: Vec<String> = turns.into_iter().rev().take(6).rev().collect();
+    Some(format!(
+        "## Account Relay Context Handoff (recent turns before switching account)\n{CONTEXT_DATA_LINE}\n{}",
+        tail.join("\n")
+    ))
+}
+
+/// One line of plain text in a claude conversation.
+pub(crate) struct Said {
+    /// Written to the seat (`false`: the seat's own words).
+    pub user: bool,
+    /// Not of the conversation itself: claude's own line (`isMeta`) or a helper's (`isSidechain`).
+    pub aside: bool,
+    pub text: String,
+}
+
+/// The plain-text lines in the end of the conversation `session_id` ([`CONTEXT_READ_MAX`]),
+/// oldest first; `None` when no folder of `roots` has it or it cannot be read.
+pub(crate) fn conversation_tail(
+    roots: &[std::path::PathBuf],
+    not: Option<&std::path::Path>,
+    session_id: &str,
+) -> Option<Vec<Said>> {
     use std::io::{Read, Seek};
     let (_, found) = transcript_in(roots, not, session_id)?;
     // its end only: a conversation may be larger than what is carried ([`TRANSCRIPT_MAX`])
@@ -4646,7 +4686,7 @@ fn relay_claude_context_tail(
     let mut raw = Vec::new();
     f.take(CONTEXT_READ_MAX).read_to_end(&mut raw).ok()?;
     let raw = String::from_utf8_lossy(&raw);
-    let mut turns: Vec<String> = Vec::new();
+    let mut out = Vec::new();
     for line in raw.lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
@@ -4670,18 +4710,14 @@ fn relay_claude_context_tail(
         if text.is_empty() {
             continue;
         }
-        let clipped: String = text.chars().take(360).collect();
-        let who = if kind == "user" { "User" } else { "Assistant" };
-        turns.push(format!("- **{who}**: {clipped}"));
+        let on = |k: &str| v.get(k).and_then(serde_json::Value::as_bool) == Some(true);
+        out.push(Said {
+            user: kind == "user",
+            aside: on("isMeta") || on("isSidechain"),
+            text,
+        });
     }
-    if turns.is_empty() {
-        return None;
-    }
-    let tail: Vec<String> = turns.into_iter().rev().take(6).rev().collect();
-    Some(format!(
-        "## Account Relay Context Handoff (recent turns before switching account)\n{CONTEXT_DATA_LINE}\n{}",
-        tail.join("\n")
-    ))
+    Some(out)
 }
 
 /// How much of the end of a conversation its last turns are looked for in.
