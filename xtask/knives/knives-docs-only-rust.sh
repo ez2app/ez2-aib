@@ -50,7 +50,7 @@ cu '        if !cancelled(&again) || attempt_of(&again) != attempt {' '        i
 # CU5 any workflow of the commit counts
 cu 'r["path"] == self.workflow && r["head_sha"] == sha' 'r["head_sha"] == sha' red_waiting_running_and_other_runs_are_left_alone
 # CU6 what cannot be listed is nothing to do
-cu '            Err(()) => {' '            Err(()) if false => { unreachable!() } Err(()) => { return Act::Nothing;' what_cannot_be_read_or_run_again_is_an_alert
+cu '            Err(()) => {' '            Err(()) => { if !sha.is_empty() { return Act::Nothing; }' what_cannot_be_read_or_run_again_is_an_alert
 # CU7 a rerun that was refused is a rerun
 cu '        let (rc, out) = gh(&["run", "rerun", &id.to_string(), "--repo", self.repo]);' '        let (rc, out) = (0 * gh(&["run", "rerun", &id.to_string(), "--repo", self.repo]).0, String::new());' what_cannot_be_read_or_run_again_is_an_alert
 # CU8 the oldest run of the commit decides
@@ -80,7 +80,7 @@ pp '            None => ("not_run", out.clone()),' '            None => ("pass",
 # PP2 tests that ran nothing are green
 pp 'Some(0) if out.contains("Nothing was run")' 'Some(99) if out.contains("Nothing was run")' aib_test_that_ran_nothing_is_not_green
 # PP3 a skipped suite is a failure of the change
-pp '        Some(ALL_SKIPPED) =>' '        Some(99) =>' aib_test_that_ran_nothing_is_not_green
+pp '        Some(ALL_SKIPPED) =>' '        Some(n) if n == ALL_SKIPPED + 95 =>' aib_test_that_ran_nothing_is_not_green
 # PP4 members that build C go to the real compiler and nobody hears it
 pp '                Some((name, true)) if id != member => {' '                Some((name, true)) if id == "none" => {' windows_clippy_says_which_members_it_leaves_to_the_fake_compiler
 # PP5 what is not committed yet is not looked at
