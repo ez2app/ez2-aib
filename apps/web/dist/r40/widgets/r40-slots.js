@@ -259,8 +259,10 @@
   }
   const HB_PLUG_KEYS = ['size', 'zoom', 'fx', 'm', 'dk', 'tp', 'who', 'ago', 'busy', 'txt', 'bad']; // 改了要重掛外掛的(放大三層、螢幕顯示、標誌光效、燈、底下的字、連不上的樣子)
   const OSN_TXT = { macos: 'Mac', windows: 'Windows', linux: 'Linux' };
-  // 不擋字(uiux 2D;Andy 12-23「就是字打到那裡時，他要要自動向上緩升移動一直到送出，才再緩降回來」「也要考量他會展開」):
-  //   量字不數字數:一份看不見、樣子一樣的字排一次,看和主機列同高的那一行右邊到哪裡;再 60px(約四個字)就碰到 = 先升。升起來以後不再量,到字清空才降
+  // 不擋字(uiux 2D;Andy 12-23「就是字打到那裡時，他要要自動向上緩升移動一直到送出，才再緩降回來」「也要考量他會展開」
+  //   「緩升太快，升上報要逐步整個快隱藏，只剩一點點點點的小輪廓即可，客戶把字縮回，小電腦要再緩緩降下來也要逐步從快隱藏顯示回來」):
+  //   量字不數字數:一份看不見、樣子一樣的字排一次,看和主機列同高的那一行右邊到哪裡;快碰到就開始升,位置和深淺一起走。升得慢,所以越慢越早開始(lead)。
+  //   字縮回去(比開始升的地方再退四個字才算,邊界上不會一直閃)、送出、清空 ⇒ 同一段倒著走。滑鼠移上去、鍵盤停上去、面板開著 ⇒ 先變清楚
   /** L = 每一段字的框 [{l,r,t,b}](跟輸入框外層同一個座標);B = {a, b 主機列左右, top 輸入框內緣, cov 主機列蓋到哪裡, lead 提早多少} */
   const hbHit = (L, B) => L.some((c) => c.t < B.cov + 2 && c.b > B.top && c.r + B.lead >= B.a && c.l <= B.b);
   let MIR = null; const MIR_CSS = ['font', 'letterSpacing', 'wordSpacing', 'lineHeight', 'textIndent', 'textAlign', 'direction', 'tabSize', 'padding', 'wordBreak', 'lineBreak'];
@@ -294,27 +296,27 @@
       // r45:「＋」開主機列設定面板(原本的小膠囊選單拿掉;直立 / 橫式、加主機都併進面板)
       const sp = el('div', 'hbset'); sp.hidden = true; sp.setAttribute('role', 'dialog'); sp.setAttribute('aria-label', hbW('title'));
       sp.addEventListener('click', (e) => HB.setClick(e)); sp.addEventListener('input', (e) => HB.setInput(e)); sp.addEventListener('change', (e) => HB.setChange(e)); sp.addEventListener('keydown', (e) => HB.setKey(e));
-      const none = el('span', 'hbnone'); none.hidden = true;
+      const none = el('span', 'hbnone'); none.hidden = true; HB.al = el('span', 'hbal', '!'); HB.al.setAttribute('aria-hidden', 'true');
       r.append(arw, fold, bar, fix, none, add);
       const pop = el('div', 'hbpop'); pop.hidden = true; pop.setAttribute('role', 'dialog');
       const tip = el('div', 'hbtip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
       HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.sp = sp; HB.none = none;
       r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.push(null); HB.showTip(); });
       r.addEventListener('focusin', (e) => { const c = e.target.closest && e.target.closest('[data-hbk]'); HB.push(c || null); }); r.addEventListener('focusout', (e) => { if (!r.contains(e.relatedTarget)) HB.push(HB.hov ? HB.cells.get(HB.hov) && HB.cells.get(HB.hov).el : null); });
-      r.addEventListener('pointerdown', HB.down);
+      r.addEventListener('pointerdown', HB.down); for (const k of ['pointerenter', 'pointerleave', 'focusin', 'focusout']) r.addEventListener(k, () => setTimeout(HB.glow, 0));
       r.addEventListener('pointerdown', (e) => { if (e.button === 0) HB.holdDown = true; }); for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, () => { HB.holdDown = false; }, true);
       r.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') HB.inAt = Date.now(); });
       for (const k of ['input', 'compositionupdate']) document.addEventListener(k, (e) => { if (e.target && e.target.id === 'inp') { if (k === 'input') HB.sync('input'); else setTimeout(() => HB.sync('input'), 0); } }, true);
       document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'inp') HB.sync(); }, true);
       fold.addEventListener('wheel', (e) => { if (fold.scrollWidth <= fold.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); fold.scrollLeft += e.deltaY; }, { passive: false }); // 收合段太長:滾輪左右捲
-      document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target)) || HB.sp.contains(e.target)) return; if (!HB.sp.hidden) HB.setOpen(false); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); } else if (HB.sel) HB.panel(null); } });
+      document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target)) || HB.sp.contains(e.target)) return; if (!HB.sp.hidden) HB.setOpen(false); setTimeout(HB.glow, 0); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); } else if (HB.sel) HB.panel(null); setTimeout(HB.glow, 0); } });
       return r;
     },
     host() { const t = document.getElementById('inp'); return t && t.parentElement; },
     place() {
       const h = HB.host(), t = document.getElementById('inp'); if (!h || !t || !HB.root) return;
-      if (HB.root.parentElement !== h) { h.append(HB.root, HB.pop, HB.tip, HB.sp); HB.holdDown = false; HB.play(); }
+      if (HB.root.parentElement !== h) { h.append(HB.root, HB.al, HB.pop, HB.tip, HB.sp); HB.holdDown = false; HB.play(); }
       const right = Math.max(0, h.clientWidth - (t.offsetLeft + t.offsetWidth)) + 18;
       // 寬度不蓋到輸入框上面那一排鈕(截圖 / 待決 / 指令):找它們最右邊，主機列左緣停在它右邊 12px;太窄就收合段自己捲
       const hr = h.getBoundingClientRect(); let lim = hr.left + 40, lim2 = lim; // lim2 = 升起來那個高度也不能碰到的(共同對話的按鈕離輸入框比較遠)
@@ -323,45 +325,73 @@
       // r45 位置(設定面板「靠左 / 置中 / 靠右」):右 = 貼輸入框右緣(原本);左 = 停在那一排鈕右邊;中 = 輸入框正中(.pc 往左挪自己一半)。主機面板、設定面板跟著同一邊
       const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';
       for (const x of [HB.root, HB.pop, HB.sp]) { if (x.style.right !== rs) x.style.right = rs; if (x.style.left !== ls) x.style.left = ls; if (x.classList.contains('pc') !== (pos === 'c')) x.classList.toggle('pc', pos === 'c'); }
-      HB.room = Math.round(pos === 'c' ? 2 * (hr.left + t.offsetLeft + t.offsetWidth / 2 - lim2) : pos === 'l' && lim2 > lim ? 0 : hr.right - right - lim2); HB.sync();
+      HB.side = Math.round(pos === 'c' ? 2 * (hr.left + t.offsetLeft + t.offsetWidth / 2 - lim2) : pos === 'l' && lim2 > lim ? 0 : hr.right - right - lim2); HB.sync();
     },
     // 主機列沒升起來時在哪裡:offset 不受 transform 影響(升著的時候量也一樣);置中是 translate 往左挪一半。
     //   low = 卡和標誌真的畫到哪裡(標誌往下多 4px);cov = 再加底下的字(升起來時那行字先收起,所以只算會不會擋,不算升多高)
     box(h, t) {
       const r = HB.root, w = r.offsetWidth, a = r.offsetLeft - (HB.look.pos === 'c' ? w / 2 : 0); let low = r.offsetTop + r.offsetHeight;
       for (const c of HB.cells.values()) { if (!c.el.offsetHeight) continue; let y = c.el.offsetHeight + (HB.look.os ? 4 : 0); for (let e = c.el; e && e !== h; e = e.offsetParent) y += e.offsetTop + (e.offsetParent && e.offsetParent !== h ? e.offsetParent.clientTop || 0 : 0); low = Math.max(low, y); }
-      return { a, b: a + w, top: t.offsetTop + t.clientTop, low, cov: low + (HB.look.txt && HB.look.txt !== 'none' ? 14 : 0), lead: 60 };
+      return { a, b: a + w, top: t.offsetTop + t.clientTop, low, cov: low + (HB.look.txt && HB.look.txt !== 'none' ? 14 : 0) };
     },
-    up: false, upId: null, upT: 0, upSig: '', upHit: false, room: 0, holdDown: false, inAt: 0, mv: null,
-    touch(t, h) {
+    up: false, flat: false, seen: false, upId: null, upT: 0, upSig: '', upHit: false, side: 0, holdDown: false, inAt: 0, mv: null, fd: null, al: null,
+    num(k, d) { const n = parseFloat(getComputedStyle(HB.root).getPropertyValue(k)); return n > 0 ? n : d; }, // 升降要幾毫秒(--hb-rise)、升上去剩多深(--hb-faint):r40-widgets.css
+    touch(t, h, on) { // on = 已經升著:要退得比開始升的地方更遠才算離開
       const v = t.value; if (!v.trim()) return false; if (v.length > 2000) return true; // 很長一定碰到,不用排
-      const B = HB.box(h, t), sig = [v, t.scrollTop, t.clientWidth, B.a, B.b, B.cov].join('|'); if (sig !== HB.upSig) { HB.upSig = sig; HB.upHit = hbHit(hbLines(t), B); } return HB.upHit;
+      const B = HB.box(h, t); const cap = Math.max(28, (B.a - t.offsetLeft) * .5); B.lead = Math.min(60 + HB.num('--hb-rise', 4000) * .035, cap) + (on ? Math.min(56, cap * .7) : 0); const sig = [v, t.scrollTop, t.clientWidth, B.a, B.b, B.cov, B.lead].join('|'); if (sig !== HB.upSig) { HB.upSig = sig; HB.upHit = hbHit(hbLines(t), B); } return HB.upHit;
     },
     using(w) { return HB.holdDown || !!HB.drag || (HB.root.matches(':hover') && (!w || Date.now() - HB.inAt < 1000)); }, // 正在用它:按著、拖著;要降的時候滑鼠還在上面先不降,要升的時候剛在上面動過先等
-    fits() { return HB.room >= 160 && HB.root.offsetWidth <= HB.room + 1; }, // 升起來會不會蓋到按鈕那一排(room 在 place() 算)
+    fits() { return HB.side >= 160 && HB.root.offsetWidth <= HB.side + 1; }, // 升起來會不會蓋到按鈕那一排(side 在 place() 算);放不下(窄視窗)⇒ 留在原地,只變淡
     // 共同對話那行「● 共同對話…」跟升起來的主機列同一高:告訴 .send 讓出多少。ws.js 重畫會把它洗掉,所以每次都看一眼,有變才寫
-    mark(h) { const w = HB.up ? Math.round(HB.root.offsetWidth + 28) + 'px' : ''; if (h.classList.contains('hbup') !== HB.up) h.classList.toggle('hbup', HB.up); if (h.style.getPropertyValue('--hb-w') !== w) { if (w) h.style.setProperty('--hb-w', w); else h.style.removeProperty('--hb-w'); } },
-    // 慢慢升 0.45 秒、慢慢降 0.7 秒。ws.js 送出後會連著重畫幾次,節點拿下來動畫就沒了:記著從哪裡、走到第幾毫秒,放回去時接著走(play)
+    mark(h) { const w = HB.up && !HB.flat ? Math.round(HB.root.offsetWidth + 28) + 'px' : ''; if (h.classList.contains('hbup') !== !!w) h.classList.toggle('hbup', !!w); if (h.style.getPropertyValue('--hb-w') !== w) { if (w) h.style.setProperty('--hb-w', w); else h.style.removeProperty('--hb-w'); } },
+    // 位置(mv)和深淺(fd)各一段動畫,平常一起開始、一樣久。ws.js 送出後會連著重畫幾次,節點拿下來動畫就沒了:記著從哪裡、走到第幾毫秒,放回去時接著走(play)
     play() {
-      const m = HB.mv, r = HB.root; if (!m || !r.animate) return; const at = Date.now() - m.at; if (at >= m.ms) { HB.mv = null; return; }
-      const a = r.animate([{ transform: m.from }, { transform: m.to }], { duration: m.ms, easing: 'cubic-bezier(.4,0,.3,1)' }); a.currentTime = at; m.a = a;
+      const r = HB.root; if (!r.animate) return;
+      for (const k of ['mv', 'fd']) {
+        const m = HB[k]; if (!m) continue; if (m.a) m.a.cancel(); const at = Date.now() - m.at; if (at >= m.ms) { HB[k] = null; continue; }
+        const a = r.animate([{ [m.p]: m.from }, { [m.p]: m.to }], { duration: m.ms, easing: m.ease }); a.currentTime = at; m.a = a;
+      }
     },
+    // 外掛關掉、主機列收起來:升降全部歸零,「!」也一起收(它是旁邊另一個元素)
+    rest() { clearTimeout(HB.upT); HB.upT = 0; HB.go('mv', null); HB.go('fd', null); HB.up = false; HB.upId = null; HB.root.classList.remove('up'); const h = HB.host(); if (h && h.classList) HB.mark(h); if (HB.al) HB.al.classList.remove('on'); },
+    past() { for (const k of ['mv', 'fd']) if (HB[k] && Date.now() - HB[k].at >= HB[k].ms) HB[k] = null; }, // 走完的那一段收掉:現在在哪裡看終點就好
+    go(k, m) { if (HB[k] && HB[k].a) HB[k].a.cancel(); HB[k] = m && Object.assign({ at: Date.now() }, m); },
     lift(w, still) {
-      const r = HB.root, h = HB.host(), t = document.getElementById('inp'), was = HB.mv ? getComputedStyle(r).transform : HB.up ? 'translateY(calc(-1*var(--hb-up,23px)))' : 'none';
-      if (w && h && t) r.style.setProperty('--hb-up', Math.max(0, Math.round(HB.box(h, t).low - t.offsetTop + 4)) + 'px');
-      if (HB.mv && HB.mv.a) HB.mv.a.cancel(); HB.mv = null; HB.up = w; r.classList.toggle('up', w); if (h) HB.mark(h);
-      if (still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion:reduce)').matches)) return;
-      HB.mv = { from: was, to: w ? 'translateY(calc(-1*var(--hb-up,23px)))' : 'none', at: Date.now(), ms: w ? 450 : 700 }; HB.play();
+      HB.past(); const r = HB.root, h = HB.host(), t = document.getElementById('inp'), faint = HB.num('--hb-faint', .3), full = HB.num('--hb-rise', 4000), c = getComputedStyle(r), tf = HB.mv ? c.transform : HB.up ? 'translateY(-' + (r.style.getPropertyValue('--hb-up') || '23px') + ')' : 'none', op = HB.fd ? Number(c.opacity) : HB.up && !HB.seen ? faint : 1;
+      const was = HB.up || HB.mv ? parseFloat(r.style.getPropertyValue('--hb-up')) || 0 : 0, y = HB.mv ? Math.abs(parseFloat(String(tf).split(',')[5]) || 0) : HB.up ? was : 0; // 現在離原位多遠:走到一半反過來,剩多少路就走多久,快慢不變
+      HB.flat = w && !HB.fits(); const dy = !w ? was : HB.flat || !h || !t ? 0 : Math.max(0, Math.round(HB.box(h, t).low - t.offsetTop + 4)), low = matchMedia('(prefers-reduced-motion:reduce)').matches;
+      if (w) r.style.setProperty('--hb-up', dy + 'px');
+      HB.go('mv', null); HB.go('fd', null); HB.up = w; r.classList.toggle('up', w); if (h) HB.mark(h); HB.alarm(still ? 0 : full);
+      if (still) return;
+      const to = w ? dy : 0, far = Math.max(dy, was) && !low ? Math.abs(y - to) / Math.max(dy, was) : Math.abs(op - (w ? faint : 1)) / (1 - faint), ms = Math.round(Math.max(400, full * Math.min(1, far)));
+      // 減少動態效果:不滑過去。先在原地淡掉、淡完才換到上面;回來先換回原位再慢慢清楚
+      HB.go('mv', { p: 'transform', from: tf, to: w ? 'translateY(-' + dy + 'px)' : 'none', ms, ease: low ? (w ? 'steps(1,end)' : 'steps(1,start)') : 'cubic-bezier(.4,0,.6,1)' });
+      HB.go('fd', { p: 'opacity', from: op, to: w && !HB.seen ? faint : 1, ms, ease: 'cubic-bezier(.4,0,.6,1)' }); HB.play();
+    },
+    // 升著的時候要用它:滑鼠在上面、鍵盤停在上面、面板開著、按著拖著 ⇒ 0.25 秒變清楚;離開 1.4 秒再淡掉。只動深淺,不動位置
+    glow() {
+      const r = HB.root; if (!r || !r.classList.contains) return; const s = r.matches(':hover') || r.contains(document.activeElement) || !!HB.sel || !HB.sp.hidden || HB.holdDown || !!HB.drag; if (s === HB.seen) return;
+      HB.past(); const op = HB.fd ? Number(getComputedStyle(r).opacity) : HB.up && !HB.seen ? HB.num('--hb-faint', .3) : 1; HB.seen = s; r.classList.toggle('see', s); HB.alarm(1400);
+      if (!HB.up && (!s || !HB.fd)) return; // 沒升著:本來就清楚;正在降回來時離開:照原本那一段走
+      if (HB.fd && HB.fd.a) HB.fd.a.cancel(); HB.go('fd', { p: 'opacity', from: op, to: s ? 1 : HB.num('--hb-faint', .3), ms: s ? 250 : 1400, ease: 'ease-out' }); if (HB.mv && HB.mv.a) HB.mv.a.cancel(); HB.play();
+    },
+    // 有電腦連不上、空間偏少(外掛標在那一格的 data-s)⇒ 淡掉的時候旁邊留一個紅色「!」,跟著慢慢出現;看得到的那幾台才算
+    alarm(ms) {
+      const r = HB.root, h = HB.host(), t = document.getElementById('inp'); if (!HB.al || !h || !t) return;
+      const n = [...HB.cells].filter(([k, c]) => HB.visible(k) && ((c.el.dataset.s === 'off' && HB.look.bad !== false) || c.el.dataset.s === 'lowd')).length, on = HB.up && !HB.seen && n > 0;
+      if (on) { const B = HB.box(h, t), x = Math.round(B.b - 12) + 'px', y = Math.round(r.offsetTop - (parseFloat(r.style.getPropertyValue('--hb-up')) || 0) - 8) + 'px'; if (HB.al.style.left !== x) HB.al.style.left = x; if (HB.al.style.top !== y) HB.al.style.top = y; }
+      if (HB.al.classList.contains('on') === on) return; HB.al.style.transitionDuration = (on ? (ms == null ? 400 : ms) : 300) + 'ms'; HB.al.classList.toggle('on', on);
     },
     // why:input 打字 / press 自己按了展開或加減主機 / wait 等過了 / 其他(重畫、改大小、每 2 秒補看一次:有幾處用程式改字,不發 input)
     sync(why) {
       const h = HB.host(), t = document.getElementById('inp'), r = HB.root; if (!h || !t || !r || r.hidden || !r.classList.contains || !t.getBoundingClientRect) return;
       const stop = () => { clearTimeout(HB.upT); HB.upT = 0; }, go = h.querySelector ? h.querySelector('.go') : null; HB.mark(h);
       const id = (window.__seatMode ? window.__seatMode() : '') + '|' + (go ? go.dataset.send + (go.dataset.code || '') : ''), moved = id !== HB.upId; HB.upId = id; // 不看灰色提示:它重畫時先是中文、下一格才翻
-      const w = !!t.value.trim() && HB.fits() && ((HB.up && !moved) || HB.touch(t, h)); // 按鈕那一排旁邊放不下(窄視窗)⇒ 不升,照原本
-      if (w === HB.up) return stop();
+      HB.glow(); const w = !!t.value.trim() && HB.touch(t, h, HB.up && !moved);
+      if (moved && (HB.mv || HB.fd)) { stop(); return HB.lift(w, true); } // 換席的時候上一席正演到一半:也直接擺好
+      if (w === HB.up && (!w || HB.flat !== HB.fits())) { HB.alarm(); return stop(); }
       if (moved) { stop(); return HB.lift(w, true); } // 換一席:直接擺好,不演
-      const ms = why !== 'press' && HB.using(w) ? 200 : !w && why !== 'wait' ? (why === 'input' ? 600 : 250) : 0; // 自己刪光多等一下(可能馬上貼上)
+      const ms = why !== 'press' && HB.using(w) ? 200 : !w && why !== 'wait' ? (why === 'input' ? 600 : 250) : 0; // 自己刪字多等一下(可能馬上再打)
       if (ms) { if (!HB.upT) HB.upT = setTimeout(() => { HB.upT = 0; HB.sync('wait'); }, ms); return; } // 已經在等就不重新數:一直有新訊息重畫也降得下來
       stop(); HB.lift(w);
     },
@@ -386,7 +416,7 @@
     on() { const d = HB.plug, s = d && streamOf(d.id, d.stream); return !!(d && s && s.ok && pluginOn(d.id)); },
     paint() {
       if (!HB.plug) return;
-      if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
+      if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.rest(); HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
       HB.build(); HB.place(); if (HB.root.hidden) HB.root.hidden = false;
       const z0 = !HB.keys.length; HB.root.classList.toggle('empty', z0); HB.none.hidden = !z0; if (z0) { const t = hbNone(); if (HB.none.textContent !== t) HB.none.textContent = t; }
       for (const k of [...HB.cells.keys()]) if (!HB.keys.includes(k)) HB.drop(k);

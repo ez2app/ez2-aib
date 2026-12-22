@@ -12,9 +12,9 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
 # UH1 改成數字數:第一行很短、第二行長也升(uiux_hostbar_first_line_only)
 k r40/widgets/r40-slots.js "c.t < B.cov + 2 && c.b > B.top && c.r" "c.b > B.top && c.r"
 # UH2 碰到了才升,升到一半字已經被蓋住(uiux_hostbar_rises_before_the_text)
-k r40/widgets/r40-slots.js "? 14 : 0), lead: 60 };" "? 14 : 0), lead: 0 };"
-# UH3 刪到剩幾個字就降,上上下下(uiux_hostbar_stays_up_and_stops_measuring)
-k r40/widgets/r40-slots.js "((HB.up && !moved) || HB.touch(t, h))" "(HB.touch(t, h))"
+k r40/widgets/r40-slots.js "B.lead = Math.min(60 + HB.num('--hb-rise', 4000) * .035, cap)" "B.lead = 0"
+# UH3 邊界上一個字一個字打、刪,上上下下(uiux_hostbar_no_flicker_at_the_edge)
+k r40/widgets/r40-slots.js "(on ? Math.min(56, cap * .7) : 0)" "0"
 # UH4 展開變寬沒有再看一次(uiux_hostbar_unfold)
 k r40/widgets/r40-slots.js "HB.paint(); HB.sync('press'); setTimeout(() => HB.sync('press'), HB.look.ms + 60); return; }" "HB.paint(); return; }"
 # UH5 換到另一席還照上一席的樣子(uiux_hostbar_seat_switch)
@@ -22,17 +22,35 @@ k r40/widgets/r40-slots.js "moved = id !== HB.upId;" "moved = false;"
 # UH6 滑鼠正在用它,它自己跑掉(uiux_hostbar_in_use)
 k r40/widgets/r40-slots.js "why !== 'press' && HB.using(w) ? 200 : " ""
 # UH7 窄視窗升上去蓋住按鈕(uiux_hostbar_in_use)
-k r40/widgets/r40-slots.js "&& HB.fits() && ((HB.up" "&& ((HB.up"
+k r40/widgets/r40-slots.js "HB.flat = w && !HB.fits();" "HB.flat = false;"
 # UH8 置中時照靠左的位置算(uiux_hostbar_centred)
 k r40/widgets/r40-slots.js "(HB.look.pos === 'c' ? w / 2 : 0)" "0"
-# UH9 送出後一直停在上面(uiux_hostbar_down_when_cleared)
-k r40/widgets/r40-slots.js "const w = !!t.value.trim() && HB" "const w = HB"
-# UH10 送出後畫面重畫,慢慢降變成直接跳下來(uiux_hostbar_glides_through_redraws)
+# UH9 送出後一直停在上面(uiux_hostbar_down_after_send)
+k r40/widgets/r40-slots.js "const w = !!t.value.trim() && HB" "const w = HB.up || HB"
+# UH10 送出後畫面重畫,慢慢降變成從頭來(uiux_hostbar_glides_through_redraws)
 k r40/widgets/r40-slots.js "a.currentTime = at; m.a = a;" "m.a = a;"
 # UH11 一直有新訊息時永遠降不下來(uiux_hostbar_glides_through_redraws)
 k r40/widgets/r40-slots.js "if (!HB.upT) HB.upT = setTimeout" "clearTimeout(HB.upT); HB.upT = setTimeout"
 # UH12 重畫以後蓋住「共同對話」那行字(uiux_hostbar_leaves_room_for_the_title)
 k r40/widgets/r40-slots.js "? h.querySelector('.go') : null; HB.mark(h);" "? h.querySelector('.go') : null;"
+# UH13 走到一半反過來,深淺從頭跳(uiux_hostbar_turns_back_midway)
+k r40/widgets/r40-slots.js "op = HB.fd ? Number(c.opacity) : HB.up && !HB.seen ? faint : 1;" "op = HB.up && !HB.seen ? faint : 1;"
+# UH14 升上去沒有變淡(uiux_hostbar_turns_back_midway)
+k r40/widgets/r40-slots.js "to: w && !HB.seen ? faint : 1, ms, ease" "to: 1, ms, ease"
+# UH15 滑鼠移上去還是淡的,看不清楚(uiux_hostbar_clear_while_used)
+k r40/widgets/r40-slots.js "to: s ? 1 : HB.num('--hb-faint', .3)" "to: HB.num('--hb-faint', .3)"
+# UH16 有電腦連不上也一起藏掉(uiux_hostbar_trouble_stays_visible)
+k r40/widgets/r40-slots.js "on = HB.up && !HB.seen && n > 0;" "on = false;"
+# UH17 減少動態效果還是滑過去(uiux_hostbar_reduced_motion)
+k r40/widgets/r40-slots.js "ease: low ? (w ? 'steps(1,end)' : 'steps(1,start)') : " "ease: "
+# UH18 視窗變寬以後還留在原地(uiux_hostbar_window_got_wider)
+k r40/widgets/r40-slots.js "(!w || HB.flat !== HB.fits())" "true"
+# UH19 按 ＋ 打不開設定(uiux_hostbar_plus_still_opens)
+k r40/widgets/r40-slots.js "HB.side = Math.round(" "HB.room = Math.round("
+# UH20 重畫一次多疊一段動畫,停不掉(uiux_hostbar_glides_through_redraws)
+k r40/widgets/r40-slots.js "if (!m) continue; if (m.a) m.a.cancel(); const at" "if (!m) continue; const at"
+# UH21 演到一半換席,舊的還在滑(uiux_hostbar_no_leftovers)
+k r40/widgets/r40-slots.js "if (moved && (HB.mv || HB.fd)) { stop(); return HB.lift(w, true); }" ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-hostbar-lift: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-hostbar-lift: 全咬"

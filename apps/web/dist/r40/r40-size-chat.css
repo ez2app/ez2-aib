@@ -1249,6 +1249,7 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .cbsched h5:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .cbcaldlg .ez2cal .cbsoon:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .ez2cal-fd:not(#r40fz){font-size:calc(11px*var(--fz,1))}
+.hbal:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:1}
 .hb .hbnone:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .send>.hbset:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .hbset h2:not(#r40fz){font-size:calc(15px*var(--fz,1))}
