@@ -4,7 +4,7 @@ use crate::decide::{decide, Answer, Now};
 use crate::item::{self, Item, Runner};
 use crate::ledger::{self, Cells, Fail, Ledger, Row};
 use crate::print::{sum, sum_of, Tree};
-use crate::trace::{self, Trace, Wrote};
+use crate::trace::{self, Trace};
 use crate::{node, Error};
 use aib_ledger::envelope::rfc3339_ms;
 use aib_sys::run_group::{run_with_timeout, GroupRun};
@@ -406,7 +406,7 @@ impl Project {
                 continue; // its test may write yet, and has to find its folder
             }
             let t = trace::read(&text, &self.tree);
-            let said = self.changed(&t.wrote, &dir, false);
+            let said = self.changed(&t, &dir, false);
             self.tree.forget();
             drop(f);
             let of = "a round that was stopped";
@@ -421,36 +421,47 @@ impl Project {
         }
     }
 
-    /// Copies older than two weeks go, and the oldest of the rest when they are over 1 GiB together.
+    /// Copies older than two weeks go. When the rest is over 1 GiB together the oldest go too, big
+    /// ones first: what somebody wrote by hand is small.
     fn trim_aside(&self) -> Option<String> {
         const OLD: Duration = Duration::from_secs(14 * 86_400);
         const MOST: u64 = 1024 * 1024 * 1024;
-        let mut all: Vec<(u64, u64, PathBuf)> = Vec::new();
+        const SMALL: u64 = 1024 * 1024;
+        let mut all: Vec<(bool, Duration, u64, PathBuf)> = Vec::new();
         for e in std::fs::read_dir(self.state.join("aside")).ok()?.flatten() {
-            // its name says since when: the file itself may be as old as what it is a copy of
+            // its name says since when: the file itself may be as old as what it is a copy of. When
+            // the file is younger, it was met again.
             let name = e.file_name().to_string_lossy().into_owned();
             let since = name.split('-').next();
             let since = since.and_then(|t| i64::from_str_radix(t, 16).ok());
             let Some(age) = since.and_then(|t| u64::try_from(now_ms() - t).ok()) else {
                 continue; // none of ours
             };
-            let size = e.metadata().map_or(0, |m| m.len());
-            all.push((age, size, e.path()));
-        }
-        all.sort();
-        let (mut sum, mut early) = (0, 0);
-        for (n, (age, size, p)) in all.into_iter().enumerate() {
-            sum += size;
-            let old = Duration::from_millis(age) > OLD;
-            if old || (sum > MOST && n > 0) {
-                let _ = std::fs::remove_file(p); // ours; one that stays is only room
-                early += usize::from(!old);
+            let m = e.metadata().ok();
+            let again = m.as_ref().and_then(|m| m.modified().ok()?.elapsed().ok());
+            let age = Duration::from_millis(age).min(again.unwrap_or(Duration::MAX));
+            let size = m.map_or(0, |m| m.len());
+            if age > OLD {
+                let _ = std::fs::remove_file(e.path()); // ours; one that stays is only room
+            } else {
+                all.push((size > SMALL, age, size, e.path()));
             }
         }
-        (early > 0).then(|| {
-            format!(
-                "what was kept of changed files came over 1 GiB: the {early} oldest copies went"
-            )
+        all.sort();
+        let mut sum: u64 = all.iter().map(|a| a.2).sum();
+        let mut went = Vec::new();
+        while sum > MOST && all.len() > 1 {
+            let (_, _, size, p) = all.pop()?;
+            sum -= size;
+            if std::fs::remove_file(&p).is_ok() {
+                went.push(p.file_name()?.to_string_lossy().into_owned());
+            }
+        }
+        (!went.is_empty()).then(|| {
+            let some = went.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+            let more = if went.len() > 3 { ", …" } else { "" };
+            let n = went.len();
+            format!("what was kept of changed files came over 1 GiB: {n} copies went: {some}{more}")
         })
     }
 
@@ -662,6 +673,7 @@ impl Project {
         self.look_again();
         let mut todo: Vec<usize> = (0..items.len()).collect();
         let (mut round, mut whole_again) = (0, false);
+        let mut held_back = None;
         'all: while !todo.is_empty() {
             let mut out_of_order = false;
             for n in std::mem::take(&mut todo) {
@@ -670,12 +682,15 @@ impl Project {
                 }
                 // red only because it ran out of its order? Then nobody hears of it as a red
                 let mut unsure = |e: &Event| match e {
-                    Event::State(s) if s.state == State::Miss.code() => {}
+                    Event::State(s) if s.state == State::Miss.code() => {
+                        held_back = Some((n, e.clone()))
+                    }
                     e => on(e),
                 };
                 let (state, row) = if round > 0 && !whole_again {
                     self.one(&items[n], opts, whole_again, &mut unsure)?
                 } else {
+                    held_back = held_back.filter(|(m, _)| *m != n); // it is asked anew
                     self.one(&items[n], opts, whole_again, on)?
                 };
                 (states[n], cells[n]) = (state, row.cells);
@@ -706,6 +721,9 @@ impl Project {
                     todo.push(n);
                 }
             }
+        }
+        if let Some((_, e)) = held_back {
+            on(&e); // stopped before it could be asked anew: it stays red
         }
         let mut sum = Summary::of(&states, opts.level);
         (sum.forecast_held, sum.forecast_wrong) = (held, wrong);
@@ -1012,7 +1030,7 @@ impl Project {
             _ => (node::counts(&run.output), Vec::new()),
         };
         (row.cells, row.fails) = (cells, fails);
-        let changed = self.changed(&t.wrote, dir, true);
+        let changed = self.changed(&t, dir, true);
         *needed = changed.iter().any(|c| !c.aside);
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
         self.said.extend(told(&beside));
@@ -1155,7 +1173,12 @@ impl Project {
     /// just so: what is built again and again is nobody's work.
     ///
     /// `ended`: the test has just ended. Later, nobody knows who wrote what is there.
-    fn changed(&self, wrote: &[Wrote], dir: &Path, ended: bool) -> Vec<Changed> {
+    ///
+    /// What other programs write is not seen, so nobody knows whose it is. What they are seen to leave
+    /// behind twice running is output from then on.
+    fn changed(&self, t: &Trace, dir: &Path, ended: bool) -> Vec<Changed> {
+        let wrote = &t.wrote;
+        let programs = t.cannot.iter().any(|c| c.starts_with("program:"));
         let mut out = Vec::new();
         // by the name git knows, when a folder above it is a link
         let names: Vec<String> = wrote
@@ -1174,18 +1197,28 @@ impl Project {
             let left = self.state.join("left").join(sum(file.as_bytes()));
             let mut ours = false;
             if !followed {
-                let had = std::fs::read_to_string(&left).ok();
+                let had = std::fs::read_to_string(&left).unwrap_or_default();
+                let was = w.sum();
+                let sure = was.as_ref() == Some(&had);
+                let seen =
+                    [ONCE, TWICE].map(|n| was.as_ref().is_some_and(|w| had == format!("{n}{w}")));
+                ours = w.new || sure || seen[1];
                 // only what the test itself wrote last: a person may have saved it since
                 let its = self.tree.size_and_time(&w.file);
                 let its = its.map(|(z, t)| (z.to_string(), t.to_string()));
-                if let (true, true, Some(now)) = (ended, its == w.left, &is) {
-                    if had.as_ref() != Some(now) {
-                        // one that could not be written: it is told once more
-                        let _ = std::fs::create_dir_all(self.state.join("left"))
-                            .and_then(|()| std::fs::write(&left, now));
+                let now = match &is {
+                    Some(now) if ended && its.is_some_and(|i| w.left.contains(&i)) => now.clone(),
+                    Some(now) if ended && programs && is != was => {
+                        let n = if ours || seen[0] { TWICE } else { ONCE };
+                        format!("{n}{now}")
                     }
+                    _ => String::new(),
+                };
+                if !now.is_empty() && had != now {
+                    // one that could not be written: it is told once more
+                    let _ = std::fs::create_dir_all(self.state.join("left"))
+                        .and_then(|()| std::fs::write(&left, now));
                 }
-                ours = w.new || had.is_some_and(|h| w.sum().is_some_and(|s| s == h));
             }
             let what = if is.is_some() { "changed" } else { "removed" };
             let mut one = Changed {
@@ -1204,7 +1237,7 @@ impl Project {
                     continue;
                 }
                 let had = kept_before.remove(&aside_mark(&one.file, &was));
-                let had = had.map(|p| self.keep_on(p));
+                let had = had.filter(|p| keep_on(p));
                 if had.is_some() && !followed {
                     continue; // these very bytes are kept, and were told
                 }
@@ -1255,19 +1288,6 @@ impl Project {
             .collect()
     }
 
-    /// Its two weeks begin again.
-    fn keep_on(&self, p: PathBuf) -> PathBuf {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
-        let Some((_, rest)) = name.split_once('-') else {
-            return p;
-        };
-        let to = p.with_file_name(format!("{:x}-{rest}", now_ms()));
-        match std::fs::rename(&p, &to) {
-            Ok(()) => to,
-            Err(_) => p,
-        }
-    }
-
     /// Move what the recorder kept of a file beside the record, for two weeks. Moved and not
     /// written again: a full disk is no reason to lose it. `None`: it is still where it was.
     fn aside(&self, file: &str, kept: &Path, was: &str) -> Option<PathBuf> {
@@ -1289,6 +1309,18 @@ impl Project {
 
 fn aside_mark(file: &str, was: &str) -> String {
     format!("-{}-{}-", &sum(file.as_bytes())[..8], &was[..16])
+}
+
+/// Before the sum in a mark under `left/`: another program left it, seen so once, and more often.
+const ONCE: &str = "1 ";
+const TWICE: &str = "2 ";
+
+/// The two weeks of this copy begin again. Its name stays, since somebody may have been told it.
+fn keep_on(p: &Path) -> bool {
+    let now = std::time::SystemTime::now();
+    let file = std::fs::OpenOptions::new().write(true).open(p);
+    file.or_else(|_| std::fs::File::open(p)) // one that nobody may write to
+        .is_ok_and(|f| f.set_modified(now).is_ok())
 }
 
 /// A file of the project that a test changed.

@@ -330,7 +330,7 @@ fn path_of(raw: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(raw).into_owned())
 }
 
-fn tracked_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn tracked_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let o = Command::new("git")
         .arg("-C")
         .arg(root)

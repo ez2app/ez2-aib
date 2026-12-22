@@ -44,8 +44,8 @@ pub struct Wrote {
     pub kept: Option<PathBuf>,
     /// It was not there before.
     pub new: bool,
-    /// Size and time when the test itself last wrote it.
-    pub left: Option<(String, String)>,
+    /// Size and time when a process of the test itself last wrote it, one for each that did.
+    pub left: Vec<(String, String)>,
 }
 
 impl Wrote {
@@ -87,8 +87,16 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     // own. What it asked there before is an input like any other.
     let mut made: Vec<PathBuf> = Vec::new();
     // and inside it: what is in them was never anybody else's
-    let mut made_here: Vec<PathBuf> = Vec::new();
-    let mut left = BTreeMap::new();
+    // and a folder that was moved is still whose it was. The last word on a place counts.
+    let mut whose: Vec<(PathBuf, bool)> = Vec::new();
+    let its_own = |whose: &[(PathBuf, bool)], p: &str| {
+        let of = whose
+            .iter()
+            .rev()
+            .find(|(m, _)| Path::new(p).starts_with(m));
+        of.is_some_and(|(_, own)| *own)
+    };
+    let mut left: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for l in &lines {
         if l.e == "cannot" {
             t.cannot
@@ -101,7 +109,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
         let name = tree.name(p);
         let steady = match l.e.as_str() {
             "made" if Path::new(p).starts_with(tree.root()) => {
-                made_here.push(PathBuf::from(p));
+                whose.push((PathBuf::from(p), true));
                 t.cannot.insert("writes-outside".into());
                 true
             }
@@ -158,20 +166,32 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             "write" => {
                 t.cannot.insert("writes-outside".into());
                 let inside = Path::new(p).starts_with(tree.root());
-                let its_own = made_here.iter().any(|m| Path::new(p).starts_with(m));
                 if let (true, Some(was @ ("file" | "none" | "many"))) = (inside, l.was.as_deref()) {
                     let w = Wrote {
                         file: name.clone(),
                         kept: l.k.as_ref().map(PathBuf::from),
-                        new: was == "none" || its_own,
-                        left: None,
+                        new: was == "none" || its_own(&whose, p),
+                        left: Vec::new(),
                     };
                     wrote.entry(name).or_insert(w);
                 }
                 true
             }
             "left" => {
-                left.insert(name, l.z.clone().zip(l.t.clone()));
+                left.entry(name)
+                    .or_default()
+                    .extend(l.z.clone().zip(l.t.clone()));
+                true
+            }
+            "moved" => {
+                let (from, to) = (l.n.as_deref().unwrap_or_default(), Path::new(p));
+                let below = whose.iter().filter_map(|(m, own)| {
+                    let rest = m.strip_prefix(from).ok()?;
+                    (!rest.as_os_str().is_empty()).then(|| (to.join(rest), *own))
+                });
+                let mut now = vec![(to.to_path_buf(), its_own(&whose, from))];
+                now.extend(below);
+                whose.extend(now);
                 true
             }
             "gone" => {
@@ -187,7 +207,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     t.seen.stems = stems.into_iter().map(|((p, n), h)| (p, n, h)).collect();
     t.wrote = wrote.into_values().collect();
     for w in &mut t.wrote {
-        w.left = left.remove(&w.file).flatten();
+        w.left = left.remove(&w.file).unwrap_or_default();
     }
     // a file that was read is not also asked about
     let read: Vec<String> = t.seen.files.keys().cloned().collect();

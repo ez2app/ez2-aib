@@ -3,9 +3,10 @@
 `aib test` in Rust: runs a project's tests, says at every moment where each one stands, and uses the
 last green again only when nothing at all has changed. Anything it cannot tell is run.
 
-**State (2026-12-22): show the answer, do not act on it.** The last review's findings are fixed and are
-being looked at again. Until this line is gone callers may display "can be used again" but run the test
-all the same. Built and tested on Linux only.
+**State (2026-12-22): on Linux a caller may act on `reused`.** Seven reviews by AI looked for a way
+past it; the last, with 61 new cases and 84 random suites, found no wrong reuse. Not on macOS or
+Windows yet, where nothing has been built or tested: show the answer there and run the test all the
+same.
 
 ## When a green is used again
 
@@ -18,7 +19,7 @@ Two things have to say so, and it is decided in one place (`decide`):
 2. **The record of what the test read** holds nothing that has changed outside the project and nothing it
    could not tell: the clock, chance, the network, other programs.
 
-The record alone could save far more, since it knows which tests a change touches. Four reviews each
+The record alone could save far more, since it knows which tests a change touches. The first four reviews each
 found ways past it, so for now (decided 12-22) it is only shown: `"by_record":true` on a `wait` = it
 would have used the green again. That test is run, and `forecast` says whether that would have been
 right (`held`, `wrong`); the summary counts both. When that has been right for long enough, the first
@@ -123,11 +124,17 @@ message says where.
 
 A file that was there and that git does not follow (not added yet, ignored, or no git at all) is kept in
 the same way and told as a `note`, and the test stays what it was; over three at once are one line. Not
-told: a file that is still just what a test had left there (that is output, not somebody's work), what is in a folder that
-this very test made, and bytes of that file that are kept already. A folder that is removed or copied over at once is kept file by
-file, up to 5,000 files or 256 MB a call; one that is too big does not take the others with it, and
-what could not be kept is told, though nobody has it then. `aside/` holds 1 GiB at most: over that the
-oldest copies go early, and that is told. Bytes that are met again begin their two weeks anew.
+told: a file that is still just what a test had left there and what is in a folder that this very test
+made (that is output, not somebody's work), and bytes of that file that are kept already. A folder that
+is removed or copied over at once is kept file by file, up to 5,000 files or 256 MB a call; one that is
+too big does not take the others with it, and what could not be kept is told, though nobody has it then.
+
+`aside/` holds 1 GiB at most: over that the oldest copies go early, those over 1 MiB first, and their
+names are told. Bytes that are met again begin their two weeks anew, in the same place.
+
+Not kept: what somebody saves between two writes of one test, since only the first bytes of a file are.
+And what another program writes is not seen: a file that programs started by the tests leave changed
+twice running is output from the third time on, so a save during such a round goes untold.
 
 A change to a followed file that was not seen being made (another program, a worker, a database) is
 `tree-changed`: no green, and nothing could be kept. Of an unseen change to a file git does not follow

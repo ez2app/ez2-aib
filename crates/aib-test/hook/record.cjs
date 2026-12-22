@@ -18,6 +18,7 @@
 //   stem h         the names in a folder that begin like the module asked for (foo, foo.js, foo/)
 //   made           a folder this run has made; what is in it from here on is its own
 //   write k was    about to be written, moved or removed; k = where the first bytes were kept (null: not)
+//   moved n        a whole folder that was n is here now
 //   left z t       at the end: a file of the project as this process last wrote it, size and time
 //   cannot         something this file cannot see through: the test is run every time
 //
@@ -220,6 +221,8 @@ function record() {
   function write(p, itself) { // `itself`: the name goes or is taken; else a link is written through
     const a = abs(p);
     if (a === null || ours(a) || a === '/dev/null' || keptOf.has(a)) return;
+    const at = path.join(realOf(path.dirname(a)), path.basename(a)); // where it is, when a folder above it is a link
+    if (at !== a && inRoot(at)) return write(at, itself);
     let k = null;
     let was = 'none';
     try {
@@ -266,6 +269,21 @@ function record() {
     const a = abs(p);
     if (a === null || !inRoot(a)) return;
     try { const s = R.statSync(realOf(a), { bigint: true }); last.set(realOf(a), [String(s.size), String(s.mtimeNs)]); } catch { last.delete(a); }
+  }
+  // it came with its folder, and nothing was there that would have been kept
+  const isNew = (a) => { if (!keptOf.has(a) && !keptOf.has(realOf(a))) emit({ e: 'write', p: a, k: null, was: 'none' }); };
+  const wroteAll = (p, from, left = [5000]) => { // what was put over it, file by file
+    const a = abs(p);
+    if (a === null || !(inRoot(a) || a === ROOT) || left[0]-- <= 0) return;
+    let names;
+    try { names = R.statSync(from).isDirectory() ? R.readdirSync(from) : null; } catch { return; }
+    if (!names) { isNew(a); return wrote(a); }
+    for (const n of names) wroteAll(path.join(a, n), path.join(from, n), left);
+  };
+  function moved(from, to) { // a whole folder has another name now: what it holds is whose it was
+    for (const p of new Set([to, realOf(to)])) emit({ e: 'moved', p, n: from });
+    const was = path.join(realOf(path.dirname(from)), path.basename(from)) + path.sep;
+    for (const [p, w] of [...last]) if (p.startsWith(was)) { const q = path.join(realOf(to), p.slice(was.length)); last.delete(p); last.set(q, w); isNew(q); }
   }
   function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
     const a = abs(p, true);
@@ -376,7 +394,11 @@ function record() {
     each(o, 'readFile', (a) => { if (isFd(a[0])) fromOutside(a[0]); else byFlag(a[0], a[1] && a[1].flag); });
     each(o, 'open', (a) => {
       byFlag(a[0], a[1]);
-    }, (a, r) => { if (typeof r === 'number') opened.set(r, reads(a[1]) ? null : a[0]); else overHandle(r); });
+    }, (a, r) => {
+      if (typeof r === 'number') return opened.set(r, reads(a[1]) ? null : a[0]);
+      overHandle(r);
+      if (r && typeof r === 'object' && !reads(a[1])) toWrite(r, a[0]);
+    });
     // in the order the disk has them, which is not looked at: `readdir` alone is sorted by Node
     each(o, 'opendir', (a) => { dir(a[0]); cannot('fs.opendir'); });
     each(o, 'readdir', (a) => { if (deep(a)) under(a[0], 'fs.readdir', false); else dir(a[0]); });
@@ -391,11 +413,21 @@ function record() {
     each(o, 'unlink', (a) => write(a[0], true));
     for (const n of ['rm', 'rmdir'])
       each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0], true); });
-    for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes']) each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }));
-    each(o, 'rename', (a) => { file(a[0]); write(a[0], true); write(a[1], true); }, (a) => wrote(a[1]));
+    for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes'])
+      each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }), (a) => { if (last.has(realOf(abs(a[0])))) wrote(a[0]); });
+    each(o, 'rename', (a) => {
+      const [from, to] = [abs(a[0]), abs(a[1])];
+      file(a[0]);
+      const folder = from !== null && to !== null && kind(from) === 'dir';
+      if (folder && !inRoot(to)) writeAll(from); // out of the project
+      write(a[0], true);
+      write(a[1], true);
+      return folder ? [from, to] : null;
+    }, (a, r, f) => { if (f) moved(...f); else wrote(a[1]); });
     each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); }, (a) => wrote(a[1]));
     // what was there before is asked first: a folder left by an earlier run is not its own
-    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) { writeAll(to, a[0]); emit({ e: 'gone', p: to }); } });
+    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) { writeAll(to, a[0]); emit({ e: 'gone', p: to }); } },
+      (a) => wroteAll(a[1], abs(a[0])));
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
@@ -440,6 +472,16 @@ function record() {
     if (handles || !h || typeof h !== 'object' || typeof h.stat !== 'function') return;
     handles = true;
     reader(Object.getPrototypeOf(h), 'stat', 'fstat');
+  }
+  function toWrite(h, p) { // each has a `close` of its own
+    const close = h.close;
+    if (typeof close !== 'function') return;
+    const g = function () {
+      const r = call(close, h, []);
+      return r && typeof r.then === 'function' ? r.then((x) => { look(() => wrote(p)); return x; }) : r;
+    };
+    copyProps(close, g);
+    Object.defineProperty(h, 'close', { value: g, configurable: true, writable: true, enumerable: Object.prototype.propertyIsEnumerable.call(h, 'close') });
   }
   const onFd = (a) => a[1] && typeof a[1] === 'object' && a[1].fd != null;
   const inStream = (a) => { if (onFd(a)) fromOutside(a[1].fd); else byFlag(a[0], a[1] && a[1].flags); };

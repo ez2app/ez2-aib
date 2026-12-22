@@ -10,6 +10,8 @@ du_() { python3 -I scripts/knife.py xtask/src/docs_only.rs "$1" "$2" --expect-fa
        -- cargo test -p aib-xtask --locked --bin aib-xtask "docs_only::tests::$3"; }
 cu() { python3 -I scripts/knife.py xtask/src/ci_catchup.rs "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --bin aib-xtask "ci_catchup::tests::$3"; }
+iv() { python3 -I scripts/knife.py xtask/src/invisible.rs "$1" "$2" --expect-fail "$3" \
+       -- cargo test -p aib-xtask --locked --bin aib-xtask "invisible::tests::$3"; }
 ci() { python3 -I scripts/knife.py .github/workflows/ci.yml "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --test ci_cells "$3"; }
 # DO1 a push to main can be light
@@ -56,3 +58,11 @@ ci '          if [ "$head" = "$GITHUB_SHA" ]; then' '          if true; then' on
 ci "needs.tip.outputs.stale != 'true' && format('{0}-smoke-{1}" "format('{0}-smoke-{1}" macos_cells_of_main_wait_one_behind_the_other
 # CC6 an edited text starts a run
 ci 'labeled, ready_for_review]' 'labeled, ready_for_review, edited]' what_starts_ci_and_what_the_cells_need
+# IC1 the marks that turn the direction are let through
+iv "'\\u{202a}'..='\\u{202e}'" "'\\u{202a}'..='\\u{202d}'" every_edge_of_each_range
+# IC2 a file that is no clean UTF-8 is left out
+iv 'scan(&String::from_utf8_lossy(&raw))' 'scan(std::str::from_utf8(&raw).unwrap_or_default())' a_hidden_one_is_named_by_file_and_line
+# IC3 nothing looked at is clean
+iv '    if files.is_empty() {' '    if files.is_empty() && false {' nothing_looked_at_is_not_clean
+# IC4 hits are counted and the exit says ok
+iv 'u8::from(hits > 0)' 'u8::from(hits > 9)' a_hidden_one_is_named_by_file_and_line

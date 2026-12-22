@@ -1063,9 +1063,10 @@ fn its_own_folder_in_the_project_is_not_told() {
     assert!(said.is_empty(), "{said:?}");
 }
 
-/// The aside folder: a copy that is met again lives on, and the oldest go when there is too much.
+/// The aside folder: a copy that is met again lives on where it was told to be, and when there is
+/// too much the big ones go first.
 #[test]
-fn copies_live_on_and_the_oldest_go() {
+fn copies_live_on_and_the_biggest_oldest_go() {
     let b = Bench::new();
     b.case("t.test.mjs", "fs.writeFileSync(j('f'), 'LOST');");
     b.put("f", "MY WORK");
@@ -1074,22 +1075,97 @@ fn copies_live_on_and_the_oldest_go() {
     let name = at.file_name().unwrap().to_str().unwrap();
     let (since, rest) = name.split_once('-').unwrap();
     let since = i64::from_str_radix(since, 16).unwrap();
-    let old = |days: i64| at.with_file_name(format!("{:x}-{rest}", since - days * 86_400_000));
-    std::fs::rename(&at, old(13)).unwrap();
+    let old =
+        |days: u32| at.with_file_name(format!("{:x}-{rest}", since - i64::from(days) * 86_400_000));
+    // as old as its name says
+    let aged = |p: &std::path::Path, days: u32| {
+        let f = std::fs::OpenOptions::new().write(true).open(p).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        f.set_modified(std::time::SystemTime::now() - day * days)
+            .unwrap();
+    };
+    std::fs::rename(&at, old(20)).unwrap();
+    aged(&old(20), 13);
     b.put("f", "MY WORK");
     assert!(heard(&b, "t.test.mjs").1.is_empty(), "kept and told before");
-    assert!(!old(13).exists(), "its two weeks began again");
-    let dir = at.parent().unwrap();
-    assert_eq!(walk(dir).len(), 1);
-    let one = walk(dir).remove(0);
-    std::fs::rename(&one, old(15)).unwrap();
     drop(Project::open(&b.root(), &b.state()).unwrap());
-    assert!(walk(dir).is_empty(), "over two weeks");
+    assert_eq!(
+        std::fs::read_to_string(old(20)).unwrap(),
+        "MY WORK",
+        "met again"
+    );
+    aged(&old(20), 15);
+    drop(Project::open(&b.root(), &b.state()).unwrap());
+    assert!(!old(20).exists(), "over two weeks");
+    std::fs::write(old(9), "small").unwrap();
+    aged(&old(9), 9);
     for n in 0..3 {
         let big = std::fs::File::create(old(n)).unwrap();
         big.set_len(600 * 1024 * 1024).unwrap(); // a hole: no room is taken
+        aged(&old(n), n);
     }
     let p = Project::open(&b.root(), &b.state()).unwrap();
-    assert!(p.notes()[0].contains("2 oldest"), "{:?}", p.notes());
+    let gone = old(2).file_name().unwrap().to_str().unwrap().to_owned();
+    let told = &p.notes()[0];
+    assert!(
+        told.contains("2 copies went: ") && told.contains(&gone),
+        "{told}"
+    );
     assert!(old(0).exists() && !old(1).exists() && !old(2).exists());
+    assert!(old(9).exists(), "what is small stays");
+}
+
+/// What was somebody's work stays that in a folder the test made, moved there or reached by a link.
+#[test]
+fn work_that_gets_into_its_own_folder_is_kept() {
+    let away = std::env::temp_dir().join(format!("aib-test-away-{}", std::process::id()));
+    let away = away.to_str().unwrap().replace('\\', "/");
+    let gone =
+        format!("fs.renameSync(j('conf'), '{away}'); fs.rmSync('{away}', {{ recursive: true }});");
+    for body in [
+        "fs.mkdirSync(j('bak')); fs.renameSync(j('conf'), j('bak/conf')); fs.rmSync(j('bak'), { recursive: true });",
+        "fs.mkdirSync(j('bak')); fs.renameSync(j('conf'), j('bak/c')); await fs.promises.rename(j('bak'), j('b2')); fs.writeFileSync(j('b2/c/n'), 'LOST');",
+        &gone,
+        #[cfg(unix)]
+        "const d = fs.mkdtempSync(j('t-')); fs.symlinkSync(j('conf'), d + '/c'); fs.writeFileSync(d + '/c/n', 'LOST');",
+        #[cfg(unix)]
+        "const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); fs.symlinkSync(j('conf'), d + '/c'); fs.writeFileSync(d + '/c/n', 'LOST'); fs.rmSync(d, { recursive: true });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.put("conf/n", "MY WORK");
+        let (r, said) = heard(&b, "t.test.mjs");
+        assert_eq!(r.state, "bit", "{body}: {r:?}");
+        assert!(said.iter().any(|t| in_aside(t) == "MY WORK"), "{body}: {said:?}");
+    }
+    // its own folder with another name is still its own
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.mkdirSync(j('new')); cp.execFileSync('git', ['init', '-q', j('new')]); fs.renameSync(j('new'), j('out')); fs.rmSync(j('out'), { recursive: true });");
+    assert!(heard(&b, "t.test.mjs").1.is_empty());
+}
+
+/// Output is not told, by whatever door it was written; by another program, twice at most.
+#[test]
+fn output_is_not_told_each_time() {
+    for (body, most) in [
+        ("const h = await fs.promises.open(j('out'), 'w'); await h.write(NOW); await h.close();", 0),
+        ("const h = await fs.promises.open(j('out'), 'a'); await h[Symbol.asyncDispose](await h.write(NOW));", 0),
+        ("const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); fs.writeFileSync(d + '/out', NOW); fs.cpSync(d, j('.'), { recursive: true }); fs.rmSync(d, { recursive: true });", 0),
+        ("fs.writeFileSync(j('out'), NOW); fs.utimesSync(j('out'), 5, 5);", 0),
+        ("fs.writeFileSync(j('out'), NOW); cp.execFileSync(process.execPath, ['-e', `fs.appendFileSync('out', 'c')`], { cwd: j('.') });", 0),
+        ("fs.rmSync(j('d'), { recursive: true, force: true }); fs.mkdirSync(j('new')); fs.writeFileSync(j('new/out'), NOW); fs.renameSync(j('new'), j('d'));", 0),
+        ("fs.rmSync(j('out'), { force: true }); cp.execFileSync('git', ['config', '-f', 'out', 'a.b', NOW], { cwd: j('.') });", 2),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("const NOW = String(process.hrtime.bigint()); {body}"));
+        let told: Vec<usize> = (0..5).map(|_| heard(&b, "t.test.mjs").1.len()).collect();
+        assert!(told.iter().sum::<usize>() <= most, "{body}: {told:?}");
+        // and what a person puts there is told all the same
+        let at = if body.contains("j('d')") { "d/out" } else { "out" };
+        b.put(at, "MY WORK");
+        let (r, said) = heard(&b, "t.test.mjs");
+        assert_eq!(r.state, "bit", "{body}: {r:?}");
+        assert_eq!(said.len(), 1, "{body}: {said:?}");
+        assert_eq!(in_aside(&said[0]), "MY WORK", "{body}");
+    }
 }
