@@ -4,11 +4,11 @@
 set -eu
 # FILE is written out on every line (not a variable): aib-xtask knife-anchors reads the
 # anchors before the push and only understands plain text and $1..$9 (#590).
-k_bin() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+k_bin() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --bin aibd "$4"; }
-k_lib() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+k_lib() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --lib "$4"; }
-k_guard() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+k_guard() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test guard "$4"; }
 
 # W1 the pairing is confirmed whatever the person answers

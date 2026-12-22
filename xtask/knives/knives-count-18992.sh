@@ -32,15 +32,15 @@ kh '        Ok(before.1 && !on_uname && !opened && (!chained || starts))' \
    '        Ok(before.1 && !on_uname && (!opened || n > 0) && (!chained || starts))' \
    a_knife_in_a_block_nobody_can_read_is_said
 # KC8 a knife behind a test counts as run
-kh '        let starts = first == "python3" || self.funcs.contains(&first);' \
-   '        let starts = first == "python3" || !self.funcs.is_empty();' \
+kh '        let starts = KNIFE_PROGRAMS.contains(&first.as_str()) || self.funcs.contains(&first);' \
+   '        let starts = KNIFE_PROGRAMS.contains(&first.as_str()) || !self.funcs.is_empty();' \
    a_knife_in_a_block_nobody_can_read_is_said
 # KC9 a line that may end the file is passed over
 kh '                self.may_end.get_or_insert(n);' '                self.may_end.get_or_insert(usize::MAX);' \
    a_knife_in_a_block_nobody_can_read_is_said
 # KC10 the knives at a page file's end that are none make it unread
-kh '        let starts = first == "python3" || self.funcs.contains(&first);' \
-   '        let starts = first == "python3" && self.funcs.contains(&first);' \
+kh '        let starts = KNIFE_PROGRAMS.contains(&first.as_str()) || self.funcs.contains(&first);' \
+   '        let starts = KNIFE_PROGRAMS.contains(&first.as_str()) && self.funcs.contains(&first);' \
    a_block_with_no_knife_in_it_is_passed_over
 # KC11 an exit inside a function ends the file
 kh '            } else if w == "exit" && !is_def && self.now().0 {' \

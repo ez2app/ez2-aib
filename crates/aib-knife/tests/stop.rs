@@ -1,6 +1,7 @@
 //! Asked to stop with a knife in the tree (afb95 12-12 M2): the real `aib-knife` is started, its
 //! knife's command waits, the stop is sent. The file is as it was, no note is left, the whole tree
-//! of the command is gone and the exit is not 0.
+//! of the command is gone and the exit is not 0. The same for one knife from the command line
+//! (`aib-knife scripts/knife.py ...`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -17,6 +18,24 @@ fn tree(command: &str) -> tempfile::TempDir {
     );
     std::fs::write(t.path().join("k.sh"), sh).expect("k.sh");
     t
+}
+
+/// The words of `command` (its last one in single quotes) as a knife of its own on the tree of
+/// [`tree`].
+fn one_knife(command: &str) -> Vec<String> {
+    let (shell, line) = command.split_once(" '").expect("a quoted word");
+    let line = line.strip_suffix('\'').expect("quoted to the end");
+    let knife = "scripts/knife.py f.txt one KNIFE --expect-fail t --";
+    let words = knife.split(' ').chain(shell.split(' ')).chain([line]);
+    words.map(str::to_owned).collect()
+}
+
+/// The two ways a knife is run in the caller's tree.
+fn both_ways(command: &str) -> [Vec<String>; 2] {
+    [
+        ["--in-place", "k.sh"].map(str::to_owned).to_vec(),
+        one_knife(command),
+    ]
 }
 
 #[allow(clippy::disallowed_methods)] // a test's own short wait
@@ -55,9 +74,13 @@ mod unix {
     const WAITS: &str = r#"sh -c 'grep -q one f.txt && exit 0; trap "echo > ended; exit 1" TERM; (trap "" TERM; exec sleep 300) & echo $! > child; mv child pid; wait'"#;
 
     fn started(root: &Path) -> std::process::Child {
+        started_as(root, &["--in-place", "k.sh"].map(str::to_owned))
+    }
+
+    fn started_as(root: &Path, args: &[String]) -> std::process::Child {
         let c = Command::new(env!("CARGO_BIN_EXE_aib-knife"))
             .current_dir(root)
-            .args(["--in-place", "k.sh"])
+            .args(args)
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -85,23 +108,25 @@ mod unix {
                 eprintln!("SKIP -HUP: ignored by what started this test (nohup)");
                 continue;
             }
-            let t = tree(WAITS);
-            let mut c = started(t.path());
-            let pid = text(t.path(), "pid").trim().to_owned();
-            assert!(kill("-0", &pid), "child_not_there {signal}");
-            assert!(kill(signal, &c.id().to_string()), "not_sent {signal}");
-            // what does not listen would hold its output open for 300 s
-            until("aib-knife has ended", || {
-                c.try_wait().expect("wait").is_some()
-            });
-            let out = c.wait_with_output().expect("output");
-            let said = String::from_utf8_lossy(&out.stderr).into_owned();
-            assert_eq!(out.status.code(), Some(2), "exit {signal}: {said}");
-            assert!(said.contains("asked to stop"), "not_said {signal}: {said}");
-            assert!(t.path().join("ended").exists(), "no_time_to_end {signal}");
-            assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in {signal}");
-            assert!(!note(t.path()).exists(), "note_left {signal}");
-            until("the command's child is gone", || !kill("-0", &pid));
+            for args in both_ways(WAITS) {
+                let t = tree(WAITS);
+                let mut c = started_as(t.path(), &args);
+                let pid = text(t.path(), "pid").trim().to_owned();
+                assert!(kill("-0", &pid), "child_not_there {signal}");
+                assert!(kill(signal, &c.id().to_string()), "not_sent {signal}");
+                // what does not listen would hold its output open for 300 s
+                until("aib-knife has ended", || {
+                    c.try_wait().expect("wait").is_some()
+                });
+                let out = c.wait_with_output().expect("output");
+                let said = String::from_utf8_lossy(&out.stderr).into_owned();
+                assert_eq!(out.status.code(), Some(2), "exit {signal}: {said}");
+                assert!(said.contains("asked to stop"), "not_said {signal}: {said}");
+                assert!(t.path().join("ended").exists(), "no_time_to_end {signal}");
+                assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in {signal}");
+                assert!(!note(t.path()).exists(), "note_left {signal}");
+                until("the command's child is gone", || !kill("-0", &pid));
+            }
         }
     }
 
@@ -212,10 +237,10 @@ mod windows {
     const WAITS: &str = "cmd /C 'findstr one f.txt >nul && exit 0 || (echo in> in.txt & ping -n 300 127.0.0.1 >nul)'";
 
     /// `aib-knife` in a Job of ours, its knife in and its command waiting.
-    fn started(root_dir: &Path, job: &Job) -> (Child, Member) {
+    fn started(root_dir: &Path, job: &Job, args: &[String]) -> (Child, Member) {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_aib-knife"));
         cmd.current_dir(root_dir)
-            .args(["--in-place", "k.sh"])
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -234,21 +259,23 @@ mod windows {
 
     #[test]
     fn a_stop_puts_the_file_back_and_ends_the_tree() {
-        let t = tree(WAITS);
-        let job = Job::new().expect("job");
-        let (mut c, root) = started(t.path(), &job);
-        job.ctrl_break(root).expect("not_sent");
-        until("aib-knife has ended", || {
-            c.try_wait().expect("wait").is_some()
-        });
-        let code = c.wait().expect("wait").code();
-        assert_eq!(code, Some(2), "exit");
-        assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in");
-        assert!(!note(t.path()).exists(), "note_left");
-        assert!(
-            job.wait_empty(Duration::from_secs(10)).expect("job"),
-            "the_commands_tree_runs_on"
-        );
+        for args in both_ways(WAITS) {
+            let t = tree(WAITS);
+            let job = Job::new().expect("job");
+            let (mut c, root) = started(t.path(), &job, &args);
+            job.ctrl_break(root).expect("not_sent");
+            until("aib-knife has ended", || {
+                c.try_wait().expect("wait").is_some()
+            });
+            let code = c.wait().expect("wait").code();
+            assert_eq!(code, Some(2), "exit");
+            assert_eq!(text(t.path(), "f.txt"), OWN, "knife_left_in");
+            assert!(!note(t.path()).exists(), "note_left");
+            assert!(
+                job.wait_empty(Duration::from_secs(10)).expect("job"),
+                "the_commands_tree_runs_on"
+            );
+        }
     }
 
     /// Ended from outside (Task Manager's End task): the knife and the note stay, the command's
@@ -257,7 +284,8 @@ mod windows {
     fn a_hard_kill_is_put_back_by_restore_alone() {
         let t = tree(WAITS);
         let job = Job::new().expect("job");
-        let (mut c, _) = started(t.path(), &job);
+        let args = ["--in-place", "k.sh"].map(str::to_owned);
+        let (mut c, _) = started(t.path(), &job, &args);
         c.kill().expect("not_sent");
         c.wait().expect("wait");
         assert!(note(t.path()).exists(), "no_note");

@@ -67,6 +67,8 @@ case_ toolchain_runs                 true  pull_request host 'rust-toolchain.tom
 case_ cargo_config_runs              true  pull_request host '.cargo/config.toml'
 case_ workflow_runs                  true  pull_request host '.github/workflows/aibd.yml'
 case_ knife_script_runs              true  pull_request host 'scripts/knife.py'
+case_ knife_runner_runs              true  pull_request host 'crates/aib-knife/src/onecall.rs'
+case_ knife_runner_base_runs         true  pull_request host 'crates/aib-sys/src/run_group.rs'
 case_ this_script_runs               true  pull_request host 'xtask/ci/closure-changed.sh'
 case_ xtask_runs                     true  pull_request host 'xtask/src/knife_anchors.rs'
 case_ one_hit_among_many_runs        true  pull_request host $'docs/a.md\ncrates/core/x.rs\nREADME.md'

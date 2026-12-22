@@ -25,7 +25,7 @@ const { pathToFileURL } = require('url');
     fs.writeFileSync(kf, [
       'k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" \\',
       '  -- true; }',
-      'w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" -- true; }',
+      'w() { aib-knife scripts/knife.py apps/web/dist/ws.js "$1" "$2" -- true; }',
       '# RS1 好的',
       "k a.js 'const one = 1;' 'const one = 0;'",
       '# RS2 出現兩次',

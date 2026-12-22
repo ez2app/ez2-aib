@@ -4,21 +4,21 @@
 set -eu
 # FILE is written out (not a variable): aib-xtask knife-anchors reads every
 # scripts/knife.py call and only understands plain text and $1..$9.
-kc() { python3 -I scripts/knife.py crates/aib-approve/src/category.rs "$1" "$2" --expect-fail "$3" \
+kc() { aib-knife scripts/knife.py crates/aib-approve/src/category.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test policy "$3"; }
-kt() { python3 -I scripts/knife.py crates/aib-approve/src/text.rs "$1" "$2" --expect-fail "$3" \
+kt() { aib-knife scripts/knife.py crates/aib-approve/src/text.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test policy "$3"; }
-kp() { python3 -I scripts/knife.py crates/aib-approve/src/proof.rs "$1" "$2" --expect-fail "$3" \
+kp() { aib-knife scripts/knife.py crates/aib-approve/src/proof.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test policy "$3"; }
-kl() { python3 -I scripts/knife.py crates/aib-approve/src/proof.rs "$1" "$2" --expect-fail "$3" \
+kl() { aib-knife scripts/knife.py crates/aib-approve/src/proof.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --lib "$3"; }
-kh() { python3 -I scripts/knife.py crates/aib-approve/src/protocol.rs "$1" "$2" --expect-fail "$3" \
+kh() { aib-knife scripts/knife.py crates/aib-approve/src/protocol.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test policy "$3"; }
-kw() { python3 -I scripts/knife.py crates/aib-approve/src/hwkey.rs "$1" "$2" --expect-fail "$3" \
+kw() { aib-knife scripts/knife.py crates/aib-approve/src/hwkey.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test hwkey "$3"; }
-km() { python3 -I scripts/knife.py crates/aib-approve/src/macos.rs "$1" "$2" --expect-fail "$3" \
+km() { aib-knife scripts/knife.py crates/aib-approve/src/macos.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --lib "$3"; }
-kr() { python3 -I scripts/knife.py crates/aib-approve/src/registry.rs "$1" "$2" --expect-fail "$3" \
+kr() { aib-knife scripts/knife.py crates/aib-approve/src/registry.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-approve --locked --test registry "$3"; }
 # KA1 command keeps its 1.x 3 h window
 kc '            Category::Outbound => 3 * H,' \

@@ -31,7 +31,7 @@
 set -u -o pipefail
 
 FIXED=(Cargo.toml Cargo.lock rust-toolchain.toml .cargo/ .github/workflows/aibd.yml scripts/ xtask/
-  aib/tools/release/docs_only.py)
+  aib/tools/release/docs_only.py crates/aib-knife/ crates/aib-sys/)
 # a build.rs may read anything in the repo; only these were read and found to stamp alone
 # (519d0 11-14 (2), 7b81e PRECHECK §10); closure-changed-test.sh locks the first one
 VETTED_BUILD_RS=(crates/aib-cloud-host/build.rs)

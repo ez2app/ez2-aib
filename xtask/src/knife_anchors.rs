@@ -10,7 +10,8 @@
 //! What is read: every `.github/workflows/*.yml` / `*.yaml` and
 //! `scripts/*.sh` line (not subdirectories of `scripts/`)
 //! that runs `scripts/knife.py`, either directly
-//! (`python3 -I scripts/knife.py FILE 'OLD' 'NEW' ...`) or through a shell
+//! (`python3 -I scripts/knife.py FILE 'OLD' 'NEW' ...`, or `aib-knife` in
+//! place of `python3 -I`: only the script's name is looked for) or through a shell
 //! function defined in the same workflow step / script
 //! (`k() { python3 -I scripts/knife.py FILE "$1" "$2" ...; }` then
 //! `k 'OLD' 'NEW'`). Shell words are split the way bash does for the forms
@@ -35,9 +36,8 @@
 //! text of each `--mark FILE TEXT` / `--insert-before FILE LINE` is held to the same exactly once
 //! (`knife-controls:` line).
 //!
-//! Not read: knives that patch files their own way (for example
-//! `scripts/check-win-job-knives.sh`, an inline Python replace on a fixed
-//! file). Those are listed in the PR, not guessed at here.
+//! Not read: knives that patch files their own way. Those are listed in the
+//! PR, not guessed at here.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

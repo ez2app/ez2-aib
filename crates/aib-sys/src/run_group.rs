@@ -162,8 +162,6 @@ pub fn umask_022() {
 /// Run `program` with `args` in `cwd` (inheriting env plus `extra_env`),
 /// killing its entire process group / Job if it exceeds `timeout`. Asked to stop meanwhile
 /// ([`crate::stop`]): the tree is stopped and there is no exit code.
-#[cfg(unix)]
-#[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
 pub fn run_with_timeout(
     program: &OsStr,
     args: &[OsString],
@@ -171,7 +169,21 @@ pub fn run_with_timeout(
     extra_env: &[(OsString, OsString)],
     timeout: Duration,
 ) -> std::io::Result<GroupRun> {
-    use std::os::unix::process::CommandExt;
+    run_with_signal(program, args, cwd, extra_env, timeout).map(|(run, _)| run)
+}
+
+/// [`run_with_timeout`], and the signal that ended the command when one did that was not ours
+/// (never on Windows).
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
+pub fn run_with_signal(
+    program: &OsStr,
+    args: &[OsString],
+    cwd: &Path,
+    extra_env: &[(OsString, OsString)],
+    timeout: Duration,
+) -> std::io::Result<(GroupRun, Option<i32>)> {
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::process::{Command, Stdio};
 
     let mut cmd = Command::new(program);
@@ -191,12 +203,15 @@ pub fn run_with_timeout(
 
     let deadline = Instant::now() + timeout;
     let mut timed_out = false;
+    let mut signal = None;
     let pid = child.id();
     let rc = loop {
         // looked at without reaping: what it left running in its group is killed by that number
         if exited(pid)? {
             kill_group(pid);
-            break child.wait()?.code();
+            let how = child.wait()?;
+            signal = how.signal();
+            break how.code();
         }
         if crate::stop::asked() {
             stop_group(pid);
@@ -217,19 +232,19 @@ pub fn run_with_timeout(
         timed_out,
         output: String::new(),
     };
-    Ok(read_out(run, &streams, deadline))
+    Ok((read_out(run, &streams, deadline), signal))
 }
 
 /// Windows implementation using [`crate::session::SessionTree`] (`KILL_ON_JOB_CLOSE`).
 #[cfg(windows)]
 #[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for Job timeout
-pub fn run_with_timeout(
+pub fn run_with_signal(
     program: &OsStr,
     args: &[OsString],
     cwd: &Path,
     extra_env: &[(OsString, OsString)],
     timeout: Duration,
-) -> std::io::Result<GroupRun> {
+) -> std::io::Result<(GroupRun, Option<i32>)> {
     use crate::session::{SessionTree, Spec};
 
     let mut argv = Vec::with_capacity(1 + args.len());
@@ -273,7 +288,7 @@ pub fn run_with_timeout(
         timed_out,
         output: String::new(),
     };
-    Ok(read_out(run, &streams, deadline))
+    Ok((read_out(run, &streams, deadline), None))
 }
 
 #[cfg(test)]

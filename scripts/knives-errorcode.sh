@@ -7,25 +7,25 @@ set -eu
 # E1 / E2 are build-time knives (scripts/knife-build.py), not read by that checker:
 # their anchor is the ALL block, taken from the file itself below.
 E=crates/aib-core/src/error.rs
-b() { python3 -I scripts/knife-build.py "$E" "$1" "$2" --expect-error "$3" \
+b() { aib-knife scripts/knife-build.py "$E" "$1" "$2" --expect-error "$3" \
         -- cargo build -p aib-core --locked; }
-t() { python3 -I scripts/knife.py crates/aib-core/src/error.rs "$1" "$2" --expect-fail "$3" \
+t() { aib-knife scripts/knife.py crates/aib-core/src/error.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-core --locked --lib "$3"; }
 # Text from the `ALL` line to the end of `ordinal` (one block: the knives below change
 # both at once, the way a careless edit would).
-block() { python3 -I -c '
-import sys
-s = open(sys.argv[1], encoding="utf-8").read()
-a = s.index("    pub const ALL: [ErrorCode; ")
-b = s.index("    pub fn as_str(self)")
-sys.stdout.write(s[a:b])' "$E"; }
+block() { awk '
+  /^    pub const ALL: \[ErrorCode; / { on = 1 }
+  /^    pub fn as_str\(self\)/ { ended = on; exit }
+  on { print }
+  END { if (!ended) exit 1 }' "$E"; }
 # The reader first, on coloured rustc output like CI's (CARGO_TERM_COLOR=always, #643)
-python3 -I scripts/knife-build.py --self-test
+aib-knife scripts/knife-build.py --self-test
 B=$(block)
 [ -n "$B" ] || { echo "knives-errorcode: ALL block not found"; exit 2; }
-edit() { python3 -I -c "$1" "$B"; }
+# The block with a change made by an awk program
+edit() { printf '%s\n' "$B" | awk "$1"; }
 # The length and the last member are read from the block, never written here: a 30th code made the
-# old "; 29] = [" / "ErrorCode::SeatArchived" find nothing, replace() said nothing, the "changed" block was
+# old "; 29] = [" / "ErrorCode::SeatArchived" find nothing, the edit said nothing, the "changed" block was
 # the block itself and the build passed in no time: MISSES with nothing cut (#869 round 4 / ms26, f1fae 11-20).
 # An edit that cannot find its text fails (the script stops, set -e); one that changed nothing is
 # not a knife: say which and stop with 2, like knife.py does for a text that is not there once.
@@ -33,27 +33,44 @@ changed() { [ "$1" != "$B" ] || { echo "knives-errorcode: $2 changed nothing in 
 
 # E1 ALL one short (last code dropped, length fixed to match): its ordinal points outside ALL
 N1=$(edit '
-import re, sys
-s = sys.argv[1]
-n = re.search(r"; (\d+)\] = \[", s)
-last = re.search(r"        ErrorCode::\w+,\n    \];", s)
-if not n or not last:
-    sys.exit("knives-errorcode E1: the length or the last member of ALL was not found")
-s = s.replace(n.group(0), "; %d] = [" % (int(n.group(1)) - 1), 1)
-s = s.replace(last.group(0), "    ]; // knife", 1)
-sys.stdout.write(s)')
+  !n && match($0, /; [0-9]+\] = \[/) {
+    n = substr($0, RSTART + 2) + 0
+    sub(/; [0-9]+\] = \[/, "; " (n - 1) "] = [")
+  }
+  !last && /^    \];/ && held ~ /^        ErrorCode::[A-Za-z0-9_]+,$/ {
+    held = "    ]; // knife" substr($0, 7)
+    last = 1
+    next
+  }
+  NR > 1 { print held }
+  { held = $0 }
+  END {
+    print held
+    if (!n || !last) {
+      print "knives-errorcode E1: the length or the last member of ALL was not found" > "/dev/stderr"
+      exit 1
+    }
+  }')
 changed "$N1" E1
 b "$B" "$N1" 'ErrorCode ordinal is outside ALL'
 
 # E2 ALL holds a code twice (the last slot repeats the first code)
 N2=$(edit '
-import re, sys
-s = sys.argv[1]
-first = re.search(r"\] = \[\n        (ErrorCode::\w+),\n", s)
-last = re.search(r"        (ErrorCode::\w+),\n    \];", s)
-if not first or not last or first.group(1) == last.group(1):
-    sys.exit("knives-errorcode E2: the first and the last member of ALL were not found as two codes")
-sys.stdout.write(s.replace(last.group(0), "        %s, // knife\n    ];" % first.group(1), 1))')
+  !first && opened && /^        ErrorCode::[A-Za-z0-9_]+,$/ { first = $0 }
+  { opened = /\] = \[$/ }
+  !last && /^    \];/ && held ~ /^        ErrorCode::[A-Za-z0-9_]+,$/ && held != first {
+    held = first " // knife"
+    last = 1
+  }
+  NR > 1 { print held }
+  { held = $0 }
+  END {
+    print held
+    if (!first || !last) {
+      print "knives-errorcode E2: the first and the last member of ALL were not found as two codes" > "/dev/stderr"
+      exit 1
+    }
+  }')
 changed "$N2" E2
 b "$B" "$N2" 'ErrorCode::ALL is out of step with ErrorCode::ordinal'
 

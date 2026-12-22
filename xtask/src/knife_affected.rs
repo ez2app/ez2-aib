@@ -70,6 +70,9 @@ pub const FIXED: &[&str] = &[
     "scripts/",
     "xtask/",
     "aib/tools/release/docs_only.py",
+    // the program every knife is judged by, and what it runs commands with
+    "crates/aib-knife/",
+    "crates/aib-sys/",
 ];
 
 /// A build.rs may read anything in the repo; only these were read and found to stamp the
@@ -88,6 +91,9 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-dmq-store", "aib/src/cockpit/dmq-route.sh"),
     // seat_dir.rs reads the 1.x queue it replaces (found by the path check, 18992 12-17)
     ("aib-dmq-store", "aib/src/cockpit/dm_queue.py"),
+    // tests/onecall.rs runs the two Python scripts beside the Rust ones
+    ("aib-knife", "scripts/knife.py"),
+    ("aib-knife", "scripts/knife-build.py"),
     ("aib-lease", "aib/tools/governance/host_lease.py"),
     ("aib-plan", "aib/src/cockpit/"),
     // card.rs a_theme_file_gives_its_card_and_the_shipped_theme_reads: the shipped theme

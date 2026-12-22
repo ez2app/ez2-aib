@@ -583,7 +583,8 @@ mod tests {
     #[test]
     fn nothing_listed_is_not_green() {
         let t = repo(&[]);
-        assert!(check(t.path()).is_err(), "reason: empty_list_passed");
+        let e = check(t.path()).expect_err("reason: empty_list_passed");
+        assert!(e.contains("git lists no file here"), "reason: {e}");
         let gone = repo(&[("a.txt", b"x")]);
         std::fs::remove_file(gone.path().join("a.txt")).unwrap();
         assert!(check(gone.path()).is_err(), "reason: nothing_read_passed");

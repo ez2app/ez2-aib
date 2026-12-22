@@ -4,7 +4,7 @@
 set -eu
 # FILE is written out (not a variable): aib-xtask knife-anchors (#590) reads every
 # scripts/knife.py call before the push and only understands plain text and $1..$9.
-k() { python3 -I scripts/knife.py crates/aib-signlint/src/lib.rs "$1" "$2" --expect-fail "$3" \
+k() { aib-knife scripts/knife.py crates/aib-signlint/src/lib.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aib-signlint --locked --test signlint "$3"; }
 # K1 S1: a pipeline under pipefail ending in grep -q / head is let through
 k '    early_stop(last) && !PRINTERS.contains(&producer.cmd.as_str())' \

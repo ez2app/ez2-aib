@@ -1,7 +1,7 @@
 //! Bash-parity verification for `read_sh` (DESIGN-swift-knife-08de5-1129 r4 §10.2).
 //!
-//! Places stand-ins for `python3` and `cargo` first in `PATH` that write down the words they were
-//! given (a knife's, a control's) without changing any file or running any test, then compares
+//! Places stand-ins for `python3`, `aib-knife` and `cargo` first in `PATH` that write down the words
+//! they were given (a knife's, a control's) without changing any file or running any test, then compares
 //! word for word with `read_sh::parse_sh`.
 //!
 //! On Windows the same, in Git's bash ([`git_bash`]), which is what runs the knife files there.
@@ -38,8 +38,8 @@ fn calls_of(raw: &str) -> Result<Vec<(String, Vec<String>)>, String> {
     Ok(out)
 }
 
-/// Compare `read_sh::parse_sh` against running `bash` with stand-ins for `python3` and `cargo` first
-/// in `PATH`: every knife and every control, word for word and in order. `Ok(knives)` or the first
+/// Compare `read_sh::parse_sh` against running `bash` with stand-ins for `python3`, `aib-knife` and
+/// `cargo` first in `PATH`: every knife and every control, word for word and in order. `Ok(knives)` or the first
 /// difference.
 pub fn verify_bash_parity(sh_path: &Path) -> Result<usize, String> {
     let sh_text =
@@ -68,7 +68,7 @@ pub fn verify_bash_parity(sh_path: &Path) -> Result<usize, String> {
     let bin_dir = tmp.path.join("bin");
     fs::create_dir_all(&bin_dir).map_err(|e| format!("mkdir bin: {e}"))?;
     let said = tmp.path.join("calls");
-    for name in ["python3", "cargo"] {
+    for name in ["python3", "aib-knife", "cargo"] {
         let f = bin_dir.join(name);
         fs::write(&f, STAND_IN).map_err(|e| format!("write stand-in {name}: {e}"))?;
         // Git's bash on Windows goes by the first line, there is no bit to set
@@ -278,9 +278,11 @@ mod tests {
         let f = t.path.join("k.sh");
         let control = "cargo run -q --locked -p aib-xtask -- knife-control --name X0 \
                        --mark a.rs '// \"q\" $x' --run 'test a::=3' -- cargo test";
-        let knife = "python3 -I scripts/knife.py a.rs 'x' $'y\\n' --expect-fail t -- cargo test";
-        std::fs::write(&f, format!("set -eu\n{control}\n{knife}\n")).unwrap();
-        assert_eq!(verify_bash_parity(&f), Ok(1));
+        // both ways a knife is started, neither of them run
+        let knife = "scripts/knife.py a.rs 'x' $'y\\n' --expect-fail t -- cargo test";
+        let both = format!("set -eu\n{control}\npython3 -I {knife}\naib-knife {knife}\n");
+        std::fs::write(&f, both).unwrap();
+        assert_eq!(verify_bash_parity(&f), Ok(2));
         assert_eq!(
             calls_of("cargo\x002\0a b\0\0python3\x000\0"),
             Ok(vec![

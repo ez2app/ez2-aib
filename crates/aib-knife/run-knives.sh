@@ -25,13 +25,17 @@
 # AIB_KNIVES_ONLY_OS=<os>[,<os>...] (E3) keeps only the scripts whose header os is listed (macos / unix / any /
 # windows), so the Linux cells (unix,any) and the macOS cells (macos) never run the same script.
 #
-# AIB_KNIVES_RUNNER=<whole path of an aib-knife> (DESIGN-knife-count r3): each script is read and run by that
-# program, not by bash. It is a copy out of the tree: some knives build aib-knife again. After every script it has
-# written a new small file; none, another script's, a knife that did not bite, or nothing run at all is red. Not
-# set = bash runs the scripts, as before.
+# Each script is read and run by an aib-knife (no Python), not by bash (DESIGN-knife-count r3). After every script it
+# has written a new small file; none, another script's, a knife that did not bite, or nothing run at all is red.
+# It is a copy out of the tree: some knives build aib-knife again. Which one:
+#   AIB_KNIVES_RUNNER=<whole path>   that one
+#   not set                          the first aib-knife on PATH that is not in the tree (xtask/ci/knife-tools.sh puts
+#                                    one there), else one built here and copied to a folder of its own in TMPDIR
+#   AIB_KNIVES_RUNNER=bash           the old way: bash runs the scripts, and what they call has to be there (python3
+#                                    for scripts/knife.py). For a script aib-knife cannot read (none of a cell's)
 #
 # Lines (read by the ledger and by people):
-#   KNIVES-COUNT <file>: bit=<n> total=<n> controls=<n>     AIB_KNIVES_RUNNER only
+#   KNIVES-COUNT <file>: bit=<n> total=<n> controls=<n>     not with AIB_KNIVES_RUNNER=bash
 #   KNIVES-COUNT-BAD <file>: no_count | not_all_bit | none_ran
 #   KNIVES-SCRIPT <file>: rc=<n> secs=<n>
 #   KNIVES-SCRIPT <file>: missed=<n> rc=0        the script returned 0 over <n> knife lines that did not bite
@@ -79,7 +83,30 @@ only_os=${AIB_KNIVES_ONLY_OS:-}
 unset AIB_KNIVES_LIST AIB_KNIVES_PLAN AIB_KNIVES_LIMITS AIB_SKIP_FILES AIB_KNIVES_ONLY_OS
 runner=${AIB_KNIVES_RUNNER:-}
 unset AIB_KNIVES_RUNNER
-counts=""
+counts="" built=""
+trap 'rm -rf ${counts:+"$counts"} ${built:+"$built"}' EXIT
+if [ "$runner" = bash ]; then
+  runner=""
+elif [ -z "$runner" ] && [ -z "$list_only" ]; then
+  tree=$(pwd -P)
+  while IFS= read -r at; do
+    # its folder without links: a link on PATH may lead back into the tree
+    real=$(cd "$(dirname "$at")" 2>/dev/null && pwd -P)/
+    case "$real" in
+      "$PWD"/* | "$tree"/*) ;;
+      /*) runner=$at; break ;;
+    esac
+  done < <(type -ap aib-knife)
+  if [ -z "$runner" ]; then
+    echo "run-knives: no aib-knife on PATH out of the tree, one is built"
+    exe=""
+    [ "$here" != windows ] || exe=.exe
+    built=$(mktemp -d "${TMPDIR:-/tmp}/run-knives-aib-knife.XXXXXX") || exit 2
+    runner=$built/aib-knife$exe
+    cargo build -q --locked -p aib-knife && cp "${CARGO_TARGET_DIR:-target}/debug/aib-knife$exe" "$runner" \
+      || { echo "run-knives: aib-knife could not be built"; exit 2; }
+  fi
+fi
 count_re=$'^aib-knife count 1\t([^\t]+)\t([0-9]+)\t([0-9]+)\t([0-9]+)\t(here|left)$'
 if [ -n "$runner" ]; then
   case "$runner" in
@@ -89,7 +116,6 @@ if [ -n "$runner" ]; then
   esac
   [ -f "$runner" ] && [ -x "$runner" ] || { echo "AIB_KNIVES_RUNNER=$runner is no program"; exit 2; }
   counts=$(mktemp -d "${TMPDIR:-/tmp}/run-knives-counts.XXXXXX") || exit 2
-  trap 'rm -rf "$counts"' EXIT
 fi
 plan_f=()
 plan_k=()

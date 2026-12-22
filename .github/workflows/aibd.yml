@@ -326,6 +326,14 @@ jobs:
             ~/.cargo/git/db
             target
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      # every knife step below starts `aib-knife` (one knife: `aib-knife scripts/knife.py FILE OLD NEW ...`, the
+      # words the Python script takes; that name stays, the readers of the knives look for it): one program for
+      # the whole cell, out of the tree. No knife step needs Python.
+      - name: knife tools (aib-knife, out of the tree)
+        if: env.RUN == 'true'
+        timeout-minutes: 15
+        shell: bash
+        run: bash xtask/ci/knife-tools.sh
       # tidy-scan (S76d-1, 043dd 11-14): each knife takes one rule of the report away and
       # must turn its own test red (RULES §21: knives live here, not in a list file).
       - name: tidy-scan knives (macOS)
@@ -339,7 +347,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          kt() { python3 -I scripts/knife.py xtask/src/tidy_scan.rs "$1" "$2" \
+          kt() { aib-knife scripts/knife.py xtask/src/tidy_scan.rs "$1" "$2" \
                    --expect-fail "$3" -- cargo test -p aib-xtask --locked "$3"; }
           # TS1 a rename is not the name written in code
           kt '        .get("rename")' '        .get("rename_ignored") // knife' a_rename_is_the_name_in_code
@@ -444,10 +452,10 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          ik() { python3 -I scripts/knife.py "crates/aib-idea/src/$1" "$2" "$3" --expect-fail "$4" \
+          ik() { aib-knife scripts/knife.py "crates/aib-idea/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-idea --locked "$4"; }
           # the ledger mechanics moved to aib-ledger (S78 r-0); its knives still bite aib-idea tests
-          lk() { python3 -I scripts/knife.py crates/aib-ledger/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          lk() { aib-knife scripts/knife.py crates/aib-ledger/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-idea --locked "$3"; }
           # K1 a red-line class dropped from the table
           ik lib.rs '    "security",' '    "securityx", // knife' each_red_class_needs_a_human
@@ -464,14 +472,14 @@ jobs:
              $'    let mut lines: Vec<&str> = { let mut v: Vec<&str> = text.split(\'\\n\').collect(); let t = v.pop(); v.sort_by_key(|s| s.split("\\"at_ms\\":").nth(1).and_then(|r| r.split(\',\').next()).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)); v.extend(t); v }; // knife' \
              replay_goes_by_file_order_not_time
           # K10 a held lock is taken anyway (aib-ledger, S78 r-0)
-          python3 -I scripts/knife.py crates/aib-ledger/src/lib.rs '        Err(TryLockError::WouldBlock) => {}' \
+          aib-knife scripts/knife.py crates/aib-ledger/src/lib.rs '        Err(TryLockError::WouldBlock) => {}' \
             '        Err(TryLockError::WouldBlock) => if path.exists() { return Ok(f) }, // knife' \
             --expect-fail a_held_lock_is_not_taken_twice_and_is_free_once_dropped \
             -- cargo test -p aib-ledger --locked a_held_lock_is_not_taken_twice_and_is_free_once_dropped
           # K5 an incomplete ledger still takes writes (checked in aib-ledger's one write path, S78 r-1)
           lk '    if !problems.is_empty() {' '    if false { // knife' an_incomplete_ledger_refuses_every_write
           # K11 the same, against aib-ledger's own test
-          python3 -I scripts/knife.py crates/aib-ledger/src/lib.rs '    if !problems.is_empty() {' '    if false { // knife' \
+          aib-knife scripts/knife.py crates/aib-ledger/src/lib.rs '    if !problems.is_empty() {' '    if false { // knife' \
             --expect-fail an_incomplete_ledger_refuses_every_write_and_says_why \
             -- cargo test -p aib-ledger --locked an_incomplete_ledger_refuses_every_write_and_says_why
           # K12 the footer tail prints a usage error of aib-slice as if it were the lists (S73l)
@@ -495,7 +503,7 @@ jobs:
              '        .map_or(TIMEOUT, |_: u64| TIMEOUT) // knife' \
              an_aib_slice_that_runs_too_long_is_stopped_and_the_not_run_line_printed
           # S97 (Andy 11-14 v7): the envelope in aib-ledger; $3 is the crate whose test must turn red
-          ev() { python3 -I scripts/knife.py crates/aib-ledger/src/envelope.rs "$1" "$2" --expect-fail "$4" \
+          ev() { aib-knife scripts/knife.py crates/aib-ledger/src/envelope.rs "$1" "$2" --expect-fail "$4" \
                    -- cargo test -p "$3" --locked "$4"; }
           # K17 the v 1 lines of today's ledger are no longer read (the ledger turns incomplete)
           ev '        Some(1) => o.get("at_ms").and_then(Value::as_i64).ok_or("bad at_ms")?,' \
@@ -566,7 +574,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          rk() { python3 -I scripts/knife.py "crates/aib-review/src/$1" "$2" "$3" --expect-fail "$4" \
+          rk() { aib-knife scripts/knife.py "crates/aib-review/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-review --locked "$4"; }
           # R1 the first line's numbers are not compared with the findings
           rk lib.rs '    if have != first.counts {' '    if have != first.counts && false { // knife' \
@@ -645,7 +653,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-          pk() { python3 -I scripts/knife.py "crates/aib-persona/src/$1" "$2" "$3" --expect-fail "$5" \
+          pk() { aib-knife scripts/knife.py "crates/aib-persona/src/$1" "$2" "$3" --expect-fail "$5" \
                    -- cargo test -p aib-persona --locked $4 "$5"; }
           # P1 a receipt outside the allowed roots is taken
           pk pointer.rs '        .any(|r| real.starts_with(&r));' \
@@ -705,7 +713,7 @@ jobs:
              '    let ptr = ptr.to_string(); // knife' \
              '--test persona' dm_ids_must_be_in_the_queue_including_retired
       # R1 thermal (c477a, #473 1.x cooldown.py → aib-thermal): 12 knives, each breaks one
-      # rule of the pure decision and must turn its own test red (knife.py restores the file).
+      # rule of the pure decision and must turn its own test red (aib-knife restores the file).
       - name: aib-thermal knives
         if: env.RUN == 'true' && runner.os != 'Windows' && !contains(fromJSON(steps.kgate.outputs.skip_steps || '[]'), 'aib-thermal knives')
         timeout-minutes: 30
@@ -717,7 +725,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          tk() { python3 -I scripts/knife.py crates/aib-thermal/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          tk() { aib-knife scripts/knife.py crates/aib-thermal/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-thermal --locked --lib "$3"; }
           # K1 pressure ignored
           tk '        if p != 0 {' \
@@ -791,7 +799,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-          fk() { python3 -I scripts/knife.py crates/aib-flaky/src/gh.rs "$1" "$2" --expect-fail "$3" \
+          fk() { aib-knife scripts/knife.py crates/aib-flaky/src/gh.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-flaky --locked --test flaky "$3"; }
           # M1: main mode takes any run, not just a main push
           fk '        Context::MainPush => event == Some("push") && branch == Some("main"),' \
@@ -830,7 +838,7 @@ jobs:
              '                        Err(e) if e.starts_with(OFFLINE) && false => return Err(e),' \
              offline_a_log_that_was_not_recorded_is_an_error
           # f1fae: no Running line -> the test's own panic location names its binary or crate
-          lk() { python3 -I scripts/knife.py crates/aib-flaky/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          lk() { aib-knife scripts/knife.py crates/aib-flaky/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-flaky --locked --test flaky "$3"; }
           # a binary from tests/<stem>.rs keeps the "-" the Running line turns into "_"
           lk '        ("tests", [file]) => file.strip_suffix(".rs").map(norm),' \
@@ -865,7 +873,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          pl() { python3 -I scripts/knife.py crates/aib-public-leak/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          pl() { aib-knife scripts/knife.py crates/aib-public-leak/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-public-leak --locked --lib "$3"; }
           # PL1 the denylist is matched case-sensitively
           pl '        let low = text.to_lowercase();' '        let low = text.to_string(); // knife' \
@@ -896,13 +904,13 @@ jobs:
           pl '                    files.pop(); // a removed path adds nothing' \
              '                    // knife: the removed path stays' \
              a_new_empty_file_or_a_mode_change_still_has_its_path_checked
-          pm() { python3 -I scripts/knife.py crates/aib-public-leak/src/main.rs "$1" "$2" --expect-fail "$3" \
+          pm() { aib-knife scripts/knife.py crates/aib-public-leak/src/main.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-public-leak --locked --test leak "$3"; }
           # PL9 (043dd #636 L1) the PR's own .gitattributes decide what is read. Needs a git
           # with the global --attr-source (2.41+); an older git takes the read-everything path,
           # so this knife cannot bite there: named SKIP decided by capability (DECISION-690-old-git).
           if git --attr-source=HEAD rev-parse --git-dir >/dev/null 2>&1; then
-            python3 -I scripts/knife.py crates/aib-public-leak/src/lib.rs \
+            aib-knife scripts/knife.py crates/aib-public-leak/src/lib.rs \
               '        v.push(format!("--attr-source={base}"));' \
               '        let _ = &base; // knife' \
               --expect-fail a_pr_cannot_hide_its_lines_with_its_own_gitattributes \
@@ -912,7 +920,7 @@ jobs:
           fi
           # PL11 (DECISION-690-old-git, 043dd + Codex) the read-everything path lets a binary
           # attribute hide lines. Runs on every git through --full-read.
-          python3 -I scripts/knife.py crates/aib-public-leak/src/lib.rs \
+          aib-knife scripts/knife.py crates/aib-public-leak/src/lib.rs \
             '        v.push("--text".to_string());' \
             '        // knife: no --text' \
             --expect-fail full_read_reads_files_any_attributes_call_binary \
@@ -922,11 +930,11 @@ jobs:
              '    } else if deny.is_empty() && a.require_denylist && false { // knife' \
              a_required_denylist_that_is_absent_is_exit_3_not_a_pass
           # local mode pre-push (7b81e, review of 86ea06b9 M1 / M2): only this push's own commits and lines
-          pp() { python3 -I scripts/knife.py crates/aib-public-leak/src/main.rs "$1" "$2" --expect-fail "$3" \
+          pp() { aib-knife scripts/knife.py crates/aib-public-leak/src/main.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-public-leak --locked --test local "$3"; }
-          pq() { python3 -I scripts/knife.py crates/aib-public-leak/src/local.rs "$1" "$2" --expect-fail "$3" \
+          pq() { aib-knife scripts/knife.py crates/aib-public-leak/src/local.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-public-leak --locked --test local "$3"; }
-          pu() { python3 -I scripts/knife.py crates/aib-public-leak/src/local.rs "$1" "$2" --expect-fail "$3" \
+          pu() { aib-knife scripts/knife.py crates/aib-public-leak/src/local.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-public-leak --locked --lib "$3"; }
           # PL12 (M1) an update push reads <remote>..<local>: main's commits merged in are checked again
           pp '            rl.push(x.as_str());' '            let _ = x; // knife' \
@@ -965,7 +973,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          fc() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+          fc() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-forkcount --locked --test forkcount "$4"; }
           # K1 procwatch: a failed listing washed into an empty list
           fc crates/aib-procwatch/src/lib.rs \
@@ -993,7 +1001,7 @@ jobs:
             $'        if false {\n            r.push("adopted_not_created"); // knife' \
             calibrate_one_missed_and_one_foreign_is_unverified
           # K6 forkcount: comparing counts only (one missed + one foreign would pass)
-          python3 -I scripts/knife.py crates/aib-forkcount/src/main.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/main.rs \
             '        let a_p = cs.iter().filter(|c| adopted.get(c) == Some(p)).count() as u64;' \
             '        let a_p = (adopted.values().filter(|q| *q == p).count() as u64).min(c_p); // knife' \
             --expect-fail one_missed_and_one_foreign_is_caught_although_totals_match \
@@ -1004,74 +1012,74 @@ jobs:
             '            let _ = (t0, end_ns, result, &mut g); // knife' \
             calibrate_mid_exit_trace_explains_every_miss
           # KT2 forkcount: the parent's own stamp is ignored, so a listing while it was alive is never a tool problem
-          python3 -I scripts/knife.py crates/aib-forkcount/src/main.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/main.rs \
             '            .any(|(_, end, r)| *end <= s.exiting && matches!(r, Ok(k) if !k.contains(&c)))' \
             '            .any(|(_, end, r)| s.exiting == 0 && *end <= s.exiting && matches!(r, Ok(k) if !k.contains(&c))) // knife' \
             --expect-fail a_listing_while_the_parent_was_alive_is_a_tool_problem \
             -- cargo test -p aib-forkcount --locked --bin aib-forkcount
           # KT3 forkcount (a63ab 11-10): a listed child whose start time was unreadable is dropped again
-          python3 -I scripts/knife.py crates/aib-forkcount/src/main.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/main.rs \
             '    let mut m = start_unknown.clone();' \
             '    let mut m = BTreeMap::new(); let _ = start_unknown; // knife' \
             --expect-fail a_listed_child_with_no_start_time_counts_and_adoption_wins \
             -- cargo test -p aib-forkcount --locked --bin aib-forkcount
           # KF1 goal-2 fixture (a9136 #629 M1): the caller's environment is inherited into the sandbox
-          python3 -I scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
             '    c.env_clear().envs(sandbox_env_vars(std::env::vars(), cfg));' \
             '    c.envs(sandbox_env_vars(std::env::vars(), cfg)); // knife' \
             --expect-fail a_sandbox_child_sees_no_variable_outside_the_allow_list \
             -- cargo test -p aib-forkcount --locked --bin aib-goal2-fixture
           # KF2 goal-2 fixture shim: a second socket selector is taken instead of refused
-          python3 -I scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
             '                    return refused("more than one tmux socket selector");' \
             '                    let _ = 0; // knife' \
             --expect-fail only_sandbox_sockets_pass_s_and_no_second_selector \
             -- cargo test -p aib-forkcount --locked --bin aib-goal2-fixture
           # KF3 goal-2 fixture shim: a -S outside the sandbox is let through
-          python3 -I scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
             '                        None => return refused("-S is not a socket of this sandbox"),' \
             '                        None => value.clone(), // knife' \
             --expect-fail only_sandbox_sockets_pass_s_and_no_second_selector \
             -- cargo test -p aib-forkcount --locked --bin aib-goal2-fixture
           # KF4 goal-2 fixture sweep: a pid reused by another process is signalled
-          python3 -I scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
+          aib-knife scripts/knife.py crates/aib-forkcount/src/bin/aib-goal2-fixture.rs \
             '        .filter(|(p, st)| st.is_some() && found.iter().any(|(q, s0)| q == p && s0 == st))' \
             '        .filter(|(p, st)| st.is_some() && found.iter().any(|(q, _)| q == p)) // knife' \
             --expect-fail the_sweep_skips_reused_and_unreadable_pids \
             -- cargo test -p aib-forkcount --locked --bin aib-goal2-fixture
           # K7 aib-sys size-query stage (unit; procwatch cannot reach it): a failed size query ignored
-          python3 -I scripts/knife.py crates/aib-sys/src/macos.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/macos.rs \
             '    if need < 0 || (need == 0 && errno() != 0) {' \
             '    if false { // knife' \
             --expect-fail a_failed_size_query_is_an_error \
             -- cargo test -p aib-sys --locked --lib macos::
           # K8 aib-sys fill stage (unit): errno not cleared before a fill ⇒ a stale ESRCH reads as Gone
-          python3 -I scripts/knife.py crates/aib-sys/src/macos.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/macos.rs \
             $'        clear_errno();\n        let n = raw(buf.as_mut_ptr().cast::<c_void>(), size);' \
             $'        let n = raw(buf.as_mut_ptr().cast::<c_void>(), size); // knife' \
             --expect-fail a_failure_without_errno_is_unknown_not_a_stale_gone \
             -- cargo test -p aib-sys --locked --lib macos::
           # KP1 aib-sys procargs (#614): the empty string after the variables is skipped, so the apple
           # strings are read as variables (sysinfo's bug; a cleared environment then has no marker)
-          python3 -I scripts/knife.py crates/aib-sys/src/procargs.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/procargs.rs \
             '        if end == 0 {' \
             '        if end == 0 && false { // knife' \
             --expect-fail a_cleared_environment_followed_by_apple_strings_is_empty \
             -- cargo test -p aib-sys --locked --lib procargs::
           # KP2 aib-sys procargs (#614): a cut buffer read as a whole environment
-          python3 -I scripts/knife.py crates/aib-sys/src/procargs.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/procargs.rs \
             '    rest.is_empty().then_some(env)' \
             '    let _ = rest; Some(env) // knife' \
             --expect-fail a_cut_buffer_is_none \
             -- cargo test -p aib-sys --locked --lib procargs::
           # KP3 aib-sys procargs (043dd #614 L1): apple strings with no empty string before them read as variables
-          python3 -I scripts/knife.py crates/aib-sys/src/procargs.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/procargs.rs \
             '        if APPLE_KEYS.iter().any(|k| rest[..end].starts_with(k)) {' \
             '        if APPLE_KEYS.iter().any(|k| rest[..end].starts_with(k)) && false { // knife' \
             --expect-fail apple_strings_without_the_empty_string_before_them_are_none \
             -- cargo test -p aib-sys --locked --lib procargs::
           # KT4 aib-sys T1 (R1, a63ab / a9136): a private SPI symbol that is missing taken as found
-          python3 -I scripts/knife.py crates/aib-sys/src/thermal_macos.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/thermal_macos.rs \
             '    if p.is_null() {' \
             '    if p.is_null() && false { // knife' \
             --expect-fail missing_spi_symbols_are_spi_missing_not_a_crash \
@@ -1089,7 +1097,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          tt() { python3 -I scripts/knife.py crates/aib-sys/src/thermal.rs "$1" "$2" --expect-fail "$3" \
+          tt() { aib-knife scripts/knife.py crates/aib-sys/src/thermal.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-sys --locked --lib "thermal::tests::$3"; }
           # KT1 a Get-rule object (CFArrayGetValueAtIndex) released ⇒ double free on the real OS
           tt '        let Some(service) = api.at(services.r, i) else {' \
@@ -1136,7 +1144,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          tg() { python3 -I scripts/knife.py crates/aibd/src/thermal.rs "$1" "$2" --expect-fail "$3" \
+          tg() { aib-knife scripts/knife.py crates/aibd/src/thermal.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --lib "thermal::tests::$3"; }
           # KG1 the dry run (perf-thermal off) refuses POSTs
           tg '            launch_allowed: Arc::new(move || gate.upgrade().is_none_or(|g| g.launch_allowed())),' \
@@ -1194,7 +1202,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          ik() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+          ik() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-lease --locked --test insert "$4"; }
           # I1 an exclusive acquire does not look at a running insert
           ik crates/aib-lease/src/lib.rs \
@@ -1238,7 +1246,7 @@ jobs:
             one_long_holder_is_gone_ahead_of_at_most_twice
           # S82 (Andy 11-14): a test machine under 15 GB free is not picked; each knife takes
           # one guard out and must turn its own test in crates/aib-lease/src/hosts.rs red.
-          dk() { python3 -I scripts/knife.py crates/aib-lease/src/hosts.rs "$1" "$2" --expect-fail "$3" \
+          dk() { aib-knife scripts/knife.py crates/aib-lease/src/hosts.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-lease --locked --lib "$3"; }
           # D1 --pick takes a machine low on disk
           dk '        .find(|v| v.state == State::Free && !unleased_busy(v) && !low_disk(v))' \
@@ -1261,7 +1269,7 @@ jobs:
              '    is_hot(v) || unleased_busy(v) // knife' \
              a_machine_low_on_disk_is_not_picked
           # L1 (519d0 11-15, #777): the runner, detached without nohup, dies on a hang-up
-          python3 -I scripts/knife.py crates/aib-lease/src/run.rs \
+          aib-knife scripts/knife.py crates/aib-lease/src/run.rs \
             "s += \"( trap '' HUP" \
             "s += \"( trap '' INT" \
             --expect-fail the_runner_outlives_a_hangup_without_nohup \
@@ -1277,7 +1285,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          sk() { python3 -I scripts/knife.py crates/aib-store/src/seats.rs "$1" "$2" --expect-fail "$3" \
+          sk() { aib-knife scripts/knife.py crates/aib-store/src/seats.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-store --locked --test seats "$3"; }
           # S1 a reused key with another request replays the first answer instead of refusing
           sk '                    if request != k.request {' \
@@ -1288,37 +1296,37 @@ jobs:
             '            let _ = (insert_event, &event); // knife: no event (keeps the import used)' \
             a_seat_and_its_event_survive_a_restart
           # S3 a session still holding a slot is not interrupted at start (only `running` ones)
-          python3 -I scripts/knife.py crates/aib-store/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aib-store/src/sessions.rs \
             "                     WHERE state = 'running' OR holds_slot = 1" \
             "                     WHERE state = 'running' -- knife" \
             --expect-fail open_sessions_are_interrupted_at_start_and_never_resumed \
             -- cargo test -p aib-store --locked --test sessions open_sessions_are_interrupted_at_start_and_never_resumed
           # S4 aibd writes the event but not the session row: nothing to read back
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '        if let Err(err) = self.store.session_event(row, ev) {' \
             '        if let Err(err) = self.store.append(vec![ev]).map(|_| drop(row)) { // knife' \
             --expect-fail a_seat_session_is_stored_and_read_back_after_a_restart \
             -- cargo test -p aibd --locked --test seat_sessions a_seat_session_is_stored_and_read_back_after_a_restart
           # S5 sessions go back to discarding their output: nothing to read
-          python3 -I scripts/knife.py crates/aibd/src/platform/session_unix.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/session_unix.rs \
             '        discard_output: false,' \
             '        discard_output: true, // knife' \
             --expect-fail output_lines_are_events_and_read_back_after_a_restart \
             -- cargo test -p aibd --locked --test session_output output_lines_are_events_and_read_back_after_a_restart
           # S10 (a63ab preview.3) the database is created with the default mode, not 0600
-          python3 -I scripts/knife.py crates/aibd/src/server.rs \
+          aib-knife scripts/knife.py crates/aibd/src/server.rs \
             '    platform::private_db_file(&db)?;' \
             '    // knife: no owner-only database file' \
             --expect-fail output_lines_are_events_and_read_back_after_a_restart \
             -- cargo test -p aibd --locked --test session_output output_lines_are_events_and_read_back_after_a_restart
           # S11 (a63ab 20:0x) the policy file accepts unknown fields: `interpreters_ok` from a file
-          python3 -I scripts/knife.py crates/aibd/src/allowlist.rs \
+          aib-knife scripts/knife.py crates/aibd/src/allowlist.rs \
             $'#[serde(deny_unknown_fields)]\nstruct PolicyFile {' \
             $'// knife: unknown fields accepted\nstruct PolicyFile {' \
             --expect-fail allowlist::tests::the_file_is_checked_field_by_field \
             -- cargo test -p aibd --locked --lib allowlist::tests::the_file_is_checked_field_by_field
           # ADR 0005 §5 queue (a63ab 19:13). Q1 LIFO instead of FIFO
-          qk() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
+          qk() { aib-knife scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --test session_queue "$3"; }
           qk '                let Some(q) = g.queue.pop_front() else {' \
             '                let Some(q) = g.queue.pop_back() else { // knife' \
@@ -1336,7 +1344,7 @@ jobs:
             '                if let Some(i) = g.queue.iter().position(|q| q.rec.id == id && false) { // knife' \
             a_cancelled_queued_session_never_starts
           # Q5 a session left pending by a crash is not interrupted at the next start
-          python3 -I scripts/knife.py crates/aib-store/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aib-store/src/sessions.rs \
             "holds_slot = 1 OR state = 'pending'" "holds_slot = 1 -- knife" \
             --expect-fail pending_and_running_are_interrupted_with_previous_state_and_process_flag \
             -- cargo test -p aib-store --locked --test sessions pending_and_running_are_interrupted_with_previous_state_and_process_flag
@@ -1349,13 +1357,13 @@ jobs:
             '                rec.queue = None; let _ = self.queue_view(&g, i + 1); // knife' \
             a_pending_session_shows_its_place_and_who_holds_the_slots
           # Q8 (043dd f6500f85 L1) a dequeue thread that panics leaves the queue stopped
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '        if std::thread::panicking() {' \
             '        if std::thread::panicking() && false { // knife' \
             --expect-fail sessions::tests::a_dequeue_thread_that_panics_does_not_stop_the_queue \
             -- cargo test -p aibd --locked --lib sessions::tests::a_dequeue_thread_that_panics_does_not_stop_the_queue
           # R1 PR 3a thermal hooks (a9136 11-10 15:18). T-a a NOGO POST starts or queues
-          hk() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
+          hk() { aib-knife scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --test thermal_hooks "$3"; }
           hk '            if !self.launch_allowed() {' \
             '            if !self.launch_allowed() && false { // knife' \
@@ -1383,43 +1391,43 @@ jobs:
           # S9 (f1fae integ) the seat route skips the M1 gate: an unlisted program starts
           # (T81 moved the gate into start_keyed, shared with POST /sessions: the knife
           # skips it only when a seat is given, a9136 t81fix)
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '    let (req, asked) = match gate(st, req).await {' \
             '    let (req, asked) = match if seat.is_some() { let a = req.argv.first().cloned(); Ok::<(Request, Option<String>), ApiError>((req, a)) } else { gate(st, req).await } { // knife: no gate on the seat route' \
             --expect-fail the_seat_route_refuses_an_unlisted_program_and_records_it \
             -- cargo test -p aibd --locked --test seat_sessions the_seat_route_refuses_an_unlisted_program_and_records_it
           # S6 an over-long line is not marked as cut
-          python3 -I scripts/knife.py crates/aibd/src/session_output.rs \
+          aib-knife scripts/knife.py crates/aibd/src/session_output.rs \
             '                cut = true;' \
             '                cut = cut && false; // knife' \
             --expect-fail an_over_long_line_is_cut_and_the_next_line_still_arrives \
             -- cargo test -p aibd --locked --test session_output an_over_long_line_is_cut_and_the_next_line_still_arrives
           # S7 (1ced7 #591 L1) the key is never recorded: a retry creates a second seat
-          python3 -I scripts/knife.py crates/aib-store/src/seats.rs \
+          aib-knife scripts/knife.py crates/aib-store/src/seats.rs \
             '                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",' \
             '                     SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE 0", // knife' \
             --expect-fail a_retry_with_the_same_key_gets_the_first_seat_and_creates_nothing \
             -- cargo test -p aibd --locked --test seats a_retry_with_the_same_key_gets_the_first_seat_and_creates_nothing
           # S8 (1ced7 #591 L1) a key it cannot read is taken as no key
-          python3 -I scripts/knife.py crates/aibd/src/seats.rs \
+          aib-knife scripts/knife.py crates/aibd/src/seats.rs \
             '        Err(bad("Idempotency-Key must be 1-128 of A-Z a-z 0-9 - _ . :"))' \
             '        Ok(None) // knife' \
             --expect-fail seats::tests::keys \
             -- cargo test -p aibd --locked --lib seats::tests::keys
           # S12 (a63ab 20:32) an empty argument after argv[0] is refused again
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '        if (i == 0 && a.is_empty()) || a.len() > MAX_ARG_BYTES' \
             '        if (a.is_empty() || i == 0 && a.is_empty()) || a.len() > MAX_ARG_BYTES' \
             --expect-fail sessions::tests::argv_rules \
             -- cargo test -p aibd --locked --lib sessions::tests::argv_rules
           # GW-S1a (043dd, gameworld 2.0 S1) seat open creates the seat before checking the program
-          python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
+          aib-knife scripts/knife.py crates/aibd/src/ctl.rs \
             $'    let resolved = resolve_argv(argv)?;\n    let seat = c.request("POST", "/api/v1/seats", Some(json!({"name":name})))?;' \
             $'    let seat = c.request("POST", "/api/v1/seats", Some(json!({"name":name})))?;\n    let resolved = resolve_argv(argv)?; // knife' \
             --expect-fail ctl::tests::seat_open_with_a_relative_program_sends_nothing \
             -- cargo test -p aibd --locked --bin aibd ctl::tests::seat_open_with_a_relative_program_sends_nothing
           # GW-S1b a session start that fails after the seat was created is reported as success
-          python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
+          aib-knife scripts/knife.py crates/aibd/src/ctl.rs \
             '            Err(format!("session start for {seat_id}: {e}"))' \
             '            { let _ = (seat_id, e); Ok(()) } // knife' \
             --expect-fail ctl::tests::seat_open_keeps_the_session_error_and_names_the_seat \
@@ -1438,12 +1446,12 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          mk() { python3 -I scripts/knife.py crates/aib-store/src/seat_meta.rs "$1" "$2" --expect-fail "$3" \
+          mk() { aib-knife scripts/knife.py crates/aib-store/src/seat_meta.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-store --locked --test seat_meta "$3"; }
-          ak() { python3 -I scripts/knife.py crates/aib-store/src/alive.rs "$1" "$2" --expect-fail "$3" \
+          ak() { aib-knife scripts/knife.py crates/aib-store/src/alive.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-store --locked --test alive "$3"; }
           # M1 the seat opens but its revive data is not written (the 1.x snapshot gap)
-          python3 -I scripts/knife.py crates/aib-store/src/seats.rs \
+          aib-knife scripts/knife.py crates/aib-store/src/seats.rs \
             '                crate::seat_meta::insert_meta(&tx, &seat.seat_id, m)?;' \
             '                let _ = (crate::seat_meta::insert_meta, m); // knife' \
             --expect-fail opening_a_seat_writes_its_revive_data_and_it_survives_a_restart \
@@ -1455,7 +1463,7 @@ jobs:
           # M5 the database takes an empty resume id (no CHECK). 0008 rebuilds seat_meta last, so its
           # definition is the one in force (0004's, 0006's, then 0007's alone changed nothing: #869
           # round 4, #904 round 4 and #913 round 2, M5 rc 0). A later rebuild moves this knife again.
-          python3 -I scripts/knife.py migrations/0008_seat_site.sql \
+          aib-knife scripts/knife.py migrations/0008_seat_site.sql \
             '    resume_id    TEXT    CHECK (resume_id IS NULL OR length(resume_id) >= 1),' \
             '    resume_id    TEXT, -- knife' \
             --expect-fail the_database_itself_refuses_empty_resume_ids_null_keys_and_bad_seat_lists \
@@ -1506,22 +1514,22 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          lk() { python3 -I scripts/knife.py crates/aibd/src/alive.rs "$1" "$2" --expect-fail "$3" \
+          lk() { aib-knife scripts/knife.py crates/aibd/src/alive.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aibd --locked --test alive "$3"; }
           # L1 a CLI that exits non-zero counts as closed on purpose
-          python3 -I scripts/knife.py crates/aibd/src/alive.rs \
+          aib-knife scripts/knife.py crates/aibd/src/alive.rs \
             '        "root_exit" if exit_code == Some(0) => EndKind::OnPurpose,' \
             '        "root_exit" if exit_code.is_some() || exit_code.is_none() => EndKind::OnPurpose, // knife' \
             --expect-fail alive::tests::end_kinds \
             -- cargo test -p aibd --locked --lib alive::tests::end_kinds
           # L2 the threshold range is not enforced
-          python3 -I scripts/knife.py crates/aibd/src/alive.rs \
+          aib-knife scripts/knife.py crates/aibd/src/alive.rs \
             '        if !(aib_store::ALIVE_MIN_AFTER_S..=MAX_AFTER_S).contains(&p.alive_after_s) {' \
             '        if false && !(aib_store::ALIVE_MIN_AFTER_S..=MAX_AFTER_S).contains(&p.alive_after_s) { // knife' \
             --expect-fail alive::tests::policy_defaults_and_limits \
             -- cargo test -p aibd --locked --lib alive::tests::policy_defaults_and_limits
           # L3 a bad revive-policy.json quietly runs on defaults
-          python3 -I scripts/knife.py crates/aibd/src/alive.rs \
+          aib-knife scripts/knife.py crates/aibd/src/alive.rs \
             '            Ok(t) => RevivePolicy::parse(&t).map_err(|e| format!("{REVIVE_POLICY_FILE}: {e}")),' \
             '            Ok(t) => Ok(RevivePolicy::parse(&t).unwrap_or_default()), // knife' \
             --expect-fail a_bad_revive_policy_stops_the_start \
@@ -1551,7 +1559,7 @@ jobs:
             '        if self.no_thread || true { // knife' \
             the_timer_thread_reports_a_seat_when_it_falls_due
           # L10 a session's end never reaches who-is-alive
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '            a.on_end(seat, crate::alive::end_kind(by, rec.exit_code), others);' \
             '            let _ = (a, seat, others); // knife' \
             --expect-fail a_seat_session_end_is_recorded_for_who_is_alive \
@@ -1581,7 +1589,7 @@ jobs:
             '                    if self.next_due() != Some(due) { // knife' \
             a_wall_clock_past_the_due_time_reports_at_the_next_look
           # L14 an alert is marked sent although its event was not written (Codex M2)
-          python3 -I scripts/knife.py crates/aib-store/src/alive.rs \
+          aib-knife scripts/knife.py crates/aib-store/src/alive.rs \
             '                    insert_event(&tx, &m(&down, last + 1))?;' \
             '                    let _ = insert_event(&tx, &m(&down, last + 1)); // knife' \
             --expect-fail an_alert_and_its_event_are_written_together_or_not_at_all \
@@ -1600,7 +1608,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          gk() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+          gk() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aibd --locked --lib "$4"; }
           # G1a children listed through libproc again: a stale ESRCH reads as "cannot list"
           gk crates/aibd/src/platform/fork_watch.rs \
@@ -1653,7 +1661,7 @@ jobs:
             '                orphan_extra: 0, // knife' \
             platform::session::tests::a_macos_report_carries_its_candidate_check_into_the_stop
           # F2 slot_held without the candidate check (the record 1ced7 could not read)
-          python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
+          aib-knife scripts/knife.py crates/aibd/src/sessions.rs \
             '                        "candidates": cand}),' \
             '                        "cand": cand}), // knife' \
             --expect-fail a_slot_that_stays_unreadable_stays_held_with_the_reason \
@@ -1697,7 +1705,7 @@ jobs:
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           # H1 the child does not wait for the go byte: the program runs while held
-          python3 -I scripts/knife.py crates/aib-sys/src/held.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/held.rs \
             $'    let mut go = [0u8; 1];\n    loop {' \
             $'    let mut go = [0u8; 1];\n    if deadline != 0 {\n        return Ok(()); // knife: never wait\n    }\n    loop {' \
             --expect-fail held::tests::the_program_runs_only_after_on_held_returns \
@@ -1705,20 +1713,20 @@ jobs:
           # H4 (bb7dc ad94b515 H1) a panic while held waits for an EOF another fork
           # holds back, instead of sending its own child the cancel byte (11-15: the
           # other fork is no longer a held spawn, those are serialised; see H6)
-          python3 -I scripts/knife.py crates/aib-sys/src/held.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/held.rs \
             '                    let _ = (&go_w).write_all(&[CANCEL]);' \
             '                    let _ = CANCEL; // knife: wait for EOF' \
             --expect-fail held::tests::a_panic_while_another_fork_holds_our_go_writer_comes_back_at_once \
             -- cargo test -p aib-sys --locked --lib held::tests::a_panic_while_another_fork_holds_our_go_writer_comes_back_at_once
           # H5 (bb7dc 52a4b1e2 H1) a child whose hold ran past the limit runs anyway
-          python3 -I scripts/knife.py crates/aib-sys/src/held.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/held.rs \
             '            return Err(std::io::Error::from_raw_os_error(libc::ETIMEDOUT));' \
             '            return Ok(()); // knife: run after the limit' \
             --expect-fail held::tests::a_hold_past_the_limit_is_the_spawn_error_or_the_panic \
             -- cargo test -p aib-sys --locked --lib held::tests::a_hold_past_the_limit_is_the_spawn_error_or_the_panic
           # H6 (043dd 11-15, h3 at 60 s) held spawns overlap again: a sibling forked
           # between pipe() and FD_CLOEXEC keeps our exec-status pipe and spawn waits
-          python3 -I scripts/knife.py crates/aib-sys/src/held.rs \
+          aib-knife scripts/knife.py crates/aib-sys/src/held.rs \
             '        .unwrap_or_else(std::sync::PoisonError::into_inner);' \
             '        .unwrap_or_else(std::sync::PoisonError::into_inner); drop(_one_at_a_time); // knife: no serialisation' \
             --expect-fail held::tests::a_second_held_spawn_forks_only_after_the_first_returned \
@@ -1731,7 +1739,7 @@ jobs:
           # H2 / H3 start_tree does not hold: an instant root is recorded too late,
           # and a detached grandchild of it is left running
           # (a function, not a `for` loop: aib-xtask knife-spec reads $1..$9 only, S66-0b)
-          nh() { python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+          nh() { aib-knife scripts/knife.py crates/aibd/src/platform/tree.rs \
               $'    let (child, rec) = aib_sys::held::spawn_held(&mut c, |pid| record(spec, pid))\n        .map_err(StartFailedOr::NotStarted)?;' \
               '    let (child, rec): (_, Option<Recorded>) = (c.spawn().map_err(StartFailedOr::NotStarted)?, None); // knife: not held' \
               --expect-fail "$1" \
@@ -1740,12 +1748,12 @@ jobs:
           nh a_detached_grandchild_of_an_instant_root_is_recorded_and_stopped
           # c477a #614 M1 / M2: a candidate missing from the process table read is
           # reported when still there, and an unknown answer leaves the check incomplete
-          python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/tree.rs \
             '        Ok(_) => Missing::Unreadable,' \
             '        Ok(_) => Missing::Gone,' \
             --expect-fail a_candidate_missing_from_the_table_is_never_dropped_on_a_guess \
             -- cargo test -p aibd --locked --lib a_candidate_missing_from_the_table_is_never_dropped_on_a_guess
-          python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/tree.rs \
             '        Err(_) => Missing::Incomplete,' \
             '        Err(_) => Missing::Gone,' \
             --expect-fail a_candidate_missing_from_the_table_is_never_dropped_on_a_guess \
@@ -1753,7 +1761,7 @@ jobs:
           # L2a (DECISION-614-l2-knife-a9136-1112, 043dd + Codex): an empty read counted as
           # "no marker" lets a cleared environment go as not ours. Deterministic: synthetic
           # KERN_PROCARGS2, so it bites on every OS whatever the fork watcher saw.
-          python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/tree.rs \
             '    (!env.is_empty()).then(|| env.iter().any(|e| e.as_slice() == want.as_bytes()))' \
             '    Some(env.iter().any(|e| e.as_slice() == want.as_bytes())) // knife' \
             --expect-fail a_cleared_environment_with_apple_strings_is_unreadable_not_ours \
@@ -1763,7 +1771,7 @@ jobs:
           # macOS 27 shows no environment of another process at all, so sysinfo reads it right.
           # Decided by capability, not by version: on a miss, the probe says whether sysinfo
           # misreads here. Misreads and missed = fail; reads right = named SKIP (not a bite).
-          if ! python3 -I scripts/knife.py crates/aibd/src/platform/tree.rs \
+          if ! aib-knife scripts/knife.py crates/aibd/src/platform/tree.rs \
             '        aib_sys::Macos.environ(pid).unwrap_or_default()' \
             '        { let _ = pid; p.environ().iter().map(|e| e.as_encoded_bytes().to_vec()).collect() } // knife' \
             --expect-fail a_cleared_environment_reads_as_empty_not_as_apple_strings \
@@ -1788,7 +1796,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          ak() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+          ak() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aibd --locked --test sessions_allowlist "$4"; }
           # K1 the program list is not checked: an unlisted /bin/echo starts
           ak crates/aibd/src/allowlist.rs \
@@ -1900,7 +1908,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          fk() { python3 -I scripts/knife.py crates/aib-core/src/firstline.rs "$1" "$2" --expect-fail "$3" \
+          fk() { aib-knife scripts/knife.py crates/aib-core/src/firstline.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-core --locked --lib "$3"; }
           # F1 a review that says 要改 is refused
           fk '            "要改" => Some(Self::Fail),' \
@@ -1971,7 +1979,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          ok() { python3 -I scripts/knife.py crates/aib-seatopen/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          ok() { aib-knife scripts/knife.py crates/aib-seatopen/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-seatopen --locked --lib "$3"; }
           # O1 a second trailing dm is stripped too, so it never reaches the cabin place
           ok '                "dm" if !seen_dm => {' '                "dm" if !seen_dm || true => { // knife' refusals_one_per_row
@@ -2023,7 +2031,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: for f in xtask/knives/*.sh; do echo "== $f"; bash "$f"; done
+        run: for f in xtask/knives/*.sh; do echo "== $f"; aib-knife --in-place "$f"; done
       # aib-stalehead (seat continuity MVP-1, DECISION-seat-continuity v2 §1 #1): the stale-head gate
       # before a dm / a review's first line goes out. SL3 from the DECISION table; each broken on purpose
       # turns its own test red (§15.17)
@@ -2038,7 +2046,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          hk() { python3 -I scripts/knife.py crates/aib-stalehead/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          hk() { aib-knife scripts/knife.py crates/aib-stalehead/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-stalehead --locked --test stalehead "$3"; }
           # SL3 a dm writing a PR's old commit as its head is let through
           hk '                } else if !t.as_head {' \
@@ -2074,7 +2082,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          ek() { python3 -I scripts/knife.py crates/aib-expect/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          ek() { aib-knife scripts/knife.py crates/aib-expect/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-expect --locked --test expect "$3"; }
           # KE1 (K1) goals changed without a Touch ID snapshot are still read
           ek '    if !snap_ok {' \
@@ -2185,7 +2193,7 @@ jobs:
              "                '\\u{200b}' | '\\u{200c}' | '\\u{200d}' // knife" \
              seat_text_is_cleaned_before_it_is_printed
           # KE28 (ebb36 #693 L5 / L6) a flag the command does not take is ignored (event --now writes a made-up time)
-          python3 -I scripts/knife.py crates/aib-expect/src/main.rs '    check_flags(a)?;' \
+          aib-knife scripts/knife.py crates/aib-expect/src/main.rs '    check_flags(a)?;' \
             '    let _ = check_flags(a); // knife' --expect-fail a_flag_the_command_does_not_take_is_refused \
             -- cargo test -p aib-expect --locked --test expect a_flag_the_command_does_not_take_is_refused
           # KE40 (a9136 #693 N1, FOLLOWUP X2) prs_of reads the PRs of goals taken off the card again
@@ -2201,7 +2209,7 @@ jobs:
              '        Os::Unix if safe != uid => vec![safe, uid.to_owned()], // knife' \
              unix_reads_the_1x_colon_folder_first
           # check-goal knives (RULES §17, DECISION-goalcheck-gate-a63ab-1112): goalcheck.rs, tests/goalcheck.rs
-          gk() { python3 -I scripts/knife.py crates/aib-expect/src/goalcheck.rs "$1" "$2" --expect-fail "$3" \
+          gk() { aib-knife scripts/knife.py crates/aib-expect/src/goalcheck.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-expect --locked --test goalcheck "$3"; }
           # KG1 a goal no card and no evidence names passes as retired (a reminder, not a block)
           gk '            .any(|e| norm_goal(&e.goal).as_deref() == Some(goal.as_str()));' \
@@ -2249,7 +2257,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          dk() { python3 -I scripts/knife.py "crates/aib-dmq/src/$1" "$2" "$3" --expect-fail "$5" \
+          dk() { aib-knife scripts/knife.py "crates/aib-dmq/src/$1" "$2" "$3" --expect-fail "$5" \
                    -- cargo test -p aib-dmq --locked --test "$4" "$5"; }
           # DQ1 a seat may act on another seat's dm
           dk transition.rs '    if cls == ActorClass::Seat && ident != req.seat {' \
@@ -2282,7 +2290,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          sk() { python3 -I scripts/knife.py "crates/aib-dmq-store/src/$1" "$2" "$3" --expect-fail "$4" \
+          sk() { aib-knife scripts/knife.py "crates/aib-dmq-store/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-dmq-store --locked --test store "$4"; }
           # DS1 the lock never waits on the OS lock
           sk locks.rs '    match lock_ex(&f, timeout) {' '    match { let _ = timeout; lock_ex(&f, Duration::ZERO).or(Ok::<(), LockWait>(())) } {' \
@@ -2318,7 +2326,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          rk() { python3 -I scripts/knife.py crates/aib-dmq-store/src/recv.rs "$1" "$2" --expect-fail "$3" \
+          rk() { aib-knife scripts/knife.py crates/aib-dmq-store/src/recv.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-dmq-store --locked --test recv "$3"; }
           # RK1 any seat may take another seat's dm
           rk '.is_some_and(|a| a.class == ActorClass::Seat && a.ident.as_deref() == Some(seat))' \
@@ -2353,7 +2361,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          tk() { python3 -I scripts/knife.py crates/aib-release/src/trial.rs "$1" "$2" --expect-fail "$3" \
+          tk() { aib-knife scripts/knife.py crates/aib-release/src/trial.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-release --locked --test trial "$3"; }
           # T1 pairwise conflicts are not recorded: no stacking hint
           tk '                Ok(m) if !m.clean() => rep.pairs.push(Pair {' \
@@ -2388,7 +2396,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          sk() { python3 -I scripts/knife.py "crates/aib-seatops/src/$1" "$2" "$3" --expect-fail "$5" \
+          sk() { aib-knife scripts/knife.py "crates/aib-seatops/src/$1" "$2" "$3" --expect-fail "$5" \
                    -- cargo test -p aib-seatops --locked $4 "$5"; }
           # S1 a dm changed after the snapshot is closed anyway
           sk close.rs 'verify_snapshot_from_paths(&snap, &item_path, &roots.relay_dirs, &req.expect)' \
@@ -2426,7 +2434,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          hk() { python3 -I scripts/knife.py crates/aib-release/src/host_build.rs "$1" "$2" --expect-fail "$3" \
+          hk() { aib-knife scripts/knife.py crates/aib-release/src/host_build.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-release --locked --test host_build "$3"; }
           # H1 a build from a PR head passes (the 11-11 B build)
           hk '    match git.is_ancestor(cand, &main) {' \
@@ -2449,7 +2457,7 @@ jobs:
              'pub const MAIN_REF: &str = "HEAD"; // knife' \
              the_main_line_is_origin_main_and_not_what_is_checked_out
           # H6 the answer does not name the file it checked (4542e, #650 L1: A checked, B swapped in)
-          python3 -I scripts/knife.py crates/aib-release/src/main.rs \
+          aib-knife scripts/knife.py crates/aib-release/src/main.rs \
             '            Ok((info, Some(host_build::sha256_hex(&bytes))))' \
             '            Ok((info, None)) // knife' \
             --expect-fail a_candidate_file_is_named_by_its_sha256 \
@@ -2538,9 +2546,9 @@ jobs:
           set -eu
           # FILE is written out (not a variable): aib-xtask knife-anchors reads every
           # scripts/knife.py call before the push and only understands plain text and $1..$9.
-          k() { python3 -I scripts/knife.py crates/aib-reflect/src/gate.rs "$1" "$2" --expect-fail "$3" \
+          k() { aib-knife scripts/knife.py crates/aib-reflect/src/gate.rs "$1" "$2" --expect-fail "$3" \
                   -- cargo test -p aib-reflect --locked --lib "$3"; }
-          p() { python3 -I scripts/knife.py crates/aib-policy/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          p() { aib-knife scripts/knife.py crates/aib-policy/src/lib.rs "$1" "$2" --expect-fail "$3" \
                   -- cargo test -p aib-policy --locked --lib "$3"; }
           # 1 paused
           k '    if c.paused {' '    if c.paused && false { // knife' x10_pause_comes_first_but_lists_the_rest
@@ -2653,11 +2661,11 @@ jobs:
           set -eu
           # FILE is written out (not a variable): aib-xtask knife-anchors reads every
           # scripts/knife.py call and only understands plain text and $1..$9.
-          ks() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
+          ks() { aib-knife scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" --expect-fail "$3" \
                   -- cargo test -p aibd --locked --test seats_open "$3"; }
-          kc() { python3 -I scripts/knife.py crates/aibd/src/ctl.rs "$1" "$2" --expect-fail "$3" \
+          kc() { aib-knife scripts/knife.py crates/aibd/src/ctl.rs "$1" "$2" --expect-fail "$3" \
                   -- cargo test -p aibd --locked --bin aibd "$3"; }
-          kp() { python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" --expect-fail "$3" \
+          kp() { aib-knife scripts/knife.py crates/aib-seatopen/src/pipe.rs "$1" "$2" --expect-fail "$3" \
                   -- cargo test -p aib-seatopen --locked --lib "$3"; }
           # SO1 a dry run writes the seat and its event (519d0 r2 (b))
           ks '    if req.dry_run {' \
@@ -2758,7 +2766,7 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          pk() { python3 -I scripts/knife.py crates/aib-plan/src/gate.rs "$1" "$2" --expect-fail "$3" \
+          pk() { aib-knife scripts/knife.py crates/aib-plan/src/gate.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-plan --locked --lib "$3"; }
           # PG1 a cycle in after is not reported (a node that can never start, unnoticed)
           pk '        out.push(Problem::Cycle { nodes: c });' \
@@ -2801,17 +2809,17 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          sl() { python3 -I scripts/knife.py crates/aib-slice/src/lib.rs "$1" "$2" --expect-fail "$3" \
+          sl() { aib-knife scripts/knife.py crates/aib-slice/src/lib.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --lib "$3"; }
-          ss() { python3 -I scripts/knife.py crates/aib-slice/src/scan.rs "$1" "$2" --expect-fail "$3" \
+          ss() { aib-knife scripts/knife.py crates/aib-slice/src/scan.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --test sweep "$3"; }
           # TM1 (519d0 11-15 21:32) a slow gh call is not kept or printed
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '        if d >= self.slow {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '        if d >= self.slow {' \
             '        if false && d >= self.slow { // knife' \
             --expect-fail a_slow_gh_call_is_kept_without_its_query_and_a_fast_one_is_only_counted \
             -- cargo test -p aib-slice --locked --lib a_slow_gh_call_is_kept_without_its_query_and_a_fast_one_is_only_counted
           # TM2 the printed gh path keeps its query (page numbers and filters)
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '.map_or(path, |(p, _)| p)' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '.map_or(path, |(p, _)| p)' \
             '.map_or(path, |_| path) // knife' \
             --expect-fail a_slow_gh_call_is_kept_without_its_query_and_a_fast_one_is_only_counted \
             -- cargo test -p aib-slice --locked --lib a_slow_gh_call_is_kept_without_its_query_and_a_fast_one_is_only_counted
@@ -2849,7 +2857,7 @@ jobs:
           ss '            if seat.as_deref() != Some(want.as_str()) {' \
              '            if false && seat.as_deref() != Some(want.as_str()) {' one_seat_only
           # SK13 a schema field the IFACE.md field table does not list
-          sj() { python3 -I scripts/knife.py crates/aib-slice/schema/sweep.v1.json "$1" "$2" --expect-fail "$3" \
+          sj() { aib-knife scripts/knife.py crates/aib-slice/schema/sweep.v1.json "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --test iface "$3"; }
           sj '"stack_top": {' '"stack_top_x": {' the_document_and_the_schema_name_the_same_fields
           # SK11 a receipt whose RECEIPT-SHA256 does not match still counts as green
@@ -2879,7 +2887,7 @@ jobs:
              '    if let Some(n) = abandonable(b).filter(|_| false) { // knife' \
              a_branch_whose_pr_was_closed_at_its_head_is_abandonable
           # S73k gate by content (519d0 11-14): gatecontent.rs rules 1-6, each refusal bites
-          sg() { python3 -I scripts/knife.py crates/aib-slice/src/gatecontent.rs "$1" "$2" --expect-fail "$3" \
+          sg() { aib-knife scripts/knife.py crates/aib-slice/src/gatecontent.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --lib "$3"; }
           # SK24 rule 2: a changed line besides the step is taken as an insertion
           sg '    (p + s == base.len()).then_some(p)' \
@@ -2938,7 +2946,7 @@ jobs:
              '    plain.then_some(i).or(Some(i)) // knife' \
              anything_but_one_added_step_is_literal
           # S73l aib-slice due (Andy 11-14 13:1x): 應合未合 / 應修未修 from the same sweep
-          sd() { python3 -I scripts/knife.py crates/aib-slice/src/due.rs "$1" "$2" --expect-fail "$3" \
+          sd() { aib-knife scripts/knife.py crates/aib-slice/src/due.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --test due "$3"; }
           # SD1 a branch that conflicts with main is listed as ready to merge
           sd '        let clash = matches!(class, 1 | 2 | 8) && (main_conflict(b) || drops_steps(b));' \
@@ -2965,22 +2973,22 @@ jobs:
              '        if false && !p.labels.iter().any(|l| l == READY) { // knife' \
              what_can_merge_says_what_it_still_lacks
           # SD7 due without --seat / --all prints the whole fleet
-          python3 -I scripts/knife.py crates/aib-slice/src/main.rs '    if is_due && f.all == o.seat.is_some() {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/main.rs '    if is_due && f.all == o.seat.is_some() {' \
             '    if false && is_due && f.all == o.seat.is_some() { // knife' \
             --expect-fail the_command_needs_one_of_seat_and_all_and_never_prints_zero_for_an_unread_repo \
             -- cargo test -p aib-slice --locked --test due the_command_needs_one_of_seat_and_all_and_never_prints_zero_for_an_unread_repo
           # SD8 check cells that wait are counted wrong
-          python3 -I scripts/knife.py crates/aib-slice/src/due.rs '        slot.0 += 1;' \
+          aib-knife scripts/knife.py crates/aib-slice/src/due.rs '        slot.0 += 1;' \
             '        slot.0 += 2; // knife' \
             --expect-fail check_cells_that_wait_are_counted_by_kind \
             -- cargo test -p aib-slice --locked --lib check_cells_that_wait_are_counted_by_kind
           # SD9 a cancelled cell is red again (the merge queue's cancelled runs read as failures)
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '            Some("cancelled") => pending = true,' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '            Some("cancelled") => pending = true,' \
             '            Some("cancelled") => red.push(name.to_owned()), // knife' \
             --expect-fail a_cancelled_cell_is_not_red_and_an_older_run_of_a_cell_does_not_count \
             -- cargo test -p aib-slice --locked --lib a_cancelled_cell_is_not_red_and_an_older_run_of_a_cell_does_not_count
           # SD10 the oldest run of a cell counts instead of the newest
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '        if by.get(name).is_none_or(|cur| key(r) >= key(cur)) {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '        if by.get(name).is_none_or(|cur| key(r) >= key(cur)) {' \
             '        if by.get(name).is_none_or(|cur| key(r) <= key(cur)) { // knife' \
             --expect-fail a_cancelled_cell_is_not_red_and_an_older_run_of_a_cell_does_not_count \
             -- cargo test -p aib-slice --locked --lib a_cancelled_cell_is_not_red_and_an_older_run_of_a_cell_does_not_count
@@ -2993,9 +3001,9 @@ jobs:
              '                    .find(|p| &p.head_ref == under && false) // knife' \
              cancelled_cells_wait_and_a_pr_below_is_named_by_number
           # S82 aib-slice gc (Andy 11-14 14:2x): DEV-S82 rules 1-6, each keeps what it must
-          gl() { python3 -I scripts/knife.py crates/aib-slice/src/gc.rs "$1" "$2" --expect-fail "$3" \
+          gl() { aib-knife scripts/knife.py crates/aib-slice/src/gc.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --lib "$3"; }
-          gt() { python3 -I scripts/knife.py crates/aib-slice/src/gc.rs "$1" "$2" --expect-fail "$3" \
+          gt() { aib-knife scripts/knife.py crates/aib-slice/src/gc.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-slice --locked --test gc "$3"; }
           # GC1 rule 1: another seat's merged tree is removed
           gl '    if !owned(&t.name, seat) {' \
@@ -3127,13 +3135,13 @@ jobs:
              '                        let _ = a; // knife' \
              a_fresh_index_counts_as_touched_when_the_files_are_old
           # GC36 every run writes the journal: the command skips it
-          python3 -I scripts/knife.py crates/aib-slice/src/main.rs \
+          aib-knife scripts/knife.py crates/aib-slice/src/main.rs \
             '    let journaled = gc::journal(&journal, &rows, &seat, &machine, dry, now);' \
             '    let journaled: Result<(), String> = { let _ = &journal; Ok(()) }; // knife' \
             --expect-fail the_command_removes_nothing_unless_told_which_seat_and_to_apply \
             -- cargo test -p aib-slice --locked --test gc the_command_removes_nothing_unless_told_which_seat_and_to_apply
           # GC37 L1: a lease status that exits 4 (a machine held) is read as no leases
-          python3 -I scripts/knife.py crates/aib-ghread/src/lib.rs '    Ok((status.code(), stdout))' \
+          aib-knife scripts/knife.py crates/aib-ghread/src/lib.rs '    Ok((status.code(), stdout))' \
             '    if status.success() { Ok((status.code(), stdout)) } else { Err(String::new()) } // knife' \
             --expect-fail run_fixed_any_returns_the_output_at_any_exit \
             -- cargo test -p aib-ghread --locked --lib run_fixed_any_returns_the_output_at_any_exit
@@ -3166,7 +3174,7 @@ jobs:
              '        .filter(|n| owned(n, seat) || true) // knife' \
              a_dry_run_lists_and_removes_nothing
           # GC11 gc with neither --dry-run nor --apply runs
-          python3 -I scripts/knife.py crates/aib-slice/src/main.rs '    if dry == apply {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/main.rs '    if dry == apply {' \
             '    if dry && apply { // knife' \
             --expect-fail the_command_removes_nothing_unless_told_which_seat_and_to_apply \
             -- cargo test -p aib-slice --locked --test gc the_command_removes_nothing_unless_told_which_seat_and_to_apply
@@ -3238,7 +3246,7 @@ jobs:
              '        if false && !flows.is_empty() && b.conflicts_with_main.as_ref().is_some_and(|c| !c.conflict) { // knife' \
              a_merge_that_drops_a_workflow_step_names_it
           # ST3 (S79 C1a) a step missing from the merged file is not seen
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '    let mut have = merged.map(step_names).unwrap_or_default();' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '    let mut have = merged.map(step_names).unwrap_or_default();' \
              '    let mut have = merged.map(|_| step_names(main)).unwrap_or_default(); // knife' --expect-fail a_step_main_has_and_the_merge_does_not_is_lost \
              -- cargo test -p aib-slice --locked --test steps a_step_main_has_and_the_merge_does_not_is_lost
           # ST4 (043dd L1) a workflow change whose steps were not compared is listed as ready to merge
@@ -3246,11 +3254,11 @@ jobs:
              '        None => steps_unchecked(b) && false, // knife' \
              a_branch_that_drops_a_workflow_step_is_to_fix_not_to_merge
           # OU1 (S79 --due-out) the due lists of the same run are not written
-          python3 -I scripts/knife.py crates/aib-slice/src/main.rs '    if let Some(p) = &f.due_out {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/main.rs '    if let Some(p) = &f.due_out {' \
              '    if let Some(p) = f.due_out.as_ref().filter(|_| false) { // knife' --expect-fail one_run_writes_the_sweep_and_the_due_lists_as_files \
              -- cargo test -p aib-slice --locked --test sweep one_run_writes_the_sweep_and_the_due_lists_as_files
           # OU2 (S79, 519d0) the cache file is cut to the 8 items of a reply's tail
-          python3 -I scripts/knife.py crates/aib-slice/src/main.rs '        let max = if f.max_set { f.max } else { usize::MAX };' \
+          aib-knife scripts/knife.py crates/aib-slice/src/main.rs '        let max = if f.max_set { f.max } else { usize::MAX };' \
              '        let max = if f.max_set || f.max > 0 { f.max } else { usize::MAX }; // knife' --expect-fail the_due_cache_file_takes_every_item_unless_max_is_given \
              -- cargo test -p aib-slice --locked --test sweep the_due_cache_file_takes_every_item_unless_max_is_given
           # SK42 (IFACE-s79 r11 2) a PR whose checks are still running is called ready to merge
@@ -3274,7 +3282,7 @@ jobs:
              '            if !out.steps.contains(k) || r.nonzero.contains(k) { // knife' \
              a_green_rerun_clears_an_older_red_and_split_files_add_up
           # IN1 (IFACE-s79 r11 4) any failed step counts as a set-up failure: a failed test is called infra
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '    let setup = text(&steps[at], "name").starts_with("set up ");' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '    let setup = text(&steps[at], "name").starts_with("set up ");' \
              '    let setup = !text(&steps[at], "name").is_empty(); // knife' --expect-fail a_job_that_died_in_set_up_is_infra_and_a_failed_test_is_not \
              -- cargo test -p aib-slice --locked --lib a_job_that_died_in_set_up_is_infra_and_a_failed_test_is_not
           # IN2 (IFACE-s79 r11 4) a set-up failure stays FAILURE: the author is sent to fix nothing
@@ -3338,11 +3346,11 @@ jobs:
              '        if false && auto != tree.trim() { // knife' \
              a_green_receipt_on_a_stack_of_plain_merges_counts_for_the_prs_in_it
           # RB1 (S79, b433b's receipts) a .out file from the shared receipt-run.sh is not read as a receipt
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '    if ![".txt", ".out", ".log"].iter().any(|e| name.ends_with(e)) {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '    if ![".txt", ".out", ".log"].iter().any(|e| name.ends_with(e)) {' \
              '    if ![".txt", ".log"].iter().any(|e| name.ends_with(e)) { // knife' --expect-fail the_shared_receipt_run_files_are_read_at_their_head \
              -- cargo test -p aib-slice --locked --test sweep the_shared_receipt_run_files_are_read_at_their_head
           # RB2 (S79, b433b's receipts) any key=N on a line is an rc: TESTS-TOTAL suites=166 turns the receipt red
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '            } else if key.strip_suffix("_rc").is_some_and(|k| !k.is_empty()) {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '            } else if key.strip_suffix("_rc").is_some_and(|k| !k.is_empty()) {' \
              '            } else if !key.is_empty() { // knife' --expect-fail the_shared_receipt_run_files_are_read_at_their_head \
              -- cargo test -p aib-slice --locked --test sweep the_shared_receipt_run_files_are_read_at_their_head
           # KB1 (S79, 519d0 11-15) a knife at rc 0 (did not bite) counts as one that bit: the receipt stays green
@@ -3374,7 +3382,7 @@ jobs:
              '            .is_none_or(|n| { seen.insert(n); true }) // knife' \
              an_open_pr_read_on_two_pages_is_listed_once
           # TO1 (S79, 519d0 11-15) a branch another seat took over is still a to-do of its own
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '    if let Some((t, _)) = b.taken_over_by.as_ref().filter(|_| !pr_open) {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '    if let Some((t, _)) = b.taken_over_by.as_ref().filter(|_| !pr_open) {' \
              '    if let Some((t, _)) = b.taken_over_by.as_ref().filter(|_| pr_open) { // knife' --expect-fail a_branch_taken_over_or_absorbed_is_not_a_to_do \
              -- cargo test -p aib-slice --locked --test sweep a_branch_taken_over_or_absorbed_is_not_a_to_do
           # TO2 (S79) an older integ-src branch of another seat takes over a newer one
@@ -3385,7 +3393,7 @@ jobs:
              "    !key.is_empty() && (key == core || core.ends_with(&format!(\"-{key}\"))) // knife" \
              a_taker_branch_names_the_core_of_the_branch_it_carries
           # AB1 (S79) a red receipt carried by a green integration head still makes a fix
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '        .filter(|_| !pr_open && receipt_at.is_some_and(|r| !r.green()))' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '        .filter(|_| !pr_open && receipt_at.is_some_and(|r| !r.green()))' \
              '        .filter(|_| pr_open && receipt_at.is_some_and(|r| !r.green())) // knife' --expect-fail a_branch_taken_over_or_absorbed_is_not_a_to_do \
              -- cargo test -p aib-slice --locked --test sweep a_branch_taken_over_or_absorbed_is_not_a_to_do
           # AB2 (S79) any green receipt not under the head counts as one above it
@@ -3434,7 +3442,7 @@ jobs:
              "        .is_ok_and(|s| !s.lines().any(|l| l.starts_with(\"+NEVER\"))) // knife" \
              a_branch_taken_over_or_absorbed_is_not_a_to_do
           # MR5 (5d33a L3) a check-runs page that does not hold every run still gives names
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '    if total.is_some_and(|t| t > listed) {' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '    if total.is_some_and(|t| t > listed) {' \
              '    if total.is_some_and(|t| t > listed.saturating_mul(2)) { // knife' --expect-fail check_names_are_none_when_the_page_does_not_hold_every_run \
              -- cargo test -p aib-slice --locked --lib check_names_are_none_when_the_page_does_not_hold_every_run
           # RR1 (5d33a) a receipt marked RECEIPT-RED (cut short before the knife summary) is green
@@ -3448,7 +3456,7 @@ jobs:
              '    if has("RECEIPT-SHA256 ") && has("END-NEVER ") && !has("KNIVES-RC ") { // knife' \
              a_knife_that_did_not_bite_makes_the_receipt_red
           # RF1 (519d0) a receipt with <run-id>.red beside it is green
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs '                .is_some_and(|(stem, _)| dir.join(format!("{stem}.red")).exists());' \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs '                .is_some_and(|(stem, _)| dir.join(format!("{stem}.red")).exists());' \
              '                .is_some_and(|(stem, _)| dir.join(format!("{stem}.red-never")).exists()); // knife' \
              --expect-fail a_receipt_with_a_red_file_beside_it_is_red \
              -- cargo test -p aib-slice --locked --lib a_receipt_with_a_red_file_beside_it_is_red
@@ -3464,7 +3472,7 @@ jobs:
              '                        Some(_) => c.files, // knife' \
              a_pr_is_listed_against_another_only_on_files_that_one_changes
           # AN4 4: own_clash keeps files the other PR did not change
-          python3 -I scripts/knife.py crates/aib-slice/src/lib.rs '        .filter(|f| theirs.contains(*f))' \
+          aib-knife scripts/knife.py crates/aib-slice/src/lib.rs '        .filter(|f| theirs.contains(*f))' \
              '        .filter(|_| !theirs.is_empty()) // knife' \
              --expect-fail a_pr_is_listed_against_another_only_on_files_that_one_changes \
              -- cargo test -p aib-slice --locked --test sweep a_pr_is_listed_against_another_only_on_files_that_one_changes
@@ -3507,7 +3515,7 @@ jobs:
              '        .filter(|n| crate::fallback_may_cover(n) && !b.fallback_cells.is_empty()) // knife' \
              a_cancelled_cell_run_green_on_our_own_mac_is_not_waited_for
           # FB6 a FALLBACK receipt with a .red file beside it counts
-          python3 -I scripts/knife.py crates/aib-slice/src/scan.rs \
+          aib-knife scripts/knife.py crates/aib-slice/src/scan.rs \
             '            if let Some(f) = crate::fallback_cell(&text).filter(|_| !red_file) {' \
             '            if let Some(f) = crate::fallback_cell(&text) { // knife' \
             --expect-fail a_fallback_receipt_is_read_by_head_and_cell_unless_marked_red \
@@ -3565,11 +3573,11 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
-          sk() { python3 -I scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
+          sk() { aib-knife scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-consent --locked --test supervise "$4"; }
-          pk() { python3 -I scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
+          pk() { aib-knife scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-consent --locked --lib "$4"; }
-          ct() { python3 -I scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
+          ct() { aib-knife scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
                    -- cargo test -p aib-consent --locked --test cli "$4"; }
           # the job inherits the supervisor's environment
           sk supervise.rs '        .env_clear()' '        // knife: no env_clear' \
@@ -3630,7 +3638,7 @@ jobs:
              '            let bytes = match params::read_staged(Path::new(c), &params::sha256_hex(&std::fs::read(c).unwrap_or_default()).replace(s, s), params::PROGRAM_MAX_BYTES) { // knife' \
              a_copy_changed_before_the_run_is_refused
           # T136-3a prepare (c477a, knives added by 7b81e on takeover 11-15): each 1.x decide check, broken, turns its test red
-          cp() { python3 -I scripts/knife.py crates/aib-consent/src/prepare.rs "$1" "$2" --expect-fail "$3" \
+          cp() { aib-knife scripts/knife.py crates/aib-consent/src/prepare.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-consent --locked --test prepare "$3"; }
           # CP1 a t more than 60 s ahead is taken
           cp '        .is_some_and(|t| !(now - t > EXPIRE_S as f64 || t - now > AHEAD_S));' \
@@ -3735,10 +3743,10 @@ jobs:
         # preview.2 sessions: killing a session must take the whole tree. Two
         # knives, each must turn killing_a_session_takes_the_whole_tree red:
         # no terminate at all, and "only the root is killed" (ping survives).
-        # No -q: this knife.py reads "test x ... FAILED" lines.
+        # No -q: `aib-knife scripts/knife.py` reads "test x ... FAILED" lines, as the script did.
         run: |
           set -eu
-          k() { python3 -I scripts/knife.py crates/aib-sys/src/session.rs "$1" "$2" \
+          k() { aib-knife scripts/knife.py crates/aib-sys/src/session.rs "$1" "$2" \
                   --expect-fail killing_a_session_takes_the_whole_tree \
                   -- cargo test -p aib-sys --locked --test session_win; }
           k '        self.job.terminate(1)' '        Ok(()) // knife: no terminate'
@@ -3746,7 +3754,7 @@ jobs:
             '        self.child.kill().map_err(|_| SysError::Unknown) // knife: root only'
           # 1ced7 #543 High: a root whose handle cannot be opened after the spawn is
           # "not started" only once the root is gone AND the Job is empty
-          k2() { python3 -I scripts/knife.py crates/aib-sys/src/session.rs "$1" "$2" \
+          k2() { aib-knife scripts/knife.py crates/aib-sys/src/session.rs "$1" "$2" \
                    --expect-fail "$3" -- cargo test -p aib-sys --locked --lib session::; }
           k2 '                let mut term = terminate;' \
             '                let mut term = |_: &Job| Ok::<(), SysError>(()); let _ = terminate; // knife: no kill' \
@@ -3773,7 +3781,7 @@ jobs:
         # when the Job emptied AND every handle signaled; a not-reaped spawn keeps its pid.
         run: |
           set -eu
-          k() { python3 -I scripts/knife.py crates/aibd/src/platform/session_windows.rs "$1" "$2" \
+          k() { aib-knife scripts/knife.py crates/aibd/src/platform/session_windows.rs "$1" "$2" \
                   --expect-fail "$3" -- cargo test -p aibd --locked --lib platform::session_windows; }
           k '            let status = if k.all_gone() {' '            let status = if k.survivors.is_empty() {' \
             a_job_that_did_not_empty_is_never_clean
@@ -3794,7 +3802,7 @@ jobs:
             '        (Some(_), None) => {} // knife: silent' \
             an_unheld_failed_start_is_listed_at_shutdown
           # #578: the Windows sweep moved into the Lifecycle impl (platform/lifecycle.rs)
-          python3 -I scripts/knife.py crates/aibd/src/platform/lifecycle.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/lifecycle.rs \
             '        Swept::from_unconfirmed(super::session_windows::stop_leftovers(deadline))' \
             '        { let _ = deadline; Swept::NoneLeft } // knife: Windows sweeps nothing' \
             --expect-fail an_unheld_failed_start_is_listed_at_shutdown \
@@ -3813,7 +3821,7 @@ jobs:
         run: |
           set -eu
           # #578: the Windows spawn is chosen in the Lifecycle impl (platform/lifecycle.rs)
-          python3 -I scripts/knife.py crates/aibd/src/platform/lifecycle.rs \
+          aib-knife scripts/knife.py crates/aibd/src/platform/lifecycle.rs \
             '        Step::Done(super::session_windows::spawn)' \
             '        Step::Unsupported { step: StepId::Spawn, why: "knife: not wired" }' \
             --expect-fail delete_stops_the_grandchild_and_confirms_the_tree \
@@ -4050,7 +4058,9 @@ jobs:
     # 180 (ebab8 11-29 20:1x): twice the 90 below, for a macOS runner twice as slow (#906 run 46252525314).
     # 90: ~41 min inside the macOS rust cell (11-12), 51.5 min as its own job on #732 run 43273505548 (cache
     # restore + compile included); 60 left under 9 min of room (c477a 11-13, f1fae FALLBACK #732)
-    timeout-minutes: 180
+    # 330 (12-23), as the crate knife cells: aib-knife first runs each command with no knife in, 427 runs more
+    # for the 823 knives here
+    timeout-minutes: 330
     # no Rust path touched ⇒ same cell name, on ubuntu, one line (this condition and RUN below say the same thing)
     # n08 (Andy 11-14 20:26): same self-hosted condition as the rust job above (repository variable
     # AIB_MAC_SELFHOSTED 'on', a pull request from a branch of this repository, integ/ or release/ or the
@@ -4116,6 +4126,12 @@ jobs:
           # runner.environment (n08): a target built on the self-hosted Mac stays out of GitHub's image
           key: aibd-macos-latest-${{ runner.environment }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: aibd-macos-latest-${{ runner.environment }}-
+      # aib-knife on PATH, as in the rust job; it reads and runs each knife file below, no Python
+      - name: knife tools (aib-knife, out of the tree)
+        if: env.RUN == 'true' && runner.os == 'macOS'
+        timeout-minutes: 15
+        shell: bash
+        run: bash xtask/ci/knife-tools.sh
       # aib-cloud (host A dev order r1; reviews of #623): each knife takes one rule out of the
       # pure decision code and must turn the test that guards it red.
       - name: knife timer
@@ -4134,26 +4150,26 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022
-          ./crates/aib-cloud/knives/knives-cloud-decision-1.sh
-          ./crates/aib-cloud/knives/knives-cloud-decision-2.sh
-          ./crates/aib-cloud/knives/knives-cloud-decision-3.sh
-          ./crates/aib-cloud/knives/knives-cloud-decision-4.sh
-          ./crates/aib-cloud/knives/knives-cloud-decision-5.sh
-          ./crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh
-          ./crates/aib-cloud/knives/knives-cloud-shield-6770f.sh
-          ./crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh
-          ./crates/aib-cloud/knives/knives-cloud-health-6770f.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshkey-18992.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshkey-p2a2-18992.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshkeysweep-001c4.sh
-          ./crates/aib-cloud/knives/knives-cloud-entry-member-18992.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshkey-grammar.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh
-          ./crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
-          ./crates/aib-cloud/knives/knives-cloud-sitecopy-rows-18992.sh
-          ./crates/aib-cloud/knives/knives-cloud-siteinfo-18992.sh
-          ./crates/aib-cloud/knives/knives-sitecopy-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-decision-1.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-decision-2.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-decision-3.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-decision-4.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-decision-5.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-roster-open-6770f.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-shield-6770f.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-loopback-6770f.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-health-6770f.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshkey-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshkey-p2a2-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshkeysweep-001c4.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-entry-member-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshkey-grammar.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshname-001c4.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshuserplan-001c4.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sshrole-001c4.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-sitecopy-rows-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-cloud-siteinfo-18992.sh
+          aib-knife --in-place crates/aib-cloud/knives/knives-sitecopy-18992.sh
       # S66-4 shadow (7b81e, 519d0 11-15): which knives this pull request would have had to run if a knife
       # whose inputs did not change could be skipped. Nothing is skipped; never turns the cell red.
       - name: knife-affected (shadow)
@@ -4746,7 +4762,9 @@ jobs:
     # 90: ~29 min inside the macOS rust cell (11-12), but as its own job on #732 run 43273505548 it was cancelled at
     # 60 min with 408 of its knives bitten and none missed (c477a 11-13, f1fae FALLBACK #732)
     # 180 (ebab8 11-29 20:1x): twice the 90 it had, for a macOS runner twice as slow
-    timeout-minutes: 180
+    # 330 (12-23), as the crate knife cells: aib-knife first runs each command with no knife in, 907 runs more
+    # for the 1601 knives here
+    timeout-minutes: 330
     # no Rust path touched, or (S66-0d) a pull request that leaves aib-cloud-host's closure alone ⇒ same cell
     # name, on ubuntu, one line (this condition and RUN below say the same thing); the step-level skip keeps the
     # required cell green instead of skipped. RUN false also skips the cache restore and save below.
@@ -4827,6 +4845,12 @@ jobs:
           # runner.environment (n08): a target built on the self-hosted Mac stays out of GitHub's image
           key: aibd-macos-latest-${{ runner.environment }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: aibd-macos-latest-${{ runner.environment }}-
+      # aib-knife on PATH, as in the rust job; it reads and runs each knife file below, no Python
+      - name: knife tools (aib-knife, out of the tree)
+        if: env.RUN == 'true' && runner.os == 'macOS'
+        timeout-minutes: 15
+        shell: bash
+        run: bash xtask/ci/knife-tools.sh
       # S66-0d: the skip judge of this cell (xtask/ci/closure-changed.sh). Changing it is in its own fixed set
       # (xtask/), so a pull request that changes it always reaches here. Its 36 cases, then each knife takes one
       # rule out and must turn its own case red; the last two hold aib-cloud-host's build.rs to the two stamps.
@@ -4836,7 +4860,7 @@ jobs:
         run: |
           set -eu
           bash xtask/ci/closure-changed-test.sh
-          jk() { python3 -I scripts/knife.py xtask/ci/closure-changed.sh "$1" "$2" --expect-fail "$3" \
+          jk() { aib-knife scripts/knife.py xtask/ci/closure-changed.sh "$1" "$2" --expect-fail "$3" \
                    -- bash xtask/ci/closure-changed-test.sh; }
           # a crate reached only through another one is left out of the closure
           jk '      else bfs($todo[1:] + deps($todo[0]); $seen + [$todo[0]])' \
@@ -4862,18 +4886,21 @@ jobs:
           # a build.rs nobody read in the closure is let through
           jk '    [ $vetted = yes ] || out true' '    [ $vetted = yes ] || true' unvetted_build_rs_in_closure_runs
           # the changes job's own tool leaves the fixed set
-          jk '  aib/tools/release/docs_only.py)' '  )' docs_only_tool_runs
+          jk '  aib/tools/release/docs_only.py crates/' '  crates/' docs_only_tool_runs
+          # the program the knives are judged by leaves the fixed set
+          jk ' crates/aib-knife/ crates/aib-sys/)' ' crates/aib-sys/)' knife_runner_runs
+          jk ' crates/aib-knife/ crates/aib-sys/)' ' crates/aib-knife/)' knife_runner_base_runs
           # a file moved out of the closure lists only its new path (7b81e M2)
           jk 'diff --no-renames --name-only "$base' 'diff --name-only "$base' moved_out_of_closure_runs
           # a path git quotes is let through (7b81e M1; core.quotePath=false alone cannot be knifed: this
           # guard still catches the quoted name)
           jk '  case "$f" in \"*) out true' '  case "$f" in \"*) true' quoted_path_runs
           # aib-cloud-host's build.rs starts setting more than the two stamps
-          python3 -I scripts/knife.py crates/aib-cloud-host/build.rs \
+          aib-knife scripts/knife.py crates/aib-cloud-host/build.rs \
             '    println!("cargo:rustc-env=AIB_CLOUD_HOST_DIRTY={dirty}");' \
             '    println!("cargo:rustc-env=AIB_CLOUD_HOST_DIRTY={dirty}"); println!("cargo:rustc-env=AIB_CLOUD_HOST_MORE=1"); // knife' \
             --expect-fail build_rs_only_stamps -- bash xtask/ci/closure-changed-test.sh
-          python3 -I scripts/knife.py crates/aib-cloud-host/build.rs \
+          aib-knife scripts/knife.py crates/aib-cloud-host/build.rs \
             '    println!("cargo:rerun-if-changed=build.rs");' \
             '    println!("cargo:rerun-if-changed=build.rs"); println!("cargo:rustc-cfg=more"); // knife' \
             --expect-fail build_rs_only_stamps -- bash xtask/ci/closure-changed-test.sh
@@ -4890,69 +4917,69 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022
-          ./crates/aib-cloud-host/knives/knives-cloud-host-1.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-2.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-3.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-5.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-zone-token-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-roster-open-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-subsite-mask-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-killgroup-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-removeline-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-owndomain-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-siteop-run-fc7f9.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-6.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-7.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-site-ops-apex.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-shieldlock-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-logingate-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-backuplast-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-takeover-c2f0b.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-archivesign-c2f0b.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-golivelock-c2f0b.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-cardgate-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-cardentry-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-cardrenew-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sitecode-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-signedops-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-signedpeople-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshpeople-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshrole-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-logincard-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-maskcheck-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-hostread-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-netisolate-6770f.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-pushback-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeywrite-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeycmd-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkeyhost-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-jumpfile-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopkeys-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopclean-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopcmd-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopline-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopwords-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopowed-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopwhom-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-stopexpiry-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sitehostkey-9ad07.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sitecopy-s2-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-readcard-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-siteinfo-18992.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-cardsub-001c4.sh
-          ./crates/aib-cloud-host/knives/knives-cloud-host-hostswap-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-1.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-2.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-3.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-5.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-zone-token-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-roster-open-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-subsite-mask-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-killgroup-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-removeline-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-owndomain-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-siteop-run-fc7f9.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-6.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-7.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-site-ops-apex.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-shieldlock-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-logingate-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-backuplast-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-takeover-c2f0b.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-archivesign-c2f0b.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-golivelock-c2f0b.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-cardgate-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-cardentry-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-cardrenew-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sitecode-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-signedops-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-signedpeople-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshpeople-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshrole-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-logincard-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-cfonly-routea-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-errpage-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-workererr-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-maskcheck-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-hostread-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-netisolate-6770f.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sitepush-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-pushback-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-pushstatus-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshkey-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshkeywrite-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshkeycmd-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshkeyhost-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-jumpfile-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopkeys-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopclean-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopcmd-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopline-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopwords-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopowed-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopwhom-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-stopexpiry-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sitehostkey-9ad07.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-entry-member-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sitecopy-s2-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-readcard-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-siteinfo-18992.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-entry-9ad07.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-sshkey-entry.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-cardsub-001c4.sh
+          aib-knife --in-place crates/aib-cloud-host/knives/knives-cloud-host-hostswap-001c4.sh

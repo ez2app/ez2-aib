@@ -11,6 +11,10 @@
 //! - [`anchor`]: the anchor must occur exactly once; apply and check the restore;
 //! - [`outcome`]: the verdict for one knife, the noop verdict, and the exit code.
 //!
+//! [`onecall`] runs one knife given on the command line, word for word as `scripts/knife.py` and
+//! `scripts/knife-build.py` take it (`aib-knife scripts/knife.py FILE OLD NEW ...`): the calls in
+//! the workflows need no Python.
+//!
 //! Running commands comes next, through aibd's `platform::session` (a63ab 11-09 2.2 ruling
 //! A): aib-knife never calls OS process APIs itself (ADR 0004).
 //!
@@ -21,6 +25,7 @@
 pub mod anchor;
 pub mod count;
 pub mod names;
+pub mod onecall;
 pub mod outcome;
 pub mod parity;
 pub mod read_sh;

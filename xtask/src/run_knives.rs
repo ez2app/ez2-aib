@@ -41,7 +41,8 @@ fn run_shard(root: &Path, job: &str, shard: Option<&str>) -> (i32, String) {
 }
 
 /// `run_shard` with more variables set (AIB_KNIVES_PLAN, AIB_KNIVES_LIST); neither is taken from
-/// the cell around the test.
+/// the cell around the test. The scripts here say what they do in shell, so bash runs them unless
+/// `env` names another runner (an empty one: the default).
 fn run_env(root: &Path, job: &str, shard: Option<&str>, env: &[(&str, &str)]) -> (i32, String) {
     let mut c = Command::new("bash");
     c.arg(runner())
@@ -54,7 +55,7 @@ fn run_env(root: &Path, job: &str, shard: Option<&str>, env: &[(&str, &str)]) ->
         .env_remove("AIB_KNIVES_LIMITS")
         .env_remove("AIB_SKIP_FILES")
         .env_remove("AIB_KNIVES_ONLY_OS")
-        .env_remove("AIB_KNIVES_RUNNER")
+        .env("AIB_KNIVES_RUNNER", "bash")
         .env_remove("AIB_KNIVES_SHARD");
     if let Some(s) = shard {
         c.env("AIB_KNIVES_SHARD", s);
@@ -180,6 +181,7 @@ fn a_script_over_its_limit_is_killed_with_its_children_and_red() {
         .arg("rust")
         .current_dir(&r)
         .env("AIB_KNIVES_SECS_PER_MIN", "1")
+        .env("AIB_KNIVES_RUNNER", "bash")
         .env_remove("AIB_KNIVES_SHARD")
         .output()
         .unwrap();
@@ -748,9 +750,15 @@ fn only_os_keeps_the_listed_oses_and_does_not_reach_the_scripts() {
 /// A program that stands in for aib-knife: the first line of the script it is given is `# ` and
 /// what it does. `$5` is the count file, `$6` the script.
 fn stand_in(dir: &Path) -> String {
+    program(dir, "aib-knife", STAND_IN)
+}
+
+const STAND_IN: &str = "#!/usr/bin/env bash\necho \"GIVEN $1 $2 $3 $4 ${AIB_KNIVES_RUNNER:-none}\"\nCOUNT=$5 FILE=$6\ndo=$(head -n 1 \"$6\")\neval \"${do#\\# }\"\n";
+
+/// A program `name` of `text` in `dir`: its whole path.
+fn program(dir: &Path, name: &str, text: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
-    let at = dir.join("aib-knife");
-    let text = "#!/usr/bin/env bash\necho \"GIVEN $1 $2 $3 $4 ${AIB_KNIVES_RUNNER:-none}\"\nCOUNT=$5 FILE=$6\ndo=$(head -n 1 \"$6\")\neval \"${do#\\# }\"\n";
+    let at = dir.join(name);
     std::fs::write(&at, text).unwrap();
     std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
     at.display().to_string()
@@ -830,5 +838,98 @@ fn a_runner_in_the_tree_or_not_there_is_refused() {
         let (rc, out) = run_env(&tree, "rust", None, &[("AIB_KNIVES_RUNNER", &at)]);
         assert_eq!(rc, 2, "reason: {how}_taken {out}");
         assert!(!out.contains("GIVEN"), "reason: {how}_ran {out}");
+    }
+}
+
+/// With nothing set the scripts are aib-knife's: one that is on PATH and not in the tree, else one
+/// built here, run from a folder out of the tree that is gone afterwards. Bash runs them only when
+/// it is asked to, and a list needs no program at all.
+#[test]
+fn with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts() {
+    let f = "crates/a/knives/k1.sh";
+    let says = "printf 'aib-knife count 1\\t%s\\t1\\t1\\t0\\there\\n' \"$FILE\" > \"$COUNT\"; echo \"AT $0\"";
+    let script = format!("# {says}\n# aib-knives: os=any\necho ran-by-bash\n");
+    // without the aib-knife this computer may have
+    let system: Vec<PathBuf> = std::env::split_paths(&std::env::var("PATH").unwrap_or_default())
+        .filter(|d| !d.join("aib-knife").exists())
+        .collect();
+    let system = std::env::join_paths(system).unwrap();
+    let system = system.to_str().unwrap();
+    for (how, rc) in [
+        ("path", 0),
+        ("built", 0),
+        ("broken", 2),
+        ("bash", 0),
+        ("list", 0),
+    ] {
+        let r = repo(&[(f, &script), ("bin/x", ""), ("in/x", "")]);
+        let tree = r.canonicalize().unwrap();
+        let out_of_it = repo(&[("bin/x", ""), ("tmp/x", "")])
+            .canonicalize()
+            .unwrap();
+        // the first one on PATH is in the tree: never that one
+        program(
+            &tree.join("in"),
+            "aib-knife",
+            "#!/bin/sh\necho IN-THE-TREE\n",
+        );
+        let cargo = match how {
+            "built" => "mkdir -p target/debug; cp in/built target/debug/aib-knife",
+            _ => "exit 1",
+        };
+        program(&tree.join("in"), "built", STAND_IN);
+        let cargo = format!("#!/bin/sh\necho \"CARGO $*\"\n{cargo}\n");
+        program(&out_of_it.join("bin"), "cargo", &cargo);
+        if how == "path" {
+            stand_in(&out_of_it.join("bin"));
+        }
+        // and a folder out of the tree that is a link into it: not that one either
+        std::os::unix::fs::symlink(tree.join("in"), out_of_it.join("link")).unwrap();
+        let path = format!(
+            "{}:{}:{}:{system}",
+            out_of_it.join("link").display(),
+            tree.join("in").display(),
+            out_of_it.join("bin").display()
+        );
+        let tmp = out_of_it.join("tmp").display().to_string();
+        let runner = if how == "bash" { "bash" } else { "" };
+        let list = if how == "list" { "1" } else { "" };
+        let env = [
+            ("PATH", path.as_str()),
+            ("TMPDIR", &tmp),
+            ("AIB_KNIVES_RUNNER", runner),
+            ("AIB_KNIVES_LIST", list),
+            // the stand-in cargo builds in the tree
+            ("CARGO_TARGET_DIR", ""),
+        ];
+        let (got, out) = run_env(&tree, "rust", None, &env);
+        let left = std::fs::read_dir(out_of_it.join("tmp")).unwrap().count();
+        let _ = std::fs::remove_dir_all(&tree);
+        let _ = std::fs::remove_dir_all(&out_of_it);
+        assert_eq!(got, rc, "reason: rc {how} {out}");
+        assert!(
+            !out.contains("IN-THE-TREE"),
+            "reason: in_the_tree {how} {out}"
+        );
+        let by_bash = out.contains("ran-by-bash");
+        assert_eq!(by_bash, how == "bash", "reason: bash_ran_it {how} {out}");
+        let built = out.contains("CARGO build -q --locked -p aib-knife");
+        assert_eq!(
+            built,
+            ["built", "broken"].contains(&how),
+            "reason: built {how} {out}"
+        );
+        let at = match how {
+            "path" => format!("AT {}/bin/aib-knife", out_of_it.display()),
+            "built" => format!("AT {}/tmp/run-knives-aib-knife.", out_of_it.display()),
+            _ => "KNIVES-".to_owned(),
+        };
+        assert_eq!(
+            out.contains(&at),
+            rc == 0,
+            "reason: another_one {how} {out}"
+        );
+        // only the file this test put there
+        assert_eq!(left, 1, "reason: left_behind {how}");
     }
 }

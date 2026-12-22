@@ -199,11 +199,16 @@ const OPENS: [(&str, &str); 6] = [
 ];
 const CLOSES: [&str; 3] = ["fi", "esac", "done"];
 
+/// What a line that runs one knife starts with: `python3 -I scripts/knife.py …`, or the same call
+/// by the Rust program.
+const KNIFE_PROGRAMS: [&str; 2] = ["python3", "aib-knife"];
+
 /// Follows the blocks of a knife file, line by line.
 struct Reader {
     os: Os,
     blocks: Vec<Block>,
-    /// Functions the file defines: a line that starts with one, or with `python3`, runs it for sure.
+    /// Functions the file defines: a line that starts with one, or with one of [`KNIFE_PROGRAMS`],
+    /// runs it for sure.
     funcs: BTreeSet<String>,
     /// Those that run a knife.
     knives: BTreeSet<String>,
@@ -298,7 +303,7 @@ impl Reader {
                 }
             }
         }
-        let starts = first == "python3" || self.funcs.contains(&first);
+        let starts = KNIFE_PROGRAMS.contains(&first.as_str()) || self.funcs.contains(&first);
         Ok(before.1 && !on_uname && !opened && (!chained || starts))
     }
 }
@@ -538,6 +543,20 @@ mod tests {
             "m() { for f in a b; do python3 -I scripts/knife.py a.rs x y --expect-fail t -- cargo test; done; }\nm\n",
         ] {
             assert_eq!(on_each(lines), [None; 3], "reason: read {lines}");
+        }
+    }
+
+    /// A knife with something after it on its line is run for sure, whichever program runs it.
+    #[test]
+    fn a_line_that_starts_with_either_knife_program_is_run() {
+        let rest = "scripts/knife.py a.rs x y --expect-fail t -- cargo test || exit 1";
+        for (program, want) in [
+            ("python3 -I", Some(1)),
+            ("aib-knife", Some(1)),
+            ("no", None),
+        ] {
+            let got = on_each(&format!("{program} {rest}\n"));
+            assert_eq!(got, [want; 3], "reason: program {program}");
         }
     }
 

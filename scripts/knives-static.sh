@@ -4,13 +4,13 @@
 set -eu
 # FILE is written out on every line (not a variable): aib-xtask knife-anchors reads the
 # anchors before the push and only understands plain text and $1..$9 (#590).
-k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+k() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test static_files "$4"; }
 
 # T1 an aibd without the web build serves something instead of saying so. The test only exists
 # without the web feature, which is a default now (#857): this one call turns the default off
 # (otherwise it runs 0 tests and MISSES — 043dd, #857 rust (macos-latest)).
-python3 -I scripts/knife.py crates/aibd/src/static_files.rs '    if assets.is_empty() {' '    if assets.is_empty() && false { // knife' \
+aib-knife scripts/knife.py crates/aibd/src/static_files.rs '    if assets.is_empty() {' '    if assets.is_empty() && false { // knife' \
   --expect-fail without_the_web_feature_pages_are_404_web_not_built_and_never_hold_the_token \
   -- cargo test -p aibd --locked --no-default-features --test static_files without_the_web_feature_pages_are_404_web_not_built_and_never_hold_the_token
 # T2 If-None-Match is ignored (no 304)

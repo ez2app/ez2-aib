@@ -88,3 +88,21 @@ rk '    *) ok=0 ;;' '    *) ;; # knife: the list is not used' \
 # RK25 the list reaches the scripts
 rk 'AIB_SKIP_FILES AIB_KNIVES_ONLY_OS' 'AIB_SKIP_FILES # knife: kept' \
   only_os_keeps_the_listed_oses_and_does_not_reach_the_scripts
+# With AIB_KNIVES_RUNNER not set the scripts are run by an aib-knife (12-23), not by bash
+# RK26 the first aib-knife on PATH is taken, also one in the tree
+rk '      "$PWD"/* | "$tree"/*) ;;' '      "$PWD"/no) ;; # knife: one in the tree' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK27 there is none on PATH and bash runs them
+rk '  if [ -z "$runner" ]; then' '  if false; then # knife: none is built' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK28 the word bash is taken for a path
+rk 'if [ "$runner" = bash ]; then' 'if false; then # knife' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK29 a list needs a program: one is built where nothing is run
+rk 'elif [ -z "$runner" ] && [ -z "$list_only" ]; then' 'elif [ -z "$runner" ]; then # knife' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK30 the one built here is left behind
+rk ' ${built:+"$built"}' '' with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts
+# RK31 a link on PATH that leads back into the tree is taken
+rk '    real=$(cd "$(dirname "$at")" 2>/dev/null && pwd -P)/' '    real=$at # knife: the name, not the place' \
+  with_nothing_set_an_aib_knife_out_of_the_tree_runs_the_scripts

@@ -18,8 +18,8 @@
 //!    and what follows it is the next item or the end of the list;
 //! 5. the step is a knife step and nothing else: the keys `name`, `if` (the two forms the
 //!    knife steps use), `shell: bash`, `timeout-minutes`, then `run: |` whose lines are only
-//!    blank, `# comment`, `set -eu`, a helper `x() { python3 -I scripts/knife.py crates/<c>/…
-//!    "$N"… \` + `-- cargo test -p <c> --locked … "$N"; }`, calls of such a helper with
+//!    blank, `# comment`, `set -eu`, a helper `x() { aib-knife scripts/knife.py crates/<c>/…
+//!    "$N"… \` (or `python3 -I scripts/knife.py …`) + `-- cargo test -p <c> --locked … "$N"; }`, calls of such a helper with
 //!    quoted text and plain names (nothing the shell expands), and `cargo test -p <c> --locked
 //!    …`; at least one crate is named and every `<c>` is a crate this branch itself changes;
 //! 6. it has no `${{ }}` expression.
@@ -253,8 +253,8 @@ fn run_lines(body: &[&str], key: usize) -> Result<BTreeSet<String>, String> {
     Ok(names)
 }
 
-/// `name() { python3 -I scripts/knife.py crates/<crate>/<path> "$N"… \`: (name, crate). None
-/// when the line does not open a helper at all.
+/// `name() { aib-knife scripts/knife.py crates/<crate>/<path> "$N"… \`, or the older
+/// `python3 -I scripts/knife.py …`: (name, crate). None when the line does not open a helper at all.
 fn helper_open(t: &str) -> Result<Option<(&str, String)>, String> {
     let Some((name, rest)) = t.split_once("() { ") else {
         return Ok(None);
@@ -265,7 +265,8 @@ fn helper_open(t: &str) -> Result<Option<(&str, String)>, String> {
     let bad =
         || format!("rule 5: a helper that does not run scripts/knife.py on a crate file: {t}");
     let rest = rest
-        .strip_prefix("python3 -I scripts/knife.py ")
+        .strip_prefix("aib-knife scripts/knife.py ")
+        .or_else(|| rest.strip_prefix("python3 -I scripts/knife.py "))
         .ok_or_else(bad)?;
     let mut w = rest.split(' ');
     let file = w.next().ok_or_else(bad)?;
@@ -472,6 +473,8 @@ jobs:
             format!("      # aib-slice: what these knives are\n      # second line\n{STEP}"),
             STEP.replace("shell: bash", "shell: bash\n        timeout-minutes: 20"),
             with_run("cargo test -p aib-slice --locked --test sweep one_seat_only"),
+            // the Rust knife program under the same words
+            STEP.replace("python3 -I scripts/knife.py", "aib-knife scripts/knife.py"),
         ] {
             assert_eq!(judge_head(&insert(14, &step)), ok, "{step}");
         }
@@ -551,6 +554,9 @@ jobs:
             "x() { rm -rf crates/aib-slice/src; }",
             "x() { python3 -I scripts/knife.py crates/aib-slice/../aibd/src/lib.rs \"$1\" \\",
             "x() { python3 -I scripts/knife.py crates/aib-slice/src/lib.rs \"$1\" $2 \\",
+            "x() { aib-knife --in-place crates/aib-slice/src/lib.rs \"$1\" \\",
+            "x() { ./aib-knife scripts/knife.py crates/aib-slice/src/lib.rs \"$1\" \\",
+            "x() { aib-knife scripts/knife.py crates/aib-slice/../aibd/src/lib.rs \"$1\" \\",
         ] {
             refused(insert(14, &with_run(line)), "rule 5");
         }

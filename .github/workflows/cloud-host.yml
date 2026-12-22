@@ -115,13 +115,17 @@ jobs:
       # health code reaches the host through aib-cloud-host, and macOS alone ran them before
       - name: test (aib-cloud, native)
         run: cargo test -p aib-cloud --locked
+      # the knife steps below start `aib-knife scripts/knife.py ...` (Rust, no Python): this puts it on PATH
+      - name: knife tools (aib-knife, out of the tree)
+        shell: bash
+        run: bash xtask/ci/knife-tools.sh
       # #612 (33e28, c477a review M1 / M2 / L1): each knife breaks one self-update rule and must turn
-      # its own test red (scripts/knife.py restores the file and checks the named test failed).
+      # its own test red (aib-knife restores the file and checks the named test failed).
       - name: self-update knives
         shell: bash
         run: |
           set -eu
-          tk() { python3 -I scripts/knife.py crates/aib-cloud-host/src/update.rs "$1" "$2" --expect-fail "$3" \
+          tk() { aib-knife scripts/knife.py crates/aib-cloud-host/src/update.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host "$3"; }
           # K1 M1: https:// --base-url accepted again
           tk '        Some(u) if u.starts_with("file:///") =>' \
@@ -150,7 +154,7 @@ jobs:
         run: |
           set -eu
           # a folder find cannot read gives a short count instead of no answer
-          python3 -I scripts/knife.py crates/aib-cloud-host/src/restorecmd.rs '|| echo X; }' '; }' \
+          aib-knife scripts/knife.py crates/aib-cloud-host/src/restorecmd.rs '|| echo X; }' '; }' \
             --expect-fail the_uploads_script_counts_files_and_bytes_only \
             -- cargo test -p aib-cloud-host --locked --bin aib-cloud-host the_uploads_script_counts_files_and_bytes_only
       - name: build (static)

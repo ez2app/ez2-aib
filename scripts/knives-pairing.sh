@@ -5,9 +5,9 @@
 set -eu
 # FILE is written out on every line (not a variable): aib-xtask knife-anchors reads the
 # anchors before the push and only understands plain text and $1..$9 (#590).
-k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+k() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --test pairing "$4"; }
-kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
+kl() { aib-knife scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --lib "$4"; }
 
 # P1 an unconfirmed credential is let through to everything

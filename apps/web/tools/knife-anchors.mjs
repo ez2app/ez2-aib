@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 39ac5 12-17(9ad07:錨點檢查程式放進 apps/web/tools/):頁面刀檔的每一把刀,OLD 在目標檔裡要剛好出現 1 次。
 // 用法(在倉的根):node apps/web/tools/knife-anchors.mjs <刀檔> [<刀檔> …] [--root <倉根>]
-// 怎麼讀刀檔:先找刀檔自己定義的小函式(例:k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" …),
+// 怎麼讀刀檔:先找刀檔自己定義的小函式(例:k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" …,python3 -I 的位置寫 aib-knife 也讀),
 //   從那一行讀出「目標檔怎麼組」和「OLD 是第幾個參數」;之後每一行以那個函式名開頭的就是一把刀。
 //   所以 r40/ 前綴照每個刀檔自己的寫法,不會像舊的 anch.sh 那樣把 r40/ 疊兩次、報「沒有這個檔」卻看不出錨壞了。
 // 刀行只認一行、三種引號:'…'、"…"(裡面沒有 $)、$'…'(只用跳脫字);讀不懂的行、找不到的檔都算失敗,不跳過。
@@ -73,7 +73,7 @@ export function words(line) {
 export function knifeFns(src) {
   const fns = {};
   for (const line of src.split('\n')) {
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)\(\) \{\s*python3 -I scripts\/knife\.py (.*)$/.exec(line);
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)\(\) \{\s*(?:python3 -I|aib-knife) scripts\/knife\.py (.*)$/.exec(line);
     if (!m) continue;
     const t = m[2].trim().replace(/\\$/, '').trim().split(/\s+/).map((x) => x.replace(/^"|"$/g, ''));
     const o = /^\$([1-9])$/.exec(t[1] || '');

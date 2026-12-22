@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>\n  aib-knife scripts/knife.py FILE OLD NEW --expect-fail TEST -- CMD...\n  aib-knife scripts/knife-build.py (FILE OLD NEW --expect-error TEXT -- CMD... | --self-test)"
     );
     ExitCode::from(3)
 }
@@ -33,6 +33,10 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // one knife, as the Python script named first took it (the caller's umask stays, too)
+    if let Some(code) = aib_knife::onecall::run(&args) {
+        return ExitCode::from(code);
+    }
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
     let mut sh_file: Option<PathBuf> = None;

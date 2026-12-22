@@ -192,7 +192,8 @@ pub fn piece_runs_knives(
         }
         return Ok(None);
     }
-    if b.starts_with("python") {
+    // `python3 -I scripts/knife.py …`, and the same words after the Rust knife program
+    if b.starts_with("python") || matches!(b, "aib-knife" | "aib-knife.exe") {
         if let Some(k) = args
             .iter()
             .find(|a| base(a) == "knife.py" && a.replace('\\', "/").ends_with("scripts/knife.py"))
@@ -294,6 +295,14 @@ mod tests {
         assert!(
             blocked("python3 -I scripts/knife.py a.rs 'x' 'y' --expect-fail t -- cargo test"),
             "kn4_knife_py"
+        );
+        for prog in ["aib-knife", "/tmp/k/aib-knife", "timeout 9 aib-knife.exe"] {
+            let cmd = format!("{prog} scripts/knife.py a.rs x y --expect-fail t -- cargo test");
+            assert!(blocked(&cmd), "kn4_knife_rust {prog}");
+        }
+        assert!(
+            blocked("ssh host-c-seat 'cd r && aib-knife scripts/knife.py a.rs x y -- true'"),
+            "kn4_knife_rust_ssh"
         );
         assert!(
             blocked("aib lease acquire --owner x --what \"knives x\" --run-id r"),
