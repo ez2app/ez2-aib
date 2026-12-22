@@ -90,6 +90,11 @@
 .send>.hb{position:absolute;top:-17px;display:flex;align-items:center;gap:4px;padding:0 9px 0 7px;color:var(--gold-pale);z-index:4;user-select:none;-webkit-user-select:none;overflow:visible}
 .send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-24px} /* 卡底(svg 底)= 膠囊內緣底 - 2px:.hbz 下面 22 留白 + 卡自己 4(.hbh 2 + .hbx 2) - 2 */
 .send>.hb[hidden]{display:none}
+/* 2D 不擋字:字打到它左邊就升到輸入框上面那一排的空位,送出或刪光才降。只動 transform,版面不會跳;面板不跟著動 */
+.send>.hb.up{transform:translateY(calc(-1*var(--hb-up,23px)))}
+.send>.hb.up.tx .hbh::after{opacity:0} /* 升著時底下的字先收起:不然還是掛在框裡 */
+.hbmir{position:absolute;left:0;top:0;box-sizing:border-box;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;contain:layout style;border:0;z-index:-1}
+.box.ctr:has(>.frh:not(.one))>.send.hbup::before{max-width:calc(100% - var(--hb-w,0px))}
 .hb .hbz{display:flex;align-items:center;gap:calc(var(--hb-gap,12px) - 6px);padding:22px 20px;margin:-22px -16px;overflow:visible;transition:max-width var(--hb-ms,180ms) ease,opacity var(--hb-ms,180ms)} /* r44:光暈(.hau 外擴 7 + 模糊 12 = 19px)整圈留得下,收合段捲動時上下不再被切成直邊(Andy 19:5x「光暈變方形」) */
 .hb .hbfold{max-width:900px;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior:contain}
 .hb .hbfold::-webkit-scrollbar{display:none}
