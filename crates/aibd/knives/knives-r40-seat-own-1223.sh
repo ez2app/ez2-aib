@@ -18,5 +18,7 @@ k r40/r40-seat.js "return !x || !x.seat_id ? NOT_READ : five(x.seat_id) === c ? 
 k r40/r40-seat.js 'const stop = await own(kind, s, c);' "const stop = '';"
 # SO5 面板開著時對話換了別席,照抄的鈕照樣按得到(r40_seat_copied_button_on_another)
 k r40/r40-seat.js 'if (copied && copied.dataset.spa !== undefined && other()) {' 'if (copied && copied.dataset.spa !== undefined && false) {'
+# SO6 停著的那一支讀完不把清單交回來:每一席都關不掉(r40_seat_power_act_shape、r40_seat_own_not_closed)
+k r40/r40-stop.js 'load: () => load().then((ss) => { redraw(); return ss; }, () => null),' 'load: () => load().then(() => { redraw(); }, () => null),'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-seat-own-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-seat-own-1223: 全咬"
