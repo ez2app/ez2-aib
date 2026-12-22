@@ -209,19 +209,20 @@ async fn a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it() {
         b
     };
     let asked = ["claude:c3", "claude:first"];
-    let r = act(&d, &page, order(&asked, false, None)).await;
-    assert_eq!(r.code, 202, "reason: order_not_asked {}", r.body);
-    assert!(
-        r.body.contains("第二 → 主帳號"),
-        "reason: order_not_shown {}",
-        r.body
-    );
-    let t = r.json["ticket"].as_str().unwrap().to_owned();
-    answered(&n, 4).await;
-    for (ids, now) in [
-        (["claude:first", "claude:c3"], false),
-        (["claude:c3", "claude:first"], true),
+    // (a ticket of its own for each: one shown for another change is used up)
+    for (at, ids, now) in [
+        (4, ["claude:first", "claude:c3"], false),
+        (5, ["claude:c3", "claude:first"], true),
     ] {
+        let r = act(&d, &page, order(&asked, false, None)).await;
+        assert_eq!(r.code, 202, "reason: order_not_asked {}", r.body);
+        assert!(
+            r.body.contains("第二 → 主帳號"),
+            "reason: order_not_shown {}",
+            r.body
+        );
+        let t = r.json["ticket"].as_str().unwrap().to_owned();
+        answered(&n, at).await;
         let r = act(&d, &page, order(&ids, now, Some(&t))).await;
         assert_eq!(
             r.code, 403,
@@ -234,10 +235,9 @@ async fn a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it() {
         Value::Null,
         "reason: other_order_kept"
     );
-    // (a ticket shown for another change is used up: asked again)
     let r = act(&d, &page, order(&asked, false, None)).await;
     let t = r.json["ticket"].as_str().unwrap().to_owned();
-    answered(&n, 5).await;
+    answered(&n, 6).await;
     let r = act(&d, &page, order(&asked, false, Some(&t))).await;
     assert_eq!(r.code, 200, "reason: approved_order_refused {}", r.body);
     assert_eq!(
@@ -284,7 +284,7 @@ async fn a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it() {
         r.body
     );
     let t = r.json["ticket"].as_str().unwrap().to_owned();
-    answered(&n, 6).await;
+    answered(&n, 7).await;
     assert_eq!(
         running(&d.call("GET", &sessions, None, None).await),
         was,

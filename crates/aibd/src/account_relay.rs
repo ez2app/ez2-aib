@@ -14043,6 +14043,22 @@ mod tests {
             let stop = stop.iter().find_map(|s| b.find(s)).unwrap();
             assert!(held < moving && moving < stop);
         }
+        // the look every while: off, no countdown is kept; on again, the seats listed before it
+        // was off go on too, also when no idle seat moves
+        let looks = of("fn start_recompute(");
+        let off = looks.find("if !crate::plugins_page::builtin_on(&home, PLUGIN) {");
+        let off = &looks[off.expect("reason: off_not_asked")..];
+        assert!(
+            off[..off.find("continue;").unwrap()]
+                .contains("\n                    countdowns_off(&st);"),
+            "reason: no_time_to_stop_it"
+        );
+        assert!(
+            looks.contains(
+                "was switched off\n                ensure_started(None);\n            }\n"
+            ),
+            "reason: listed_seat_left_after_switch_on"
+        );
         // seats of a disabled account are gone through one by one: a stop made meanwhile
         let b = of("async fn disable_rejoin(");
         let look = b.find("if person_stopped(seat_id) {");
