@@ -407,6 +407,10 @@
       const bt = document.createElement('script');
       bt.src = 'r40-bot.js';
       document.body.append(bt);
+      // 「排程」分頁與上方頁(r40-sched.js,外掛「AIB 排程」;要等 shell.js 的 TBI / PLG 在)
+      const sd = document.createElement('script');
+      sd.src = 'r40-sched.js';
+      document.body.append(sd);
     };
     document.body.append(s);
   }

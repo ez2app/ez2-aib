@@ -1,0 +1,32 @@
+/* 「排程」分頁(r40-sched.js 載)。顏色照 shell.css 的變數;樣子照專案與排程樣稿。字的大小直接乘 --fz(r40-look.js 的字的大小),不進 r40-size-shell.css */
+.r40sched{display:block;overflow:auto;max-width:1000px;padding:20px 22px 28px;font-size:calc(15.5px*var(--fz,1));line-height:1.6}
+.r40sched *{box-sizing:border-box;min-width:0}
+.r40sched h2{font-size:calc(20px*var(--fz,1));line-height:1.35;margin:0}.r40sched h3{font-size:calc(16px*var(--fz,1));margin:20px 0 8px}
+.r40sched .sm{font-size:calc(14px*var(--fz,1));margin:8px 0 0}.r40sched .dim{color:var(--dim)}.r40sched .ok{color:var(--green)}.r40sched .no{color:var(--red)}.r40sched .yo{color:var(--gold)}
+:root[data-theme=light] .r40sched .yo{color:var(--gold-tx)}
+.r40sched .top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.r40sched .bt{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:10px}.r40sched .top .bt{margin:0}
+.r40sched button{font:inherit;cursor:pointer;color:var(--text)}
+.r40sched .go{background:var(--gold);color:var(--ink);border:0;border-radius:30px;font-weight:700;padding:9px 20px;min-height:44px}
+.r40sched .s{border:1px solid var(--line2);background:var(--panel2);border-radius:30px;padding:7px 16px;min-height:42px;height:auto}.r40sched .s:hover{border-color:var(--gold)}.r40sched .s.bad{color:var(--red)}
+.r40sched button:disabled{opacity:.55;cursor:default}
+.r40sched :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.r40sched .nb{border:1.5px solid var(--line2);border-radius:14px;padding:12px 16px;margin:0 0 12px;background:var(--panel)}.r40sched .job .nb{margin:10px 0 0}
+.r40sched .nb p{margin:2px 0 9px}.r40sched .nb p:last-child{margin-bottom:0}.r40sched .nb.r{border-color:var(--red)}.r40sched .nb.r>b{color:var(--red)}.r40sched .nb.y{border-color:var(--gold)}
+.r40sched .job{border:1px solid var(--line2);border-radius:14px;background:var(--panel);margin-bottom:10px;padding:12px 16px}.r40sched .job.off{border-style:dashed}.r40sched .job.sel{border-color:var(--gold)}
+.r40sched .j1{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start}.r40sched .j1 b.t{display:block;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;max-height:8.7em;overflow:auto}
+.r40sched .wh{color:var(--dim);font-size:calc(14.5px*var(--fz,1))}.r40sched .via{display:inline-block;border:1px solid var(--line2);border-radius:6px;padding:0 7px;font-size:calc(13px*var(--fz,1))}
+.r40sched .trk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0 4px}.r40sched .trk div{position:relative;padding:26px 10px 0 0;font-size:calc(14px*var(--fz,1));line-height:1.4}
+.r40sched .trk i{position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;border:2px solid var(--line2);background:var(--panel);display:grid;place-items:center;font:700 12px/1 sans-serif;z-index:1}
+.r40sched .trk div:not(:last-child)::after{content:"";position:absolute;left:20px;right:0;top:9px;border-top:2px solid var(--line2)}
+.r40sched .trk .y i{background:var(--green);border-color:var(--green);color:var(--panel)}.r40sched .trk .x i{border-color:var(--red);color:var(--red)}.r40sched .trk .w i{border-color:var(--gold)}.r40sched .trk small{display:block;color:var(--dim)}
+.r40sched .hs{display:inline-flex;gap:3px;vertical-align:-4px}.r40sched .hs i{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font:700 11px/1 sans-serif;border:1px solid var(--line2);color:var(--dim)}.r40sched .hs .y{border-color:var(--green);color:var(--green)}.r40sched .hs .x{border-color:var(--red);color:var(--red)}.r40sched .hs .w{border-color:var(--gold)}
+.r40sched .ft{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.r40sched .ft>span{margin-right:auto;color:var(--dim);font-size:calc(14.5px*var(--fz,1))}
+.r40sched .tb{width:100%;border-collapse:collapse;margin-top:12px;font-size:calc(14.5px*var(--fz,1))}.r40sched .tb td,.r40sched .tb th{padding:7px 10px 7px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top;font-weight:400}.r40sched .tb th{color:var(--dim);border:0}
+.r40sched .fm{max-width:760px}.r40sched textarea,.r40sched input[type=text],.r40sched input[type=time],.r40sched input[type=number],.r40sched .in{width:100%;font:inherit;font-size:calc(16px*var(--fz,1));color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:12px;padding:9px 13px;min-height:44px;resize:vertical}
+.r40sched .tl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.r40sched .tl button{text-align:left;border:1px solid var(--line2);background:var(--panel);border-radius:14px;padding:9px 12px;min-height:50px}.r40sched .tl small{display:block;color:var(--dim)}.r40sched .tl [aria-pressed=true]{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 16%,transparent)}
+.r40sched .ln{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.r40sched .ln input,.r40sched .ln select{width:auto}.r40sched .ln .d{border:1px solid var(--line2);background:none;border-radius:22px;min-width:44px;height:44px;padding:0 8px}.r40sched .ln .d[aria-pressed=true]{background:var(--gold);color:var(--ink);border-color:var(--gold);font-weight:700}
+.r40sched .ck{display:flex;gap:10px;align-items:center;min-height:42px;margin-top:8px}.r40sched .ck input{width:20px;height:20px;accent-color:var(--gold);flex:none}
+.r40sched .rem{border:1px solid var(--line2);border-radius:14px;padding:14px 16px;margin-top:22px;background:var(--panel)}.r40sched .rem h3{margin:0 0 4px}
+.r40sched .sset label{display:grid;grid-template-columns:12em minmax(0,1fr);gap:10px;align-items:center;padding:7px 0}.r40sched .sset span{color:var(--dim)}.r40sched .sset input[type=number]{width:6em}
+@media(max-width:640px){.r40sched{padding:14px 12px 24px}.r40sched .tl{grid-template-columns:minmax(0,1fr)}.r40sched .sset label{grid-template-columns:minmax(0,1fr)}.r40sched .j1{grid-template-columns:minmax(0,1fr)}.r40sched .ft>span{width:100%}}
