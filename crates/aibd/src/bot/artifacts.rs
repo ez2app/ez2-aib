@@ -919,7 +919,7 @@ mod tests {
             format!("{ROUTE_PREFIX}{}", &t[1..]),
             format!("{ROUTE_PREFIX}{t}0"),
             format!("{ROUTE_PREFIX}../act"),
-            format!("{ROUTE_PREFIX}"),
+            ROUTE_PREFIX.to_owned(),
             "/api/v1/act".to_owned(),
             format!("/api/v1/bot-arts/{t}"),
         ] {
