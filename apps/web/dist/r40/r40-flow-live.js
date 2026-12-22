@@ -21,6 +21,7 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': 'Choose whose folder to work in, who writes and who reviews, and save it as a new version.',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': 'The team is saved. If it looks right, agree to start.',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': '{n} tasks have fewer than two reviewers. Open the second one below.',
+      '還有 {n} 個任務不到兩位審查。按「{b}」,只會開還沒開的那一位。': '{n} tasks have fewer than two reviewers. Press “{b}”; it opens only the one that is not open yet.',
       '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': 'Nothing waits for you, but {n} AIs are in the queue and have not started. They move when another AI stops.',
       '兩位審查都選好了,還有人在排隊:{n}': 'Both reviewers are chosen; some are still in the queue: {n}',
       '停著,不會回話': 'stopped, so it will not answer',
@@ -85,7 +86,7 @@
       '這台還沒裝它的程式': 'its program is not installed here', '這台還沒登入它': 'not signed in on this computer', '這台電腦還沒允許從網頁開能做事的 AI': 'this computer does not yet allow AIs that can work to be opened from the page', '這台還沒設定好它': 'not set up on this computer', '現在不能開': 'cannot be opened now', '這個版本還不支援': 'not supported in this version',
       '連不上 AIB': 'cannot reach AIB', '你沒有同意,或時間過了': 'you did not agree, or the time ran out', '這台電腦不能確認是你本人': 'this computer cannot confirm that it is you', '這個品牌的帳號都到上限了': 'every account of this brand is at its limit', 'AIB 沒有收:{c}': 'AIB did not take it: {c}', '原因 AIB 沒說': 'AIB gave no reason',
       '第二位審查': 'Second reviewer', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'Every task needs two reviewers. Besides the one above, choose another here; a different brand is less likely to miss the same thing.',
-      '品牌': 'Brand', '人格': 'Persona', '按「同意,開始做」時一起開這一位': 'Open this one too when I agree to start', '現在開這一位': 'Open this one now', '審查的兩位都到齊了:{n}': 'Both reviewers are here: {n}', '現在有 {n} 位審查,還差 {k} 位。': '{n} reviewers now, {k} more needed.',
+      '品牌': 'Brand', '人格': 'Persona', '同意,開始做': 'Agree and start', '按「同意,開始做」時一起開這一位': 'Open this one too when I agree to start', '現在開這一位': 'Open this one now', '審查的兩位都到齊了:{n}': 'Both reviewers are here: {n}', '現在有 {n} 位審查,還差 {k} 位。': '{n} reviewers now, {k} more needed.',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': 'Agree to start above first; open this one after the first reviewer is open.', '正在把任務交給 {n}…': 'Giving the tasks to {n}…', '{n} 會一起審,{k} 個任務。': '{n} will review too, {k} tasks.', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n} is open, but {k} tasks were not given to it: {w}',
       '還交不出審查單,不能選來審': 'cannot hand in a review yet, so it cannot review', '還沒有任務可以審。': 'There is no task to review yet.',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n} is in the queue, number {k}, and has not started. It moves when another AI stops.', '有 AI 在排隊': 'An AI is in the queue',
@@ -126,6 +127,7 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': 'どのフォルダーで作業するか、誰が書き誰がレビューするかを選び、新しい版として保存します。',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': 'チームは保存済みです。問題がなければ同意して始めます。',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': 'レビュー役が 2 人に満たないタスクが {n} 件あります。下で 2 人目を開いてください。',
+      '還有 {n} 個任務不到兩位審查。按「{b}」,只會開還沒開的那一位。': 'レビュー役が 2 人に満たないタスクが {n} 件あります。「{b}」を押すと、まだ開いていない人だけを開きます。',
       '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': 'あなたを待っていることはありませんが、AI {n} 人が順番待ちで、まだ始まっていません。ほかの AI が止まると動きます。',
       '兩位審查都選好了,還有人在排隊:{n}': 'レビュー役 2 人は決まりましたが、順番待ちがいます:{n}',
       '停著,不會回話': '止まっているため、返事はありません',
@@ -190,7 +192,7 @@
       '這台還沒裝它的程式': 'このパソコンにプログラムが入っていません', '這台還沒登入它': 'このパソコンでログインしていません', '這台電腦還沒允許從網頁開能做事的 AI': 'このパソコンでは、作業できる AI をページから開くことがまだ許可されていません', '這台還沒設定好它': 'このパソコンでまだ設定されていません', '現在不能開': 'いまは開けません', '這個版本還不支援': 'この版ではまだ使えません',
       '連不上 AIB': 'AIB につながりません', '你沒有同意,或時間過了': '同意されなかったか、時間切れです', '這台電腦不能確認是你本人': 'このパソコンでは本人確認ができません', '這個品牌的帳號都到上限了': 'このブランドのアカウントはすべて上限です', 'AIB 沒有收:{c}': 'AIB が受け付けませんでした:{c}', '原因 AIB 沒說': '理由は AIB から示されていません',
       '第二位審查': '2 人目のレビュー', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'どのタスクも 2 人のレビューが必要です。上の 1 人に加えて、ここでもう 1 人選びます。違うブランドのほうが同じ見落としをしにくくなります。',
-      '品牌': 'ブランド', '人格': 'ペルソナ', '按「同意,開始做」時一起開這一位': '同意して始めるときに、この AI も開く', '現在開這一位': 'いま開く', '審查的兩位都到齊了:{n}': 'レビュー役が 2 人そろいました:{n}', '現在有 {n} 位審查,還差 {k} 位。': 'レビュー役は {n} 人、あと {k} 人必要です。',
+      '品牌': 'ブランド', '人格': 'ペルソナ', '同意,開始做': '同意して始める', '按「同意,開始做」時一起開這一位': '同意して始めるときに、この AI も開く', '現在開這一位': 'いま開く', '審查的兩位都到齊了:{n}': 'レビュー役が 2 人そろいました:{n}', '現在有 {n} 位審查,還差 {k} 位。': 'レビュー役は {n} 人、あと {k} 人必要です。',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': '先に上で同意して始め、1 人目のレビュー役が開いてから開きます。', '正在把任務交給 {n}…': '{n} にタスクを渡しています…', '{n} 會一起審,{k} 個任務。': '{n} もレビューします。タスク {k} 件。', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n} は開きましたが、{k} 件のタスクを渡せませんでした:{w}',
       '還交不出審查單,不能選來審': 'まだレビュー票を出せないため選べません', '還沒有任務可以審。': 'レビューするタスクがまだありません。',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n} は順番待ちの {k} 番目で、まだ始まっていません。ほかの AI が止まると動きます。', '有 AI 在排隊': '順番待ちの AI がいます',
@@ -231,6 +233,7 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': '누구의 폴더에서 할지, 누가 쓰고 누가 검토할지 골라 새 버전으로 저장하세요.',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': '팀이 저장됐습니다. 문제가 없으면 동의하고 시작하세요.',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': '검토자가 두 명이 안 되는 작업이 {n}개 있습니다. 아래에서 두 번째 검토자를 여세요.',
+      '還有 {n} 個任務不到兩位審查。按「{b}」,只會開還沒開的那一位。': '검토자가 두 명이 안 되는 작업이 {n}개 있습니다. “{b}”을(를) 누르면 아직 열리지 않은 검토자만 엽니다.',
       '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': '당신을 기다리는 일은 없지만 AI {n}명이 대기 중이며 아직 시작하지 않았습니다. 다른 AI가 멈추면 움직입니다.',
       '兩位審查都選好了,還有人在排隊:{n}': '검토자 두 명을 정했지만 아직 대기 중인 AI가 있습니다: {n}',
       '停著,不會回話': '멈춰 있어 답하지 않습니다',
@@ -295,7 +298,7 @@
       '這台還沒裝它的程式': '이 컴퓨터에 프로그램이 설치되지 않았습니다', '這台還沒登入它': '이 컴퓨터에서 로그인하지 않았습니다', '這台電腦還沒允許從網頁開能做事的 AI': '이 컴퓨터에서는 작업할 수 있는 AI를 페이지에서 여는 것이 아직 허용되지 않았습니다', '這台還沒設定好它': '이 컴퓨터에서 아직 설정되지 않았습니다', '現在不能開': '지금은 열 수 없습니다', '這個版本還不支援': '이 버전에서는 아직 지원하지 않습니다',
       '連不上 AIB': 'AIB에 연결할 수 없습니다', '你沒有同意,或時間過了': '동의하지 않았거나 시간이 지났습니다', '這台電腦不能確認是你本人': '이 컴퓨터에서는 본인 확인을 할 수 없습니다', '這個品牌的帳號都到上限了': '이 브랜드의 계정이 모두 한도에 도달했습니다', 'AIB 沒有收:{c}': 'AIB가 받지 않았습니다: {c}', '原因 AIB 沒說': 'AIB가 이유를 알려 주지 않았습니다',
       '第二位審查': '두 번째 검토자', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': '모든 작업은 두 명이 검토해야 통과합니다. 위의 한 명 외에 여기서 한 명 더 고르세요. 다른 브랜드이면 같은 곳을 놓칠 가능성이 줄어듭니다.',
-      '品牌': '브랜드', '人格': '페르소나', '按「同意,開始做」時一起開這一位': '동의하고 시작할 때 이 AI도 함께 열기', '現在開這一位': '지금 열기', '審查的兩位都到齊了:{n}': '검토자 두 명이 모두 있습니다: {n}', '現在有 {n} 位審查,還差 {k} 位。': '검토자가 {n}명이고 {k}명 더 필요합니다.',
+      '品牌': '브랜드', '人格': '페르소나', '同意,開始做': '동의하고 시작', '按「同意,開始做」時一起開這一位': '동의하고 시작할 때 이 AI도 함께 열기', '現在開這一位': '지금 열기', '審查的兩位都到齊了:{n}': '검토자 두 명이 모두 있습니다: {n}', '現在有 {n} 位審查,還差 {k} 位。': '검토자가 {n}명이고 {k}명 더 필요합니다.',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': '먼저 위에서 동의하고 시작한 뒤, 첫 번째 검토자가 열리면 여세요.', '正在把任務交給 {n}…': '{n}에게 작업을 넘기는 중…', '{n} 會一起審,{k} 個任務。': '{n}도 함께 검토합니다. 작업 {k}개.', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n}은(는) 열렸지만 작업 {k}개를 넘기지 못했습니다: {w}',
       '還交不出審查單,不能選來審': '아직 검토서를 낼 수 없어 고를 수 없습니다', '還沒有任務可以審。': '아직 검토할 작업이 없습니다.',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n}은(는) 대기열 {k}번째이며 아직 시작하지 않았습니다. 다른 AI가 멈추면 움직입니다.', '有 AI 在排隊': '대기 중인 AI가 있습니다',
@@ -496,6 +499,7 @@
     if (x.kind === 'confirm_tests') return canShow(x.item) ? [t, tr('去確認'), () => showItem(x.item)] : [t];
     if (x.kind === 'assign_writer' && x.item) return [t, tr('指派誰寫'), () => openCard({ id: x.item })];
     if (x.kind === 'writer_gone' && x.item) return [t, tr('換一位寫'), () => openCard({ id: x.item })];
+    if (x.kind === 'reviewers' && byTeam()) { const g = goBtn(), w = g ? g.textContent : tr('同意,開始做'); return [tr('還有 {n} 個任務不到兩位審查。按「{b}」,只會開還沒開的那一位。', { n: x.n, b: w }), ...(g && !g.disabled ? [w, () => g.click()] : [])]; }
     if (x.kind === 'merge_left' && x.item) return [t, tr('去合回'), () => openCard({ id: x.item })];
     if (x.kind === 'seat_off' && x.seat) return [t, tr('再啟動'), () => again(x.seat)];
     if (x.kind === 'ask_breaker') return [t, tr('再請它拆'), askBreaker];
@@ -611,7 +615,11 @@
   function pickSel(label, val, opts, set) { const w = el('label', 'lvsel'), s = el('select', 'lvin'); s.dataset.f = 'lv' + label; for (const [v, t, off] of opts) { const o = el('option', '', t); o.value = v; o.disabled = !!off; o.selected = v === val; s.append(o); } s.disabled = LV.rev.busy; s.onchange = () => { set(s.value); drawNow(); }; w.append(el('span', '', label), s); return w; }
   // 上面那張組隊表排了幾位審的(沒有小項可勾的那幾列):有兩位,就由「同意,開始做」自己開兩位;這張卡只補沒開成的
   const twoRows = () => [...document.querySelectorAll('#dfTeamBody > .dftm')].filter((x) => !x.querySelector('.dfpick')).length > 1;
+  // AIB 說得出這一隊每一位開了沒(`…/team` 的 opened):就照它說的,補開也按組隊那一顆,這張卡不另開一位、也不自己猜
+  const byTeam = () => !!(LV.team && LV.team.team && Array.isArray(LV.team.opened));
+  const goBtn = () => [...document.querySelectorAll('#dfTeamBody .dfbtns > .g')].pop();
   function secondReviewer() {
+    if (byTeam()) return [];
     const Tm = LV.team, X = LV.rev, Q = review(), L = arr(Q.seats), plan = Tm && Tm.team && Tm.team.plan; if (!Tm || (!plan && !Q.can_add && !L.length) || (!L.length && !Q.can_add && twoRows())) return []; // 還沒有隊伍、也還沒有人寫,或上面那張表自己就排了兩位、還沒按同意:先不出現
     const pr = (plan && plan.reviewer2) || (plan && plan.reviewer) || {}, first = String(((plan && plan.reviewer) || {}).brand || ''); if (!X.brand && plan && plan.reviewer2) X.brand = String(plan.reviewer2.brand || '');
     if (L.length >= Q.need && !arr(Q.tasks).length) return [sec('›', tr('第二位審查'), '', card(one(tr(L.some((x) => said(nextOf('queued'), 'seat', x)) ? '兩位審查都選好了,還有人在排隊:{n}' : '審查的兩位都到齊了:{n}', { n: L.map((x) => seatName(seatRow(x))).join('、') })), ...(X.say ? [el('p', 'shint', X.say)] : [])))];
@@ -642,7 +650,7 @@
   }
   // 按「同意,開始做」時勾了要第二位:記住,第一位審查開好、任務派完就開;沒開成要說
   async function after() {
-    const X = LV.rev; await fresh(); if (!X.armed || !X.want || X.busy) return; const Q = review(), kind = String((nextOf('next') || {}).kind || '');
+    const X = LV.rev; await fresh(); if (byTeam()) X.armed = false; if (!X.armed || !X.want || X.busy) return; const Q = review(), kind = String((nextOf('next') || {}).kind || '');
     if (Q.can_add) { if (twoRows()) { X.armed = false; return; } return openSecond(); }
     if (arr(Q.seats).length > 1) X.armed = false; else if (!arr(Q.seats).length && kind && !/^(agree_team|make_team|confirm_tests)$/.test(kind)) { X.say = tr('第一位審查沒有開成,第二位先不開。開好第一位再按下面這一顆。'); draw(1); }
   }

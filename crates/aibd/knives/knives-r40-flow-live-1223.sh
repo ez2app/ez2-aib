@@ -85,4 +85,10 @@ f "const up = r.ok || r.code === 'seat_running';" "const up = r.ok;" why_a_stopp
 f "!seatRow(LV.rev.left.seat)) LV.rev.left = null;" "!seatRow(LV.rev.left.seat)) LV.rev.busy = false;" tasks_not_given_are_given_to_the_same_reviewer
 # FL37 做好的沒合回,只說不給按
 f "    if (x.kind === 'merge_left' && x.item) return [t, tr('去合回'), () => openCard({ id: x.item })];" "" work_accepted_and_not_merged_is_said_at_the_end
+# FL38 AIB 說得出誰開了,還另外擺一張開第二位的卡
+f "    if (byTeam()) return [];" "" where_aibd_says_who_is_open_the_team_button_opens_the_rest
+# FL39 「下一步」指到一張不會出現的卡
+f "if (x.kind === 'reviewers' && byTeam())" "if (false)" where_aibd_says_who_is_open_the_team_button_opens_the_rest
+# FL40 按了同意,自己又多開一位
+f "if (byTeam()) X.armed = false; " "" where_aibd_says_who_is_open_the_team_button_opens_the_rest
 echo "knives-r40-flow-live-1223: 全咬"

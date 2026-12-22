@@ -184,6 +184,13 @@ const read = (n, more) => (u, b) => { const m = more && more(u, b); if (m) retur
     const g = btns(p, /^現在開這一位$/); eq(g.map((b) => b.disabled), [false], 'planned, not open, and no way to open it'); eq(p.X.LV.rev.persona, 'd4e5f6', 'not the one that was planned');
     R = rv(2, false); await p.X._refresh(); redraw(p); eq(btns(p, /^現在開這一位$/).length, 0, 'still asked once both are there'); is(p.body().includes('審查的兩位都到齊了'), 'not said');
   });
+  await test('where_aibd_says_who_is_open_the_team_button_opens_the_rest', async () => {
+    const TEAM = { team: { plan: { seats: [], reviewer: { brand: 'claude', persona: 'a1b2c3' }, reviewer2: { brand: 'claude', persona: 'd4e5f6' } } }, opened: [{ who: 'reviewer', state: 'running', seat: 'seat_busy1', left: [] }, { who: 'reviewer2', state: 'not_opened', seat: null, left: ['t1'] }], brands: [{ brand: 'claude' }], personas: CARDS };
+    const R = { next: { kind: 'reviewers', station: 'team', n: 1 }, review: { need: 2, seats: ['seat_busy1'], can_add: true, tasks: ['t1'], brands: [{ brand: 'claude', can: true, why: null }] } };
+    const p = mac(R, (u) => (/\/team$/.test(u) ? [200, TEAM] : null)); await at(p, 3); await p.X._refresh(); redraw(p);
+    eq(btns(p, /^現在開這一位$/).length, 0, 'two ways to open the same one'); const L = p.X._next(3); is(L[0].includes('按「') && !L[0].includes('在下面'), 'sent to a card that is not there: ' + L[0]);
+    Object.assign(p.X.LV.rev, { armed: true, want: true, brand: 'claude', persona: 'd4e5f6' }); await p.X._after(); await tick(40); eq(acts(p).filter((b) => b.type === 'seat_open').length, 0, 'opened by itself beside the team button');
+  });
   await test('whose_turn_it_is_and_stopped_is_said_and_started_here', async () => {
     const p = mac({ at: 'dev', next: { kind: 'seat_off', station: 'dev', n: 2, item: 't1', seat: 'seat_off11', elsewhere: ['別的專案'] } }); await at(p, 4); const L = p.X._next(4);
     is(L[0].includes('停著') && L[0].includes('2') && L[0].includes('別的專案'), 'not said: ' + L[0]); eq(L[1], '再啟動', 'no way to start it'); L[2](); await tick(20); eq(acts(p).map((x) => [x.type, x.seat_id]), [['seat_restart', 'seat_off11']], 'what was sent');
