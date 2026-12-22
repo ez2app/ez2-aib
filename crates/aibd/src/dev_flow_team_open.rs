@@ -246,7 +246,16 @@ pub async fn page_act(st: AppState, page: Caller, body: Value) -> Response {
         Ok(all) => all,
         Err(r) => return r.into_response(),
     };
-    let send = |body| sent(st.clone(), page, body);
+    // switched off while it runs: nobody more is opened, and that is said of each
+    let send = |body| {
+        let one = plugin_on().then(|| sent(st.clone(), page, body));
+        async move {
+            match one {
+                Some(f) => f.await,
+                None => (409, json!({ "code": "plugin_off" })),
+            }
+        }
+    };
     for a in roles_to_add(&view) {
         // one not made holds nobody: a role is words, and the read of the team says it is missing
         send(a).await;
