@@ -297,6 +297,41 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
         "reason: a_broken_list_was_written_over"
     );
     std::fs::write(&file, good).unwrap();
+    // an AI with its own credential gets none of it: it neither sets, stops, clears nor reads the
+    // sentences, nor switches the plugin
+    let tok = aibd::seat_token::tokens().issue(&a).unwrap();
+    let was = std::fs::read(&file).unwrap();
+    let plugin = |on: bool| json!({"type": "plugin_set", "name": "aib-schedule", "on": on});
+    for v in [
+        set.clone(),
+        json!({"type": "seat_tick_set", "seat_id": a, "every_min": 20, "text": "x", "pay": true}),
+        json!({"type": "seat_tick_clear", "seat_id": a}),
+        json!({"type": "seat_tick_clear", "all": true}),
+        json!({"type": "seat_tick_list"}),
+        json!({"type": "seat_tick_pause", "on": true}),
+        json!({"type": "seat_tick_pause", "on": false}),
+        json!({"type": "seat_tick_pause", "seat_id": a, "on": false}),
+        json!({"type": "seat_tick_set_aside"}),
+        plugin(false),
+        plugin(true),
+    ] {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&tok), Some(&act(v.clone())))
+            .await;
+        assert_eq!(
+            (r.code, r.json["code"].as_str()),
+            (400, Some("unknown_act_type")),
+            "reason: an_ai_reached_it {v} {}",
+            r.body
+        );
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), was, "reason: an_ai_wrote_it");
+    let on = aib_plugin::read_switches(&aib_plugin::switches_file(&home)).unwrap();
+    assert_eq!(
+        on.get("aib-schedule"),
+        Some(&true),
+        "reason: an_ai_switched_it"
+    );
     // cleared once; a second clear finds nothing
     let clear = act(json!({"type": "seat_tick_clear", "seat_id": a}));
     let r = d

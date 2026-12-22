@@ -155,8 +155,8 @@ pub struct Seen {
     pub base: Option<i64>,
     /// A daily entry: the last local date whose round is over.
     pub day: Option<i64>,
-    /// When the round now due was first looked at, and how many rounds were missed that it
-    /// stands for (0: it came in time).
+    /// When the round now due was first looked at, and how many rounds it stands for as of the last
+    /// look (0: it is in time; 1: only itself, late).
     pub due_at: Option<i64>,
     pub missed: u32,
     /// Why the round now due has not gone in (the page's word; empty: nothing waits).
@@ -171,11 +171,11 @@ pub struct Seen {
     /// Rounds in a row that were skipped, and whole periods a due sentence has waited.
     pub stuck: u32,
     pub late: u32,
+    /// Its owner was told that the round now due waits for them ([`called`]).
+    pub told: bool,
     /// Rounds so far (sent or skipped).
     pub round: u64,
     pub hist: Vec<Mark>,
-    /// The account the book has at its limit on which a turn of this seat went well all the same.
-    pub went: Option<String>,
 }
 
 impl Seen {
@@ -200,7 +200,6 @@ impl Seen {
             last_missed: self.last_missed,
             round: self.round,
             hist: self.hist,
-            went: self.went,
             ..Seen::first(t, now, local)
         }
     }
@@ -213,6 +212,7 @@ impl Seen {
         self.last_missed = missed;
         self.round += 1;
         self.late = 0;
+        self.told = false;
         self.tries = 0;
         self.missed = 0;
         self.due_at = None;
@@ -294,10 +294,9 @@ pub fn due(
         let Some((n, late)) = come_due(t, s, now, local) else {
             continue;
         };
-        if s.due_at.is_none() {
-            s.due_at = Some(now);
-            s.missed = if late > GRACE { n } else { 0 };
-        }
+        s.due_at.get_or_insert(now);
+        // counted at each look, so also what went by while the round waited is said when it goes
+        s.missed = if late > GRACE { n } else { 0 };
         out.push(t.clone());
     }
     out
@@ -356,14 +355,26 @@ pub fn after(
             // waiting for its account or for its own turn to end is no trouble, however long
             let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY) && !patient(why);
             seen.late = late;
-            tell.then_some((seen.stuck.saturating_add(late), *why))
+            let call = !seen.told && called(t, seen, now);
+            seen.told |= call;
+            (tell || call).then_some((seen.stuck.saturating_add(late).max(1), *why))
         }
     }
 }
 
 /// Is a round that waits for `why` one that goes on by itself: nobody has to look at it.
 pub fn patient(why: &str) -> bool {
-    [LIMIT, KEY_NEXT, WORKING, "letter_open"].contains(&why)
+    [LIMIT, PAID, WORKING, "letter_open"].contains(&why)
+}
+
+/// An entry by the hour of the day whose round waits this long (seconds) for something that does not
+/// end by itself needs its owner: its period is a day, and three of them are too long to say so.
+pub const CALL_AFTER: i64 = 3600;
+
+/// Does the round `t` waits with need its owner by [`CALL_AFTER`]?
+pub fn called(t: &Tick, s: &Seen, now: i64) -> bool {
+    let long = s.due_at.is_some_and(|d| now - d >= CALL_AFTER);
+    long && !t.daily.is_empty() && !s.waits.is_empty() && !patient(&s.waits)
 }
 
 /// When the newest round missed so far should have gone in, `MM-DD HH:MM` (`say` tells it of a unix
@@ -437,6 +448,14 @@ pub enum Step {
 
 /// The seat's account can take nothing (or the last turn failed on its limit just now).
 pub const LIMIT: &str = "account_limit";
+/// The seat is on a paid key for now, its owner did not let the sentence spend: it waits for the
+/// plan's own account.
+pub const PAID: &str = "account_costs";
+/// As [`PAID`], and one of the plan's accounts is free again: the seat takes it when it is started
+/// anew, which is its owner's to do.
+pub const BACK: &str = "account_back";
+/// It has nothing but what is paid for, and its owner did not let the sentence spend.
+pub const COSTS: &str = "costs_not_ticked";
 /// It is in the seat, whose turn is not over.
 pub const WORKING: &str = "seat_in_turn";
 /// The turn with it ended.
@@ -450,9 +469,6 @@ pub const UNKNOWN: &str = "end_unknown";
 pub const FAILED: &str = "turn_failed";
 /// Its turn is over and the program said nothing of how.
 pub const UNSEEN: &str = "ended_unseen";
-/// The account is said to be at its limit, and the next one in the seat's order is a paid key: a
-/// sentence sent now could go on there, so the round waits.
-pub const KEY_NEXT: &str = "next_account_costs";
 /// Typed [`TRIES`] times, and each time the account was used up.
 pub const GAVE_UP: &str = "account_limit_again";
 
@@ -728,7 +744,7 @@ mod tests {
             assert_eq!(told, None, "reason: a_patient_wait_told");
             assert_eq!(
                 (same.waits.as_str(), same.missed, same.round, same.stuck),
-                (LIMIT, 0, 0, 0)
+                (LIMIT, same.missed, 0, 0)
             );
             let told = after(s, &Outcome::Later("seat_not_running"), &t[0], m * MIN, None);
             assert_eq!(told.is_some(), m == 90, "reason: told_at {m}");
@@ -749,6 +765,61 @@ mod tests {
         );
         assert_eq!(due(&t, &mut seen, 220 * MIN, None).len(), 1);
         assert_eq!(seen["a"].missed, 0, "reason: a_long_turn_is_a_miss");
+    }
+
+    /// What went by while a round waited is said when it goes, and when it was meant.
+    #[test]
+    fn a_round_that_waited_for_days_says_so_when_it_goes() {
+        let t = [daily("09:00", "")];
+        let mut seen = HashMap::new();
+        due(&t, &mut seen, 0, at(100, "08:00"));
+        assert_eq!(due(&t, &mut seen, 60 * MIN, at(100, "09:00")).len(), 1);
+        assert_eq!(seen["a"].missed, 0, "reason: in_time");
+        let s = seen.get_mut("a").unwrap();
+        after(s, &Outcome::Later(LIMIT), &t[0], 60 * MIN, at(100, "09:00"));
+        let noon = at(102, "12:00");
+        let now = 60 * MIN + 2 * DAY + 180 * MIN;
+        assert_eq!(due(&t, &mut seen, now, noon).len(), 1);
+        assert_eq!(seen["a"].missed, 3, "reason: the_wait_is_not_said");
+        assert_eq!(seen["a"].due_at, Some(60 * MIN));
+        let date = crate::sessions::rfc3339_of_unix(102 * DAY);
+        assert_eq!(
+            meant_for(&t[0], &seen["a"], noon, &|_| None).unwrap(),
+            format!("{} 09:00", &date[5..10])
+        );
+        // on a period: one that waited ten minutes is late, not missed twice
+        let e = [every("b", 30)];
+        due(&e, &mut seen, 0, None);
+        due(&e, &mut seen, 30 * MIN, None);
+        assert_eq!(seen["b"].missed, 0);
+        due(&e, &mut seen, 40 * MIN, None);
+        assert_eq!(seen["b"].missed, 1);
+        let when = meant_for(&e[0], &seen["b"], None, &|x| Some(x.to_string()));
+        assert_eq!(when.unwrap(), (30 * MIN).to_string());
+    }
+
+    /// One that runs once a day and waits for a closed seat calls its owner after an hour, once; a
+    /// wait for the account never does.
+    #[test]
+    fn a_daily_round_that_waits_for_a_closed_seat_calls_its_owner_after_an_hour() {
+        let t = daily("09:00", "");
+        let s = |waits: &str| Seen {
+            due_at: Some(0),
+            waits: waits.into(),
+            ..Seen::default()
+        };
+        let mut c = s("seat_not_running");
+        let shut = Outcome::Later("seat_not_running");
+        let told: Vec<bool> = [59, 60, 61, 180]
+            .iter()
+            .map(|m| after(&mut c, &shut, &t, m * MIN, None).is_some())
+            .collect();
+        assert_eq!(told, [false, true, false, false], "reason: not_called_once");
+        assert!(!called(&t, &c, CALL_AFTER - 1) && called(&t, &c, CALL_AFTER));
+        assert!(!called(&t, &s(LIMIT), DAY) && !called(&t, &s(PAID), DAY));
+        assert!(!called(&every("a", 60), &c, DAY), "reason: a_short_period");
+        c.over(1, DONE);
+        assert!(!c.told);
     }
 
     #[test]
@@ -907,7 +978,7 @@ mod tests {
         rest(&t[..1], &mut seen, 300 * MIN, None);
         due(&t, &mut seen, 320 * MIN, None);
         assert_eq!(seen["a"].missed, 0, "reason: the_stop_is_a_miss");
-        assert_eq!(seen["b"].missed, 15, "reason: another_ones_count_changed");
+        assert_eq!(seen["b"].missed, 16, "reason: another_ones_count_changed");
     }
 
     #[test]

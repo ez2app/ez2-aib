@@ -14,7 +14,7 @@ wh '            base: Some(now),' '            base: Some(now - 9 * DAY), // kni
 wh '    seen.retain(|s, _| list.iter().any(|t| &t.seat_id == s));' '    // knife' \
    a_list_let_go_again_makes_up_nothing
 # TW3 a round made up does not say what was missed
-wh '            s.missed = if late > GRACE { n } else { 0 };' '            s.missed = n.min(u32::from(late > i64::MAX - 1)); // knife' \
+wh '        s.missed = if late > GRACE { n } else { 0 };' '        s.missed = n.min(u32::from(late > i64::MAX - 1)); // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
 # TW4 each missed round is made up, one after another
 wh '    s.base = Some(if long { now } else { h.at });' '    s.base = s.base.map(|b| b + 60 * i64::from(t.every_min)); // knife' \
@@ -68,7 +68,7 @@ tk '        days: &t.days,' '        days: "", // knife' \
 tk '            unread: true,' '            unread: false, // knife' \
    a_list_that_does_not_read_is_not_an_empty_one
 # TW23 a bot is not told that its letter makes up missed ones
-tk '    let late = match missed {' '    let late = match missed / 99 { // knife' \
+tk '    let late = late.map(|l| format!("{l}\n")).unwrap_or_default();' '    let late = late.map(|_| String::new()).unwrap_or_default(); // knife' \
    a_bots_letter_says_it_is_aibds_and_when_it_makes_up_missed_rounds
 # TW30 the plugin is off and the sentences go all the same
 k crates/aibd/src/seat_tick.rs '    if !plugin_on() {' '    if false && !plugin_on() { // knife' \
@@ -92,7 +92,7 @@ wh '            hist: self.hist,' '            hist: self.hist.into_iter().take(
 wh '        if t.off {' '        if t.off && now < 0 { // knife' \
    one_stopped_by_itself_is_not_due_and_misses_nothing
 # TW43 a wait for the account is told as trouble
-wh '    [LIMIT, KEY_NEXT, WORKING, "letter_open"].contains(&why)' '    [KEY_NEXT, WORKING, "letter_open"].contains(&why) // knife' \
+wh '    [LIMIT, PAID, WORKING, "letter_open"].contains(&why)' '    [WORKING, "letter_open"].contains(&why) // knife' \
    a_waiting_round_stays_one_and_is_not_said_missed
 # TW44 a turn that broke is called done
 wh '        Some(false) => FAILED,' '        Some(false) => DONE, // knife' \
@@ -109,15 +109,6 @@ wh '                ended: h.ended.or(ended),' '                ended: h.ended.o
 # TW61 an end that comes a moment after the turn is over is not waited for
 wh '    if h.ended.is_none() && !h.idle {' '    if h.ended.is_none() && !h.idle && now < 0 { // knife' \
    typed_is_not_done_until_its_turn_is
-# TW47 another account's good turn lets it go at the limit
-tk '    if went != Some(on) || ' '    if went.is_none() || ' \
-   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
-# TW48 it goes although the seat could go on with a paid key
-tk '        .then_some(when::KEY_NEXT)' '        .then_some(when::KEY_NEXT).filter(|_| on.is_empty()) // knife' \
-   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
-# TW49 a disabled account is used on the word of an old turn
-tk '|| but_for_the_limit.level(on, now) == "full" {' '|| but_for_the_limit.level(on, now) == "knife" {' \
-   a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
 # TW50 a patient wait calls the owner
 tk '            || (s.late >= STUCK_EVERY && !when::patient(&s.waits)))' '            || s.late >= STUCK_EVERY) // knife' \
    what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not
@@ -136,9 +127,6 @@ tk '    if std::fs::symlink_metadata(&to).is_ok() {' '    if std::fs::symlink_me
 # TW55 the seat is not told that the words were not typed just now
 k crates/aibd/src/seat_tick.rs '    } else if bot || missed == 0 {' '    } else if missed == 0 { body.clone() } else if bot { // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
-# TW56 a good turn does not count against the book's old word
-k crates/aibd/src/seat_tick.rs '            s.went = on.clone().filter(|_| full);' '            s.went = on.clone().filter(|_| full && !well); // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
 # TW57 one stopped by itself is let go with no owner
 k crates/aibd/src/seat_tick.rs '    let again = t.off && !on;' '    let again = t.off && !on && by.is_empty(); // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
@@ -148,3 +136,33 @@ k crates/aibd/src/seat_tick.rs '    if off && kind != CLEAR {' '    if off { // 
 # TW59 a list that reads is put aside
 k crates/aibd/src/seat_tick.rs '        if !unread {' '        if !unread && !list.is_empty() { // knife' \
    the_page_sets_lists_and_clears_a_seats_timed_sentence --test seat_tick
+# TW62 the book has the account at its limit and it is sent all the same
+tk '    if a.failed || a.shut || a.limited && (a.key || !pay) {' '    if a.failed || a.shut || a.limited && a.key { // knife' \
+   a_paid_key_is_used_only_where_its_owner_let_it
+# TW63 a seat the relay moved to a paid key is sent to unasked
+tk '    if a.key && !pay {' '    if a.key && !pay && a.only_key { // knife' \
+   a_paid_key_is_used_only_where_its_owner_let_it
+# TW64 a key is taken for the plan's own account
+k crates/aibd/src/seat_tick.rs '        key: book.account(&on).is_some_and(|a| a.method != "oauth"),' '        key: book.account(&on).is_some_and(|a| a.method == "x"), // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+# TW65 whether it may spend is not in the signed bytes: a line in the file is enough
+tk '        pay: t.pay,' '        pay: false, // knife' \
+   whether_it_may_spend_is_signed_and_said_in_the_window
+# TW66 the owner's window does not say that it may spend
+tk '        resource.insert_str(0, PAY_WORDS);' '        resource.insert_str(0, ""); // knife' \
+   whether_it_may_spend_is_signed_and_said_in_the_window
+# TW67 a bot paid by use gets its letter unasked
+tk '        if paid && !t.pay {' '        if paid && !t.pay && at.now < 0 { // knife' \
+   a_send_asks_whether_it_only_records_before_it_types
+# TW68 what went by while a round waited is not said
+wh '        s.missed = if late > GRACE { n } else { 0 };' '        if s.waits.is_empty() { s.missed = if late > GRACE { n } else { 0 }; } // knife' \
+   a_round_that_waited_for_days_says_so_when_it_goes
+# TW69 one that runs once a day calls its owner after days only
+wh 'pub const CALL_AFTER: i64 = 3600;' 'pub const CALL_AFTER: i64 = 3 * 86_400; // knife' \
+   a_daily_round_that_waits_for_a_closed_seat_calls_its_owner_after_an_hour
+# TW70 and at every look from then on
+wh '            let call = !seen.told && called(t, seen, now);' '            let call = called(t, seen, now); // knife' \
+   a_daily_round_that_waits_for_a_closed_seat_calls_its_owner_after_an_hour
+# TW71 what waits for its owner to allow money is not marked
+tk '            || [when::COSTS, when::BACK].contains(&s.waits.as_str())' '            || [when::COSTS, when::BACK].contains(&"") // knife' \
+   what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not

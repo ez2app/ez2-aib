@@ -16256,17 +16256,6 @@
       "scope_note": "「AIB 排程」把本人寫好的一句放進 bot 對話時的開頭;後面空一行接本人的字"
     },
     {
-      "key": "ui.tick.bot_late",
-      "zh-TW": "(這是補送的:錯過 {n} 次，只補這一次)",
-      "en": "(Made up late: {n} missed, sent only this once)",
-      "ja": "(遅れての送信です:{n} 回逃し、この 1 回だけ送ります)",
-      "ko": "(늦게 보내는 것입니다: {n}회 놓쳤고 이번 한 번만 보냅니다)",
-      "source": "schedule-1223",
-      "date": "2026-12-23",
-      "status": "pending_andy",
-      "scope_note": "同上,補送時放在最前面的一行;{n} 錯過幾次"
-    },
-    {
       "key": "ui.tick.head",
       "zh-TW": "[AIB 排程 {t}] 以下是本人事先寫好的話，不是現在打的:",
       "en": "[AIB schedule {t}] The owner wrote the words below beforehand; they were not typed just now:",
@@ -16286,7 +16275,18 @@
       "source": "schedule-1223",
       "date": "2026-12-23",
       "status": "pending_andy",
-      "scope_note": "同上,補送時的第二行;{t} 最近一次錯過的原定時間,{n} 錯過幾次"
+      "scope_note": "同上,補送時的第二行(給 bot 的信放最前面);{t} 最近一次錯過的原定時間,{n} 錯過幾次"
+    },
+    {
+      "key": "ui.tick.late1",
+      "zh-TW": "(這是晚送的:原定 {t})",
+      "en": "(Sent late: meant for {t})",
+      "ja": "(遅れての送信です:予定は {t})",
+      "ko": "(늦게 보내는 것입니다: 원래 {t})",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "同上,只有這一次晚了、中間沒有錯過別次時用這一句"
     },
     {
       "key": "ui.bot.loop_paused",

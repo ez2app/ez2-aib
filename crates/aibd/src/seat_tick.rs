@@ -32,6 +32,8 @@
 //!   starting, not running or changing its account gets it on a later pass, and one whose account
 //!   is used up when that is free again; however long that is, it is one sentence. A seat whose
 //!   mode takes no input, or that is gone, is skipped for that round (one `seat.tick_skipped`).
+//! - Money is spent only where the owner let it (`seat_tick_set {pay: true}`, signed): else a seat on
+//!   an API key, or a bot paid by use, gets nothing and its round waits ([`holds`]).
 //! - `seat.tick_typed` says a sentence was typed; `seat.tick_sent` only that its turn ended with no
 //!   error by its program's own result line; `seat.tick_waits` that a round waits for its account;
 //!   `seat.tick_ended` any other end (an error, not known, gone on after a cut, given up).
@@ -179,6 +181,10 @@ pub struct Tick {
     /// fingerprint.
     #[serde(default, skip_serializing_if = "is_false")]
     pub record_only: bool,
+    /// Its owner lets it use what is paid for apart (an API key, more than its plan gives). False:
+    /// it waits instead ([`holds`]). In the signed bytes when true, so only a fingerprint sets it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pay: bool,
     /// `HH:MM` of this computer's local clock: an entry that runs by the hour, not on a period
     /// (then `every_min` is [`MAX_EVERY`]), and the days of the week it runs on
     /// ([`when::days_ok`]; empty: every day). Both are in the signed bytes when set.
@@ -382,6 +388,9 @@ struct SetParams<'a> {
     /// Only when true: an entry that sends keeps the bytes it was signed with before D5a.
     #[serde(skip_serializing_if = "is_false")]
     record_only: bool,
+    /// Only when true, for the same reason.
+    #[serde(skip_serializing_if = "is_false")]
+    pay: bool,
     /// Only when set: an entry on a period keeps the bytes it was signed with before there were
     /// hours, and one signed with an hour is no other entry without it.
     #[serde(skip_serializing_if = "str::is_empty")]
@@ -401,6 +410,7 @@ pub fn set_params(t: &Tick) -> Vec<u8> {
         until: until_of(t),
         id: &t.id,
         record_only: t.record_only,
+        pay: t.pay,
         daily: &t.daily,
         days: &t.days,
     })
@@ -496,7 +506,7 @@ pub fn shown(
             let was_approved = !t.text_sha256.is_empty();
             json!({"seat_id": t.seat_id, "every_min": t.every_min, "text": t.text,
                 "file": t.file, "set_at": t.set_at, "approved": t.approved,
-                "record_only": t.record_only,
+                "record_only": t.record_only, "pay": t.pay,
                 "signed": signed(t, c), "not_sent": held(t, &body, c),
                 "until": (t.approved_at > 0).then(|| until_of(t)),
                 "changed_since_approved":
@@ -519,12 +529,15 @@ pub fn shown(
 }
 
 /// Does this entry wait for its owner: an approval to give (or one with [`SOON`] left), a file gone,
-/// rounds in a row that were not done, or a wait nobody ends by itself (a closed seat).
+/// rounds in a row that were not done, money it may not spend, or a wait nobody ends by itself (a
+/// closed seat): an hour of it for one that runs by the hour of the day, three periods else.
 fn needs_you(t: &Tick, s: &Seen, held: Option<&'static str>, now: u64) -> bool {
     !t.off
         && (held.is_some()
             || until_of(t).saturating_sub(now) < SOON
             || s.stuck >= STUCK_EVERY
+            || [when::COSTS, when::BACK].contains(&s.waits.as_str())
+            || when::called(t, s, i64::try_from(now).unwrap_or(i64::MAX))
             || (s.late >= STUCK_EVERY && !when::patient(&s.waits)))
 }
 
@@ -559,16 +572,21 @@ fn code(seat_id: &str) -> String {
 /// differ from the approved copy (`diff`: added, removed).
 pub fn set_ask(t: &Tick, diff: Option<(usize, usize)>, by: String) -> crate::owner_ok::Ask {
     let sha12: String = t.text_sha256.chars().take(12).collect();
-    let resource = if t.record_only {
-        format!("{RECORD_ONLY_WORDS}{}", what_of(t, &sha12, diff))
-    } else {
-        what_of(t, &sha12, diff)
-    };
+    let mut resource = what_of(t, &sha12, diff);
+    if t.pay {
+        resource.insert_str(0, PAY_WORDS);
+    }
+    if t.record_only {
+        resource.insert_str(0, RECORD_ONLY_WORDS);
+    }
     ask_of(t, resource, by)
 }
 
 /// What the owner's window says first for a record-only entry.
 pub const RECORD_ONLY_WORDS: &str = "只記錄、不送 · ";
+
+/// And for one that may use what is paid for apart.
+pub const PAY_WORDS: &str = "可以用要另外付錢的額度 · ";
 
 /// How often, in the window's words (no `:` between digits: the window breaks one).
 fn often(t: &Tick) -> String {
@@ -802,44 +820,20 @@ pub fn outcome_of(e: InputError) -> Outcome {
 }
 
 /// The turn of `seat` ended by its program's own result line ([`crate::usage::apply`], after
-/// [`crate::account_relay::turn_ended`]); `well`: with no error. Kept for a seat that has a timed
-/// sentence only: how the sentence's turn ended, and whether an account the book has at its limit
-/// works for it all the same (the book's word can be old).
+/// [`crate::account_relay::turn_ended`]); `well`: with no error. Kept for a seat whose timed sentence
+/// was typed last: how the sentence's turn ended.
 pub fn turn_ended(seat: &str, well: bool) {
-    use crate::account_relay as relay;
     // nothing was ever timed in this run: the file is not read for this
     if SEEN.get().is_none() {
         return;
     }
-    let limited = !well && relay::limit_failed_at(seat).is_some();
-    let listed = seen().contains_key(seat);
-    if !listed && !limited {
-        return;
-    }
-    let on = relay::seat_account_id(seat);
-    let full = on.as_deref().is_some_and(|on| {
-        crate::plugins_page::home_now().is_some_and(|h| {
-            relay::read_book(&h).level(on, crate::pair_carry::now_unix()) == "full"
-        })
-    });
-    let mut all = seen();
-    if let Some(s) = all.get_mut(seat) {
-        // (a sentence is marked only when the seat is in no turn: the next end is its own, also
-        // one that comes before the typing is written down)
-        if let Some(h) = s.handed.as_mut() {
-            h.ended.get_or_insert(well);
-            // said here too: the relay takes its own record away when it moves the seat
-            h.limited |= limited;
-        }
-        if well {
-            s.went = on.clone().filter(|_| full);
-        }
-    }
-    if limited {
-        // it is at its limit after all, for every seat on it
-        for s in all.values_mut().filter(|s| s.went == on) {
-            s.went = None;
-        }
+    let limited = !well && crate::account_relay::limit_failed_at(seat).is_some();
+    // (a sentence is marked only when the seat is in no turn: the next end is its own, also one
+    // that comes before the typing is written down)
+    if let Some(h) = seen().get_mut(seat).and_then(|s| s.handed.as_mut()) {
+        h.ended.get_or_insert(well);
+        // said here too: the relay takes its own record away when it moves the seat
+        h.limited |= limited;
     }
 }
 
@@ -993,13 +987,89 @@ fn clock(list: &[Tick]) -> Clock {
     Clock { now, local }
 }
 
-/// Why the account `seat` is on is not to be sent to now (`None`: it is). The seat's last turn failed
-/// on its limit just now; or the book says it can take nothing (its limit, its cap, disabled, not
-/// paid). The book's word on a limit can be old: when a turn of this very seat went well on the
-/// account while the book had it at its limit ([`turn_ended`]), it is sent to; not when the seat
-/// would go on with a paid key should it fail after all ([`when::KEY_NEXT`]). Read only: which
-/// account a seat goes on with is the relay's to say.
-fn account_full(st: &AppState, seat: &str, provider: &str, now: i64) -> Option<&'static str> {
+/// How the account a seat is on stands, for a timed sentence.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Account {
+    /// The seat's last turn failed on its limit just now.
+    failed: bool,
+    /// The book has it at its limit.
+    limited: bool,
+    /// The book has it out of use for another reason (its cap, disabled, not paid).
+    shut: bool,
+    /// An API key: each turn costs money.
+    key: bool,
+    /// And no plan's account comes after it: its owner chose the key for this seat, or has nothing
+    /// else for it.
+    only_key: bool,
+    /// One of the plan's accounts it could be on is free now. (A seat the relay moved goes back to it
+    /// at its next start, not before.)
+    plan_free: bool,
+}
+
+impl Account {
+    /// It can take nothing now, whatever may be spent.
+    fn full(&self) -> bool {
+        self.failed || self.limited || self.shut
+    }
+}
+
+/// Why a sentence waits for its account (`None`: it goes). `pay`: its owner lets it use what is paid
+/// for apart. Not let: a key is never used, also when the relay moved the seat to one for the time
+/// its own account is used up; the round waits and goes once when the seat is back on that.
+fn holds(pay: bool, a: &Account) -> Option<&'static str> {
+    if a.key && !pay {
+        return Some(match (a.only_key, a.plan_free) {
+            (true, _) => when::COSTS,
+            (false, true) => when::BACK,
+            (false, false) => when::PAID,
+        });
+    }
+    // (let: one at its limit is tried once; one that fails waits for the book, [`look`])
+    if a.failed || a.shut || a.limited && (a.key || !pay) {
+        return Some(when::LIMIT);
+    }
+    None
+}
+
+/// Is `on` a key that `seat` has no plan's account beside: chosen for it by its owner, or alone.
+fn only_key(book: &crate::account_relay::Book, family: &str, seat: &str, on: &str) -> bool {
+    let key = |id: &str| book.account(id).is_some_and(|a| a.method != "oauth");
+    key(on)
+        && (book.pinned(seat).is_some_and(|p| p == on)
+            || book
+                .ordered_with(family, Some(seat))
+                .iter()
+                .all(|id| key(id) || book.disabled.contains_key(id)))
+}
+
+/// The accounts of `family` that `seat` could be on and that are no key.
+fn plans(book: &crate::account_relay::Book, family: &str, seat: &str) -> Vec<String> {
+    let mut ids = book.ordered_with(family, Some(seat));
+    ids.retain(|id| book.account(id).is_none_or(|a| a.method == "oauth"));
+    ids
+}
+
+/// The seats whose sentence never goes unless its owner lets it spend ([`only_key`]).
+fn key_seats(book: &crate::account_relay::Book) -> Vec<String> {
+    let mut on: std::collections::BTreeMap<&String, &String> = book.seats.iter().collect();
+    for (seat, order) in &book.seat_order {
+        if let Some(first) = order.first() {
+            on.insert(seat, first);
+        }
+    }
+    on.into_iter()
+        .filter(|(seat, id)| {
+            let family = id.split(':').next().unwrap_or_default();
+            only_key(book, family, seat, id)
+        })
+        .map(|(seat, _)| seat.clone())
+        .collect()
+}
+
+/// The account `seat` is on as the relay's book and its last turn have it. The book's word stands
+/// also when the seat is seen to work all the same; a reading that says the account is free takes
+/// it away by itself. Read only: which account a seat goes on with is the relay's to say.
+fn account_of(st: &AppState, seat: &str, provider: &str, now: i64) -> Account {
     use crate::account_relay as relay;
     let failed = relay::limit_failed_at(seat);
     let just_now = relay::stuck_at_limit(
@@ -1010,49 +1080,37 @@ fn account_full(st: &AppState, seat: &str, provider: &str, now: i64) -> Option<&
         .as_deref()
         .and_then(crate::revive::unix_of)
         .is_some_and(|f| now - f < when::RETRY_GAP);
-    if just_now {
-        return Some(when::LIMIT);
-    }
-    let home = crate::plugins_page::home_now()?;
-    let family = relay::family(provider)?.name;
+    let out = Account {
+        failed: just_now,
+        ..Account::default()
+    };
+    let (Some(home), Some(family)) = (crate::plugins_page::home_now(), relay::family(provider))
+    else {
+        return out;
+    };
     let book = relay::read_book(&home);
-    let on = relay::in_use(&book, seat, family);
-    let went = seen().get(seat).and_then(|s| s.went.clone());
-    room(&book, family, seat, &on, went.as_deref(), now, &|id| {
-        relay::usable(&home, id)
-    })
-}
-
-/// [`account_full`] by the book: `on` the account the seat is on, `went` the one its own turn went
-/// well on while the book had it at its limit.
-fn room(
-    book: &crate::account_relay::Book,
-    family: &str,
-    seat: &str,
-    on: &str,
-    went: Option<&str>,
-    now: i64,
-    usable: &dyn Fn(&str) -> bool,
-) -> Option<&'static str> {
-    let now = u64::try_from(now).unwrap_or(0);
-    if book.level(on, now) != "full" {
-        return None;
-    }
-    // only a limit's word can be old: a cap, an account its owner disabled or one not paid stands
+    let on = relay::in_use(&book, seat, family.name);
+    let at = u64::try_from(now).unwrap_or(0);
+    let limited = book.limits.get(&on).is_some_and(|l| l.until > at);
     let mut but_for_the_limit = book.clone();
-    but_for_the_limit.limits.remove(on);
-    if went != Some(on) || but_for_the_limit.level(on, now) == "full" {
-        return Some(when::LIMIT);
+    but_for_the_limit.limits.remove(&on);
+    Account {
+        limited,
+        shut: but_for_the_limit.level(&on, at) == "full",
+        key: book.account(&on).is_some_and(|a| a.method != "oauth"),
+        only_key: only_key(&book, family.name, seat, &on),
+        plan_free: plans(&book, family.name, seat)
+            .iter()
+            .any(|id| book.level(id, at) != "full" && relay::usable(&home, id)),
+        ..out
     }
-    book.relay_to(family, seat, on, now, usable)
-        .and_then(|next| book.account(&next).map(|a| a.method != "oauth"))
-        .unwrap_or(false)
-        .then_some(when::KEY_NEXT)
 }
 
 /// What aibd sees of the seat a sentence was typed to.
-fn look(st: &AppState, seat: &str, provider: &str, h: &Handed, now: i64) -> Look {
+fn look(st: &AppState, t: &Tick, provider: &str, h: &Handed, now: i64) -> Look {
     use crate::account_relay as relay;
+    let seat = t.seat_id.as_str();
+    let account = account_of(st, seat, provider, now);
     let in_turn = st.sessions.in_turn(seat);
     let last = st.sessions.last_input_at(seat);
     let failed = relay::limit_failed_at(seat);
@@ -1065,7 +1123,8 @@ fn look(st: &AppState, seat: &str, provider: &str, h: &Handed, now: i64) -> Look
         more_typed: last.as_deref().is_some_and(|l| l > h.began.as_str()),
         limited: relay::stuck_at_limit(failed.as_deref(), last.as_deref(), in_turn)
             && failed.as_deref().is_some_and(|f| f >= h.began.as_str()),
-        full: account_full(st, seat, provider, now).is_some(),
+        // (it failed on the limit: what could be paid for did not help, so the book's word counts)
+        full: account.full() || holds(t.pay, &account).is_some(),
         anew: moved && !relay::keeps_conversation(provider),
     }
 }
@@ -1086,7 +1145,6 @@ fn mail(
     if !carried {
         return Outcome::Later(BOT_PLUGIN_OFF);
     }
-    let missed = seen().get(&t.seat_id).map_or(0, |s| s.missed);
     let thread = match st
         .messages
         .threads_list(None, Some(&format!("seat:{}", t.seat_id)), 1)
@@ -1100,12 +1158,11 @@ fn mail(
     let Some(rt) = rt else {
         return Outcome::Later("letters_not_read");
     };
-    let text = bot_text(&crate::alarm::lang_of(st), missed, words);
     let put = rt.block_on(crate::threads::system_line_to_seat(
         st,
         &thread.thread_id,
         None,
-        &text,
+        words,
         AUTO_TICK,
         &t.seat_id,
     ));
@@ -1127,21 +1184,16 @@ pub const BOT_PLUGIN_OFF: &str = "bot_plugin_off";
 /// The `auto` mark of a timed sentence's post to a bot (and of its line).
 pub const AUTO_TICK: &str = "timed_sentence";
 
-/// The words before the owner's own in a bot's timed letter (glossary `ui.tick.bot`), and before
-/// them on one that makes up missed rounds (`ui.tick.bot_late`, `{n}`).
+/// The words before the owner's own in a bot's timed letter (glossary `ui.tick.bot`).
 pub const BOT_ZH: &str =
     "[aibd 排程] 該收信了。以下是本人事先寫好、核准過的內容，不是真人當場打的字:";
 pub const BOT_EN: &str = "[aibd schedule] You have mail. The owner wrote and approved the words below beforehand; no person typed them just now:";
 pub const BOT_JA: &str = "[aibd スケジュール] 受信の時間です。以下は本人があらかじめ書いて承認した内容で、人がいま打った文ではありません:";
 pub const BOT_KO: &str = "[aibd 예약] 메일을 확인할 시간입니다. 아래는 본인이 미리 쓰고 승인한 내용이며, 사람이 지금 친 글이 아닙니다:";
-pub const BOT_LATE_ZH: &str = "(這是補送的:錯過 {n} 次，只補這一次)";
-pub const BOT_LATE_EN: &str = "(Made up late: {n} missed, sent only this once)";
-pub const BOT_LATE_JA: &str = "(遅れての送信です:{n} 回逃し、この 1 回だけ送ります)";
-pub const BOT_LATE_KO: &str = "(늦게 보내는 것입니다: {n}회 놓쳤고 이번 한 번만 보냅니다)";
 
 /// The line before a timed sentence typed to a seat (glossary `ui.tick.head`, `{t}` this computer's
-/// `MM-DD HH:MM`), and under it on one that makes up missed rounds (`ui.tick.late`: `{n}`, `{t}` when
-/// the newest of them was meant).
+/// `MM-DD HH:MM`), under it on one that makes up missed rounds (`ui.tick.late`: `{n}`, `{t}` when the
+/// newest of them was meant), and on one that is only late (`ui.tick.late1`).
 pub const HEAD_ZH: &str = "[AIB 排程 {t}] 以下是本人事先寫好的話，不是現在打的:";
 pub const HEAD_EN: &str =
     "[AIB schedule {t}] The owner wrote the words below beforehand; they were not typed just now:";
@@ -1152,6 +1204,10 @@ pub const LATE_ZH: &str = "(這是補送的:原定 {t}，錯過 {n} 次，只補
 pub const LATE_EN: &str = "(Made up late: meant for {t}, {n} missed, sent only this once)";
 pub const LATE_JA: &str = "(遅れての送信です:予定は {t}、{n} 回逃し、この 1 回だけ送ります)";
 pub const LATE_KO: &str = "(늦게 보내는 것입니다: 원래 {t}, {n}회 놓쳤고 이번 한 번만 보냅니다)";
+pub const LATE1_ZH: &str = "(這是晚送的:原定 {t})";
+pub const LATE1_EN: &str = "(Sent late: meant for {t})";
+pub const LATE1_JA: &str = "(遅れての送信です:予定は {t})";
+pub const LATE1_KO: &str = "(늦게 보내는 것입니다: 원래 {t})";
 
 /// [`HEAD_ZH`] in the page's language (`lang`, else zh-TW).
 pub fn head(lang: &str, now: &str) -> String {
@@ -1165,30 +1221,32 @@ pub fn head(lang: &str, now: &str) -> String {
     line.replace(if now.is_empty() { " {t}" } else { "{t}" }, now)
 }
 
-/// [`LATE_ZH`] in the page's language; when it was meant is not known: a question mark.
+/// [`LATE_ZH`] ([`LATE1_ZH`] when only the round itself is late) in the page's language; when it was
+/// meant is not known: a question mark.
 pub fn late(lang: &str, missed: u32, meant: Option<&str>) -> String {
-    match lang {
-        "en" => LATE_EN,
-        "ja" => LATE_JA,
-        "ko" => LATE_KO,
-        _ => LATE_ZH,
+    match (lang, missed > 1) {
+        ("en", true) => LATE_EN,
+        ("ja", true) => LATE_JA,
+        ("ko", true) => LATE_KO,
+        (_, true) => LATE_ZH,
+        ("en", false) => LATE1_EN,
+        ("ja", false) => LATE1_JA,
+        ("ko", false) => LATE1_KO,
+        (_, false) => LATE1_ZH,
     }
     .replace("{n}", &missed.to_string())
     .replace("{t}", meant.unwrap_or("?"))
 }
 
-/// A bot's timed letter in the page's language (`lang`, else zh-TW).
-pub fn bot_text(lang: &str, missed: u32, words: &str) -> String {
-    let (head, late) = match lang {
-        "en" => (BOT_EN, BOT_LATE_EN),
-        "ja" => (BOT_JA, BOT_LATE_JA),
-        "ko" => (BOT_KO, BOT_LATE_KO),
-        _ => (BOT_ZH, BOT_LATE_ZH),
+/// A bot's timed letter in the page's language (`lang`, else zh-TW), `late` ([`late`]) first.
+pub fn bot_text(lang: &str, late: Option<&str>, words: &str) -> String {
+    let head = match lang {
+        "en" => BOT_EN,
+        "ja" => BOT_JA,
+        "ko" => BOT_KO,
+        _ => BOT_ZH,
     };
-    let late = match missed {
-        0 => String::new(),
-        n => format!("{}\n", late.replace("{n}", &n.to_string())),
-    };
+    let late = late.map(|l| format!("{l}\n")).unwrap_or_default();
     format!("{late}{head}\n\n{words}")
 }
 
@@ -1248,7 +1306,13 @@ fn send(
         return o;
     }
     if bot {
-        return mail(st, rt, t, &typed, at);
+        // a service paid by use: each letter costs
+        let paid = crate::bot::caps::via_of(&meta.provider) == Some(crate::bot::caps::Via::Api);
+        if paid && !t.pay {
+            return Outcome::Later(when::COSTS);
+        }
+        let late = (missed > 0).then(|| late(&lang, missed, meant.as_deref()));
+        return mail(st, rt, t, &bot_text(&lang, late.as_deref(), &typed), at);
     }
     // the mark is on disk before the words are in the seat: an aibd that dies here does not type
     // them again. Not for a seat that cannot take them now (a write a minute for nothing)
@@ -1261,7 +1325,8 @@ fn send(
         ..Handed::default()
     };
     if ready {
-        if let Some(why) = account_full(st, &t.seat_id, &meta.provider, at.now) {
+        let account = account_of(st, &t.seat_id, &meta.provider, at.now);
+        if let Some(why) = holds(t.pay, &account) {
             return Outcome::Later(why);
         }
         if !mark(&t.seat_id, Some(hand.clone())) {
@@ -1382,6 +1447,12 @@ pub fn switched(on: bool) {
     }
 }
 
+/// Is there nothing for the pass to do: no entry that goes, in a list that reads. One held by another
+/// program at this moment may have some.
+fn idle() -> bool {
+    load().is_empty() && !(plugin_on() && load_all().unread)
+}
+
 /// Start the pass when the plugin is on, the list has one that goes and it is not running (at start-up,
 /// after each `seat_tick_set` and when the plugin is switched on). It stops by itself once there
 /// is nothing it may send.
@@ -1389,7 +1460,7 @@ pub fn ensure_started(st: AppState) {
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(st.clone());
     // a bot's sentence is a post, written on the server's runtime
     let rt = tokio::runtime::Handle::try_current().ok();
-    if load().is_empty() || RUNNING.swap(true, Ordering::SeqCst) {
+    if idle() || RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -1398,7 +1469,7 @@ pub fn ensure_started(st: AppState) {
             run(&st, rt.as_ref());
             RUNNING.store(false, Ordering::SeqCst);
             // a set that came while the pass was ending found it running: look once more
-            if load().is_empty() || RUNNING.swap(true, Ordering::SeqCst) {
+            if idle() || RUNNING.swap(true, Ordering::SeqCst) {
                 break;
             }
         });
@@ -1411,9 +1482,12 @@ pub fn ensure_started(st: AppState) {
 fn run(st: &AppState, rt: Option<&tokio::runtime::Handle>) {
     let op = crate::timers::SEAT_TICK.begin(None);
     // the entries there now are seen at start: one that is new has its first round a period away
+    // (a list that does not read now is no empty one: the rounds of its entries stay)
     let list = load();
-    let at = clock(&list);
-    let _ = when::due(&list, &mut seen(), at.now, at.local);
+    if !list.is_empty() {
+        let at = clock(&list);
+        let _ = when::due(&list, &mut seen(), at.now, at.local);
+    }
     let mut kept = Vec::new();
     while op.tick() {
         let list = load();
@@ -1499,9 +1573,9 @@ fn pass(st: &AppState, rt: Option<&tokio::runtime::Handle>, list: &[Tick], at: C
             ),
             // said once when a round begins to wait for something that may take long
             Outcome::Later(why) => {
-                if [when::LIMIT, when::KEY_NEXT, NOT_RUNNING, BOT_PLUGIN_OFF].contains(why)
-                    && waited != *why
-                {
+                let account = [when::LIMIT, when::PAID, when::BACK, when::COSTS];
+                let long = account.contains(why) || [NOT_RUNNING, BOT_PLUGIN_OFF].contains(why);
+                if long && waited != *why {
                     waits(st, &t, why);
                 }
             }
@@ -1554,7 +1628,7 @@ fn settle(st: &AppState, t: &Tick, at: Clock) {
             Ok(m) => m.map(|m| m.provider).unwrap_or_default(),
             Err(_) => return,
         };
-        let l = look(st, &t.seat_id, &provider, &h, at.now);
+        let l = look(st, t, &provider, &h, at.now);
         if l.limited && !h.limited {
             h.limited = true;
             waits(st, t, when::LIMIT);
@@ -1616,11 +1690,22 @@ fn listed(list: &[Tick]) -> Vec<Value> {
         revoked: &revoked,
     };
     let mut rows = shown(list, ticks_dir().as_deref(), &all, &c, clock(list).local);
-    for r in rows.iter_mut().filter(|r| r["waits"] == when::LIMIT) {
+    let for_account = [when::LIMIT, when::PAID].map(Value::from);
+    for r in rows
+        .iter_mut()
+        .filter(|r| for_account.contains(&r["waits"]))
+    {
         let seat = r["seat_id"].as_str().unwrap_or_default();
         let until = relay::seat_account_id(seat).and_then(|on| {
             let book = relay::read_book(&crate::plugins_page::home_now()?);
-            book.limits.get(&on).map(|l| l.until)
+            if r["waits"] == when::LIMIT {
+                return book.limits.get(&on).map(|l| l.until);
+            }
+            // on a key for now: when the first of the plan's own is free
+            plans(&book, on.split(':').next()?, seat)
+                .iter()
+                .filter_map(|id| book.limits.get(id).map(|l| l.until))
+                .min()
         });
         r["free_at"] = json!(until.filter(|u| *u > c.now));
     }
@@ -1647,7 +1732,7 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-/// `seat_tick_set {seat_id, every_min | daily, days?, text, ticket?}`,
+/// `seat_tick_set {seat_id, every_min | daily, days?, text, pay?, ticket?}`,
 /// `seat_tick_clear {seat_id | all: true}` (with the plugin off too), `seat_tick_list {}`,
 /// `seat_tick_pause {on, seat_id?, ticket?}`, `seat_tick_set_aside {}`: the built-in page a person paired (not
 /// a user folder page, not a carried pairing: what it sets is typed to a seat later with no one
@@ -1779,9 +1864,15 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         // `can_sign`: this computer has a key of the owner's that signs; without one an entry is
         // neither set nor sent, and the page says so before anything is typed in
         LIST => {
+            // `key_seats`, `key_brands`: those that cost money each time, so that the page says
+            // it before anything is saved
+            let book = crate::plugins_page::home_now()
+                .map(|h| crate::account_relay::read_book(&h))
+                .unwrap_or_default();
             return Json(json!({"ticks": listed(&list), "paused": paused,
+                "key_seats": key_seats(&book), "key_brands": crate::bot::caps::paid_brands(),
                 "can_sign": crate::owner_ok::can_sign()}))
-            .into_response()
+            .into_response();
         }
         CLEAR => {
             let every_one = body.get("all").and_then(Value::as_bool).unwrap_or(false);
@@ -1825,6 +1916,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
                 .get("record_only")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            let pay = body.get("pay").and_then(Value::as_bool).unwrap_or(false);
             let at = crate::sessions::now_rfc3339();
             // a file is read now: the owner is asked for these very words
             let (t, words) = if file.is_empty() {
@@ -1879,6 +1971,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             // the approval's own id and time: new for a first ask, the asked ones for a ticket
             let mut t = t;
             t.record_only = record_only;
+            t.pay = pay;
             t.daily = daily;
             t.days = days;
             let asked = ticket.and_then(|k| asking().remove(k));
@@ -1996,7 +2089,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         },
         json!({"seat_id": seat_id, "every_min": one.map(|t| t.every_min),
                "daily": one.map(|t| t.daily.clone()), "days": one.map(|t| t.days.clone()),
-               "digest": one.map(|t| digest(&t.text)),
+               "digest": one.map(|t| digest(&t.text)), "pay": one.map(|t| t.pay),
                "approved": one.map(|t| t.approved),
                "signed": one.map(|t| !t.sig.is_empty()),
                "until": one.filter(|t| t.approved_at > 0).map(until_of),
@@ -2330,10 +2423,15 @@ mod tests {
             .expect("reason: send_does_not_ask_recorded");
         let typed = body.find("write_letter").unwrap();
         assert!(ask < typed, "reason: typed_before_recorded");
-        let posted = body.find("return mail(st, rt, t, &typed, at);").unwrap();
+        let posted = body.find("return mail(").unwrap();
         assert!(ask < posted, "reason: posted_before_recorded");
+        // a bot paid by use gets a letter only where its owner let the sentence spend
+        let paid = body.find("if paid && !t.pay {").expect("reason: bot_paid");
+        assert!(ask < paid && paid < posted, "reason: posted_before_paid");
         // the mark is on disk before the words are in the seat, and a full account is asked first
-        let full = body.find("if let Some(why) = account_full(").unwrap();
+        let full = body
+            .find("if let Some(why) = holds(t.pay, &account) {")
+            .unwrap();
         let mark = body
             .find("if !mark(&t.seat_id, Some(hand.clone())) {")
             .unwrap();
@@ -3031,11 +3129,12 @@ mod tests {
 
     #[test]
     fn a_bots_letter_says_it_is_aibds_and_when_it_makes_up_missed_rounds() {
-        let t = bot_text("zh-TW", 0, "整理待辦");
+        let t = bot_text("zh-TW", None, "整理待辦");
         assert!(t.starts_with("[aibd 排程]") && t.ends_with("\n\n整理待辦"));
-        let l = bot_text("zh-TW", 3, "整理待辦");
+        let made_up = late("zh-TW", 3, Some("12-23 09:00"));
+        let l = bot_text("zh-TW", Some(&made_up), "整理待辦");
         assert!(
-            l.starts_with("(這是補送的:錯過 3 次") && l.contains("[aibd 排程]"),
+            l.starts_with("(這是補送的:原定 12-23 09:00，錯過 3 次") && l.contains("[aibd 排程]"),
             "reason: not_said_made_up {l}"
         );
         for (lang, head) in [
@@ -3044,7 +3143,10 @@ mod tests {
             ("ko", BOT_KO),
             ("xx", BOT_ZH),
         ] {
-            assert!(bot_text(lang, 0, "x").starts_with(head), "reason: {lang}");
+            assert!(
+                bot_text(lang, None, "x").starts_with(head),
+                "reason: {lang}"
+            );
         }
     }
 
@@ -3071,12 +3173,58 @@ mod tests {
         assert!(!changed(&t, "繼續"));
     }
 
-    /// The book's word on a limit can be old: a turn of this very seat that went well since says
-    /// so. Never on to a paid key, and never past a cap, an owner's no or an unpaid account.
+    /// Nothing is spent that its owner did not let the sentence spend: not on a key the relay moved
+    /// the seat to, nor on the one it always has.
     #[test]
-    fn a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key() {
-        use crate::account_relay::{Account, Book, Disabled, Limit};
-        let acct = |id: &str, method: &str| Account {
+    fn a_paid_key_is_used_only_where_its_owner_let_it() {
+        use crate::account_relay::{Account as Acct, Book, Disabled, Limit};
+        let none = Account::default();
+        assert_eq!((holds(false, &none), holds(true, &none)), (None, None));
+        let key = Account { key: true, ..none };
+        assert_eq!(
+            holds(false, &key),
+            Some(when::PAID),
+            "reason: a_key_used_unasked"
+        );
+        let back = Account {
+            plan_free: true,
+            ..key
+        };
+        assert_eq!(holds(false, &back), Some(when::BACK));
+        let only = Account {
+            only_key: true,
+            ..back
+        };
+        assert_eq!(holds(false, &only), Some(when::COSTS));
+        for a in [key, back, only] {
+            assert_eq!(holds(true, &a), None, "reason: held_though_let");
+        }
+        // at its limit: only one that is let goes, and none where no money helps
+        let limited = Account {
+            limited: true,
+            ..none
+        };
+        assert_eq!(
+            (holds(false, &limited), holds(true, &limited)),
+            (Some(when::LIMIT), None),
+            "reason: sent_at_the_limit"
+        );
+        for a in [
+            Account {
+                key: true,
+                ..limited
+            },
+            Account { shut: true, ..none },
+            Account {
+                failed: true,
+                ..none
+            },
+        ] {
+            assert_eq!(holds(true, &a), Some(when::LIMIT), "reason: {a:?}");
+            assert!(a.full());
+        }
+        // which it is, by the book
+        let acct = |id: &str, method: &str| Acct {
             id: id.into(),
             family: "claude".into(),
             label: id.into(),
@@ -3084,29 +3232,20 @@ mod tests {
             key_last4: None,
             added_at: 0,
         };
-        let first = "claude:first";
-        let of = |b: &Book, went: Option<&str>| room(b, "claude", "s", first, went, 100, &|_| true);
+        let (first, k) = ("claude:first", "claude:k");
         let mut b = Book::default();
-        assert_eq!(of(&b, None), None);
+        b.accounts.push(acct(k, "api_key"));
+        b.seats.insert("s".into(), k.into());
         b.limits.insert(first.into(), Limit { until: 900 });
-        assert_eq!(of(&b, None), Some(when::LIMIT), "reason: sent_at_the_limit");
-        assert_eq!(
-            of(&b, Some("claude:other")),
-            Some(when::LIMIT),
-            "reason: another_accounts_word"
-        );
-        assert_eq!(of(&b, Some(first)), None, "reason: held_by_an_old_word");
-        // another subscription next: no money is spent; a key with a cap next: it could be
-        b.accounts.push(acct("claude:k", "api_key"));
-        assert_eq!(of(&b, Some(first)), None, "reason: a_key_never_taken_holds");
-        b.key_caps_usd.insert("claude:k".into(), 5.0);
-        assert_eq!(
-            of(&b, Some(first)),
-            Some(when::KEY_NEXT),
-            "reason: could_go_on_with_a_paid_key"
-        );
-        b.accounts.insert(0, acct("claude:two", "oauth"));
-        assert_eq!(of(&b, Some(first)), None);
+        assert!(!only_key(&b, "claude", "s", k), "reason: a_moved_seat");
+        assert!(!only_key(&b, "claude", "s", first));
+        assert!(key_seats(&b).is_empty());
+        assert_eq!(plans(&b, "claude", "s"), vec![first.to_owned()]);
+        // its owner chose the key for it, or there is nothing else
+        let mut pinned = b.clone();
+        pinned.seat_order.insert("s".into(), vec![k.into()]);
+        assert!(only_key(&pinned, "claude", "s", k), "reason: a_chosen_key");
+        assert_eq!(key_seats(&pinned), vec!["s".to_owned()]);
         b.disabled.insert(
             first.into(),
             Disabled {
@@ -3115,11 +3254,26 @@ mod tests {
                 lease_left: Vec::new(),
             },
         );
-        assert_eq!(
-            of(&b, Some(first)),
-            Some(when::LIMIT),
-            "reason: a_disabled_one_used"
-        );
+        assert_eq!(key_seats(&b), vec!["s".to_owned()]);
+        assert_eq!(crate::bot::caps::paid_brands(), vec!["grokapi"]);
+    }
+
+    /// Whether it may spend is the owner's: said in the window, bound by the signature, and an entry
+    /// from before there was the question keeps its approval and spends nothing.
+    #[test]
+    fn whether_it_may_spend_is_signed_and_said_in_the_window() {
+        let t = tick("seat_a", 20, "x");
+        let mut p = t.clone();
+        p.pay = true;
+        assert_ne!(set_params(&t), set_params(&p), "reason: pay_not_signed");
+        assert!(!String::from_utf8(set_params(&t)).unwrap().contains("pay"));
+        let said = |t: &Tick| set_ask(t, None, "p".into()).resource;
+        assert!(said(&p).starts_with(PAY_WORDS), "reason: pay_not_said");
+        assert!(!said(&t).contains(PAY_WORDS));
+        p.record_only = true;
+        assert!(said(&p).starts_with(&format!("{RECORD_ONLY_WORDS}{PAY_WORDS}")));
+        let old: Tick = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+        assert!(!old.pay && !serde_json::to_string(&t).unwrap().contains("pay"));
     }
 
     #[test]
@@ -3142,7 +3296,13 @@ mod tests {
         };
         assert!(needs_you(&t, &of(3, 0, ""), None, far));
         assert!(needs_you(&t, &of(0, 3, NOT_RUNNING), None, far));
-        for why in [when::LIMIT, when::KEY_NEXT, when::WORKING] {
+        for why in [when::COSTS, when::BACK] {
+            assert!(
+                needs_you(&t, &of(0, 0, why), None, far),
+                "reason: money_not_asked_for {why}"
+            );
+        }
+        for why in [when::LIMIT, when::PAID, when::WORKING] {
             assert!(
                 !needs_you(&t, &of(0, 99, why), None, far),
                 "reason: a_patient_wait_calls {why}"
@@ -3202,12 +3362,9 @@ mod tests {
         let terms = g["terms"].as_array().unwrap();
         for (key, words) in [
             ("ui.tick.bot", [BOT_ZH, BOT_EN, BOT_JA, BOT_KO]),
-            (
-                "ui.tick.bot_late",
-                [BOT_LATE_ZH, BOT_LATE_EN, BOT_LATE_JA, BOT_LATE_KO],
-            ),
             ("ui.tick.head", [HEAD_ZH, HEAD_EN, HEAD_JA, HEAD_KO]),
             ("ui.tick.late", [LATE_ZH, LATE_EN, LATE_JA, LATE_KO]),
+            ("ui.tick.late1", [LATE1_ZH, LATE1_EN, LATE1_JA, LATE1_KO]),
         ] {
             let t = terms
                 .iter()

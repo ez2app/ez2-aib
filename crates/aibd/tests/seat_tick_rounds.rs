@@ -233,18 +233,25 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     look(80).await;
     assert_eq!(times(&wb, "used up"), first + 1, "reason: never_again");
 
-    // the book has the account at its limit: it waits; a turn of its own that goes well since says
-    // that the account works, and it is sent. One that breaks is not called done
+    // the book has the account at its limit: it waits, also when a turn typed by hand goes well
+    // meanwhile; free again, it goes once
+    let book = home.join("state").join("accounts").join("book.json");
+    let limit = |until: u64| {
+        let mut b: Value = std::fs::read(&book)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| json!({}));
+        b["limits"] = json!({"codex:first": {"until": until}});
+        std::fs::create_dir_all(book.parent().unwrap()).unwrap();
+        std::fs::write(&book, b.to_string()).unwrap();
+    };
     set(
         &d,
         &cred,
         json!({"seat_id": b, "every_min": 60, "text": "tick-fig"}),
     )
     .await;
-    look(61).await;
-    let t = row(&d, &cred, &b).await;
-    assert_eq!(t["waits"], "account_limit", "{t}");
-    assert_eq!(times(&wb, "tick-fig"), 0, "reason: typed_at_the_limit");
+    limit(4_000_000_000);
     let r = act(
         &d,
         &cred,
@@ -252,14 +259,25 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     )
     .await;
     assert!(r.code < 300, "{}", r.body);
-    let mut minute = 62;
-    while times(&wb, "tick-fig") == 0 && minute < 160 {
+    // (the first look ends the round of the words before)
+    look(200).await;
+    for minute in 261..275 {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         look(minute).await;
-        minute += 1;
     }
-    assert_eq!(times(&wb, "tick-fig"), 1, "reason: an_old_word_holds_it");
-    look_until(&d, &cred, minute, &b, "last", "sent").await;
+    let t = row(&d, &cred, &b).await;
+    assert_eq!(
+        (times(&wb, "by hand"), times(&wb, "tick-fig")),
+        (1, 0),
+        "reason: typed_at_the_limit {t}"
+    );
+    assert_eq!(t["waits"], "account_limit", "{t}");
+    assert_eq!(t["free_at"], 4_000_000_000_u64, "{t}");
+    limit(1);
+    look(500).await;
+    look_until(&d, &cred, 501, &b, "last", "sent").await;
+    assert_eq!(times(&wb, "tick-fig"), 1, "reason: not_once_when_free");
+    // one that breaks is not called done
     set(
         &d,
         &cred,
@@ -268,5 +286,54 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     .await;
     look(61).await;
     look_until(&d, &cred, 62, &b, "last", "turn_failed").await;
+
+    // at the limit and let to use what is paid for: it goes
+    limit(4_000_000_000);
+    let mut paid = json!({"seat_id": b, "every_min": 60, "text": "tick-kiwi", "pay": true});
+    set(&d, &cred, paid.clone()).await;
+    look(61).await;
+    look_until(&d, &cred, 62, &b, "last", "sent").await;
+    assert_eq!(times(&wb, "tick-kiwi"), 1, "reason: held_though_let");
+
+    // its owner puts the seat on an API key: nothing is typed to it, and that is said, also before
+    // anything is set; let to spend, it goes
+    let family = aibd::account_relay::family("codex").unwrap();
+    let key = "codex:k1";
+    let folder = aibd::account_relay::folder_of(&home, key).expect("reason: key_id");
+    let first_folder = dir.path().join("codex-first");
+    std::fs::create_dir_all(&first_folder).unwrap();
+    std::env::set_var("CODEX_HOME", &first_folder);
+    aibd::account_relay::make_folder(family, &folder, &first_folder).unwrap();
+    let mut it: Value = serde_json::from_slice(&std::fs::read(&book).unwrap()).unwrap();
+    it["accounts"] = json!([{"id": key, "family": "codex", "label": "K", "method": "api_key",
+        "key_last4": "0000", "added_at": 1}]);
+    it["limits"] = json!({});
+    std::fs::write(&book, it.to_string()).unwrap();
+    let on = json!({"type": "plugin_set", "name": "account-relay", "on": true});
+    let r = act(&d, &cred, &on).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    paid["pay"] = json!(false);
+    set(&d, &cred, paid.clone()).await;
+    set(
+        &d,
+        &cred,
+        json!({"type": "seat_acct_pin", "seat_id": b, "id": key, "now": true}),
+    )
+    .await;
+    let r = act(&d, &cred, &json!({"type": "seat_tick_list"})).await;
+    assert_eq!(r.json["key_seats"], json!([b]), "reason: key_not_said");
+    look(61).await;
+    let t = row(&d, &cred, &b).await;
+    assert_eq!(
+        t["waits"], "costs_not_ticked",
+        "reason: a_key_used_unasked {t}"
+    );
+    assert_eq!(t["needs_you"], true, "{t}");
+    assert_eq!(times(&wb, "tick-kiwi"), 1, "reason: a_key_used_unasked");
+    paid["pay"] = json!(true);
+    set(&d, &cred, paid).await;
+    look(61).await;
+    look_until(&d, &cred, 62, &b, "last", "sent").await;
+    assert_eq!(times(&wb, "tick-kiwi"), 2, "reason: held_though_let");
     d.shutdown().await;
 }
