@@ -920,6 +920,21 @@ pub(crate) struct Intro {
     /// The collector's seat id.
     pub(crate) seat: String,
     pub(crate) text: String,
+    /// The words in the thread call nobody. Of one named while the talk goes on, the letter that
+    /// does, and its send key: what was said before is there to be collected.
+    pub(crate) letter: Option<(String, String)>,
+}
+
+/// A send key of the letter to one that collects from now on: this and the row's id.
+const COLLECT_KEY_PREFIX: &str = "flow-collect:";
+
+/// The letter's fixed words (zh-TW, aibd's own; ids only, R32), by the names its tools take.
+pub(crate) fn takes_over_words(project: &str, thread_id: &str) -> String {
+    format!(
+        "從現在起由你當專案 {project} 的「收整理」。先用 thread_view 看整段共同對話 {thread_id}\
+         (怎麼收寫在裡面),再用工具 dev_flow:do=talk_read 看已經收了什麼,\
+         把本人(真人)說定了、還沒收的用 do=point 收進整理。都收了就不用再做什麼。"
+    )
 }
 
 /// The seat `seat` in the talk's thread from now on, by the person's own press on the page: a talk
@@ -990,10 +1005,15 @@ fn collector_answer(
     if cannot_work(cx.store, &b.seat) {
         return no_collector(cx.store);
     }
+    let letter = (
+        format!("{COLLECT_KEY_PREFIX}{}", fresh.id),
+        takes_over_words(&b.project, &talk.thread_id),
+    );
     let intro = Intro {
         thread_id: talk.thread_id,
         seat: b.seat,
         text: intro_for(lang, &b.project),
+        letter: Some(letter),
     };
     let t = TalkRow {
         id: fresh.id,
@@ -1648,6 +1668,11 @@ async fn collector_act(st: AppState, key: String, body: Value, fresh: Fresh) -> 
         .take();
     if let Some(i) = tell {
         post_intro(&st, &i).await;
+        if let Some((key, text)) = &i.letter {
+            if let Err(code) = crate::seat_send::flow_send(&st, &i.seat, text, key).await {
+                tracing::warn!(seat = %i.seat, code, "dev-flow: the collector's letter not sent");
+            }
+        }
     }
     said(got)
 }
@@ -1752,6 +1777,7 @@ async fn open_talk_now(
         text: intro_for(o.lang, &o.project),
         thread_id: thread_id.clone(),
         seat,
+        letter: None,
     };
     let (store, msgs) = (st.store.clone(), st.messages.clone());
     let recorded = tokio::task::spawn_blocking(move || {
@@ -2660,11 +2686,30 @@ mod tests {
             thread_id: THREAD.to_owned(),
             seat: A.to_owned(),
             text: intro_for("ja", &p),
+            letter: None,
         };
-        assert_eq!(told, Some(want), "reason: collector_not_told");
+        let letter = told.as_ref().and_then(|i| i.letter.clone());
+        let bare = told.map(|i| Intro { letter: None, ..i });
+        assert_eq!(bare, Some(want), "reason: collector_not_told");
+        // the words in the thread call nobody: a letter does, once a naming, by what its tools take
+        let (sent, words) = letter.expect("reason: nobody_calls_it");
+        assert!(sent.starts_with(COLLECT_KEY_PREFIX));
+        for w in [
+            p.as_str(),
+            THREAD,
+            "thread_view",
+            "do=talk_read",
+            "do=point",
+        ] {
+            assert!(words.contains(w), "reason: not_told {w}");
+        }
         assert_eq!(name(&to(A, "a1", "ja")).1, None, "reason: told_twice");
         let again = name(&to(A, "a2", "ja")).1;
-        assert!(again.is_some(), "reason: named_again_not_told");
+        let again = again.and_then(|i| i.letter).map(|l| l.0);
+        assert!(
+            again.is_some_and(|k| k != sent),
+            "reason: named_again_not_told"
+        );
         let odd = name(&to(A, "a3", "fr"));
         assert_eq!(odd, ((StatusCode::BAD_REQUEST, "lang".to_owned()), None));
         // the plugin off: nobody is named, and nobody is told

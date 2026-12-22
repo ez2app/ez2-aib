@@ -629,7 +629,7 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_collector_set`
 
-`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.lang` (as `dev_flow_talk_open`'s), `talk_field dev_flow_collector_set.join` (true: a seat that is not in the talk joins it first, for a talk whose AIs are all gone; 409 `seat_not_open` when there is no such seat or it is archived, 400 `talk_full` at 32 members), `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; one that cannot collect is 400 `collector_cannot_collect` with `can_collect` as at the opening; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on, and the one named is told as at the opening. Naming the one that collects now tells it again: how a talk opened before the words named the project goes on. 200 `{"talk"}`.
+`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.lang` (as `dev_flow_talk_open`'s), `talk_field dev_flow_collector_set.join` (true: a seat that is not in the talk joins it first, for a talk whose AIs are all gone; 409 `seat_not_open` when there is no such seat or it is archived, 400 `talk_full` at 32 members), `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; one that cannot collect is 400 `collector_cannot_collect` with `can_collect` as at the opening; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on, and the one named is told as at the opening; those words call nobody, so a letter asks it to read the whole talk and to collect what was said before. Naming the one that collects now tells it again: how a talk opened before the words named the project goes on. 200 `{"talk"}`.
 
 ### `act dev_flow_point_put`
 
@@ -711,7 +711,7 @@ The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`,
 
 ### `act dev_flow_breaker_set`
 
-`split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.join` (as `dev_flow_collector_set`'s), `split_field dev_flow_breaker_set.idem_key`. A member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); no talk 404 `no_talk`. A new row. 200 `{"breaker"}`.
+`split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.join` (as `dev_flow_collector_set`'s), `split_field dev_flow_breaker_set.idem_key`. A member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); one of a brand or a mode with no tool of the flow 409 `no_flow_tool`, and it joins nothing; no talk 404 `no_talk`. A new row. 200 `{"breaker"}`.
 
 ### `act dev_flow_how_to_test_confirm`
 

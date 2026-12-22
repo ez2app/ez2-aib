@@ -1282,6 +1282,8 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
         return no_talk();
     };
     let breaker = format!("seat:{}", b.seat);
+    // first: one that could not hand the breakdown in is not let into the talk for it
+    crate::dev_flow_api::works_ok(cx.store, &b.seat)?;
     if b.join {
         crate::dev_flow_talk::join(cx.store, cx.msgs, &talk.thread_id, &b.seat, &fresh.now)?;
     }
@@ -3324,6 +3326,19 @@ mod tests {
         join["idem_key"] = json!("k4");
         let gone = (StatusCode::CONFLICT, "seat_not_open".to_owned());
         assert_eq!(code(&h.page(&join)), gone, "reason: nobody_let_in");
+        // nor one that could not hand a breakdown in: read-only, of the machine, of no such tool
+        let unable = [("claude", "safe"), ("claude", "host"), ("grok", "work")];
+        for (i, (brand, mode)) in unable.into_iter().enumerate() {
+            let s = format!("seat_u{i}");
+            crate::dev_flow_api::tests::seat_as(&h.store, &s, brand, mode);
+            join["seat"] = json!(s);
+            join["idem_key"] = json!(format!("u{i}"));
+            let no = (StatusCode::CONFLICT, "no_flow_tool".to_owned());
+            assert_eq!(code(&h.page(&join)), no, "reason: let_in {brand} {mode}");
+            let member = format!("seat:{s}");
+            let there = h.cx().member_now(THREAD, &member);
+            assert!(!there, "reason: in_the_talk_all_the_same {brand} {mode}");
+        }
         ok(h.page(&set(B, "k2")));
         assert_eq!(
             code(&h.seat(A, &submit(&p, 1, tree(), "b3"))),

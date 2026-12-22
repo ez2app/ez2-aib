@@ -2401,7 +2401,7 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
 
 /// 409 `no_flow_tool`: whatever a seat is named for it hands something in, and that is with the
 /// flow's tool ([`crate::dev_flow_brand::works_the_flow`]).
-fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+pub(crate) fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
     if crate::dev_flow_brand::cannot_work(store, seat) {
         return Err(Refused::new(
             StatusCode::CONFLICT,
@@ -5266,6 +5266,46 @@ pub(crate) mod tests {
             payload: json!({}),
         };
         let made = store.create_seat(seat, event, None, 201, json!({}));
+        assert!(made.is_ok(), "reason: seat_not_made {id}");
+    }
+
+    /// [`seat_in`], opened with `provider` in `mode`.
+    pub(crate) fn seat_as(store: &Store, id: &str, provider: &str, mode: &str) {
+        let seat = aib_store::Seat {
+            seat_id: id.to_owned(),
+            name: id.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let meta = aib_store::SeatMeta {
+            seat_id: id.to_owned(),
+            provider: provider.to_owned(),
+            role: None,
+            cwd: "x".to_owned(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: AT.to_owned(),
+            mode: Some(mode.to_owned()),
+            axis_id: None,
+            cabin: None,
+        };
+        let event = aib_store::NewEvent {
+            event_id: format!("ev_{id}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: id.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat_with_meta(seat, meta, event, None, 201, json!({}));
         assert!(made.is_ok(), "reason: seat_not_made {id}");
     }
 

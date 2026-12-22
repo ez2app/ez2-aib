@@ -125,6 +125,11 @@ fn a_stopped_seat_whose_turn_it_is_is_said() {
         off(A, 1),
         "reason: writer_stopped_after_its_claim"
     );
+    // looked at again days later, with nothing moved: `…/waiting` leaves it out then, this does not
+    let mut later = with(&[], &[]);
+    later.places.now = "2027-01-11T10:00:00.000Z".to_owned();
+    let v = next(&h, &later, &p);
+    assert_eq!(v["next"], off(A, 1), "reason: after_days_said_as_at_it");
     ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d1")));
     let v = next(&h, &with(&[A], &[]), &p);
     assert_eq!(v["next"], off(B, 2), "reason: both_reviewers_stopped");

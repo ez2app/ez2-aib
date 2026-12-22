@@ -27,13 +27,14 @@ use crate::dev_flow_brand::no_review;
 use crate::dev_flow_seats::{Idle, Places};
 use crate::dev_flow_split::{outdated, view_json};
 use crate::dev_flow_steps::{spot_of, waits_for_another, REVIEWS_NEEDED};
+use aib_store::flow::calls::NamedRow;
 use aib_store::flow::{AfterMarkRow, FlowDb, Role, MARK_MERGED};
 use aib_store::{SeatMeta, Store, ARCHIVED};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// The seat has no tool of the flow, or is read-only (or not known): the code its act is refused by.
 pub const CANNOT_NOTE: &str = "collector_cannot_collect";
@@ -467,15 +468,17 @@ pub(crate) fn next_answer(
         .collect();
     // a seat that does not run is on 等你 too; alone there it is said by its name
     let rows_wait = wait["waiting"].as_array().map_or(&[][..], Vec::as_slice);
-    let stopped: Vec<&Value> = rows_wait
+    let listed = rows_wait
         .iter()
         .filter(|w| w["kind"] == Idle::Stopped.as_str())
-        .collect();
+        .count();
     let no_place = rows_wait
         .iter()
         .filter(|w| w["kind"] == Idle::Queued.as_str())
         .count();
-    let others = rows_wait.len() - stopped.len() - no_place;
+    let others = rows_wait.len() - listed - no_place;
+    let stopped = called_stopped(&db, &around.places, &named, there, &tasks);
+    let stopped = stopped.map_err(read_failed)?;
     let facts = Facts {
         talk: talked,
         points: !db.points(id).map_err(read_failed)?.is_empty(),
@@ -514,10 +517,10 @@ pub(crate) fn next_answer(
     if kind == Next::MergeLeft {
         next["item"] = json!(left.first());
     }
-    if let Some(w) = stopped.first().filter(|_| kind == Next::SeatOff) {
-        next["item"] = w["item"].clone();
-        next["seat"] = w["seat"].clone();
-        next["elsewhere"] = json!(stopped_at(&db, w["seat"].as_str().unwrap_or_default(), id)?);
+    if let Some((seat, item)) = stopped.first().filter(|_| kind == Next::SeatOff) {
+        next["item"] = json!(item);
+        next["seat"] = json!(seat);
+        next["elsewhere"] = json!(stopped_at(&db, seat, id)?);
     }
     if kind == Next::ConfirmDraft {
         next["version"] = json!(facts.draft.map(|d| d.0));
@@ -570,6 +573,32 @@ pub(crate) fn next_answer(
             "limit": around.limit,
         }),
     ))
+}
+
+/// The seats named here that do not run and are called to one of `tasks` not done, each with the
+/// first of them. Judged from who runs, not from the rows of `…/waiting`: those leave out a
+/// project nothing moved in for a day, and here the person looks at it.
+fn called_stopped(
+    db: &FlowDb,
+    places: &Places,
+    named: &[NamedRow],
+    there: impl Fn(&str) -> bool,
+    tasks: &[&str],
+) -> aib_store::Result<Vec<(String, String)>> {
+    let seats: BTreeSet<&str> = named.iter().map(|n| n.seat.as_str()).collect();
+    let mut out = Vec::new();
+    for seat in seats {
+        if places.idle(seat) != Some(Idle::Stopped) || !there(seat) {
+            continue;
+        }
+        for c in db.calls_on(seat)? {
+            if tasks.contains(&c.key.item.as_str()) && !db.done(&c.key.item)? {
+                out.push((seat.to_owned(), c.key.item));
+                break;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The names of the other projects where `seat`, stopped, is called to a task: started, it goes
