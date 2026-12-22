@@ -12758,6 +12758,28 @@
       "scope_note": "等你的清單:派了任務,叫它的信沒寄出去(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.k_no_place",
+      "zh-TW": "這位 AI 在排隊,等別位停下來才會開始",
+      "en": "This AI waits for a place; it starts when another one stops",
+      "ja": "この AI は空き待ちです。ほかの AI が止まると始まります",
+      "ko": "이 AI는 자리를 기다립니다. 다른 AI가 멈추면 시작합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "what waits for the person: an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.shell.k_not_running",
+      "zh-TW": "這位 AI 停著,把它開起來才會接著做",
+      "en": "This AI is stopped; start it and it goes on",
+      "ja": "この AI は止まっています。起動すると続きを始めます",
+      "ko": "이 AI는 멈춰 있습니다. 시작하면 이어서 합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "what waits for the person: an AI that has something to do and does not run"
+    },
+    {
       "key": "ui.devflow.shell.k_other",
       "zh-TW": "有一件事等你",
       "en": "Something waits for you",
@@ -13438,6 +13460,72 @@
       "date": "2026-12-23",
       "status": "pending_andy",
       "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.i_no_place",
+      "zh-TW": "在排隊,還沒有位子",
+      "en": "Waiting for a place",
+      "ja": "空きを待っています",
+      "ko": "자리를 기다리는 중",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_no_place_d",
+      "zh-TW": "同時最多 {max} 位,現在都在用。關掉一位用不到的,它就會自己開始",
+      "en": "At most {max} at once, and all are in use. Close one you do not need and this one starts by itself",
+      "ja": "同時に動かせるのは {max} 人までで、すべて使用中です。使わない AI を閉じると自動で始まります",
+      "ko": "동시에 최대 {max}명이며 모두 사용 중입니다. 필요 없는 AI를 닫으면 스스로 시작합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_not_running",
+      "zh-TW": "停著,沒有開始",
+      "en": "Stopped; it has not begun",
+      "ja": "止まっていて、まだ始めていません",
+      "ko": "멈춰 있어 시작하지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_not_running_d",
+      "zh-TW": "有事等它做。把它開起來,它就會接著做",
+      "en": "There is work for it. Start it and it goes on",
+      "ja": "待っている作業があります。起動すると続きを始めます",
+      "ko": "기다리는 일이 있습니다. 시작하면 이어서 합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.to_open",
+      "zh-TW": "去看開著的 AI",
+      "en": "See the open AIs",
+      "ja": "動いている AI を見る",
+      "ko": "열려 있는 AI 보기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.to_start",
+      "zh-TW": "去把它開起來",
+      "en": "Go and start it",
+      "ja": "起動しに行く",
+      "ko": "시작하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
     },
     {
       "key": "ui.devflow.rulepage.t_rb_pick",

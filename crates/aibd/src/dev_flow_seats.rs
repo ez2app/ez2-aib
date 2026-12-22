@@ -68,6 +68,76 @@ pub(crate) fn called_back(
     Ok(n)
 }
 
+/// Where the machine's seats are now: who runs or is on the way to it, who waits for a place,
+/// and how many places there are. Not known (a test's machine): nothing is said of it.
+#[derive(Debug, Clone, Default)]
+pub struct Places {
+    known: bool,
+    up: HashSet<String>,
+    queued: HashSet<String>,
+    max: usize,
+    used: usize,
+}
+
+/// Why a seat with something to do does not begin it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Idle {
+    /// Every place is taken: it begins once one stops.
+    Queued,
+    /// It is not running: the person starts it.
+    Stopped,
+}
+
+impl Idle {
+    /// The kind of `…/waiting`, and what a row of `…/seats` says.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Idle::Queued => "no_place",
+            Idle::Stopped => "not_running",
+        }
+    }
+}
+
+impl Places {
+    pub fn now(s: &crate::sessions::Sessions) -> Places {
+        Places {
+            known: true,
+            up: s.seats_up().into_iter().collect(),
+            queued: s.seats_queued().into_iter().collect(),
+            max: s.max_running(),
+            used: s.slots_in_use(),
+        }
+    }
+
+    /// A machine with `max` places, where `up` run and `queued` wait (a test's).
+    #[cfg(test)]
+    pub(crate) fn of(max: usize, up: &[&str], queued: &[&str]) -> Places {
+        let set = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<HashSet<_>>();
+        Places {
+            known: true,
+            up: set(up),
+            queued: set(queued),
+            max,
+            used: up.len(),
+        }
+    }
+
+    /// Why `seat` begins nothing now; none: it runs, or it is not known.
+    pub fn idle(&self, seat: &str) -> Option<Idle> {
+        if !self.known {
+            return None;
+        }
+        if self.queued.contains(seat) {
+            return Some(Idle::Queued);
+        }
+        (!self.up.contains(seat)).then_some(Idle::Stopped)
+    }
+
+    pub(crate) fn json(&self) -> Value {
+        json!({ "max": self.max, "used": self.used, "queued": self.queued.len() })
+    }
+}
+
 /// What the rows of one answer share.
 struct Reads<'a> {
     db: &'a FlowDb,
@@ -79,6 +149,7 @@ struct Reads<'a> {
     open: &'a [SpanRow],
     /// The calls whose letter did not go, and why.
     untold: &'a [(CallRow, &'static str)],
+    places: &'a Places,
 }
 
 impl Reads<'_> {
@@ -172,6 +243,11 @@ impl Reads<'_> {
         if let Some((_, why)) = self.untold.iter().find(|(c, _)| of_here(c)) {
             v.insert("untold".to_owned(), json!(why));
         }
+        // it has something to do and does not begin: no place, or it is stopped
+        let to_begin = own.is_some() || v.contains_key("reviews");
+        if let Some(i) = self.places.idle(seat).filter(|_| to_begin && !gone) {
+            v.insert("idle".to_owned(), json!(i.as_str()));
+        }
         let ours = |k: &&CallKey| self.items.contains_key(k.item.as_str());
         let own_here = own.as_ref().filter(ours);
         // there is something for it here, and what it waits for in another project comes first
@@ -229,6 +305,7 @@ pub(crate) fn seats_answer(
     opened: Opened,
     store: &Store,
     desk: Option<&Desk>,
+    places: &Places,
     id: &str,
 ) -> Said {
     let db = gate(on, opened)?;
@@ -284,6 +361,7 @@ pub(crate) fn seats_answer(
     let untold = db.calls_untold().map_err(read_failed)?;
     let r = Reads {
         untold: &untold,
+        places,
         db: &db,
         store,
         desk,
@@ -296,21 +374,24 @@ pub(crate) fn seats_answer(
     for s in seats {
         out.push(r.row(s, &mut projects).map_err(read_failed)?);
     }
+    let mut said = json!({ "project": id, "seats": Value::Null });
+    if places.known {
+        said["places"] = places.json();
+    }
     let at_work = |v: &&Value| v["state"] == json!(TaskState::Working.as_str());
     let working = out.iter().filter(at_work).count();
-    Ok((
-        StatusCode::OK,
-        json!({ "project": id, "working": working, "seats": out }),
-    ))
+    said["working"] = json!(working);
+    said["seats"] = json!(out);
+    Ok((StatusCode::OK, said))
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/seats`.
 pub async fn seats(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    let store = st.store.clone();
+    let (store, places) = (st.store.clone(), Places::now(&st.sessions));
     let read = move || {
         let steps = crate::dev_flow_steps::steps();
         let desk = steps.as_ref().map(|s| s.desk().as_ref());
-        seats_answer(plugin_on(), opened(), &store, desk, &id)
+        seats_answer(plugin_on(), opened(), &store, desk, &places, &id)
     };
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))

@@ -59,6 +59,7 @@ use crate::dev_flow_api::{
     asked_body, bad, check_idem, id_ok, idem_conflict, parse, replayed, said, seat_ok, sha256_hex,
     window_said, with_request_id, AibdWindow, OwnerWindow, Said, WhoMay, WindowSaid,
 };
+use crate::dev_flow_brand::{cannot_work, works_the_flow};
 use crate::guard::Caller;
 use crate::owner_ok::Ask;
 use aib_approve::category::Category;
@@ -67,7 +68,7 @@ use aib_store::flow::{
     TalkRefused, TalkRow, PERSON, POINT_DECIDED, POINT_NOT_THIS, POINT_OPEN, SOURCE_AI,
     SOURCE_HUMAN_PAGE, SOURCE_HUMAN_POST,
 };
-use aib_store::{MessageDb, MessageRow, SeatMeta, Store};
+use aib_store::{MessageDb, MessageRow, Store};
 use axum::extract::Path as UrlPath;
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -171,20 +172,6 @@ pub fn intro_for(lang: &str, project: &str) -> String {
     intro_text(lang).replace(INTRO_PROJECT, project)
 }
 
-/// Whether a seat opened so can put points: its mode works the flow with its token, and AIB
-/// gives its brand the flow's tool.
-fn collects(m: &SeatMeta) -> bool {
-    crate::dev_flow_read::flow_mode_may(m.mode.as_deref())
-        && crate::dev_flow_brand::has_flow_tool(&m.provider)
-}
-
-/// Whether the main database says `seat` cannot collect. Not read, or not there: not said (its
-/// own act is refused then, [`crate::dev_flow_read::seat_gate`]).
-fn cannot_collect(store: &Store, seat: &str) -> bool {
-    let meta = store.seat_meta(seat).ok().flatten();
-    meta.is_some_and(|m| !collects(&m))
-}
-
 /// The open seats that can collect, for the page to say before a talk is opened with none; not
 /// read: none is given, and the page says nothing of it (R25).
 fn can_collect(store: &Store) -> Option<Vec<String>> {
@@ -196,12 +183,25 @@ fn can_collect(store: &Store) -> Option<Vec<String>> {
         if store
             .seat_meta(&s.seat_id)
             .ok()?
-            .is_some_and(|m| collects(&m))
+            .is_some_and(|m| works_the_flow(&m))
         {
             out.push(s.seat_id);
         }
     }
     Some(out)
+}
+
+/// The one named cannot collect: 400, with the open seats that can (null: not read).
+fn no_collector(store: &Store) -> Said {
+    Ok(with_request_id(
+        StatusCode::BAD_REQUEST,
+        json!({
+            "code": "collector_cannot_collect",
+            "message": "a seat opened so has no tool to put points with; name one that has, or \
+                        write the points on the page",
+            "can_collect": can_collect(store),
+        }),
+    ))
 }
 
 // ---- who may send what ----
@@ -649,6 +649,9 @@ struct TalkOpenBody {
     members: Vec<String>,
     #[serde(default)]
     lang: Option<String>,
+    /// The person puts the points: the first member is asked nothing.
+    #[serde(default)]
+    no_collector: bool,
     idem_key: String,
 }
 
@@ -720,7 +723,7 @@ struct ConfirmBody {
     idem_key: String,
 }
 
-const OPEN_TAKES: &str = "type, project, members, lang, idem_key";
+const OPEN_TAKES: &str = "type, project, members, lang, no_collector, idem_key";
 const COLLECTOR_TAKES: &str = "type, project, seat, lang, idem_key";
 const POINT_TAKES: &str = "type, project, id, rev, text, state, source, post_id, quote, idem_key";
 const VIEW_TAKES: &str = "type, project";
@@ -751,6 +754,8 @@ pub(crate) struct Opening {
     pub(crate) title: String,
     pub(crate) members: Vec<String>,
     pub(crate) lang: &'static str,
+    /// The person puts the points: nobody is asked to collect.
+    pub(crate) by_hand: bool,
     key: ReqKey,
 }
 
@@ -826,7 +831,12 @@ fn talk_start_or(cx: &TalkCx<'_>, who: &str, body: &Value, now: &str) -> Result<
         let v = json!({ "talk": talk_json(&t), "existing": true });
         return Ok(Start::Said(Ok((StatusCode::OK, v))));
     }
+    // before the thread is there: a talk nobody collects in is the person's own choice
+    if !b.no_collector && b.members.first().is_some_and(|s| cannot_work(cx.store, s)) {
+        return Ok(Start::Said(no_collector(cx.store)));
+    }
     Ok(Start::Open(Box::new(Opening {
+        by_hand: b.no_collector,
         title: title_of(&project.name),
         project: project.id,
         members: b.members,
@@ -916,12 +926,8 @@ fn collector_answer(
             "the collector is a member of the project's thread",
         ));
     }
-    if cannot_collect(cx.store, &b.seat) {
-        return Err(bad(
-            "collector_cannot_collect",
-            "a seat opened so has no tool to put points with; name one that has, or write the \
-             points on the page",
-        ));
+    if cannot_work(cx.store, &b.seat) {
+        return no_collector(cx.store);
     }
     let intro = Intro {
         thread_id: talk.thread_id,
@@ -1696,10 +1702,11 @@ async fn open_talk_now(
             dgrs_on: crate::seat_input::dgrs_input_on(),
             window: &AibdWindow,
         };
+        let by_hand = o.by_hand;
         let (said, new) = talk_record(&cx, o, thread_id, &key, fresh);
         // one that cannot collect is asked nothing: the page says so, and the person writes
         // the points
-        let tell = Some(intro).filter(|i| new && !cannot_collect(cx.store, &i.seat));
+        let tell = Some(intro).filter(|i| new && !by_hand && !cannot_work(cx.store, &i.seat));
         (said, tell)
     })
     .await;
@@ -1958,7 +1965,7 @@ mod tests {
                 created_at: AT.to_owned(),
                 updated_at: AT.to_owned(),
             };
-            let meta = SeatMeta {
+            let meta = aib_store::SeatMeta {
                 seat_id: id.to_owned(),
                 provider: provider.to_owned(),
                 role: None,
@@ -1988,6 +1995,15 @@ mod tests {
                 .store
                 .create_seat_with_meta(seat, meta, made, None, 201, json!({}));
             assert!(got.is_ok(), "precondition: seat");
+        }
+
+        /// A second project, with no talk.
+        fn other_project(&self) -> String {
+            let b = json!({ "type": crate::dev_flow::CREATE, "name": "Fig", "idem_key": "p2" });
+            let (id, at) = ("dfp_2".to_owned(), AT.to_owned());
+            let db = Ok(self.db.clone());
+            let v = crate::dev_flow::create_answer(true, db, &self.store, PAGE, &b, id, at);
+            text(&v.expect("create")["project"]["id"])
         }
 
         /// The thread `thread_open` would have opened, with `members` (seat ids).
@@ -2170,6 +2186,7 @@ mod tests {
             title: PROJECT_NAME.to_owned(),
             members: vec![C.to_owned()],
             lang: LANGS[0],
+            by_hand: false,
             key: key_of(PAGE, "o3".into(), "h3".into(), AT),
         };
         let fresh = h.fresh(TalkAct::TalkOpen);
@@ -2494,6 +2511,25 @@ mod tests {
             let got = name(&to(s, s, "en"));
             assert_eq!(got, (no.clone(), None), "reason: cannot_and_named {s}");
         }
+        // nor does a talk open with one that cannot, unless the person puts the points
+        let mut open = open_body("dfp_none", &[B, A], "t1");
+        let p2 = h.other_project();
+        open["project"] = json!(p2);
+        let Start::Said(said) = talk_start(&h.cx(true), PAGE, &open, AT) else {
+            panic!("reason: opened_with_nobody_to_collect");
+        };
+        assert_eq!(code(&said), no);
+        let Ok((_, v)) = said else {
+            panic!("reason: no_answer");
+        };
+        assert_eq!(v["can_collect"], json!([A]), "reason: nobody_to_choose");
+        open["no_collector"] = json!(true);
+        open["idem_key"] = json!("t2");
+        let by_hand = match talk_start(&h.cx(true), PAGE, &open, AT) {
+            Start::Open(o) => o.by_hand,
+            Start::Said(_) => false,
+        };
+        assert!(by_hand, "reason: the_person_may_not_collect");
         // a seat with nothing written of it is not said to be unable
         assert_eq!(name(&to("seat_d1", "d", "en")).0 .0, StatusCode::OK);
         let (_, told) = name(&to(A, "a1", "ja"));

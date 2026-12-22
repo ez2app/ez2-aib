@@ -255,6 +255,21 @@ kt '        journal_new(db, cx.store, FlowTable::TeamPlans, &row.id);' \
 kg '                version: last.unwrap_or(0) + 1,' \
    '                version: last.unwrap_or(0) + 1 + i64::from(last.is_some()),' \
    the_breaker_proposes_and_the_person_restores
+# DTM17 (DTM9) a plan that names one reviewer has one: what they pass is never merged
+kt '    if plan["reviewer"].is_object() && !plan["reviewer2"].is_object() {' \
+   '    if plan["reviewer"].is_array() && !plan["reviewer2"].is_object() {' \
+   two_review_from_the_start
+# DTM18 (DTM9) the second is not looked at
+kt '    for r in [Some(reviewer), second].into_iter().flatten() {' \
+   '    for r in [Some(reviewer), second].into_iter().flatten().take(1) {' \
+   two_review_from_the_start
+# DTM19 (DTM9) the second takes the name of another seat
+kt '    let mut free = nth.filter(|x| !taken.contains(x.as_str()));' \
+   '    let mut free = nth.filter(|x| !taken.contains(x.as_str()) || taken.len() > 1);' \
+   two_review_from_the_start
+# DTM20 (DTM9) how many places the team needs leaves the second out
+kt '    let reviews = ["reviewer", "reviewer2"];' '    let reviews = ["reviewer", "reviewer3"];' \
+   two_review_from_the_start
 
 # DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
 kd '    brand == "codex"' \
@@ -268,7 +283,7 @@ kd 's.state != aib_store::ARCHIVED && s.created_at < r.at => {' \
 # DSM0 the control: a change to a comment only must leave every summary and team test green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DSM0 \
   --mark crates/aibd/src/dev_flow_summary.rs '/// The brands a round asked, as written.' \
-  --sum 20 \
+  --sum 21 \
   --run 'test dev_flow_summary::tests::' \
   -- cargo test -p aibd --locked --lib dev_flow_summary::tests:: \
   --then --run 'test dev_flow_team::tests::' \

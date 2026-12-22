@@ -2336,6 +2336,9 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     }
     if !b.cancel {
         seat_named_ok(cx.store, &b.seat)?;
+        if role.is_some() {
+            works_ok(cx.store, &b.seat)?;
+        }
         // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
         crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
     }
@@ -2355,6 +2358,20 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
     wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// 409 `no_flow_tool`: whatever a seat is named for it hands something in, and that is with the
+/// flow's tool ([`crate::dev_flow_brand::works_the_flow`]).
+fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+    if crate::dev_flow_brand::cannot_work(store, seat) {
+        return Err(Refused::new(
+            StatusCode::CONFLICT,
+            crate::dev_flow_brand::NO_FLOW_TOOL,
+            "a seat opened so has no tool of the flow to hand anything in with: name one of a \
+             brand and a mode that has",
+        ));
+    }
+    Ok(())
 }
 
 /// The role of [`ITEM_ASSIGN`](FlowAct::ItemAssign) that is not one of [`Role`]: the seat that
@@ -2384,6 +2401,7 @@ fn tester_answer(
                  name one of another brand",
             ));
         }
+        works_ok(cx.store, &b.seat)?;
     }
     // read before its spans: what the task came to since is planned again
     let mut leaves = db.tester_leaves(&b.item).map_err(read_failed)?;

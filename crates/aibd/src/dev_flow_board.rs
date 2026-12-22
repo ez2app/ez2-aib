@@ -32,6 +32,7 @@ use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::{Said, RUN_PREFIX};
 use crate::dev_flow_card::standing;
 use crate::dev_flow_resume::{marks, progress_of, TaskState};
+use crate::dev_flow_seats::Places;
 use crate::dev_flow_waiting::{counts, list_json, Reads, Unread, Waiting};
 use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
@@ -455,8 +456,20 @@ fn board_row(
     Ok((v, list))
 }
 
-/// `GET /api/v1/dev-flow/projects/{id}/waiting`'s answer, or 404: what the board counts, listed.
+/// [`waiting_answer_at`] on a machine whose places are not known.
+#[cfg(test)]
 pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) -> Said {
+    waiting_answer_at(on, opened, store, &Places::default(), id)
+}
+
+/// `GET /api/v1/dev-flow/projects/{id}/waiting`'s answer, or 404: what the board counts, listed.
+pub(crate) fn waiting_answer_at(
+    on: bool,
+    opened: Opened,
+    store: &Store,
+    places: &Places,
+    id: &str,
+) -> Said {
     let db = gate(on, opened)?;
     let projects = db.projects().map_err(read_failed)?;
     let Some(p) = projects.iter().find(|p| p.id == id) else {
@@ -466,7 +479,7 @@ pub(crate) fn waiting_answer(on: bool, opened: Opened, store: &Store, id: &str) 
             "no such project",
         ));
     };
-    let reads = Reads::new(&db, store).map_err(read_failed)?;
+    let reads = Reads::new(&db, store, places).map_err(read_failed)?;
     let open = db.open_spans().map_err(read_failed)?;
     let (row, list) = board_row(&reads, p, &open, &Names::new()).map_err(read_failed)?;
     let mut v = match list {
@@ -533,18 +546,24 @@ fn board_order(a: &Value, b: &Value) -> std::cmp::Ordering {
 /// row that says so, and the others are listed as ever (3.3.5 r3a).
 #[cfg(test)]
 pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
-    board_answer_named(on, opened, store, &Names::new())
+    board_answer_named(on, opened, store, &Places::default(), &Names::new())
 }
 
 /// [`board_answer`] with the personas' names now (`ai_ever`'s `persona_name`).
-pub(crate) fn board_answer_named(on: bool, opened: Opened, store: &Store, names: &Names) -> Said {
+pub(crate) fn board_answer_named(
+    on: bool,
+    opened: Opened,
+    store: &Store,
+    places: &Places,
+    names: &Names,
+) -> Said {
     let db = gate(on, opened)?;
     // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): the default 「共同對話」 is not on the board
     let (_, hidden) = db.chat_hidden().map_err(read_failed)?;
     let mut projects = db.projects().map_err(read_failed)?;
     projects.retain(|p| !hidden.contains(&p.id));
     let open = db.open_spans().map_err(read_failed)?;
-    let reads = Reads::new(&db, store).map_err(read_failed)?;
+    let reads = Reads::new(&db, store, places).map_err(read_failed)?;
     let mut all = Vec::with_capacity(projects.len());
     for p in &projects {
         all.push(match board_row(&reads, p, &open, names) {
@@ -576,8 +595,8 @@ pub async fn tree(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> R
 
 /// `GET /api/v1/dev-flow/projects/{id}/waiting`.
 pub async fn waiting(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    let store = st.store.clone();
-    let read = move || waiting_answer(plugin_on(), opened(), &store, &id);
+    let (store, places) = (st.store.clone(), Places::now(&st.sessions));
+    let read = move || waiting_answer_at(plugin_on(), opened(), &store, &places, &id);
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))
 }
@@ -585,12 +604,13 @@ pub async fn waiting(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -
 /// `GET /api/v1/dev-flow/board`.
 pub async fn board(State(st): State<AppState>) -> Response {
     let (store, personas) = (st.store.clone(), st.personas.clone());
+    let places = Places::now(&st.sessions);
     let read = move || {
         let names: Names = crate::personas::shown_cards(personas.as_ref())
             .into_iter()
             .map(|c| (c.uid, c.name))
             .collect();
-        board_answer_named(plugin_on(), opened(), &store, &names)
+        board_answer_named(plugin_on(), opened(), &store, &places, &names)
     };
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))

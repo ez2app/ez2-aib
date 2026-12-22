@@ -11208,7 +11208,7 @@ const shortcutChecks = (async () => {
     const c = mk({}, sj); c.dfSeat = (s) => String((s && s.name) || '');
     let rows = [{ seat: 'seat_a', roles: ['write'], do: 'claim', item: 'i1', item_name: 'Kiwi', untold: 'not_written' }, { seat: 'seat_b', roles: ['write'], do: 'claim', item: 'i2', item_name: 'Fig', untold: 'not_a_letter' }, { seat: 'seat_c', roles: ['review'], untold: 'seat_mode_takes_no_input' }, { seat: 'seat_d', roles: ['write'], do: 'claim', item: 'i1', item_name: 'Kiwi' }];
     c.say = { at: 'dev', working: 0, waiting: [Object.assign(w('not_told', 'i2', 'dfw_2'), { seat: 'seat_b', why: 'not_a_letter' })], n: { dev: 1 }, total: 1, walked: [] };
-    c.on = (u) => (u.endsWith('/seats') ? { seats: rows } : u === '/api/v1/seats?all=1' ? { seats: rows.map((r) => ({ seat_id: r.seat, name: 'N' + r.seat })) } : c.say);
+    let places = null; c.on = (u) => (u.endsWith('/seats') ? Object.assign({ seats: rows }, places ? { places } : {}) : u === '/api/v1/seats?all=1' ? { seats: rows.map((r) => ({ seat_id: r.seat, name: 'N' + r.seat })) } : c.say);
     c.fire('dfw:open', { id: 'dfp_1' }); await tick();
     const li = c.$('dfShWaits').childNodes[0]; ok(li && li.textContent.includes(W.k_not_told), 'reason: untold_not_in_the_list');
     li.querySelector('button').click(); await tick(); c.changed();
@@ -11227,6 +11227,12 @@ const shortcutChecks = (async () => {
     ok([['seat_b', SW.u_was_off], ['seat_c', SW.u_old]].every(([k, why]) => of(k).textContent.includes(SW.held) && of(k).textContent.includes(why) && !of(k).textContent.includes(SW.untold) && knob(k)) && of('seat_d').textContent.includes(SW.u_not_known), 'reason: held_not_said_to_wait_for_the_person');
     rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { judged: true, sent: 1, queued: 0, left: 0, why: null }; knob('seat_a').click(); await tick();
     ok(of('seat_a').textContent.includes(SW.again_ok) && !knob('seat_a'), 'reason: untold_told_unsaid');
+    // 有事要做、卻沒在跑:排隊的說得出上限、帶去看開著的;停著的帶去開它;沒說上限就不編數字
+    rows = [{ seat: 'seat_a', roles: ['write'], do: 'claim', item: 'i1', item_name: 'Kiwi', idle: 'no_place' }, { seat: 'seat_b', roles: ['review'], do: 'review', item: 'i2', item_name: 'Fig', idle: 'not_running' }]; places = { max: 9, used: 9, queued: 1 };
+    c.fire('dfw:did'); await c.run(); const link = (k) => of(k).querySelectorAll('a').map((a) => a.getAttribute('href')).join();
+    ok(of('seat_a').textContent.includes(SW.i_no_place) && of('seat_a').textContent.includes(SW.i_no_place_d.replace('{max}', '9')) && link('seat_a') === './', 'reason: queued_looks_like_begun ' + of('seat_a').textContent);
+    ok(of('seat_b').textContent.includes(SW.i_not_running) && of('seat_b').textContent.includes(SW.i_not_running_d) && link('seat_b') === './#seat=seat_b', 'reason: stopped_not_led_to ' + of('seat_b').textContent);
+    places = null; c.fire('dfw:did'); await c.run(); ok(!/\{max\}|0/.test(of('seat_a').textContent), 'reason: places_made_up ' + of('seat_a').textContent);
     // 左邊的樹:人加的和 AI 拆的,重開頁面都還展開著;別種字不收
     { const main = read('apps/web/dist/dev-flow.js'), x = { SIDE: { open: {} }, SIDE_KEY: 'k', localStorage: { getItem: () => JSON.stringify({ open: ['dfi_ab12', 'dfb_0123456789abcdef-12', 'dfb_x-1', 'zz', 7] }) } };
       vm.createContext(x); vm.runInContext((main.match(/  function sideRestore\(\) \{[\s\S]*?\n  \}/) || [''])[0] + '\nsideRestore();', x);

@@ -17,6 +17,12 @@ ka() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_api.rs "$1" "$2" --e
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
 kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_steps::tests::; }
+kp() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_seats.rs "$1" "$2" \
+         --expect-fail a_seat_that_does_not_begin_is_said \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs "$1" "$2" \
+         --expect-fail a_seat_that_does_not_begin_is_said \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
 kc() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
 
@@ -81,8 +87,8 @@ kd '                Letter::There { .. } => return Next::Went,' \
 kd '                        n.queued += 1;' '                        n.queued += 0;' \
    what_is_not_known_is_not_sent_again_and_a_press_says_what_it_did
 # DLT20 (DNW69) switched on again, what lay there goes at once
-kc '        if last.is_some_and(|r| r.why == CALL_WHY_PLUGIN_OFF) {' \
-   '        if last.is_some_and(|r| r.why == CALL_WHY_PLUGIN_OFF && r.id.is_empty()) {' \
+kc '        let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF) else {' \
+   '        let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF && r.id.is_empty()) else {' \
    what_lay_while_the_plugin_was_off_waits_for_the_person
 # DLT21 (DNW69) it waits, but any start sends it
 kd '        if row.why == CALL_WHY_WAS_OFF {' '        if row.why == CALL_WHY_WAS_OFF && row.id.is_empty() {' \
@@ -99,9 +105,21 @@ kd $'            CALL_WHY_OLD\n        } else {' $'            CALL_WHY_TURN\n  
 # DLT25 (DNW69) held, the person's press sends nothing either
 kd '            let held = if by_person {' '            let held = if by_person && seat.is_empty() {' \
    what_lay_while_the_plugin_was_off_waits_for_the_person
+# DLT26 (DNW65) a seat with nothing to hand its work in with is named all the same
+ka '    if crate::dev_flow_brand::cannot_work(store, seat) {' \
+   '    if crate::dev_flow_brand::cannot_work(store, seat) && seat.is_empty() {' \
+   a_seat_with_no_tool_of_the_flow_is_named_for_nothing
+# DLT27 (DNW66) one that waits for a place is taken for one that has begun
+kp '        if self.queued.contains(seat) {' '        if self.queued.contains(seat) && seat.is_empty() {'
+# DLT28 (DNW66) one that is stopped is said nothing of
+kp '        (!self.up.contains(seat)).then_some(Idle::Stopped)' '        (!self.up.contains(seat) && seat.is_empty()).then_some(Idle::Stopped)'
+# DLT29 (DNW66) nor does its own row say so
+kp '            v.insert("idle".to_owned(), json!(i.as_str()));' '            let _ = i.as_str();'
+# DLT30 (DNW66) one that was not told is on the list twice
+kw '        if said.contains(&seat) {' '        if said.contains(&seat) && seat.is_empty() {'
 
 # DLT0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DLT0 \
   --mark crates/aibd/src/dev_flow_desk.rs '/// second try changes that.' \
-  --run 'test dev_flow_api::tests::made::=10' \
+  --run 'test dev_flow_api::tests::made::=12' \
   -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::

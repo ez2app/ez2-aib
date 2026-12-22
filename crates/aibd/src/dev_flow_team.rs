@@ -1,6 +1,6 @@
 //! AI Dev Flow 5.2.4, the team (FLOW 乙段 5.2 做法 r3b §3; 18992 r1 M1 / L2): which seats write
-//! which minor items, with which brand, model, role, persona and second brain, and the one AI
-//! that only reviews. Every version is a row of `team_plans`, only added to.
+//! which minor items, with which brand, model, role, persona and second brain, and the two AIs
+//! that only review. Every version is a row of `team_plans`, only added to.
 //!
 //! - `dev_flow_team_propose {project, breakdown_version, seats, reviewer, idem_key}`: the
 //!   project's breaker only (its seat token, a member of the talk's thread now), the first
@@ -19,6 +19,10 @@
 //!   the brand's list; a writer's role not 審查 nor 旁聽, the reviewer's 審查, 驗收 or one the
 //!   person added; a persona and a brain of the lists; each minor item of the tree now in one
 //!   seat only, and every minor item not put aside in one.
+//! - Two review ([`REVIEWS_NEEDED`](crate::dev_flow_steps::REVIEWS_NEEDED) in the merge's own
+//!   rule): `reviewer2` is the second, another seat. A plan with none (an older one's, a breaker
+//!   that named one) gets one like the first under another name, so a team opened as planned can
+//!   pass a task and not only write it.
 //! - Read: `GET /api/v1/dev-flow/projects/{id}/team`: the latest version, every version, the
 //!   AI's latest, and the lists to choose from with why a brand cannot write here.
 
@@ -347,6 +351,8 @@ struct ProposeBody {
     breakdown_version: i64,
     seats: Vec<SeatPlan>,
     reviewer: ReviewerPlan,
+    #[serde(default)]
+    reviewer2: Option<ReviewerPlan>,
     idem_key: String,
 }
 
@@ -359,6 +365,8 @@ struct EditBody {
     breakdown_version: i64,
     seats: Vec<SeatPlan>,
     reviewer: ReviewerPlan,
+    #[serde(default)]
+    reviewer2: Option<ReviewerPlan>,
     #[serde(default)]
     adds: Adds,
     idem_key: String,
@@ -373,14 +381,28 @@ struct RestoreBody {
     idem_key: String,
 }
 
+impl ProposeBody {
+    fn reviewers(&self) -> (&ReviewerPlan, Option<&ReviewerPlan>) {
+        (&self.reviewer, self.reviewer2.as_ref())
+    }
+}
+
+impl EditBody {
+    fn reviewers(&self) -> (&ReviewerPlan, Option<&ReviewerPlan>) {
+        (&self.reviewer, self.reviewer2.as_ref())
+    }
+}
+
 /// The body read as a 組隊 proposed (a test's way to ask which keys it takes).
 #[cfg(test)]
 pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
     parse::<ProposeBody>(body, PROPOSE_TAKES).map(drop)
 }
 
-const PROPOSE_TAKES: &str = "type, project, breakdown_version, seats, reviewer, idem_key";
-const EDIT_TAKES: &str = "type, project, breakdown_version, seats, reviewer, adds, idem_key";
+const PROPOSE_TAKES: &str =
+    "type, project, breakdown_version, seats, reviewer, reviewer2, idem_key";
+const EDIT_TAKES: &str =
+    "type, project, breakdown_version, seats, reviewer, reviewer2, adds, idem_key";
 const RESTORE_TAKES: &str = "type, project, idem_key";
 
 // ---- the checks ----
@@ -530,12 +552,39 @@ fn minors_of(v: &SplitView) -> (Vec<String>, HashSet<String>) {
     (minors, now.out)
 }
 
+/// `name` and a number none of `taken` has, no longer than a name may be.
+fn second_name(name: &str, taken: &HashSet<&str>) -> String {
+    let room = crate::dev_flow::NAME_MAX - 4;
+    let base: String = name.chars().take(room).collect();
+    let nth = (2..).map(|n| format!("{} {n}", base.trim_end()));
+    let mut free = nth.filter(|x| !taken.contains(x.as_str()));
+    free.next().unwrap_or(base)
+}
+
+/// The plan as it is read: one of before two reviewed has the second as [`check_plan`] makes it.
+fn with_two(mut plan: Value) -> Value {
+    if plan["reviewer"].is_object() && !plan["reviewer2"].is_object() {
+        let mut second = plan["reviewer"].clone();
+        let named = {
+            let name = |v: &Value| v["name"].as_str().unwrap_or_default().to_owned();
+            let seats = plan["seats"].as_array().into_iter().flatten();
+            let mut all: Vec<String> = seats.map(name).collect();
+            all.push(name(&second));
+            let taken: HashSet<&str> = all.iter().map(String::as_str).collect();
+            second_name(&name(&second), &taken)
+        };
+        second["name"] = json!(named);
+        plan["reviewer2"] = second;
+    }
+    plan
+}
+
 /// The plan checked (做法 r3b §3) and as it is written; a refusal answers.
 fn check_plan(
     lists: &Lists,
     view: &SplitView,
     seats: &[SeatPlan],
-    reviewer: &ReviewerPlan,
+    (reviewer, second): (&ReviewerPlan, Option<&ReviewerPlan>),
     adds: &Adds,
 ) -> Result<Value, Said> {
     if seats.is_empty() || seats.len() > SEATS_MAX || !adds_ok(adds) {
@@ -589,18 +638,27 @@ fn check_plan(
             m,
         ));
     }
-    let r = reviewer;
-    if !names.insert(r.name.as_str()) {
-        return Err(off("seat_twice", "each seat's name once", &r.name, &r.name));
+    let mut both = Vec::with_capacity(2);
+    for r in [Some(reviewer), second].into_iter().flatten() {
+        if !names.insert(r.name.as_str()) {
+            return Err(off("seat_twice", "each seat's name once", &r.name, &r.name));
+        }
+        if !FOR_REVIEWER.contains(&r.role.as_str()) && !c.person_role(&r.role) {
+            let msg = "the reviewer is 審查, 驗收 or a role the person added";
+            return Err(off("role_not_for_reviewer", msg, &r.name, &r.role));
+        }
+        let (model, brain) = (r.model.as_deref(), r.brain.as_deref());
+        let mut rv = c.common(&r.name, &r.brand, model, &r.persona, brain, false)?;
+        rv["role"] = json!(r.role);
+        both.push(rv);
     }
-    if !FOR_REVIEWER.contains(&r.role.as_str()) && !c.person_role(&r.role) {
-        let msg = "the reviewer is 審查, 驗收 or a role the person added";
-        return Err(off("role_not_for_reviewer", msg, &r.name, &r.role));
-    }
-    let (model, brain) = (r.model.as_deref(), r.brain.as_deref());
-    let mut rv = c.common(&r.name, &r.brand, model, &r.persona, brain, false)?;
-    rv["role"] = json!(r.role);
-    Ok(json!({ "seats": out, "reviewer": rv, "adds": adds_json(adds) }))
+    let mut both = both.into_iter();
+    Ok(with_two(json!({
+        "seats": out,
+        "reviewer": both.next(),
+        "reviewer2": both.next(),
+        "adds": adds_json(adds),
+    })))
 }
 
 // ---- what an answer is made with ----
@@ -637,7 +695,7 @@ fn plan_json(p: &TeamPlanRow) -> Value {
         "id": p.id,
         "version": p.version,
         "breakdown_version": p.breakdown_version,
-        "plan": serde_json::from_str::<Value>(&p.plan_json).unwrap_or(Value::Null),
+        "plan": serde_json::from_str(&p.plan_json).map_or(Value::Null, with_two),
         "from_ai": p.from_ai,
         "who": p.who,
         "at": p.at,
@@ -699,7 +757,7 @@ fn propose_answer(cx: &TeamCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
         Ok(v) => v,
         Err(said) => return said,
     };
-    let plan = match check_plan(cx.lists, &view, &b.seats, &b.reviewer, &Adds::default()) {
+    let plan = match check_plan(cx.lists, &view, &b.seats, b.reviewers(), &Adds::default()) {
         Ok(p) => p,
         Err(said) => return said,
     };
@@ -731,7 +789,7 @@ fn edit_answer(cx: &TeamCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         Ok(v) => v,
         Err(said) => return said,
     };
-    let plan = match check_plan(cx.lists, &view, &b.seats, &b.reviewer, &b.adds) {
+    let plan = match check_plan(cx.lists, &view, &b.seats, b.reviewers(), &b.adds) {
         Ok(p) => p,
         Err(said) => return said,
     };
@@ -837,6 +895,20 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
     Ok((StatusCode::OK, v))
 }
 
+/// `places`: how many AIs run at once here, how many do, how many wait for one to stop, and how
+/// many the team as planned opens (null: none planned).
+fn with_places(mut v: Value, p: &crate::dev_flow_seats::Places) -> Value {
+    let plan = &v["team"]["plan"];
+    let writes = plan["seats"].as_array().map(Vec::len);
+    let reviews = ["reviewer", "reviewer2"];
+    let reviews = reviews.iter().filter(|k| plan[**k].is_object()).count();
+    let needs = writes.map(|w| w + reviews);
+    let mut places = p.json();
+    places["needs"] = json!(needs);
+    v["places"] = places;
+    v
+}
+
 pub(crate) fn page_answer(
     act: TeamAct,
     cx: &TeamCx<'_>,
@@ -933,7 +1005,10 @@ pub async fn team(
     if !id_ok(&id) {
         return bad("invalid_request", "project is an id").into_response();
     }
-    said(with_cx(&st, move |cx| read_answer(cx, &id)).await)
+    let places = crate::dev_flow_seats::Places::now(&st.sessions);
+    let read =
+        move |cx: &TeamCx<'_>| read_answer(cx, &id).map(|(s, v)| (s, with_places(v, &places)));
+    said(with_cx(&st, read).await)
 }
 
 #[cfg(test)]
@@ -1337,6 +1412,51 @@ mod tests {
         } else {
             assert_eq!(code(&s).1, "brand_cannot_review");
         }
+    }
+
+    // DTM9 two review, from the start: a plan that names one has a second like it under another
+    // name, one that names two keeps both, each checked; a plan of before is read so too, and
+    // what is given back is as it is read
+    #[test]
+    fn two_review_from_the_start() {
+        let h = here();
+        let v = ok(h.page(&edit(one("claude"), reviewer("claude"), "e1")));
+        let plan = &v["team"]["plan"];
+        assert_eq!(plan["reviewer"]["name"], "審的");
+        assert_eq!(plan["reviewer2"]["name"], "審的 2", "reason: one_reviews");
+        assert_eq!(plan["reviewer2"]["brand"], "claude");
+        let mut two = edit(one("claude"), reviewer("claude"), "e2");
+        two["reviewer2"] = reviewer("claude");
+        assert_eq!(code(&h.page(&two)).1, "seat_twice", "reason: one_twice");
+        two["reviewer2"]["name"] = json!("另一位");
+        two["reviewer2"]["brand"] = json!("grok");
+        two["idem_key"] = json!("e3");
+        let s = h.page(&two);
+        assert_eq!(code(&s).1, "brand_cannot_review", "reason: unchecked");
+        two["reviewer2"]["brand"] = json!("claude");
+        two["reviewer2"]["role"] = json!("author");
+        two["idem_key"] = json!("e4");
+        let s = h.page(&two);
+        assert_eq!(code(&s).1, "role_not_for_reviewer", "reason: unchecked");
+        two["reviewer2"]["role"] = json!("verifier");
+        two["idem_key"] = json!("e5");
+        let v = ok(h.page(&two));
+        assert_eq!(v["team"]["plan"]["reviewer2"]["name"], "另一位");
+        // one written before two reviewed; the name it would take is another seat's
+        let old = json!({ "seats": [{ "name": "r 2" }], "reviewer": { "name": "r" }, "adds": {} });
+        assert_eq!(with_two(old.clone())["reviewer2"]["name"], "r 3");
+        assert_eq!(with_two(with_two(old.clone())), with_two(old));
+        assert_eq!(with_two(Value::Null), Value::Null);
+        let long = "字".repeat(crate::dev_flow::NAME_MAX);
+        let second = second_name(&long, &HashSet::from([long.as_str()]));
+        assert!(name_ok(&second) && second != long, "reason: name_too_long");
+        // how many places the team needs, beside what there is
+        let p = crate::dev_flow_seats::Places::of(4, &["seat_a", "seat_b"], &["seat_c"]);
+        let v = with_places(h.view(), &p);
+        let want = json!({ "max": 4, "used": 2, "queued": 1, "needs": 3 });
+        assert_eq!(v["places"], want, "reason: places_unsaid");
+        let none = with_places(json!({ "team": null }), &p);
+        assert_eq!(none["places"]["needs"], Value::Null);
     }
 
     // DTM3 (r3 L2) a brand changed with no model gets its default; one that never said one is

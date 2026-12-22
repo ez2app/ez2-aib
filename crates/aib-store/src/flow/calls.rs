@@ -317,19 +317,9 @@ impl FlowDb {
     }
 
     /// Whether the call `key` of `seat` would be on for the first time since the plugin was
-    /// switched off: the call's own last row is that end, or the seat's is and the task has not
-    /// moved since.
+    /// switched off: the seat's last row is that end, and the task has not moved since.
     pub fn off_since(&self, seat: &str, key: &CallKey) -> Result<bool> {
         let c = self.read()?;
-        let sql = format!(
-            "{CALL_SELECT} WHERE c.seat = ?1 AND c.item = ?2 AND c.act = ?3
-               AND c.about IS ?4 AND c.step IS ?5 ORDER BY c.rowid DESC LIMIT 1"
-        );
-        let of = params![seat, key.item, key.act, key.about, key.step];
-        let last = c.query_row(&sql, of, call_from).optional()?;
-        if last.is_some_and(|r| r.why == CALL_WHY_PLUGIN_OFF) {
-            return Ok(true);
-        }
         let sql = format!("{CALL_SELECT} WHERE c.seat = ?1 ORDER BY c.rowid DESC LIMIT 1");
         let last = c.query_row(&sql, params![seat], call_from).optional()?;
         let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF) else {

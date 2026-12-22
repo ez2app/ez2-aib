@@ -28,5 +28,9 @@ k dev-flow-seats.js 'Number(v.queued) > 0 ? W.again_wait : Number(v.sent) > 0 ? 
 k dev-flow-seats.js "const HELD = { was_off: 'u_was_off', old: 'u_old' };" 'const HELD = {};'
 # FP10 AI 拆出來的項目,重開頁面就收起來(side_forgets_what_an_ai_broke_down)
 k dev-flow.js '|b_[0-9a-f]{16}-\d{1,3})$/' '|x_[0-9a-f]{16}-\d{1,3})$/'
+# FP11 排隊中、停著的,寫成該領任務(queued_looks_like_begun)
+k dev-flow-seats.js "const IDLE = { no_place: 'i_no_place', not_running: 'i_not_running' };" 'const IDLE = {};'
+# FP12 不知道上限也寫一個數字(places_made_up)
+k dev-flow-seats.js "(Number(S.max) > 0 ? fill(W.i_no_place_d, { max: S.max }) : '')" 'fill(W.i_no_place_d, { max: S.max })'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"
