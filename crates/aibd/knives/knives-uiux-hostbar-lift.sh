@@ -16,7 +16,7 @@ k r40/widgets/r40-slots.js "B.lead = Math.min(60 + HB.num('--hb-rise', 4000) * .
 # UH3 邊界上一個字一個字打、刪,上上下下(uiux_hostbar_no_flicker_at_the_edge)
 k r40/widgets/r40-slots.js "(on ? Math.min(56, cap * .7) : 0)" "0"
 # UH4 展開變寬沒有再看一次(uiux_hostbar_unfold)
-k r40/widgets/r40-slots.js "HB.paint(); HB.sync('press'); setTimeout(() => HB.sync('press'), HB.look.ms + 60); return; }" "HB.paint(); return; }"
+k r40/widgets/r40-slots.js "HB.paint(); HB.sync('press'); return; }" "HB.paint(); return; }"
 # UH5 換到另一席還照上一席的樣子(uiux_hostbar_seat_switch)
 k r40/widgets/r40-slots.js "moved = id !== HB.upId;" "moved = false;"
 # UH6 滑鼠正在用它,它自己跑掉(uiux_hostbar_in_use)
@@ -24,7 +24,7 @@ k r40/widgets/r40-slots.js "why !== 'press' && HB.using(w) ? 200 : " ""
 # UH7 窄視窗升上去蓋住按鈕(uiux_hostbar_in_use)
 k r40/widgets/r40-slots.js "HB.flat = w && !HB.fits();" "HB.flat = false;"
 # UH8 置中時照靠左的位置算(uiux_hostbar_centred)
-k r40/widgets/r40-slots.js "(HB.look.pos === 'c' ? w / 2 : 0)" "0"
+k r40/widgets/r40-slots.js "HB.look.pos === 'c' ? w / 2 : HB.look.pos" "false ? 0 : HB.look.pos"
 # UH9 送出後一直停在上面(uiux_hostbar_down_after_send)
 k r40/widgets/r40-slots.js "const w = !!t.value.trim() && HB" "const w = HB.up || HB"
 # UH10 送出後畫面重畫,慢慢降變成從頭來(uiux_hostbar_glides_through_redraws)
@@ -51,6 +51,34 @@ k r40/widgets/r40-slots.js "HB.side = Math.round(" "HB.room = Math.round("
 k r40/widgets/r40-slots.js "if (!m) continue; if (m.a) m.a.cancel(); const at" "if (!m) continue; const at"
 # UH21 演到一半換席,舊的還在滑(uiux_hostbar_no_leftovers)
 k r40/widgets/r40-slots.js "if (moved && (HB.mv || HB.fd)) { stop(); return HB.lift(w, true); }" ""
+# UH22 收合、展開一下子就到，不是慢進慢出(uiux_hostbar_fold_every_frame)
+k r40/widgets/r40-slots.js "(.5 - Math.cos(Math.PI * p) / 2)" "Math.min(1, p * 4)"
+# UH23 寬度和大小各走各的，中途切到卡(uiux_hostbar_fold_every_frame)
+k r40/widgets/r40-slots.js "(-16 - (1 - z) * HB.fW)" "(-16 - (1 - z * z) * HB.fW)"
+# UH24 放不下時切到半台(uiux_hostbar_fold_whole_hosts)
+k r40/widgets/r40-slots.js "Math.floor((HB.mw - rest - 8 + gap) / HB.pitch)" "(HB.mw - rest - 8 + gap) / HB.pitch"
+# UH25 太窄時展開什麼都看不到(uiux_hostbar_fold_whole_hosts)
+k r40/widgets/r40-slots.js ": Math.max(1, Math.min(n, Math.floor(" ": Math.max(0, Math.min(n, Math.floor("
+# UH26 縮小時沒有跟著變淡(uiux_hostbar_fold_fades_together)
+k r40/widgets/r40-slots.js "Math.max(0, Math.min(1, (k - .12) / .76))" "1"
+# UH27 走到一半再按，從頭跳(uiux_hostbar_fold_turns_back)
+k r40/widgets/r40-slots.js "HB.fx = { from: HB.fk, to," "HB.fx = { from: 1 - to, to,"
+# UH28 展開完才發現會擋字(uiux_hostbar_fold_looks_ahead)
+k r40/widgets/r40-slots.js "return HB.fx ? Math.max(w, w + " "return false ? Math.max(w, w + "
+# UH29 收合完沒有再看一次，該降沒降(uiux_hostbar_fold_looks_ahead)
+k r40/widgets/r40-slots.js "HB.pose(); HB.whole(); HB.sync('wait');" "HB.pose(); HB.whole();"
+# UH30 展開完，滑鼠下面那台突然放大(uiux_hostbar_fold_calm)
+k r40/widgets/r40-slots.js "if (HB.byMouse && r.matches(':hover')) r.classList.add('rest');" ""
+# UH31 減少動態效果還是縮放(uiux_hostbar_fold_calm)
+k r40/widgets/r40-slots.js "const low = reduced(), z = low ? 1 : k;" "const low = reduced(), z = k;"
+# UH32 走完了還一直叫(uiux_hostbar_fold_closes)
+k r40/widgets/r40-slots.js "return void RAF.delete(HB.fR);" "return;"
+# UH33 收好的主機鍵盤還停得到(uiux_hostbar_fold_look)
+k r40/widgets/r40-widgets.css "overflow:hidden;visibility:hidden}" "overflow:hidden}"
+# UH34 主機大小調過，一開始動就跳一段(uiux_hostbar_fold_no_jump_at_the_ends)
+k r40/widgets/r40-slots.js "(px(C(f.children[0]).width) || f.children[0].offsetWidth)" "f.children[0].offsetWidth"
+# UH35 視窗很窄，按一下展開左邊先跳出來(uiux_hostbar_fold_no_jump_at_the_ends)
+k r40/widgets/r40-slots.js "const shut = Math.max(HB.mw, Math.ceil(rest));" "const shut = HB.mw;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-hostbar-lift: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-hostbar-lift: 全咬"
