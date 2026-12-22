@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 use super::*;
 use aib_store::flow::folders::FolderRow;
-use aib_store::flow::{FlowDb, NewItem, NewProject, ReqKey, Request};
+use aib_store::flow::{DeferAct, DeferAt, FlowDb, NewItem, NewProject, ReqKey, Request, Wrote};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -39,18 +39,55 @@ fn db(dir: &Path) -> Arc<FlowDb> {
     db
 }
 
+/// A command is read where one is written, and a name in a sentence is none.
 #[test]
-fn what_is_tried_is_what_the_folder_and_the_tests_name() {
+fn what_is_tried_is_the_command_the_tests_name() {
     let f = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-    assert_eq!(wanted(&[], &[]), ["node"], "reason: none_named");
-    assert_eq!(wanted(&f(&["Cargo.toml", "src"]), &[]), ["cargo"]);
-    assert_eq!(wanted(&[], &["跑 cargo test 全過"]), ["cargo"]);
+    let says = |t: &str| wanted(&f(&["Cargo.toml"]), None, &[t]);
+    for (text, programs) in [
+        ("在資料夾跑 node --test,全部通過", &["node"][..]),
+        ("`node --test tests/a.mjs`全綠", &["node"]),
+        ("跑npm test全過", &["npm"]),
+        ("npm run test:unit, 再 npx vitest", &["npm", "npx"]),
+        ("pnpm test; yarn jest", &["pnpm", "yarn"]),
+        ("跑 cargo test 全過", &["cargo"]),
+        ("python3 -m pytest 或 python run.py", &["python3", "pytest"]),
+        ("用pytest跑,再 node --test", &["pytest", "node"]),
+    ] {
+        let w = says(text);
+        assert_eq!(w.programs, programs, "reason: command_not_read {text}");
+        assert!(w.known);
+    }
+    // no command of a test: what the folder says stands
+    for text in [
+        "不用裝 Python 也能開",
+        "不用裝 python 也能開",
+        "npm install 之後打開網頁看",
+        "有 node 就能開",
+        "node server.js 開起來看",
+        "cargos excargo",
+    ] {
+        assert_eq!(says(text).programs, ["cargo"], "reason: a_word_run {text}");
+    }
+    let folder = |files: &[&str], test| wanted(&f(files), test, &["打開來看"]).programs;
     assert_eq!(
-        wanted(&f(&["package.json"]), &["用pytest跑"]),
-        ["node", "python3"]
+        folder(&["package.json"], Some("node --test tests")),
+        ["node"]
     );
-    // a word of its own only
-    assert_eq!(wanted(&[], &["cargos", "excargo"]), ["node"]);
+    assert_eq!(folder(&["package.json"], Some("vitest run")), ["npm"]);
+    assert_eq!(
+        folder(&["pyproject.toml", "Cargo.toml"], None),
+        ["cargo", "pytest"]
+    );
+    // nothing says so: node, which a work seat would have to use, and it is told so
+    for files in [&[][..], &["go.mod"], &["package.json"], &["Makefile"]] {
+        let w = wanted(&f(files), None, &["make test 全過"]);
+        assert_eq!(
+            (w.programs, w.known),
+            (vec!["node"], false),
+            "reason: guessed {files:?}"
+        );
+    }
 }
 
 /// Every system has an answer of its own, and none is taken for tried where nothing can be.
@@ -77,7 +114,7 @@ fn a_program_that_does_not_start_is_said_with_its_code() {
     let node = Path::new("/usr/bin/node");
     let home = Some(Path::new("/home/me"));
     let ran = RefCell::new(Vec::new());
-    let ends = |open: Ended, denied: Ended| {
+    let ends = |open: Ran, denied: Ran| {
         ran.borrow_mut().clear();
         let ran = &ran;
         move |_: &Path, o: Out| {
@@ -88,31 +125,36 @@ fn a_program_that_does_not_start_is_said_with_its_code() {
             }
         }
     };
-    let ok = Some(0);
+    let ok = Ok(0);
     assert_eq!(
         judged(Some(node), home, true, &ends(ok, ok)),
         (STARTS, None)
     );
     assert_eq!(*ran.borrow(), [Out::Open, Out::Denied]);
     assert_eq!(
-        judged(Some(node), home, true, &ends(ok, Some(134))),
+        judged(Some(node), home, true, &ends(ok, Ok(134))),
         (MAY_NOT_START, Some(134)),
         "reason: its_own_output_not_tried"
     );
     assert_eq!(
-        judged(Some(node), home, false, &ends(ok, Some(134))),
+        judged(Some(node), home, false, &ends(ok, Ok(134))),
         (STARTS, None),
         "reason: tried_where_no_output_is_denied"
     );
     assert_eq!(
-        judged(Some(node), home, true, &ends(Some(134), ok)),
+        judged(Some(node), home, true, &ends(Ok(134), ok)),
         (NO_START, Some(134))
     );
-    // not ended in time, or not started at all
-    assert_eq!(
-        judged(Some(node), home, true, &ends(None, ok)),
-        (NO_START, None)
-    );
+    // not ended in time, or not run at all: not known, never told as one that does not start
+    for why in [TOO_SLOW, NOT_TRIED] {
+        for (open, denied) in [(Err(why), ok), (ok, Err(why))] {
+            assert_eq!(
+                judged(Some(node), home, true, &ends(open, denied)),
+                (why, None),
+                "reason: told_as_not_starting"
+            );
+        }
+    }
     assert_eq!(
         judged(None, home, true, &ends(ok, ok)),
         (NOT_FOUND, None),
@@ -126,29 +168,35 @@ fn a_program_that_does_not_start_is_said_with_its_code() {
     assert!(ran.borrow().is_empty(), "reason: run_from_home");
 }
 
+/// One that starts is enough for a green run, and so is asked for; none, or a project that does
+/// not say what its tests are run with, is told first.
 #[test]
-fn it_goes_on_unasked_only_when_all_of_them_start() {
-    let v = answer_of(None, &[("node", STARTS, None)]);
-    assert_eq!(v["go"], true);
+fn it_goes_on_unasked_only_when_a_test_can_run() {
     for said in [
         NO_START,
         MAY_NOT_START,
         NOT_FOUND,
         NOT_ALLOWED,
         IN_HOME,
+        TOO_SLOW,
         NOT_TRIED,
     ] {
-        let v = answer_of(None, &[("node", STARTS, None), ("cargo", said, Some(134))]);
+        let v = answer_of(None, true, &[("cargo", said, Some(134))]);
         assert_eq!(v["go"], false, "reason: went_on {said}");
         assert_eq!(
-            v["tools"][1],
+            v["tools"][0],
             json!({ "tool": "cargo", "said": said, "exit": 134 })
         );
+        let v = answer_of(None, true, &[("cargo", said, None), ("node", STARTS, None)]);
+        assert_eq!(v["go"], true, "reason: one_that_starts_is_enough {said}");
     }
-    let v = answer_of(Some(NOT_ON_WINDOWS), &[]);
+    let v = answer_of(None, false, &[("node", STARTS, None)]);
+    assert_eq!((&v["go"], &v["known"]), (&json!(false), &json!(false)));
+    let v = answer_of(Some(NOT_ON_WINDOWS), true, &[("node", STARTS, None)]);
+    assert_eq!(v["go"], false);
     assert_eq!(
-        v,
-        json!({ "go": false, "sandbox": "sandbox_not_on_windows", "tools": [] })
+        answer_of(Some(NOT_ON_WINDOWS), true, &[]),
+        json!({ "go": false, "known": true, "sandbox": "sandbox_not_on_windows", "tools": [] })
     );
 }
 
@@ -242,10 +290,10 @@ fn a_runs_end_is_read_as_a_shell_reads_it() {
         let line: Vec<OsString> = ["/bin/sh", "-c", words].iter().map(Into::into).collect();
         run_line(&line, d.path(), &d.path().join("out"))
     };
-    assert_eq!(sh("exit 0"), Some(0));
-    assert_eq!(sh("exit 13"), Some(13));
-    assert_eq!(sh("kill -ABRT $$"), Some(134));
-    assert_eq!(sh("printf said; printf err >&2"), Some(0));
+    assert_eq!(sh("exit 0"), Ok(0));
+    assert_eq!(sh("exit 13"), Ok(13));
+    assert_eq!(sh("kill -ABRT $$"), Ok(134));
+    assert_eq!(sh("printf said; printf err >&2"), Ok(0));
     assert_eq!(
         std::fs::read_to_string(d.path().join("out")).unwrap(),
         "saiderr"
@@ -253,10 +301,10 @@ fn a_runs_end_is_read_as_a_shell_reads_it() {
     // nothing of aibd's own environment but where programs and the home are
     assert_eq!(
         sh("test -z \"$CARGO_MANIFEST_DIR\" && test -n \"$PATH\""),
-        Some(0)
+        Ok(0)
     );
     let none = run_line(&["/not/there".into()], d.path(), &d.path().join("out"));
-    assert_eq!(none, None);
+    assert_eq!(none, Err(NOT_TRIED));
 }
 
 /// A name outside the home folder that leads into it is one inside it.
@@ -273,7 +321,7 @@ fn a_program_a_link_leads_home_to_is_not_run() {
     let ran = RefCell::new(0);
     let run = |_: &Path, _: Out| {
         *ran.borrow_mut() += 1;
-        Some(0)
+        Ok(0)
     };
     let got = judged(Some(&bin.join("node")), Some(&home), false, &run);
     assert_eq!(
@@ -300,7 +348,11 @@ fn a_trials_folder_goes_with_it() {
 #[test]
 fn a_work_seat_may_run_node_and_no_other_of_them() {
     assert!(allowed("node"));
-    assert!(!allowed("cargo") && !allowed("python3") && !allowed("nod"));
+    for p in [
+        "npm", "npx", "pnpm", "yarn", "cargo", "python3", "pytest", "nod",
+    ] {
+        assert!(!allowed(p), "reason: said_to_run {p}");
+    }
 }
 
 #[test]
@@ -332,13 +384,17 @@ fn the_plugin_off_runs_nothing_and_the_project_says_what_is_tried() {
     );
     assert!(tried.borrow().is_empty(), "reason: ran_all_the_same");
 
-    assert_eq!(ask(true, "linux", &body()).unwrap().1["go"], true);
-    let item = NewItem {
-        id: "dfi_1".to_owned(),
+    let empty = ask(true, "linux", &body()).unwrap().1;
+    assert_eq!(
+        (&empty["go"], &empty["known"]),
+        (&json!(false), &json!(false))
+    );
+    let item = |id: &str, how_to_test: &str| NewItem {
+        id: id.to_owned(),
         project: P.to_owned(),
         parent: None,
         name: "加法".to_owned(),
-        how_to_test: "cargo test 全過".to_owned(),
+        how_to_test: how_to_test.to_owned(),
         est_min: None,
     };
     let key = |k: &str| ReqKey {
@@ -348,11 +404,15 @@ fn the_plugin_off_runs_nothing_and_the_project_says_what_is_tried() {
         at: AT.to_owned(),
     };
     let kept = crate::dev_flow_api::kept;
-    db.add_item(item, key("i"), kept, |i| i.id.clone()).unwrap();
+    for (id, how) in [("dfi_1", "cargo test 全過"), ("dfi_2", "打開來看")] {
+        let made = db.add_item(item(id, how), key(id), kept, |i| i.id.clone());
+        assert!(matches!(made, Ok(Wrote::New(_))));
+    }
     ask(true, "linux", &body()).unwrap();
     let folder = d.path().join("work");
     std::fs::create_dir(&folder).unwrap();
-    std::fs::write(folder.join("package.json"), "{}").unwrap();
+    let package = r#"{"scripts":{"test":"node --test"}}"#;
+    std::fs::write(folder.join("package.json"), package).unwrap();
     let row = FolderRow {
         id: "dff_1".to_owned(),
         project: P.to_owned(),
@@ -365,10 +425,23 @@ fn the_plugin_off_runs_nothing_and_the_project_says_what_is_tried() {
     let now = db.folder_moment(P).unwrap();
     assert!(db.folder_put(row, None, &now).unwrap());
     let v = ask(true, "linux", &body()).unwrap().1;
+    // put aside, what it says is nobody's work: the folder's own word stands
+    let aside = DeferAct {
+        id: "dfx_1".to_owned(),
+        item: "dfi_1".to_owned(),
+        reason: None,
+        at: DeferAt::Tree(db.project(P).unwrap().unwrap().tree_rev),
+        who: PAGE.to_owned(),
+        close: Vec::new(),
+        runs: Vec::new(),
+    };
+    let put = db.defer_item(aside, key("x"), kept, |_| String::new(), |_| Vec::new());
+    assert!(matches!(put, Ok(Wrote::New(_))));
+    ask(true, "linux", &body()).unwrap();
     let asked: Vec<Vec<&str>> = tried.borrow().iter().map(|t| t.1.clone()).collect();
     assert_eq!(
         asked,
-        [vec!["node"], vec!["cargo"], vec!["node", "cargo"]],
+        [vec!["node"], vec!["cargo"], vec!["cargo"], vec!["node"]],
         "reason: not_what_the_project_names"
     );
     // no path of this machine in the answer

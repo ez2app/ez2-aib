@@ -9998,12 +9998,12 @@ const shortcutChecks = (async () => {
   const L = vm.runInNewContext('(' + js.slice(js.indexOf('const W_ALL = ') + 14, js.indexOf('\n  };', js.indexOf('const W_ALL = ')) + 4) + ')', {});
   const keys = Object.keys(L['zh-TW']).filter((k) => k.startsWith('t_try_'));
   const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.team.try_'));
-  ok(keys.length === 12 && terms.length === 12 && terms.every((t) => langs.every((l) => L[l]['t_' + t.key.slice(16)] === t[l])), 'reason: try_glossary_differs');
+  ok(keys.length === 14 && terms.length === 14 && terms.every((t) => langs.every((l) => L[l]['t_' + t.key.slice(16)] === t[l])), 'reason: try_glossary_differs');
   // AIB 會回的代號,頁面兩張表都有
   const codes = (rs.match(/^\s*pub const \w+: &str = "([a-z_]+)";/gm) || []).map((x) => x.match(/"([a-z_]+)"/)[1]);
   const [sb, sd] = ['TRY_SANDBOX', 'TRY_SAID'].map((k) => vm.runInNewContext('(' + js.split('const ' + k + ' = ')[1].split(';')[0] + ')', {}));
   const want = codes.filter((c) => c !== 'starts' && c !== 'dev_flow_try_tools');
-  ok(want.length === 9 && want.every((c) => (c in sb) !== (c in sd)) && Object.values(sb).concat(Object.values(sd)).every((k) => langs.every((l) => L[l][k])), 'reason: try_code_with_no_words ' + want.filter((c) => !(c in sb) && !(c in sd)).join());
+  ok(want.length === 10 && want.every((c) => (c in sb) !== (c in sd)) && Object.values(sb).concat(Object.values(sd)).every((k) => langs.every((l) => L[l][k])), 'reason: try_code_with_no_words ' + want.filter((c) => !(c in sb) && !(c in sd)).join());
   const node = (tag) => {
     const o = { tag: tag || 'div', hidden: false, value: '', dataset: {}, kids: [], on: {}, _t: '' };
     Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
@@ -10057,8 +10057,24 @@ const shortcutChecks = (async () => {
     ok(bad.opened() === 0 && bad.text().includes(W.t_try_no_start.replace('{tool}', '<b>node')) && !bad.text().includes('cargo') && !bad.text().includes('no_start'), 'reason: try_opened_before_it_said ' + bad.text());
     await press(bad, W.t_try_go);
     ok(bad.opened() === 1 && bad.posts.filter((b) => b.type === 'dev_flow_try_tools').length === 1 && !bad.btn(W.t_try_go), 'reason: try_kept_the_person_out');
-    // Windows、缺工具、沒見過的代號、問不到、不能問:各有一句話,都不當成跑得起來
-    for (const [said, w] of [[{ go: false, sandbox: 'sandbox_not_on_windows', tools: [] }, W.t_try_windows], [{ go: false, sandbox: 'sandbox_tools_missing', tools: [] }, W.t_try_linux], [{ go: false, sandbox: 'odd_code', tools: [] }, W.t_try_unread], [{ go: false, sandbox: '', tools: [] }, W.t_try_unread], [{}, W.t_try_unread], [{ status: 403 }, W.t_try_unread], [null, W.t_try_unread]]) {
+    // 每次按「同意」都重試:照開那一次之後不再跳過
+    await press(bad, W.t_go);
+    ok(bad.posts.filter((b) => b.type === 'dev_flow_try_tools').length === 2, 'reason: try_skipped_the_next_time');
+    // 同一種結果寫成一句;看不出用什麼跑的先說不知道,node 也不行就一起說;一條跑得起來就開
+    const two = await open([{ go: false, known: true, sandbox: null, tools: [{ tool: 'npm', said: 'not_allowed' }, { tool: 'cargo', said: 'not_allowed' }, { tool: 'node', said: 'too_slow' }] }]);
+    await press(two, W.t_go);
+    ok(two.text().includes(W.t_try_not_allowed.replace('{tool}', 'npm / cargo') + ' ' + W.t_try_too_slow.replace('{tool}', 'node')), 'reason: try_said_twice ' + two.text());
+    const dim = await open([{ go: false, known: false, sandbox: null, tools: [{ tool: 'node', said: 'starts' }] }]);
+    await press(dim, W.t_go);
+    ok(dim.opened() === 0 && dim.text().includes(W.t_try_unknown) && !!dim.btn(W.t_try_go), 'reason: try_unknown_unsaid');
+    // 一定開不起來的(Windows、缺工具):說原因,不放「還是照開」
+    for (const [code, w] of [['sandbox_not_on_windows', W.t_try_windows], ['sandbox_tools_missing', W.t_try_linux]]) {
+      const c = await open([{ go: false, known: true, sandbox: code, tools: [] }, { go: true, known: true, sandbox: null, tools: [{ tool: 'node', said: 'starts' }] }]); await press(c, W.t_go);
+      ok(c.opened() === 0 && c.text().includes(w) && !c.btn(W.t_try_go), 'reason: try_offers_what_cannot_open ' + code);
+      await press(c, W.t_go); ok(c.opened() === 1, 'reason: try_never_asked_again ' + code); // 裝好再按一次
+    }
+    // 沒有沙盒、沒見過的代號、問不到、不能問:各有一句話,都不當成跑得起來
+    for (const [said, w] of [[{ go: false, sandbox: 'sandbox_not_here', tools: [] }, W.t_try_none], [{ go: false, sandbox: 'odd_code', tools: [] }, W.t_try_unread], [{ go: false, sandbox: '', tools: [] }, W.t_try_unread], [{}, W.t_try_unread], [{ status: 403 }, W.t_try_unread], [null, W.t_try_unread]]) {
       const c = await open([said]); await press(c, W.t_go);
       ok(c.opened() === 0 && c.text().includes(w) && c.btn(W.t_try_go) && !c.text().includes('odd_code'), 'reason: try_unread_taken_as_good ' + JSON.stringify(said));
     }

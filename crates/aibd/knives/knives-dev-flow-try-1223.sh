@@ -14,13 +14,13 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_try.rs "$1" "$2" --e
 kt '    let db = gate(on, opened)?;' '    let db = gate(on || !on, opened)?;' \
    the_plugin_off_runs_nothing_and_the_project_says_what_is_tried
 # DTR2 one that does not start is told as one that does
-kt '        code => return (NO_START, code),' '        code => return (STARTS, code),' \
+kt '        Ok(code) => return (NO_START, Some(code)),' '        Ok(code) => return (STARTS, Some(code)),' \
    a_program_that_does_not_start_is_said_with_its_code
 # DTR3 the other way: one that starts is told as one that does not
-kt '        Some(0) => {}' '        Some(1) => {}' \
+kt '        Ok(0) => {}' '        Ok(1) => {}' \
    a_program_that_does_not_start_is_said_with_its_code
 # DTR4 one that fails only with its output where claude keeps it is not told
-kt '        code => (MAY_NOT_START, code),' '        code => (STARTS, code),' \
+kt '        Ok(code) => (MAY_NOT_START, Some(code)),' '        Ok(code) => (STARTS, Some(code)),' \
    a_program_that_does_not_start_is_said_with_its_code
 # DTR5 a program of the person's own folder, which a seat does not read, is run
 kt '    let own = |p: &Path| home.is_some_and(|h| p.starts_with(h));' \
@@ -37,12 +37,32 @@ kt '            (Some(b), Some(_)) => Ok(Fence::Linux(b)),' '            (Some(b
    every_system_says_what_sandbox_it_has
 # DTR9 a system with no sandbox goes on with nothing said
 kt '    let go = fence.is_none() && ' '    let go = ' \
-   it_goes_on_unasked_only_when_all_of_them_start
-# DTR10 one of two that starts is enough
-kt '.iter().all(|(_, s, _)| *s == STARTS)' '.iter().any(|(_, s, _)| *s == STARTS)' \
-   it_goes_on_unasked_only_when_all_of_them_start
+   it_goes_on_unasked_only_when_a_test_can_run
+# DTR10 none of them starts and it goes on with nothing said
+kt '.iter().any(|(_, s, _)| *s == STARTS)' '.iter().any(|(_, s, _)| !s.is_empty())' \
+   it_goes_on_unasked_only_when_a_test_can_run
+# DTR23 the other way: one that starts is not enough, and a project that can be tested is told
+#       that its work will not pass
+kt '.iter().any(|(_, s, _)| *s == STARTS)' '.iter().all(|(_, s, _)| *s == STARTS)' \
+   it_goes_on_unasked_only_when_a_test_can_run
 # DTR17 the caller may name what is run
 kt '#[serde(deny_unknown_fields)]' '' \
+   the_plugin_off_runs_nothing_and_the_project_says_what_is_tried
+
+# DTR24 `npm test`, which a work seat may not run, is taken for node
+kt '        "npm" if RUNS.contains(&next) => Some("npm"),' '        "npm" if RUNS.contains(&next) => Some(NODE),' \
+   what_is_tried_is_the_command_the_tests_name
+# DTR25 the other way: a program a sentence only names is taken for one the tests need
+kt '        "python" | "python3" if file => Some("python3"),' '        "python" | "python3" if file || next != "-" => Some("python3"),' \
+   what_is_tried_is_the_command_the_tests_name
+# DTR26 what is not known is not said: node is tried and taken for the project's own
+kt '    let known = !programs.is_empty();' '    let known = programs.len() < 99;' \
+   what_is_tried_is_the_command_the_tests_name
+# DTR27 one that did not end in time is told as one that does not start
+kt '        Err(why) => return (why, None),' '        Err(_) => return (NO_START, None),' \
+   a_program_that_does_not_start_is_said_with_its_code
+# DTR28 a task put aside still asks for its tests
+kt '        .filter(|i| i.skip_at.is_none() && !aside.contains(&i.id))' '        .filter(|i| i.skip_at.is_none() || aside.contains(&i.id))' \
    the_plugin_off_runs_nothing_and_the_project_says_what_is_tried
 
 # DTR0 the control: a change to a comment only must leave every one of these tests green (R18)

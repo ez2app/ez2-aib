@@ -28,7 +28,7 @@ kt '["--ro-bind", "/", "/",' '["--bind", "/", "/",' \
 kt '        .env_clear()' '' \
    a_runs_end_is_read_as_a_shell_reads_it
 # DTR15 one that was killed (node's 134) is told without its code
-kt '            return Some(128 + n);' '            return Some(n);' \
+kt '            return Ok(128 + n);' '            return Ok(n);' \
    a_runs_end_is_read_as_a_shell_reads_it
 # DTR16 a trial leaves its folder behind
 kt '        if let Err(e) = std::fs::remove_dir_all(&self.0) {' \
@@ -44,6 +44,10 @@ kp 'if (said) { S.note = said; S.askGo = true;' 'if (said && S.note === said) { 
 # DTR20 no answer, or one not understood, is taken for a good one
 kp "if (!r.ok || typeof r.body.go !== 'boolean') return W.t_try_unread;" "if (!r.ok || typeof r.body.go !== 'boolean') return '';"
 # DTR21 the other way: a warning that keeps the person out for good
-kp 'S.tried = true; return agree();' 'S.tried = false; return agree();'
+kp 'S.tried = true; try { await agree(); }' 'S.tried = false; try { await agree(); }'
+# DTR29 a system no AI can be opened on offers to open them all the same
+kp 'if (S.askGo && !S.tryShut) {' 'if (S.askGo) {'
+# DTR30 what is not known is not said
+kp 'r.body.known === false ? [W.t_try_unknown] : []' 'r.body.known === null ? [W.t_try_unknown] : []'
 # DTR22 another project opened while it waited gets this one's team
 kp 'if (S.id !== id) {' 'if (S.id === null) {'
