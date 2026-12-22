@@ -548,6 +548,7 @@ pub(crate) enum Stop {
     },
 }
 
+#[derive(Debug)]
 pub(crate) struct Stopped {
     pub broken: Got,
     pub quota: Got,
@@ -592,6 +593,23 @@ struct StoredEnd {
     session: String,
     at: Option<i64>,
     why: &'static str,
+}
+
+impl StoredEnd {
+    /// It is broken and no more: its last words, days old, say nothing of its account as it is
+    /// now, so they are not read.
+    fn fact(self, account: &impl Fn(&str) -> Option<String>) -> Fact {
+        Fact {
+            account: account(&self.seat),
+            seat: self.seat,
+            stop: Stop::Ended {
+                session: self.session,
+                at: self.at,
+                why: self.why,
+                said: None,
+            },
+        }
+    }
 }
 
 /// By store and seat, read once: only a new session changes it, and that one is in memory.
@@ -736,16 +754,7 @@ fn stopped_now(st: &AppState, now: i64) -> Stopped {
         tracing::warn!(error = %e, "needs: the seats stopped before not read");
     }
     for e in ends.unwrap_or_default() {
-        facts.push(Fact {
-            account: account(&e.seat),
-            seat: e.seat,
-            stop: Stop::Ended {
-                at: e.at,
-                why: e.why,
-                said: said_at_end(&st.store, &e.session),
-                session: e.session,
-            },
-        });
+        facts.push(e.fact(&account));
     }
     // with no brand read, no seat's account is known: said, not guessed
     let book = book.filter(|_| brands.is_some());
@@ -785,7 +794,7 @@ pub(crate) fn stopped(
     let mut later = Vec::new();
     let mut broken = Vec::new();
     let mut quota = Vec::new();
-    // one an account: what the provider said of it, and of its seats' last words
+    // one an account: what the provider said of it
     let mut login: BTreeMap<String, Need> = BTreeMap::new();
     for (id, x) in book.iter().flat_map(|b| b.trouble.iter()) {
         if book.is_none_or(|b| b.trouble_at(id, t).is_none() || b.disabled.contains_key(id)) {
@@ -857,13 +866,7 @@ pub(crate) fn stopped(
                     Some(until) if until > now => later.push(until),
                     _ => quota.push(quota_need(full.or(*when), session)),
                 },
-                (Some("登入"), Some(a)) if book.is_some() => {
-                    let n = login
-                        .entry(a.clone())
-                        .or_insert_with(|| login_need(a, session, REFUSED_LOGIN));
-                    n.since = n.since.or(*when);
-                    n.seats.push(f.seat.clone());
-                }
+                // words that name signing in refuse no account: only the account book does
                 _ => broken.push(error(session, "", *when, why)),
             },
         }
@@ -1110,8 +1113,12 @@ mod tests {
     }
 
     fn ended(why: &'static str, said: Option<&'static str>) -> Stop {
+        ended_of("ses_1", why, said)
+    }
+
+    fn ended_of(session: &str, why: &'static str, said: Option<&'static str>) -> Stop {
         Stop::Ended {
-            session: "ses_1".into(),
+            session: session.into(),
             at: Some(T - 60),
             why,
             said,
@@ -1216,15 +1223,28 @@ mod tests {
             "reason: broken_missed"
         );
         assert_eq!(rows(&plain.broken)[0].why.as_deref(), Some("exited"));
-        let login = of(Some("登入"), None);
-        assert_eq!(rows(&login.login).len(), 1, "reason: login_missed");
-        assert!(rows(&login.broken).is_empty(), "reason: twice");
         // its program is gone, so the relay does not take it on
         let quota = of(Some("額度"), Some(T - 5));
         assert_eq!(rows(&quota.quota).len(), 1, "reason: quota_missed");
         let full = of(Some("額度"), Some(T + 5));
         assert!(rows(&full.quota).is_empty() && full.later == [T + 5]);
         assert!(rows(&full.broken).is_empty(), "reason: full_is_broken");
+    }
+
+    // NDR11 the last words of a seat say nothing of its account: one that worked on signing in
+    // talks of it all day. Only the account book says an account was refused, and a seat that
+    // stopped keeps its own row beside another on the same account
+    #[test]
+    fn a_seats_last_words_do_not_refuse_its_account() {
+        let facts = [
+            fact(SEAT, Some(ACCT), ended("exited", Some("登入"))),
+            fact(OTHER, Some(ACCT), ended("timeout", None)),
+        ];
+        let on = [("seat_runs".to_owned(), ACCT.to_owned())];
+        let s = stopped(&facts, &on, Some(&book(None, None)), Some(false), T);
+        assert!(rows(&s.login).is_empty(), "reason: words_refuse {s:?}");
+        let why: Vec<_> = rows(&s.broken).iter().map(|n| n.why.as_deref()).collect();
+        assert_eq!(why, [Some("exited"), Some("timeout")], "reason: covered");
     }
 
     // NDR8 (R25) with the account book not read, what depends on it is said unread, and the
@@ -1307,6 +1327,14 @@ mod tests {
             let got = stored_ends(&store, &seen, T).unwrap();
             let seats: Vec<_> = got.iter().map(|e| (e.seat.as_str(), e.why)).collect();
             assert_eq!(seats, [("seat_bad", "exited")], "reason: ends_{round}");
+            // broken and no more, whatever it said days ago
+            let f = got[0].clone().fact(&|_| Some(ACCT.to_owned()));
+            assert_eq!(f.account.as_deref(), Some(ACCT));
+            assert_eq!(
+                f.stop,
+                ended_of("ses_seat_bad", "exited", None),
+                "reason: old_words"
+            );
         }
     }
 

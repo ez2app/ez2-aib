@@ -38,6 +38,10 @@ r '        login: known(login.into_values().collect(), book.is_some()),' '      
 r '        if seat.state == aib_store::ARCHIVED || seen.contains(&seat.seat_id) {' '        if seat.state == aib_store::ARCHIVED || (seen.contains(&seat.seat_id) && now < 0) {' a_seat_that_stopped_before_aibd_started_is_not_lost
 # NEL17 a seat that stopped long ago stands in the list for good
 r 'e.at.is_none_or(|t| now - t < OLD_END_SECS);' 'e.at.is_none_or(|t| now - t < OLD_END_SECS * 99);' a_seat_that_stopped_before_aibd_started_is_not_lost
+# NEL19 a seat's last words refuse its account (the review of 12-23)
+r '                _ => broken.push(error(session, "", *when, why)),' '                (Some("登入"), Some(a)) => drop(login.insert(a.clone(), login_need(a, session, REFUSED_LOGIN))), _ => broken.push(error(session, "", *when, why)),' a_seats_last_words_do_not_refuse_its_account
+# NEL20 what a seat said days ago is read as its account's state now
+r '                said: None,' '                said: Some("額度"),' a_seat_that_stopped_before_aibd_started_is_not_lost
 # NEL10 a waiting window is listed with its ticket
 python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
   '                key: params_sha256(ticket.as_bytes())[..16].to_owned(),' \
