@@ -10,8 +10,10 @@ du_() { python3 -I scripts/knife.py xtask/src/docs_only.rs "$1" "$2" --expect-fa
        -- cargo test -p aib-xtask --locked --bin aib-xtask "docs_only::tests::$3"; }
 cu() { python3 -I scripts/knife.py xtask/src/ci_catchup.rs "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --bin aib-xtask "ci_catchup::tests::$3"; }
+ci() { python3 -I scripts/knife.py .github/workflows/ci.yml "$1" "$2" --expect-fail "$3" \
+       -- cargo test -p aib-xtask --locked --test ci_cells "$3"; }
 # DO1 a push to main can be light
-do_ '    if event != "pull_request" {' '    if event != "pull_request" && false {' the_rust_one_passes_every_check
+du_ '    if event != "pull_request" {' '    if event != "pull_request" && false {' a_push_is_never_light
 # DO2 no file listed is a change of documents only
 do_ '    if files.is_empty() {' '    if files.is_empty() && false {' the_rust_one_passes_every_check
 # DO3 the workflows can be light when Rust means more one day
@@ -42,3 +44,15 @@ cu '            Err(()) => {' '            Err(()) if false => { unreachable!() 
 cu '        let (rc, out) = gh(&["run", "rerun", &id.to_string(), "--repo", self.repo]);' '        let (rc, out) = (0 * gh(&["run", "rerun", &id.to_string(), "--repo", self.repo]).0, String::new());' what_cannot_be_read_or_run_again_is_an_alert
 # CU8 the oldest run of the commit decides
 cu '        Ok(ours.max_by_key(when).cloned())' '        Ok(ours.min_by_key(when).cloned())' the_newest_run_of_the_commit_decides
+# CC1 the machine that is asked for and the cell that runs are not the same any more
+ci "      RUN_CELL: \${{ (matrix.os != 'macos-latest' || matrix.python == '3.12'" "      RUN_CELL: \${{ (matrix.os != 'macos-latest' || matrix.python == '3.14'" an_everyday_pull_request_runs_one_macos_cell
+# CC2 fresh-machine runs on macOS for everybody
+ci "      RUN_CELL: \${{ !(matrix.os == 'macos-latest'" "      RUN_CELL: \${{ !(matrix.os == 'macos-never'" an_everyday_pull_request_runs_one_macos_cell
+# CC3 a push to main stops the one before it
+ci "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "  cancel-in-progress: true" a_new_push_stops_only_the_run_of_its_own_pull_request
+# CC4 no push is ever old
+ci '          if [ "$head" = "$GITHUB_SHA" ]; then' '          if true; then' only_an_older_push_to_main_is_stale
+# CC5 an old head takes the newest one's place in the queue
+ci "needs.tip.outputs.stale != 'true' && format('{0}-smoke-{1}" "format('{0}-smoke-{1}" macos_cells_of_main_wait_one_behind_the_other
+# CC6 an edited text starts a run
+ci 'labeled, ready_for_review]' 'labeled, ready_for_review, edited]' what_starts_ci_and_what_the_cells_need

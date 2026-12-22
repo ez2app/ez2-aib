@@ -538,6 +538,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_push_is_never_light() {
+        let md = ["README.md".to_owned()];
+        assert!(docs_only("pull_request", Some(&md)).0);
+        assert!(!docs_only("push", Some(&md)).0);
+        assert!(rust_ci("push", Some(&md)).0);
+    }
+
+    #[test]
     fn lines_have_python_s_numbers() {
         for (text, want) in [
             ("", vec![]),
