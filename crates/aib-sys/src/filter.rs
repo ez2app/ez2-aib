@@ -165,6 +165,10 @@ fn watch(
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+        // what it said on stderr is still on its way at times; held open, it is taken as it is
+        while !err.reader.is_finished() && Instant::now() < close {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         // the last bytes may have been the ones too many
         if out.over.load(Ordering::SeqCst) {
             ended = Ended::TooMuch;
