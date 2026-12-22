@@ -54,6 +54,12 @@ pub const DATA_LINE: &str =
 /// One note's writes at a time, so the quota is counted before the next one is kept.
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Hold every seat's notes back while a merge copies a brain and archives it: a note written in
+/// between would be in neither the copy nor the list. Not from an async thread.
+pub(crate) fn hold() -> tokio::sync::MutexGuard<'static, ()> {
+    LOCK.blocking_lock()
+}
+
 pub fn is_seat_act(body: &Value) -> bool {
     body.get("type").and_then(Value::as_str) == Some(NOTE)
 }

@@ -7,6 +7,9 @@
 //!   "next open", never "switched".
 //! - Undo touches a seat's brain only while it is still what the merge made it. A brain chosen
 //!   for the seat since, or another merge's switch, stays and is listed.
+//! - One brain may be merged into the next and the next again. A step says whose switch gave the
+//!   seat the brain it had (`from`), so the undos put it back to the first one in either order:
+//!   an earlier merge undone while a later one holds the seat is made good by the later's undo.
 //! - One row holds a seat's waiting persona and brain, from two merges perhaps: each undo puts
 //!   back its own field only ([`put_back`]), in one write that takes only the row it read.
 //! - A bot seat (Claude Duet) has no program that starts again, so a switch would wait for ever;
@@ -51,9 +54,11 @@ pub fn on_routes(
     Ok((follow, stay))
 }
 
-/// A step's `before`: the seat's row, and the brain in its record.
-pub fn before(row: Option<&SeatNext>, meta: &SeatMeta) -> Value {
-    json!({"row": row.map(row_json), "route": meta.brain_route})
+/// The brain a step's seat opened with next, before the step.
+fn opened_with(before: &Value) -> Option<&str> {
+    before["row"]["brain_next"]
+        .as_str()
+        .or_else(|| before["route"].as_str())
 }
 
 pub fn row_json(r: &SeatNext) -> Value {
@@ -65,46 +70,46 @@ pub fn row_json(r: &SeatNext) -> Value {
     })
 }
 
-/// Which half of a seat's row a merge set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Half {
-    Persona,
-    Brain,
-}
-
-/// Whether `row` holds what `batch_id` planned for `half`. A later merge of the other kind that
-/// set the other half put its own batch id on the row; the value is then still this batch's.
-pub fn is_ours(db: &MessageDb, row: &SeatNext, half: Half, batch_id: &str, planned: &str) -> bool {
-    let (now, other_kind) = match half {
-        Half::Persona => (&row.persona_next, "brain"),
-        Half::Brain => (&row.brain_next, "persona"),
-    };
-    now.as_deref() == Some(planned)
-        && (row.batch_id == batch_id || kind_is(db, &row.batch_id, other_kind))
-}
-
 fn kind_is(db: &MessageDb, batch_id: &str, kind: &str) -> bool {
     matches!(db.merge_batch(batch_id), Ok(Some(b)) if b.kind == kind)
 }
 
-/// Put `half` of `row` back to what the step's `before` row had there; the other half stays.
+/// Whether `row` holds the persona `batch_id` planned. A brain merge that set the other half
+/// later put its own batch id on the row; the persona is then still this batch's.
+pub fn persona_is_ours(db: &MessageDb, row: &SeatNext, batch_id: &str, planned: &str) -> bool {
+    row.persona_next.as_deref() == Some(planned)
+        && (row.batch_id == batch_id || kind_is(db, &row.batch_id, "brain"))
+}
+
+/// Put the persona of `row` back to what the step's `before` row had there; the brain stays.
 /// `false` = the row changed meanwhile, or the store did not take it.
-pub fn put_back(db: &MessageDb, row: &SeatNext, half: Half, batch_id: &str, was: &Value) -> bool {
+pub fn persona_put_back(db: &MessageDb, row: &SeatNext, batch_id: &str, was: &Value) -> bool {
     let mut to = row.clone();
-    match half {
-        Half::Persona => to.persona_next = was["persona_next"].as_str().map(str::to_string),
-        Half::Brain => to.brain_next = was["brain_next"].as_str().map(str::to_string),
+    to.persona_next = was["persona_next"].as_str().map(str::to_string);
+    if row.batch_id == batch_id {
+        take_mark(&mut to, was);
     }
-    if let (true, Some(b), Some(at)) = (
-        row.batch_id == batch_id,
-        was["batch_id"].as_str(),
-        was["at"].as_i64(),
-    ) {
+    swap(db, row, to)
+}
+
+/// The batch and time of an earlier row, when there was one.
+fn take_mark(to: &mut SeatNext, was: &Value) {
+    if let (Some(b), Some(at)) = (was["batch_id"].as_str(), was["at"].as_i64()) {
         to.batch_id = b.to_string();
         to.at = at;
     }
+}
+
+fn swap(db: &MessageDb, was: &SeatNext, to: SeatNext) -> bool {
     let to = (to.persona_next.is_some() || to.brain_next.is_some()).then_some(to);
-    matches!(db.seat_next_swap(&row.seat_id, Some(row), to), Ok(true))
+    matches!(db.seat_next_swap(&was.seat_id, Some(was), to), Ok(true))
+}
+
+/// Which half of a seat's record a switch changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Half {
+    Persona,
+    Brain,
 }
 
 /// The batch whose switch the seat's record last took for `half`, if any. Errors: `store`.
@@ -129,6 +134,125 @@ pub fn persona_taken(store: &Store, seat: &str, batch_id: &str, planned: &str) -
         && matches!(last_switch(store, seat, Half::Persona), Ok(Some(b)) if b == batch_id)
 }
 
+/// The most merges of one brain into the next that are followed.
+const CHAIN_MAX: usize = 16;
+/// The most merges looked through for the one that gave a brain.
+const LOOK_BACK: u32 = 200;
+
+/// A brain merge's step for one seat, as the journal has it.
+struct Made {
+    undone: bool,
+    before: Value,
+    kept: String,
+}
+
+fn made(db: &MessageDb, batch_id: &str, seat: &str) -> Option<Made> {
+    let steps = db.merge_steps(batch_id).ok()?;
+    let s = steps.into_iter().find(|s| s.op == OP && s.target == seat)?;
+    let after: Value = serde_json::from_str(&s.planned_after_json).ok()?;
+    Some(Made {
+        undone: s.state == "undone",
+        before: serde_json::from_str(&s.before_json).ok()?,
+        kept: after["brain_next"].as_str()?.to_string(),
+    })
+}
+
+fn from_of(before: &Value) -> Option<String> {
+    before["from"].as_str().map(str::to_string)
+}
+
+/// The batch whose switch gave the seat `now`, the brain it opens with next: the waiting row's,
+/// else the last its record took. One row and one event hold both halves under one batch id, so
+/// for a persona merge's the newest brain merge that planned `now` is meant. Errors: `store`.
+fn holder(
+    db: &MessageDb,
+    store: &Store,
+    row: Option<&SeatNext>,
+    seat: &str,
+    now: &str,
+) -> Result<Option<String>, &'static str> {
+    let by = match row.filter(|r| r.brain_next.is_some()) {
+        Some(r) => Some(r.batch_id.clone()),
+        None => last_switch(store, seat, Half::Brain)?,
+    };
+    if !by.as_deref().is_some_and(|b| kind_is(db, b, "persona")) {
+        return Ok(by);
+    }
+    let all = db.merge_batches(None, LOOK_BACK).map_err(|_| "store")?;
+    Ok(all
+        .into_iter()
+        .filter(|b| b.kind == "brain")
+        .map(|b| b.batch_id)
+        .find(|b| made(db, b, seat).is_some_and(|m| !m.undone && m.kept == now)))
+}
+
+/// Follow `holder` to the merge its value is of: one already undone put back the value of the
+/// merge before it (`from`). `None` = no merge that still stands.
+fn standing(db: &MessageDb, holder: Option<String>, seat: &str) -> Option<String> {
+    let mut at = holder;
+    for _ in 0..CHAIN_MAX {
+        let id = at?;
+        let m = made(db, &id, seat)?;
+        if !m.undone {
+            return Some(id);
+        }
+        at = from_of(&m.before);
+    }
+    None
+}
+
+/// A step's `before`: the seat's row, the brain in its record, and the merge that gave it the one
+/// it opens with, if one did. Errors: `store`.
+pub fn before(
+    db: &MessageDb,
+    store: &Store,
+    row: Option<&SeatNext>,
+    meta: &SeatMeta,
+) -> Result<Value, &'static str> {
+    let seat = meta.seat_id.as_str();
+    let from = match next_route(row, meta) {
+        Some(now) => standing(db, holder(db, store, row, seat, &now)?, seat)
+            .filter(|b| made(db, b, seat).is_some_and(|m| m.kept == now)),
+        None => None,
+    };
+    Ok(json!({"row": row.map(row_json), "route": meta.brain_route, "from": from}))
+}
+
+/// Whether an undo of a batch went through its steps (one cut midway waits for its first).
+fn undo_tried(db: &MessageDb, batch_id: &str) -> bool {
+    matches!(db.merge_batch(batch_id), Ok(Some(b)) if matches!(b.state.as_str(), "undone" | "partial_undo"))
+        && matches!(db.merge_steps(batch_id), Ok(s) if crate::merge_cut::left(&s).is_none())
+}
+
+/// The state to put a seat back to: this step's `before`, or an earlier merge's when that one
+/// was undone while this one held the seat.
+fn first_before(db: &MessageDb, before: &Value, seat: &str) -> Value {
+    let mut b = before.clone();
+    for _ in 0..CHAIN_MAX {
+        let earlier = from_of(&b).filter(|f| undo_tried(db, f));
+        let Some(m) = earlier.and_then(|f| made(db, &f, seat)) else {
+            break;
+        };
+        b = m.before;
+    }
+    b
+}
+
+/// Whether a later merge that stands took the seat on from `batch_id`: its undo puts it back.
+fn taken_on(db: &MessageDb, holder: Option<String>, batch_id: &str, seat: &str) -> bool {
+    let mut at = standing(db, holder, seat);
+    for _ in 0..CHAIN_MAX {
+        let Some(m) = at.and_then(|id| made(db, &id, seat)) else {
+            return false;
+        };
+        at = from_of(&m.before);
+        if at.as_deref() == Some(batch_id) {
+            return true;
+        }
+    }
+    false
+}
+
 /// What an undo did with one seat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Undone {
@@ -136,6 +260,8 @@ pub enum Undone {
     Back,
     /// The seat had started on the kept brain: it goes back at its next open.
     BackNextOpen,
+    /// A later merge took the seat on: that one's undo puts it back.
+    TakenOn,
     /// Another brain was chosen for the seat since: left alone.
     Changed,
     /// The store did not answer or did not take it: may be tried again.
@@ -152,43 +278,40 @@ pub fn undo(
     after: &Value,
     at: i64,
 ) -> Undone {
-    let (seat, was) = (step.target.as_str(), &before["row"]);
-    let Some(kept) = after["brain_next"].as_str() else {
-        return Undone::Changed;
-    };
+    let seat = step.target.as_str();
     let (Ok(row), Ok(meta)) = (db.seat_next(seat), store.seat_meta(seat)) else {
         return Undone::Failed;
-    };
-    if let Some(r) = row.as_ref().filter(|r| r.brain_next.is_some()) {
-        if !is_ours(db, r, Half::Brain, &step.batch_id, kept) {
-            return left_alone(state);
-        }
-        return if put_back(db, r, Half::Brain, &step.batch_id, was) {
-            Undone::Back
-        } else {
-            Undone::Failed
-        };
-    }
-    let Some(old) = was["brain_next"]
-        .as_str()
-        .or_else(|| before["route"].as_str())
-    else {
-        return Undone::Changed;
     };
     let Some(meta) = meta else {
         return Undone::Back;
     };
-    if meta.brain_route.as_deref() == Some(old) {
-        return Undone::Back;
-    }
-    if meta.brain_route.as_deref() != Some(kept) {
+    let was = first_before(db, before, seat);
+    let (Some(kept), Some(old)) = (after["brain_next"].as_str(), opened_with(&was)) else {
+        return Undone::Changed;
+    };
+    let on = meta.brain_route.as_deref();
+    // `old` waited for the seat then as well, or the seat is on it: nothing is to come
+    let waited = !was["row"]["brain_next"].is_null() && on == was["route"].as_str();
+    let done = if waited || on == Some(old) {
+        Undone::Back
+    } else {
+        Undone::BackNextOpen
+    };
+    let Some(now) = next_route(row.as_ref(), &meta) else {
         return left_alone(state);
+    };
+    // put back already: by an undo ended before its mark, or by hand
+    if now == old {
+        return done;
     }
-    // the record names the kept brain: from this merge, or chosen by a person since?
-    match last_switch(store, seat, Half::Brain) {
-        Err(_) => return Undone::Failed,
-        Ok(Some(b)) if b == step.batch_id || kind_is(db, &b, "persona") => {}
-        Ok(_) => return left_alone(state),
+    let Ok(by) = holder(db, store, row.as_ref(), seat, &now) else {
+        return Undone::Failed;
+    };
+    if taken_on(db, by.clone(), &step.batch_id, seat) {
+        return Undone::TakenOn;
+    }
+    if now != kept || standing(db, by, seat).as_deref() != Some(step.batch_id.as_str()) {
+        return left_alone(state);
     }
     let mut to = row.clone().unwrap_or(SeatNext {
         seat_id: seat.to_string(),
@@ -197,9 +320,19 @@ pub fn undo(
         batch_id: step.batch_id.clone(),
         at,
     });
-    to.brain_next = Some(old.to_string());
-    match db.seat_next_swap(seat, row.as_ref(), Some(to)) {
-        Ok(true) => Undone::BackNextOpen,
+    to.brain_next = (on != Some(old)).then(|| old.to_string());
+    if to.persona_next.is_none() {
+        to.batch_id.clone_from(&step.batch_id);
+        to.at = at;
+        if !was["row"]["brain_next"].is_null() {
+            take_mark(&mut to, &was["row"]);
+        }
+    } else if !kind_is(db, &to.batch_id, "persona") {
+        take_mark(&mut to, &before["row"]);
+    }
+    let to = (to.persona_next.is_some() || to.brain_next.is_some()).then_some(to);
+    match db.seat_next_swap(seat, row.as_ref(), to) {
+        Ok(true) => done,
         _ => Undone::Failed,
     }
 }
@@ -219,6 +352,15 @@ pub fn changed_entry(seat: &str) -> Value {
         "target": seat,
         "kind": "seat_brain_changed",
         "why": "這位的第二大腦合併後又改過，或另外排了別的換法",
+    })
+}
+
+/// The entry an undo lists for [`Undone::TakenOn`].
+pub fn taken_on_entry(seat: &str) -> Value {
+    json!({
+        "target": seat,
+        "kind": "seat_in_later_merge",
+        "why": "這位後來又跟著另一次合併換了，還原那一次時會一起換回原來的",
     })
 }
 
@@ -327,7 +469,19 @@ mod tests {
         }
         /// The merge's step for the seat: two → one.
         fn merge(&self) -> Value {
-            let b = before(self.row().as_ref(), &self.meta());
+            let row = self.row();
+            let b = before(&self.db, &self.store, row.as_ref(), &self.meta()).unwrap();
+            self.db
+                .merge_step_pending(MergeStep {
+                    batch_id: "mb_b".into(),
+                    seq: 0,
+                    op: OP.into(),
+                    target: "s1".into(),
+                    before_json: b.to_string(),
+                    planned_after_json: json!({"brain_next": "one"}).to_string(),
+                    state: "pending".into(),
+                })
+                .unwrap();
             self.db
                 .seat_next_set("s1", None, Some("one"), "mb_b", 5)
                 .unwrap();
@@ -367,8 +521,8 @@ mod tests {
         }
         fn persona_back(&self, was: &Value) -> bool {
             let r = self.row().unwrap();
-            is_ours(&self.db, &r, Half::Persona, "mb_p", "pppp02")
-                && put_back(&self.db, &r, Half::Persona, "mb_p", was)
+            persona_is_ours(&self.db, &r, "mb_p", "pppp02")
+                && persona_put_back(&self.db, &r, "mb_p", was)
         }
     }
 
@@ -456,7 +610,7 @@ mod tests {
         }
         // a step cut before its mark whose switch is nowhere was never made: not listed
         let x = t("claude");
-        let was = before(None, &x.meta());
+        let was = before(&x.db, &x.store, None, &x.meta()).unwrap();
         assert_eq!(x.undo(StepState::Pending, &was), Undone::Back);
         // and one that a restart applied before the undo goes back too
         let was = x.merge();
@@ -530,9 +684,24 @@ mod tests {
         x.db.seat_next_set("s1", None, Some("nine"), "by_hand", 7)
             .unwrap();
         assert!(
-            !put_back(&x.db, &read, Half::Brain, "mb_b", &Value::Null),
+            !persona_put_back(&x.db, &read, "mb_p", &Value::Null),
             "reason: raced_row_written_over"
         );
         assert_eq!(x.waits().1.as_deref(), Some("nine"));
+    }
+
+    #[test]
+    fn an_undo_ended_before_its_mark_is_done_again_and_says_the_same() {
+        let x = t("claude");
+        let was = x.merge();
+        x.start();
+        for _ in 0..2 {
+            assert_eq!(
+                x.undo(StepState::Done, &was),
+                Undone::BackNextOpen,
+                "reason: says_a_person_changed_it"
+            );
+            assert_eq!(x.waits(), (None, Some("two".into())));
+        }
     }
 }

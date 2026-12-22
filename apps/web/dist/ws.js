@@ -12690,11 +12690,12 @@
   // ebab8 02:4x「合併面板整段四語,不留中文段」:頁面字以中文原句當鍵,en / ja / ko 查表(測試核每個 mgT 鍵三語都有);後端給代碼(6770f 51384fcd78 kind / code),頁面照代碼出字
   const MG_TX = {
     en: {
+      "「{t}」後來又跟著另一次合併換了,還原那一次時會一起換回原來的第二大腦": "\"{t}\" was later switched along with another merge; undoing that merge puts it back on its first second brain too",
       "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "The second brain index or a folder couldn't be read, so AIB can't tell which note ids are in use; nothing was merged. Make it readable and try again",
-      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} uses the second brain \"{b}\" next time it opens; one that is open now is not switched midway",
+      "@{seat} 下次開(包括自動換帳號時)改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} uses the second brain \"{b}\" next time it opens (also when AIB switches its account); one that is open now is not switched midway",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} is not switched because it never reopens; it stays bound to the merged second brain",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} partner(s) will use the second brain you kept the next time they open; ones open now still use the old one",
-      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n} partner(s) already use the second brain you kept; they go back to the old one the next time they open",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的。這段時間寫的新筆記留在留下的那個大腦": "{n} partner(s) already use the second brain you kept; they go back to the old one the next time they open. New notes written meanwhile stay in the one you kept",
       "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "The second brain of \"{t}\" was changed again after the merge, or another one was lined up, so it was left as it is",
       "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "Copying the notes of \"{t}\" stopped partway; the brain you keep may hold an extra folder starting with merged-from-, please check it. The original notes were not touched",
       "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "The merge from {when} was not finished: AIB was closed partway through",
@@ -12799,11 +12800,12 @@
       "預覽全部合併({n} 組)": "Preview merging all ({n} groups)",
     },
     ja: {
+      "「{t}」後來又跟著另一次合併換了,還原那一次時會一起換回原來的第二大腦": "「{t}」はその後、別の統合でさらに切り替わりました。その統合を元に戻すと、最初のセカンドブレインに一緒に戻ります",
       "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "セカンドブレインの索引かフォルダーを読めず、使用中の番号を確認できないため、統合していません。読める状態にしてからやり直してください",
-      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} は次に開くときセカンドブレイン「{b}」を使う。今開いているものは途中で切り替わりません",
+      "@{seat} 下次開(包括自動換帳號時)改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} は次に開くとき(アカウントの自動切り替えを含む)セカンドブレイン「{b}」を使う。今開いているものは途中で切り替わりません",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} は開き直すことがないため切り替えません。統合された側のセカンドブレインのままです",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} 人は次に開くとき、残したセカンドブレインに切り替わります。今開いているものは元のままです",
-      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n} 人はすでに残したセカンドブレインを使っています。次に開くときに元に戻ります",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的。這段時間寫的新筆記留在留下的那個大腦": "{n} 人はすでに残したセカンドブレインを使っています。次に開くときに元に戻ります。その間に書かれた新しいノートは残したほうに残ります",
       "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "「{t}」のセカンドブレインは統合後に変更されたか、別のものが予定されているため、そのままにしました",
       "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "「{t}」のノートのコピーは途中で止まりました。残した側のブレインに merged-from- で始まるフォルダーが残っているかもしれないので確認してください。元のノートはそのままです",
       "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "{when} の統合は途中で AIB が終了したため、完了していません",
@@ -12908,11 +12910,12 @@
       "預覽全部合併({n} 組)": "すべての統合をプレビュー({n} グループ)",
     },
     ko: {
+      "「{t}」後來又跟著另一次合併換了,還原那一次時會一起換回原來的第二大腦": "\"{t}\"은(는) 이후 다른 병합에 따라 다시 바뀌었습니다. 그 병합을 되돌리면 원래 세컨드 브레인으로 함께 돌아갑니다",
       "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "세컨드 브레인의 색인이나 폴더를 읽을 수 없어 어떤 번호가 쓰이는지 알 수 없으므로 병합하지 않았습니다. 읽을 수 있게 한 뒤 다시 시도하세요",
-      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat}은(는) 다음에 열 때 세컨드 브레인 \"{b}\" 사용. 지금 열려 있는 것은 도중에 바뀌지 않습니다",
+      "@{seat} 下次開(包括自動換帳號時)改用第二大腦「{b}」,現在開著的不會中途換": "@{seat}은(는) 다음에 열 때(계정 자동 전환 포함) 세컨드 브레인 \"{b}\" 사용. 지금 열려 있는 것은 도중에 바뀌지 않습니다",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat}은(는) 다시 열리지 않으므로 바꾸지 않습니다. 병합된 세컨드 브레인에 그대로 연결되어 있습니다",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n}명은 다음에 열 때부터 남긴 세컨드 브레인을 씁니다. 지금 열려 있는 것은 원래 것을 그대로 씁니다",
-      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n}명은 이미 남긴 세컨드 브레인을 쓰고 있습니다. 다음에 열 때 원래 것으로 돌아갑니다",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的。這段時間寫的新筆記留在留下的那個大腦": "{n}명은 이미 남긴 세컨드 브레인을 쓰고 있습니다. 다음에 열 때 원래 것으로 돌아갑니다. 그동안 쓴 새 노트는 남긴 쪽에 그대로 있습니다",
       "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "\"{t}\"의 세컨드 브레인은 병합 후 다시 바뀌었거나 다른 것이 예정되어 있어 그대로 두었습니다",
       "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "\"{t}\"의 노트 복사가 도중에 멈췄습니다. 남긴 브레인에 merged-from- 으로 시작하는 폴더가 남아 있을 수 있으니 확인하세요. 원래 노트는 그대로입니다",
       "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "{when}의 병합은 도중에 AIB가 종료되어 끝나지 않았습니다",
@@ -13120,7 +13123,7 @@
   function mgEffWords(x) {
     if (x.kind === 'rename' && typeof x.name === 'string') return mgT('名稱改成「{name}」', { name: x.name });
     if (x.kind === 'seat_next' && x.seat && x.target) { const t = String(x.target), pn = ((typeof personas === 'function' ? personas() : []).find(([u]) => u === t) || [t, t])[1]; return mgT('@{seat} 下次開改用人格「{p}」', { seat: String(x.seat), p: pn }); }
-    if (x.kind === 'seat_next_brain' && x.seat && x.name) return mgT('@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換', { seat: String(x.seat), b: String(x.name) });
+    if (x.kind === 'seat_next_brain' && x.seat && x.name) return mgT('@{seat} 下次開(包括自動換帳號時)改用第二大腦「{b}」,現在開著的不會中途換', { seat: String(x.seat), b: String(x.name) });
     if (x.kind === 'seat_brain_stays' && x.seat) return mgT('@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦', { seat: String(x.seat) });
     if (x.kind === 'archive') return Number.isInteger(x.days) && x.days > 0 ? mgT('封存被併的那個({d} 天內可整筆還原)', { d: x.days }) : x.days === null ? mgT('封存被併的那個,不設期限(隨時可整筆還原)') : '';
     return '';
@@ -13140,7 +13143,7 @@
     return `<div class="mgpv"><div class="aplab">${mgT('AIB 會做這幾步')}</div>${st}${eff}${nc}${mgNetHtml(P.net_allow)}${oh ? `<div class="apn">${esc(oh)}</div>` : ''}${P.needs_owner && !M.done ? `<div class="apn">${mgT('要你本人驗證;系統視窗會寫對照碼 {c},跟這裡一樣才按', { c: `<code>${esc(String(P.window_sha12 || ''))}</code>` })}</div>` : ''}</div>`;
   }
   // 6770f 51384fcd78 kept_changed[i].kind:認得的照代碼出字、不再接後端 why(f163c N1:同一件事講兩次);沒有 kind(舊 aibd)照舊句 + why
-  const MG_KEPT = { write_failed: '「{t}」寫不回去,這次沒還原', changed_after: '留下的「{t}」合併後改過,沒有動它', seat_switched: '「{t}」已經用新的人格開過,或另外排了別的人格,沒有動它', assign_changed: '「{t}」的指派合併後改過,沒有動它', net_not_restored: '「{t}」收回的網路授權不會恢復;要用請重新允許', notes_changed: '「{t}」複製過去的筆記合併後改過,留在原地', notes_maybe_left: '「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動', seat_brain_changed: '「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它' };
+  const MG_KEPT = { write_failed: '「{t}」寫不回去,這次沒還原', changed_after: '留下的「{t}」合併後改過,沒有動它', seat_switched: '「{t}」已經用新的人格開過,或另外排了別的人格,沒有動它', assign_changed: '「{t}」的指派合併後改過,沒有動它', net_not_restored: '「{t}」收回的網路授權不會恢復;要用請重新允許', notes_changed: '「{t}」複製過去的筆記合併後改過,留在原地', notes_maybe_left: '「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動', seat_in_later_merge: '「{t}」後來又跟著另一次合併換了,還原那一次時會一起換回原來的第二大腦', seat_brain_changed: '「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它' };
   function mgKeptWords(k) {
     const t = esc(String(k.target || '')), z = Object.prototype.hasOwnProperty.call(MG_KEPT, k.kind) ? MG_KEPT[k.kind] : '';
     if (z) return mgT(z, { t }) + (k.kind === 'notes_changed' && Array.isArray(k.files) && k.files.length ? '(' + mgT('改過的檔:{f}', { f: esc(k.files.slice(0, 20).map(String).join(mgT('、'))) }) + ')' : '');
@@ -13149,7 +13152,7 @@
   // aibd 的 seats {code, count}:合併第二大腦後 / 還原後,要等那幾位下次開才換;不寫成已經換了
   function mgSeatsHtml(s) {
     const n = Number(s && s.count); if (!Number.isInteger(n) || n < 1) return '';
-    const w = s.code === 'switch_next_open' ? mgT('{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的', { n }) : s.code === 'back_next_open' ? mgT('{n} 位已經在用留下的第二大腦,下次開才換回原來的', { n }) : '';
+    const w = s.code === 'switch_next_open' ? mgT('{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的', { n }) : s.code === 'back_next_open' ? mgT('{n} 位已經在用留下的第二大腦,下次開才換回原來的。這段時間寫的新筆記留在留下的那個大腦', { n }) : '';
     return w ? `<div class="apn">${esc(w)}</div>` : '';
   }
   function mgDoneHtml(A) {

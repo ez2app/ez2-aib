@@ -167,6 +167,11 @@ impl Copied {
     }
 }
 
+/// The name a copy from the brain `tag` is put in place under, when it is free.
+pub fn copy_name(tag: &str) -> String {
+    format!("merged-from-{}", plain_tag(tag))
+}
+
 /// `tag` as one plain folder-name piece (a route key already is; anything else becomes `_`).
 fn plain_tag(tag: &str) -> String {
     let t: String = tag
@@ -269,7 +274,7 @@ fn place(
     tag: &str,
     named: impl FnOnce(&str) -> Result<(), &'static str>,
 ) -> Result<String, &'static str> {
-    let base = format!("merged-from-{}", plain_tag(tag));
+    let base = copy_name(tag);
     for n in 1..=NAME_TRIES {
         let name = if n == 1 {
             base.clone()
