@@ -826,12 +826,10 @@ pub fn ci_decide_snippet(ci: &str) -> Res {
     Ok(())
 }
 
-/// A fake `python3`: `docs_only.py <list>` acts per $LIST_MODE; any other call is a test run
-/// (logged, exit $TEST_RC).
-const FAKE_PY: &str = r#"#!/bin/sh
-# fake python3: `docs_only.py <list>` acts per $LIST_MODE; any other call is a test run (logged, exit $TEST_RC)
-case "$1" in
-  *docs_only.py)
+/// A fake `cargo`: `… docs-only <list>` acts per $LIST_MODE; it knows nothing else.
+const FAKE_CARGO: &str = r#"#!/bin/sh
+case "$*" in
+  "run -q --locked -p aib-xtask -- docs-only md-tests" | "run -q --locked -p aib-xtask -- docs-only rust-tests")
     case "$LIST_MODE" in
       fail) echo boom >&2; exit 1 ;;
       empty) exit 0 ;;
@@ -841,8 +839,13 @@ case "$1" in
       retired) echo "$RETIRED"; echo "$T1" ;;
       *) echo "$T1"; echo "$T2" ;;
     esac ;;
-  *) echo "$1" >> "$RAN"; exit "${TEST_RC:-0}" ;;
+  *) echo "fake cargo: $*" >&2; exit 97 ;;
 esac
+"#;
+
+/// A fake `python3`: every call is a test run (logged, exit $TEST_RC).
+const FAKE_PY: &str = r#"#!/bin/sh
+echo "$1" >> "$RAN"; exit "${TEST_RC:-0}"
 "#;
 
 #[cfg(unix)]
@@ -857,7 +860,7 @@ fn make_exec(_: &Path) -> Res {
     Ok(())
 }
 
-/// Run one list-and-run step of ci.yml's docs job with the fake python3: (rc, tests run, log).
+/// Run one list-and-run step of ci.yml's docs job with the fake cargo and python3: (rc, tests run, log).
 fn run_list_step(
     ci: &str,
     marker: &str,
@@ -874,7 +877,8 @@ fn run_list_step(
     let fb = td.0.join("bin");
     put(&fb, "python3", FAKE_PY.as_bytes())?;
     make_exec(&fb.join("python3"))?;
-    put(&td.0, TOOL, b"")?;
+    put(&fb, "cargo", FAKE_CARGO.as_bytes())?;
+    make_exec(&fb.join("cargo"))?;
     put(&td.0, "t1.py", b"")?;
     put(&td.0, "t2.py", b"")?;
     if retired_present {
@@ -974,17 +978,17 @@ pub fn ci_docs_job(ci: &str) -> Res {
         ),
         ("|| out=docs_only=false", "a failing script means false"),
         ("docs=false; rust=false", "no whole =true line means false"),
-        ("docs_only.py check", ""),
+        ("aib-xtask -- docs-only check", ""),
         ("if: steps.d.outputs.light == 'true'", ""),
         ("if: steps.d.outputs.docs_only == 'true'", ""),
         (
-            "docs_only.py rust-tests",
+            "aib-xtask -- docs-only rust-tests",
             "a Rust-only change runs the tests that read crates/",
         ),
         ("if: steps.d.outputs.rust_only == 'true'", ""),
         ("light: ${{ steps.d.outputs.light }}", ""),
         (
-            "docs_only.py md-tests",
+            "aib-xtask -- docs-only md-tests",
             "a docs-only change runs main's .md scanning tests",
         ),
         ("python3 \"$t\" || {", ""),

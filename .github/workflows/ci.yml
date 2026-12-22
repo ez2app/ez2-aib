@@ -140,6 +140,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+        # 12-22: still the Python of the base, since the judge has to come from there and the base has no
+        #   `aib-xtask docs-only` yet; the steps below ask the Rust one
         run: |
           tool=aib/tools/release/docs_only.py
           if [ -n "$BASE" ] && git show "$BASE:$tool" > "$RUNNER_TEMP/docs_only.py" 2>/dev/null; then tool="$RUNNER_TEMP/docs_only.py"; fi
@@ -184,15 +186,15 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 aib/tools/release/docs_only.py check --base "$BASE" --head "$HEAD"
-      # 043dd #504 審 / a63ab 裁示:main 推送時會掃 .md 的測試(清單在 docs_only.py MD_SCAN_TESTS,守門測試管名單),
+        run: cargo run -q --locked -p aib-xtask -- docs-only check --base "$BASE" --head "$HEAD"
+      # 043dd #504 審 / a63ab 裁示:main 推送時會掃 .md 的測試(清單在 xtask/src/docs_only.rs MD_SCAN_TESTS,守門測試管名單),
       #   只改文件時這裡逐支直接跑同一支,不自己重寫那些檢查(約 20 秒)
       - name: tests main runs over .md files
         if: steps.d.outputs.docs_only == 'true'
         # bb7dc #538 High:清單先取出來、驗 rc 與非空、每支檔案要在;任何一項不對就紅(不能零支跑完當綠)
         run: |
-          list=$(python3 aib/tools/release/docs_only.py md-tests) || { echo "::error::docs_only.py md-tests failed (rc $?)"; exit 1; }
-          [ -n "$list" ] || { echo "::error::docs_only.py md-tests printed no test: refusing to pass with nothing run"; exit 1; }
+          list=$(cargo run -q --locked -p aib-xtask -- docs-only md-tests) || { echo "::error::docs-only md-tests failed (rc $?)"; exit 1; }
+          [ -n "$list" ] || { echo "::error::docs-only md-tests printed no test: refusing to pass with nothing run"; exit 1; }
           rc=0; n=0
           for t in $list; do
             [ -f "$t" ] || { echo "::error::$t is listed but missing"; rc=1; continue; }
@@ -203,17 +205,17 @@ jobs:
           # bb7dc #538 b5ea0e7d:只有空白 / tab 的清單 [ -n ] 會過、迴圈 0 次 ⇒ 一定要真的跑到至少一支
           [ "$n" -gt 0 ] || { echo "::error::no listed test ran (the list was blank or every file was missing)"; exit 1; }
           exit $rc
-      # a63ab 11-09:只改 Rust 時,讀 crates/ / Cargo.* 的 Python 測試(清單在 docs_only.py RUST_READ_TESTS,守門測試管名單)
+      # a63ab 11-09:只改 Rust 時,讀 crates/ / Cargo.* 的 Python 測試(清單在 xtask/src/docs_only.rs RUST_READ_TESTS,守門測試管名單)
       #   + 掃 .md 的那份,逐支直接跑同一支
       - name: Python tests that read crates/ or Cargo.* (only when the change is Rust-only)
         if: steps.d.outputs.rust_only == 'true'
         # bb7dc #538 High:清單先取出來、驗 rc 與非空、每支檔案要在;任何一項不對就紅(不能零支跑完當綠)
         run: |
-          list=$(python3 aib/tools/release/docs_only.py rust-tests) || { echo "::error::docs_only.py rust-tests failed (rc $?)"; exit 1; }
-          [ -n "$list" ] || { echo "::error::docs_only.py rust-tests printed no test: refusing to pass with nothing run"; exit 1; }
+          list=$(cargo run -q --locked -p aib-xtask -- docs-only rust-tests) || { echo "::error::docs-only rust-tests failed (rc $?)"; exit 1; }
+          [ -n "$list" ] || { echo "::error::docs-only rust-tests printed no test: refusing to pass with nothing run"; exit 1; }
           rc=0; n=0
           for t in $list; do
-            # frozen docs_only.py still lists the 1.x test that became aib-xtask docs-only-ci (run above): skip it while gone
+            # the list still has the 1.x test that became aib-xtask docs-only-ci (run above): skip it while gone
             if [ "$t" = aib/tests/test-docs-only-ci-1ced7-1108.py ] && [ ! -e "$t" ]; then echo "::notice::$t is aib-xtask docs-only-ci now (ran in this job)"; continue; fi
             if [ "$t" = aib/tests/test-aibd-release-1ced7-1108.py ] && [ ! -e "$t" ]; then echo "::notice::$t is aib-xtask release-wf now (ran in this job)"; continue; fi
             [ -f "$t" ] || { echo "::error::$t is listed but missing"; rc=1; continue; }

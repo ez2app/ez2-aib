@@ -225,8 +225,8 @@ ko crates/aib-test/hook/record.cjs "      if (kind(from) === 'dir' && !inRoot(to
 ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))' 'had.is_some_and(|h| h == is)' output_is_not_told_each_time
 # AT109 what goes in by a handle is told every time
 ko crates/aib-test/hook/record.cjs "look(() => (own ? wrote(w, h.fd) : ends(w)));" "look(() => ends(w));" output_is_not_told_each_time
-# AT110 what a test puts back is its own output from then on
-ko crates/aib-test/src/run.rs 'let now = if (whose && !dim) || (read(&file, now) && !output(&file, now)) {' 'let now = if (whose || read(&file, now)) && false {' what_is_put_back_is_still_theirs
+# AT110 what was read first and is put back is output from then on
+ko crates/aib-test/src/run.rs '(read(&file, now) && !output(&file, now))' '(read(&file, now) && !output(&file, now) && false)' what_is_put_back_after_a_program_changed_it_is_still_theirs
 # AT111 what has moved away and back is not looked after any more
 ko crates/aib-test/hook/record.cjs "if (below(p, from) || below(p, to)) keptOf.delete(p);" "" what_was_swapped_away_and_back_is_still_theirs
 # AT112 what somebody saves between two writes is lost
