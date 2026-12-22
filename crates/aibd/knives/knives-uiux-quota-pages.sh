@@ -62,7 +62,7 @@ k ws.js "'account.relay_not_started', 'account.resumed']" "'account.relay_not_st
 # UQ26 剛撞到時拿舊的帳號資料，說已經恢復(uiux_quota_old_reading_is_not_recovered)
 k r40/r40-src.js "    if (old) return { at: 0, sure: false, on: null, why: '' };" ""
 # UQ27 用完以後才開接力，卻說這一次也會自己接著做(uiux_quota_turned_on_too_late)
-k r40/r40-src.js "{ on = false; late = true; }" "{}"
+k r40/r40-src.js "{ on = false; late = true;" "{"
 # UQ28 按了「這次不換」，卻寫別組帳號的恢復時間(uiux_quota_held_waits_for_its_own)
 k r40/r40-src.js "e = !stay && all ?" "e = all ?"
 # UQ29 都用完了、沒有倒數過，對話裡什麼都沒說(uiux_quota_all_full_row)
@@ -79,6 +79,14 @@ k r40/r40-relay.js ".slice(-20).sort(aft), c" ".slice(-20), c"
 k r40/r40-relay.js "      free(seat, t);" ""
 # UQ35 滑過頭像的提示半句中文(uiux_quota_tip_lang)
 k r40/chat-room40.js "(window.r40i18n?window.r40i18n.t(window.__seatState[id].t):window.__seatState[id].t)" "window.__seatState[id].t"
+# UQ36 用完以後才開，都用完了也說等一下會自己換(uiux_quota_late_but_another_is_free)
+k r40/r40-src.js "P.all_full === false;" "true;"
+# UQ37 開了很久還沒換，還說等一下就換(uiux_quota_late_but_another_is_free)
+k r40/r40-src.js "&& t - ONAT[k] < SOON_S" ""
+# UQ38 還有別的帳號，卻叫你傳一句話(uiux_quota_soon_said)
+k r40/r40-relay.js "if (f.soon) return SOON;" ""
+# UQ39 按鈕旁邊的話不分還有沒有別的帳號(uiux_quota_soon_said)
+k r40/r40-relay.js "(f.free ? '打開後" "(false ? '打開後"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-quota-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-quota-pages: 全咬"

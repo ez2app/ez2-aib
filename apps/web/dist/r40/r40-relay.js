@@ -174,7 +174,8 @@
   // 額度用完之後會怎樣(f = 外框 r40-src.js full();null = 已經恢復、換過了，或這一席沒有停在額度上 ⇒ 不寫以後的事)。
   //   會不會自己接著做照實寫:多帳號接力開著，aibd 才會在恢復後請它接著做;沒開就要人傳一句話
   const dayHm = (s) => { const d = new Date(s * 1000); return (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + hm(s); };
-  const cont = (f) => { if (!f || f.why || (f.on !== true && f.on !== false)) return '';
+  const SOON = '多帳號接力打開了，等一下會自己換到別的帳號接著做';
+  const cont = (f) => { if (!f || f.why || (f.on !== true && f.on !== false)) return ''; if (f.soon) return SOON;
     if (f.on) return !f.at ? '還不知道幾點恢復，恢復了它會自己接著做' : f.sure ? dayHm(f.at) + ' 恢復，到時候它會自己接著做' : dayHm(f.at) + ' 再試一次，能用了它會自己接著做';
     return !f.at ? '還不知道幾點恢復。恢復後要你傳一句話，它才會接著做' : f.sure ? dayHm(f.at) + ' 恢復。到時候要你傳一句話，它才會接著做' : '大約 ' + dayHm(f.at) + ' 可以再試。到時候要你傳一句話，它才會接著做'; };
   const auto = (x) => !!(x.f && x.f.on === true && !x.f.why); // 不換也會自己接著做
@@ -285,7 +286,7 @@
       if (ST.held.has(seat) && !L.slice(rs + 1).some((x) => x.kind === 'skip') && (rs < 0 || f)) { if (auto({ f }) && cont(f)) told = true; out.push({ t: rs < 0 ? '' : '9998', h: `<div class="ev rlline" role="status" data-rlk="held">${(rowParts({ kind: 'skip', from: '', f }) || [rowText({ kind: 'skip', from: '' })]).map((y) => `<span>${esc(y)}</span>`).join(' ')}${can() ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` }); } // 重開頁面，歷史裡沒有那一筆
       // 停在額度上、又沒開多帳號接力:aibd 不會有倒數也不會請它接著做 ⇒ 照實寫什麼時候可以、要你做什麼，旁邊放去開的地方。只跟著現在，不是紀錄:永遠在最後一行，恢復就不見
       if (f && f.on && f.all && cont(f) && !told && !c && !ST.wait[seat]) out.push({ t: '9999', h: `<div class="ev rlline" role="status" data-rlk="back"><span>${esc(cont(f))}</span></div>` }); // 都用完了、沒有倒數過:aibd 不送事件，也要說它會接著做
-      if (f && f.on === false && cont(f)) out.push({ t: '9999', h: `<div class="ev rlline" role="status" data-rlk="off"><span>${esc(cont(f))}</span>${canPlug() && !f.late ? ' <button type="button" class="ppo" data-rlplug>打開多帳號接力</button><small>打開後，下次用完會自己換帳號，都用完了就等恢復再接著做。這一次還是要你傳一句話</small>' : ''}</div>` });
+      if (f && f.on === false && cont(f)) out.push({ t: '9999', h: `<div class="ev rlline" role="status" data-rlk="off"><span>${esc(cont(f))}</span>${canPlug() && !f.late ? ' <button type="button" class="ppo" data-rlplug>打開多帳號接力</button><small>' + (f.free ? '打開後，等一下就會自己換到別的帳號接著做；以後都用完了，就等恢復再接著做' : '打開後，下次用完會自己換帳號，都用完了就等恢復再接著做。這一次還是要你傳一句話') + '</small>' : ''}</div>` });
       if (c && !c.waited && stateOf(c, t) === 'stuck') out.push({ t: new Date((c.ends + STUCK_S) * 1000).toISOString(), h: `<div class="ev rlline bad" role="status" data-rlk="stuck">${esc(hm(c.ends + STUCK_S) + ' ' + rowText({ kind: 'stuck', from: c.from }))}</div>` });
       return out;
     };

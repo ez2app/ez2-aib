@@ -253,22 +253,23 @@
   // 額度用完的那一席(r40-aislots 的狀態字、r40-relay 的卡片與對話行都問這一支):什麼時候可以再用、會不會自己接著做。只讀 aibd 給的，不猜。
   //   since = 對話頁第一次看到它撞到額度(毫秒):這一份比那時候舊 ⇒ 馬上重讀一次，讀到以前寫還不知道，不當成已經恢復。held = 它按過「這次不換」(沒給就照這一份的 relay_held)
   //   null = 它的帳號現在沒有到上限(剛恢復、已經換過);{at 幾點(秒，0 = 不知道), sure 那一家說的恢復時間(不是 = aibd 到時候再試一次), on 會不會自己接著做(null = 沒讀到), why ''/payment/login/cap/disabled,
-  //     all 這一家沒有別組可以換(或這一席不換), late 用完以後才開接力:aibd 只管之後的，這一次照沒開的寫}
-  let FT = 0; const OFF = {};
+  //     all 這一家沒有別組可以換(或這一席不換), late 用完以後才開接力:aibd 每分鐘看一次,同一家還有能用的帳號就會自己倒數換過去;都用完了的這一次照沒開的寫,
+  //     soon 用完以後才開、還有別的帳號:等一下會自己換(開了三分鐘還沒換 ⇒ 不再這樣說), free 同一家還有能用的帳號}
+  let FT = 0; const OFF = {}, ONAT = {}, SOON_S = 180;
   const sureOf = (a) => (Array.isArray(a.usage) ? a.usage : []).some((x) => x && (x.stale !== true || Number(x.used_pct) >= 100) && Math.abs(Number(x.resets_at) - Number(a.limited_until)) <= 300);
   function full(code, since, held) {
     const old = Number(since) > at; // 讀這一份的時候它還沒撞到
     if (Date.now() - FT > (old ? 5000 : 15000) && (old || Date.now() - at > 60000)) { FT = Date.now(); load(old); }
     if (old) return { at: 0, sure: false, on: null, why: '' };
     const k = D ? seatKey(code) : '', v = k ? SR()[k] : '', a = k ? acctOf(v) : null, t = nowS(); let on = D ? !offWhy() : null, late = false;
-    if (on === false) OFF[k] = since || 1; else if (on && OFF[k] && OFF[k] === (since || 1)) { on = false; late = true; }
+    if (on === false) { OFF[k] = since || 1; delete ONAT[k]; } else if (on && OFF[k] && OFF[k] === (since || 1)) { on = false; late = true; ONAT[k] = ONAT[k] || t; }
     if (!a) return { at: 0, sure: false, on, why: '' };
     if (!atLimit(a)) return null;
     let back = Number(a.limited_until) || 0, sure = sureOf(a); if (back && back <= t) return null; // 這一份讀進來以後時間到了
     const why = Number(a.disabled_at) > 0 ? 'disabled' : a.trouble ? String(a.trouble) : !back && a.cap_reached ? 'cap' : '';
-    const pv = String(v).split(':')[0], P = (D.providers || []).find((p) => p && p.provider === pv), stay = held === undefined ? Array.isArray(D.relay_held) && D.relay_held.includes(k) : !!held, all = stay || !!(P && P.all_full === true), e = !stay && all ? Number(P.earliest_reset) || 0 : 0; // 不換的那一席只等自己的帳號
+    const pv = String(v).split(':')[0], P = (D.providers || []).find((p) => p && p.provider === pv), stay = held === undefined ? Array.isArray(D.relay_held) && D.relay_held.includes(k) : !!held, all = stay || !!(P && P.all_full === true), e = !stay && all ? Number(P.earliest_reset) || 0 : 0, free = !stay && !!P && P.all_full === false; // 不換的那一席只等自己的帳號;沒讀到還有沒有別組 = 不說有
     if (on && !why && e > t && (!back || e < back)) { back = e; sure = accts(pv).some((x) => Number(x.limited_until) === e && sureOf(x)); } // 接力開著:同一家哪一組先恢復就先用哪一組
-    return { at: back, sure, on, why, all, late };
+    return { at: back, sure, on, why, all, late, free, soon: late && free && !why && t - ONAT[k] < SOON_S };
   }
   // 它還停在「這次不換」嗎(你傳了話，aibd 就放掉，沒有事件);這一份比 t0(秒)舊、沒讀到 = null
   const heldNow = (code, t0) => (D && at / 1000 > t0 + 2 && Array.isArray(D.relay_held) ? D.relay_held.includes(seatKey(code)) : null);

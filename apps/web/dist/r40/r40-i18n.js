@@ -680,6 +680,8 @@
     '帳號可以再用了，但沒能叫它接著做。請你傳一句話給它': ['The account can be used again, but the AI could not be told to go on. Please send it a message', 'アカウントはまた使えますが、続きを頼めませんでした。一言送ってください', '계정을 다시 쓸 수 있지만 이어서 하라고 전하지 못했습니다. 메시지를 하나 보내 주세요'],
     '這次不換。等帳號恢復，它會自己接著做。要換的話，在它的對話裡按「改成現在換」': ['Not switching this time. Once the account is back it goes on by itself. To switch, press “Switch now instead” in its conversation', '今回は切り替えません。アカウントが回復すると自動で続きを始めます。切り替えるには会話の中の「今すぐ切り替えに変更」を押してください', '이번에는 전환하지 않습니다. 계정이 복구되면 스스로 이어서 합니다. 전환하려면 대화에서 「지금 전환으로 변경」을 누르세요'],
     '打開多帳號接力': ['Turn on account relay', 'アカウントリレーをオンにする', '계정 릴레이 켜기'],
+    '多帳號接力打開了，等一下會自己換到別的帳號接著做': ['Account relay is on; shortly it switches to another account by itself and goes on', 'アカウントの自動切り替えをオンにしました。まもなく別のアカウントに切り替えて続けます', '계정 자동 전환을 켰습니다. 잠시 후 스스로 다른 계정으로 바꿔 이어서 합니다'],
+    '打開後，等一下就會自己換到別的帳號接著做；以後都用完了，就等恢復再接著做': ['Once on, it shortly switches to another account by itself and goes on; if all are used up later, it waits until one is back', 'オンにすると、まもなく別のアカウントに自動で切り替えて続けます。すべて使い切ったときは、回復を待って続けます', '켜면 잠시 후 스스로 다른 계정으로 바꿔 이어서 합니다. 나중에 모두 다 쓰면 복구를 기다렸다가 이어서 합니다'],
     '打開後，下次用完會自己換帳號，都用完了就等恢復再接著做。這一次還是要你傳一句話': ['Once on, next time it switches account by itself, and if all are used up it waits and then goes on. This time you still need to send a message', 'オンにすると、次に使い切ったときは自動でアカウントを切り替え、すべて使い切ったら回復を待って続けます。今回は一言送ってください', '켜 두면 다음에 다 썼을 때 스스로 계정을 바꾸고, 모두 다 쓰면 복구를 기다렸다가 이어서 합니다. 이번에는 메시지를 하나 보내야 합니다'],
     '付款有問題': ['Payment problem', '支払いに問題があります', '결제 문제'],
     '登入失效': ['Login no longer valid', 'ログインが無効です', '로그인 무효'],
