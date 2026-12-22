@@ -65,6 +65,7 @@ impl Beside {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    #![allow(clippy::disallowed_methods)] // ADR 0005 named exception: a test's bounded wait
     use super::*;
     use std::sync::mpsc::channel;
     use std::time::Duration;

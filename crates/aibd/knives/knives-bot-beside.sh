@@ -20,10 +20,8 @@ python3 -I scripts/knife.py crates/aibd/src/bot/beside.rs \
   -- cargo test -p aibd --locked --lib 'bot::beside::tests::a_slow_answer_holds_nobody_up_and_a_line_posted_meanwhile_is_looked_at_after'
 # BSD3 (looked at again though nothing was posted)
 python3 -I scripts/knife.py crates/aibd/src/bot/beside.rs \
-  '                busy: true,
-                again: false,' \
-  '                busy: true,
-                again: woken,' \
+  $'                busy: true,\n                again: false,' \
+  $'                busy: true,\n                again: woken,' \
   --expect-fail 'bot::beside::tests::a_slow_answer_holds_nobody_up_and_a_line_posted_meanwhile_is_looked_at_after' \
   -- cargo test -p aibd --locked --lib 'bot::beside::tests::a_slow_answer_holds_nobody_up_and_a_line_posted_meanwhile_is_looked_at_after'
 # BSD4 (any thread tries any seat's held line)
