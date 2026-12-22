@@ -12,12 +12,16 @@
 | 分支 | 內容 |
 |---|---|
 | `claude/wip-flow-fix-1223` | 流程走不通的地方 |
-| `claude/wip-flow-r40-1223` | 新畫面六站，疊在上面那條 |
+| `claude/wip-flow-r40-1223` | 新畫面六站，疊在「流程修正」加「開工前試跑」上 |
 | `claude/wip-sandbox-check-1223` | 開工前先試跑測試要用的程式，疊在第一條 |
 | `claude/wip-schedule-1223` | 排程 |
 
-要合的時候照這個順序：流程修正 → 開工前試跑 → 新畫面 → 排程。四條還沒有一起合過、一起測過。
-會撞的檔：`dev-flow.js`、`dev-flow-summary.js`、`dev_flow_api.rs`、`dev_flow_talk.rs`、`dev-flow-api.md`、`ws-static.test.cjs`、`GLOSSARY-aib2.json`、`plugins_page.rs`、`timers.rs`、`lib.rs`。
+### 接手看這一條就好：`claude/wip-flow-chain-1223`
+- 上面四條已經照「流程修正 → 開工前試跑 → 新畫面 → 排程」合成這一條，共 22 個提交，最後是 `d7b5eb181cc055ed98704e9517cc445ba61dfada`。內容比四條舊分支新，舊四條留作備份。
+- 用 `git bisect` 要跳過第 13、14 個提交（`c9d04ec5`、`cdffb9fe`）：這兩個單獨編正式版會不過，到第 15 個才好。
+- 合好後只跑過相關的測試和頁面檢查；整份測試、整份刀還沒在這一條上跑。
+
+以後再接新的改動時，會撞的檔：`dev-flow.js`、`dev-flow-summary.js`、`dev_flow_api.rs`、`dev_flow_talk.rs`、`dev-flow-api.md`、`ws-static.test.cjs`、`GLOSSARY-aib2.json`、`plugins_page.rs`、`timers.rs`、`lib.rs`。
 
 ## 為什麼這樣做
 - **關席會關錯人**：面板的鈕抄自「對話開著的那一位」，不是面板上的那一位。現在兩邊不同時只留「切到這一位」，送出前再問一次。第一份修正單獨用會誰都關不掉，要連後面那份一起。
@@ -63,6 +67,6 @@ cargo run -q -p aib-xtask -- knife-anchors
 
 ## 接手第一步
 ```
-git fetch origin claude/wip-flow-fix-1223 claude/wip-flow-r40-1223 claude/wip-sandbox-check-1223 claude/wip-schedule-1223
+git fetch origin claude/wip-flow-chain-1223 && git checkout -b my-work FETCH_HEAD
 node apps/web/test/ws-static.test.cjs
 ```
