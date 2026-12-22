@@ -5218,7 +5218,7 @@
       try { const b = new Uint8Array(await C.digest('SHA-256', new TextEncoder().encode(txt))); TDIG[txt] = [...b.slice(0, 8)].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return; }
     }
   }
-  const TICK_SKIP = { turn_failed: '中途出錯,沒做完', ended_unseen: '結束了,沒看到結果', end_unknown: '送到了,沒看到它做完', went_on: '額度用完後接著做了', account_limit: '額度用完,恢復後送一次', account_limit_again: '送了 3 次都遇到額度用完', next_account_costs: '再送可能換到要花錢的 API Key,先等', seat_not_running: '它沒開著', planned: '只記錄,沒送', seat_not_found: '找不到這一席', seat_mode_takes_no_input: '這種模式收不了字', text_refused: '那句被擋下(格式不對)', not_running: '它沒在跑', gone: '它已收掉', unsigned_not_sent: '從檔案來的那句還沒簽章,暫不送', changed_since_approved: '字跟本人核准那版不同,不送', expired: '本人核准已過 30 天,不送;按「重新核准」', bad_signature: '核准的簽章驗不過,不送;按「重新核准」', revoked: '這筆核准已撤銷,不送', file_missing: 'ticks 資料夾裡找不到那個檔,不送', file_bad: '那個檔讀不了,不送' };
+  const TICK_SKIP = { turn_failed: '中途出錯,沒做完', ended_unseen: '結束了,沒看到結果', end_unknown: '送到了,沒看到它做完', went_on: '額度用完後接著做了', account_limit: '額度用完,恢復後送一次', account_limit_again: '送了 3 次都遇到額度用完', seat_not_running: '它沒開著', account_costs: '它在用要花錢的 API Key,等訂閱恢復', account_back: '訂閱恢復了,要把它關掉再打開', costs_not_ticked: '要另外付錢,沒有勾可以用', planned: '只記錄,沒送', seat_not_found: '找不到這一席', seat_mode_takes_no_input: '這種模式收不了字', text_refused: '那句被擋下(格式不對)', not_running: '它沒在跑', gone: '它已收掉', unsigned_not_sent: '從檔案來的那句還沒簽章,暫不送', changed_since_approved: '字跟本人核准那版不同,不送', expired: '本人核准已過 30 天,不送;按「重新核准」', bad_signature: '核准的簽章驗不過,不送;按「重新核准」', revoked: '這筆核准已撤銷,不送', file_missing: 'ticks 資料夾裡找不到那個檔,不送', file_bad: '那個檔讀不了,不送' };
   function tickRows() {
     const out = [];
     for (const x of S.tickLog || []) {
