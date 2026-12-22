@@ -120,6 +120,21 @@ impl Book {
     }
 }
 
+/// The letters of `seat` whose line is held in `data`, read only: the bot answered them, so they
+/// are not waiting for it. None when the file is not there or does not read ([`Book::open`] puts
+/// that one aside).
+pub fn ids_of(data: &Path, seat: &str) -> std::collections::BTreeSet<String> {
+    std::fs::read(data.join(FILE))
+        .ok()
+        .filter(|b| b.len() <= FILE_MAX)
+        .and_then(|b| serde_json::from_slice::<Lines>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, l)| l.seat == seat)
+        .map(|(id, _)| id)
+        .collect()
+}
+
 /// What became of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Put {
@@ -291,6 +306,25 @@ mod tests {
         assert_eq!(f.book.all().len(), 1, "reason: another_threads_line_tried");
         assert_eq!(retry(&f, 60, &|s| s == "seat_a"), 1);
         assert!(f.book.all().is_empty());
+    }
+
+    #[test]
+    fn a_held_letter_is_named_for_its_own_seat_only() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(ids_of(d.path(), "seat_a").is_empty());
+        Book::open(d.path()).hold("q_1", line("th_1", "k1", 100));
+        assert!(
+            ids_of(d.path(), "seat_a").contains("q_1"),
+            "reason: held_letter_not_named"
+        );
+        assert!(
+            ids_of(d.path(), "seat_b").is_empty(),
+            "reason: another_seats_letter_named"
+        );
+        // a file that does not read is left where it is
+        std::fs::write(d.path().join(FILE), "{").unwrap();
+        assert!(ids_of(d.path(), "seat_a").is_empty());
+        assert!(d.path().join(FILE).is_file());
     }
 
     #[test]
