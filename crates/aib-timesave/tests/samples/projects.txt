@@ -1982,3 +1982,40 @@ Node.js (JavaScript / TypeScript) ! no-tests
 not run here:  test, test:a, test:b, test:c, test:d, test:e, test:f, test:g
 --- package.json
 {"scripts":{"test":"run-s test:*","test:a":"run-s test:*","test:b":"run-s test:*","test:c":"run-s test:*","test:d":"run-s test:*","test:e":"run-s test:*","test:f":"run-s test:*","test:g":"run-s test:*"}}
+
+=== c32-make-leaves-out-a-bad-end
+npm run test ~ test: make test
+--- package.json
+{"scripts":{"test":"make test"}}
+--- a.test.js
+x
+--- Makefile
+test:
+	-node --test a.test.js >/dev/null
+	node --test b.test.js
+
+=== c33-make-with-nothing-hidden
+npm run test
+--- package.json
+{"scripts":{"test":"make test"}}
+--- a.test.js
+x
+--- Makefile
+NODE ?= node
+test: types
+	$(NODE) --test
+types:
+	tsc --noEmit
+clean:
+	-rm log.txt
+
+=== c34-own-program-that-forgets-an-end
+npm run test ~ test: node run.js
+--- package.json
+{"scripts":{"test":"node run.js"}}
+--- a.test.js
+x
+--- run.js
+const s = require("child_process").spawnSync;
+s("node", ["--test", "a.test.js"]);
+s("node", ["--test", "b.test.js"], { stdio: "inherit" });

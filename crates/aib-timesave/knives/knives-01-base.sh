@@ -346,3 +346,15 @@ sv '                _ if !taken => Saved::of(p, cost, 0.0),' '                //
 # TB109 one that took its time and was dropped cost nothing
 at '            if matches!(h, Heard::Taken(_) | Heard::Dropped(..)) {' '            if matches!(h, Heard::Taken(_)) { // knife' \
    stuck_plugins_cost_the_budget_once_and_no_more
+# TB110 a line of make's that begins with - is as good as another
+sl "    if bare.starts_with('-') {" "    if bare.starts_with('~') { // knife" \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB111 what a target wants first is not looked at
+sl '                if !left.contains(x) {' '                if left.contains(x) { // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB112 a target with no rule is well
+sl '        if !known && (at < asked || project.text(t).is_none()) {' '        if !known && at < asked && project.text(t).is_none() { // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB113 a program that starts others and forgets them is well
+sl '                .is_some_and(|t| starts_and_forgets(&t))' '                .is_some_and(|t| t.is_empty() && starts_and_forgets(&t)) // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen

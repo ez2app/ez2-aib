@@ -256,6 +256,20 @@ fn hides_inside(w: &[&str], project: &dyn Project, deep: usize) -> bool {
                     .iter()
                     .any(|x| x.contains(' ') && hides(x, project, deep + 1))
         }
+        ["make" | "gmake", rest @ ..] => make_hides(rest, project, deep + 1),
+        // each may leave out a bad end in a file of its own form, which is not read here
+        ["just" | "task" | "rake" | "gulp" | "grunt" | "mage" | "invoke" | "inv" | "tox" | "nox", ..] => {
+            true
+        }
+        ["node" | "bun" | "deno" | "tsx" | "ts-node" | "python" | "python3" | "ruby" | "php", rest @ ..]
+            if !rest.contains(&"--test") =>
+        {
+            let own = rest
+                .iter()
+                .find(|x| !x.starts_with('-') && !matches!(**x, "run"));
+            own.and_then(|x| project.text(x))
+                .is_some_and(|t| starts_and_forgets(&t))
+        }
         ["npm-run-all" | "run-s" | "run-p", rest @ ..]
             if rest
                 .iter()
@@ -265,6 +279,133 @@ fn hides_inside(w: &[&str], project: &dyn Project, deep: usize) -> bool {
         }
         _ => project.script_hides(w, deep + 1),
     }
+}
+
+/// A program of the project's own that starts others and nowhere speaks of how they ended.
+fn starts_and_forgets(text: &str) -> bool {
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    has(&[
+        "child_process",
+        "Bun.spawn",
+        "Deno.Command",
+        "subprocess",
+        "os.system",
+        "shell_exec",
+    ]) && !has(&[
+        "execSync",
+        "execFileSync",
+        "status",
+        "exit",
+        "code",
+        "check",
+        "success",
+        "catch",
+    ])
+}
+
+/// Can `make` end well though a line of these targets did not? It stops at the first bad line,
+/// but for one that begins with `-`; each line is read as one of a shell's own. What is made by a
+/// rule that is not written out here is not known, and so may hide anything.
+fn make_hides(w: &[&str], project: &dyn Project, deep: usize) -> bool {
+    let names = ["GNUmakefile", "makefile", "Makefile"];
+    let Some(text) = names.iter().find_map(|n| project.text(n)) else {
+        return true;
+    };
+    let quiet = |x: &str| {
+        !x.starts_with('-')
+            || x.starts_with("-j")
+            || matches!(x, "-s" | "--silent" | "--no-print-directory")
+    };
+    if !w.iter().all(|x| quiet(x)) {
+        return true;
+    }
+    let text = text.replace("\\\n", " ");
+    let other = [
+        ".IGNORE",
+        ".ONESHELL",
+        "include ",
+        "define ",
+        "MAKEFLAGS",
+        "SHELL",
+    ];
+    if other.iter().any(|x| text.contains(x)) {
+        return true;
+    }
+    // by target: what it wants first, and its lines
+    let mut rules: Vec<(&str, Vec<&str>, Vec<&str>)> = Vec::new();
+    let mut open = 0;
+    for l in text.lines() {
+        if let Some(line) = l.strip_prefix('\t') {
+            // the lines below a rule are of every target it names
+            for r in &mut rules[open..] {
+                r.2.push(line.trim());
+            }
+            continue;
+        }
+        let rule = l.split_once(':').filter(|(n, _)| {
+            !l.starts_with(['#', ' ', '.']) && !n.contains('=') && !l.contains(":=")
+        });
+        if let Some((names, wants)) = rule {
+            let (wants, line) = match wants.split_once(';') {
+                Some((a, b)) => (a, Some(b.trim())),
+                None => (wants, None),
+            };
+            let wants: Vec<&str> = wants.split_whitespace().filter(|x| *x != "|").collect();
+            open = rules.len();
+            for n in names.split_whitespace() {
+                rules.push((n, wants.clone(), line.into_iter().collect()));
+            }
+        }
+    }
+    let targets = w.iter().filter(|x| !x.starts_with('-') && !x.contains('='));
+    let mut left: Vec<&str> = targets.copied().collect();
+    if left.is_empty() {
+        left.extend(rules.first().map(|r| r.0));
+    }
+    let asked = left.len();
+    let mut at = 0;
+    while let Some(t) = left.get(at).copied() {
+        let mut known = false;
+        for (_, wants, lines) in rules.iter().filter(|r| r.0 == t) {
+            known = true;
+            for x in wants {
+                if !left.contains(x) {
+                    left.push(x);
+                }
+            }
+            if lines.iter().any(|l| recipe_hides(l, project, deep)) {
+                return true;
+            }
+        }
+        // a file that is there needs no rule
+        if !known && (at < asked || project.text(t).is_none()) {
+            return true;
+        }
+        at += 1;
+    }
+    asked == 0
+}
+
+/// One line of a Makefile's recipe.
+fn recipe_hides(line: &str, project: &dyn Project, deep: usize) -> bool {
+    let bare = line.trim_start_matches(['@', '+', ' ']);
+    if bare.starts_with('-') {
+        return true;
+    }
+    // `$(MAKE) x` is make again; any other name of make's own stands for one plain word
+    let mut line = bare.replace("$(MAKE)", "make").replace("${MAKE}", "make");
+    for (open, close) in [("$(", ')'), ("${", '}')] {
+        let mut from = 0;
+        while let Some(a) = line[from..].find(open).map(|a| a + from) {
+            // `$$(x)` is the shell's
+            let shells = line[..a].ends_with('$');
+            match line[a..].find(close).filter(|_| !shells) {
+                Some(b) => line.replace_range(a..=a + b, "X"),
+                None => from = a + open.len(),
+            }
+        }
+    }
+    hides(&line.replace("$$", "$"), project, deep + 1)
 }
 
 /// `#!/bin/sh -e`: counts only for a file that is started by its own name.
@@ -367,6 +508,17 @@ mod tests {
                 "calls.sh" => "set -e\nnpm run hides\nnode --test\n",
                 "tools/run" => "#!/usr/bin/env bash\ntsc\nnode --test\n",
                 "tools/js" => "#!/usr/bin/env node\na;b\n",
+                "Makefile" => concat!(
+                    "PY := python3\n.PHONY: all well\nall: well dash\n",
+                    "well: src.txt types\n\t@echo first\n\t$(PY) -m pytest && \\\n",
+                    "\t  $(PY) -m mypy .\ntypes:\n\ttsc\ndash:\n\t@-tsc\n\tnode --test\n",
+                    "or two:\n\ttsc || true\nwants: or\n\tnode --test\n",
+                    "again:\n\t$(MAKE) or\nagain-well:\n\t$(MAKE) well\n",
+                    "shells:\n\techo $$(tsc)\nno-rule: gone.o\n\tnode --test\n",
+                ),
+                "src.txt" => "",
+                "forgets.js" => "require('child_process').spawnSync('jest')",
+                "looks.js" => "process.exit(require('child_process').spawnSync('jest').status)",
                 _ => return None,
             };
             Some(t.to_owned())
@@ -426,6 +578,19 @@ mod tests {
             "tools/run",
             "CI=1 sh gone.sh",
             "dotenv -e .env -- sh bare.sh",
+            "make",
+            "make dash",
+            "make or",
+            "make two",
+            "make wants",
+            "make again",
+            "make shells",
+            "make no-rule",
+            "make gone",
+            "make -i well",
+            "make -C web well",
+            "just test",
+            "node forgets.js",
         ] {
             assert!(hides_end(line, &P), "reason: hidden_end_missed {line}");
         }
@@ -452,6 +617,11 @@ mod tests {
             "tools/js",
             "node_modules/.bin/jest",
             "sh one.sh",
+            "make well",
+            "make -j4 types V=1 && jest",
+            "make again-well",
+            "node looks.js",
+            "node --test forgets.js",
         ] {
             assert!(!hides_end(line, &P), "reason: said_of_a_plain_line {line}");
         }
