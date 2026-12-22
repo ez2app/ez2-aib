@@ -1349,6 +1349,8 @@ fn what_a_person_saves_while_the_test_runs_is_kept() {
         "fs.writeFileSync(j('d/n'), 'TTTTTTT'); fs.utimesSync(j('d/n'), 5, 5); ask(); fs.utimesSync(j('d/n'), 5, 5); fs.rmSync(j('d/n'));",
         "const h = fs.openSync(j('d/m'), 'w'); fs.writeSync(h, '1'); fs.renameSync(j('d/m'), j('d/n')); ask(); fs.ftruncateSync(h); fs.closeSync(h);",
         "const h = fs.openSync(j('d/n'), 'w'); fs.writeSync(h, '1'); fs.rmSync(j('d/n')); ask(); fs.writeSync(h, '2'); fs.closeSync(h); fs.rmSync(j('d/n'));",
+        // while another name of the same file goes
+        "fs.writeFileSync(j('m'), 'T'); fs.rmSync(j('d/n')); fs.linkSync(j('m'), j('d/n')); const q = fs.promises.unlink(j('m')); ask(); await q; fs.writeFileSync(j('d/n'), 'T');",
         // in a folder that the test itself made
         "fs.rmSync(j('d'), { recursive: true }); fs.mkdirSync(j('d')); ask(); fs.rmSync(j('d'), { recursive: true });",
     ] {
@@ -1741,6 +1743,24 @@ fn output_of_what_a_test_starts_is_not_told_each_time() {
         b.case("t.test.mjs", &format!("const NOW = String(process.hrtime.bigint()); {body}"));
         let told: Vec<usize> = (0..5).map(|_| heard(&b, "t.test.mjs").1.len()).collect();
         assert!(told.iter().sum::<usize>() <= most, "{body}: {told:?}");
+    }
+}
+
+/// Taken away by a test with a program in it, round after round: of what there is no copy, it is
+/// told each time.
+#[test]
+fn what_there_is_no_copy_of_is_told_each_time() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "cp.spawnSync('git', ['--version']); fs.rmSync(j('big'));",
+    );
+    for n in 0..4 {
+        let big = std::fs::File::create(b.root().join("big")).unwrap();
+        big.set_len(300 * 1024 * 1024 + n).unwrap();
+        let said = heard(&b, "t.test.mjs").1;
+        let told = |t: &String| t.contains("big") && t.contains("could not be kept");
+        assert!(said.iter().any(told), "{n}: {said:?}");
     }
 }
 

@@ -1112,11 +1112,13 @@ impl Project {
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
         self.said.extend(told(&beside));
         self.said.extend(went);
-        let blind = self.state.join("told-recorder");
+        let blind = sum(format!("recorder {}", item.file).as_bytes());
+        let blind = self.state.join("output").join(blind);
         if t.cannot.contains("recorder") && !blind.exists() {
             let text = "the recorder could not see all of what this test did: what it wrote over since may not have been kept";
             self.said.push(format!("{}: {text} (said once)", item.file));
-            let _ = std::fs::write(&blind, "");
+            let _ = std::fs::create_dir_all(self.state.join("output"))
+                .and_then(|()| std::fs::write(&blind, ""));
         }
         // once for a project: a test of a command does it each time
         let apart = self.state.join("told-node-apart");
@@ -1292,7 +1294,9 @@ impl Project {
             let had = marks.get(w.file.as_str()).cloned().unwrap_or_default();
             let was = w.sum_or_size();
             // what a program leaves and the test takes away, each time with something else in it
-            let went = (unseen || w.lent) && had == format!("{TWICE}{GONE}");
+            // (only of what there is a copy of: nothing goes without a word and without a copy)
+            let copy = w.kept.is_some() && w.sum().is_some();
+            let went = (unseen || w.lent) && copy && had == format!("{TWICE}{GONE}");
             let once = was.as_ref().is_some_and(|w| had == format!("{ONCE}{w}"));
             let mut names = std::iter::once(&w.file).chain(&w.names);
             let ours = w.new

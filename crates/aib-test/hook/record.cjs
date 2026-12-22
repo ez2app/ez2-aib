@@ -525,8 +525,19 @@ function record() {
       each(o, n, (a) => onto(isFd(a[0]) ? opened.get(typeof a[0] === 'number' ? a[0] : a[0].fd) : a[0]),
         (a, r, w) => wrote(w), (a, w) => ends(w));
     // with one of its names gone the system has another time for a file: its other names are as they were
-    const others = (p) => { const w = where(p); const is = itsOwn(w) ? last.get(w.at) : null; return is && [...last].filter(([q, x]) => q !== w.at && same(x, is)).map(([q]) => q); };
-    const still = (a, r, all) => { for (const q of all || []) wrote(where(q)); };
+    const others = (p) => {
+      const w = where(p);
+      const is = itsOwn(w) ? last.get(w.at) : null;
+      return is && { is, t: time(), all: [...last].filter(([q, x]) => q !== w.at && same(x, is)).map(([q]) => q) };
+    };
+    const still = (a, r, o) => {
+      for (const q of o ? o.all : []) {
+        const now = like(q);
+        last.delete(q); // somebody may have saved it while the other name went
+        if (!now || [0, 1, 3].some((i) => now[i] !== o.is[i])) continue;
+        if (time() - o.t <= SLOW) last.set(q, now); else emit({ e: 'left', p: q, z: now[0], t: now[1] });
+      }
+    };
     each(o, 'unlink', (a) => { write(a[0], true); return others(a[0]); }, still);
     for (const n of ['rm', 'rmdir'])
       each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); return null; } write(a[0], true); return n === 'rm' ? others(a[0]) : null; }, still);

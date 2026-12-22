@@ -312,4 +312,8 @@ ko crates/aib-test/hook/record.cjs "try { return absOf(p, own); } catch { return
 # AT156 a number that is closed says nothing more
 ko crates/aib-test/hook/record.cjs "if (it !== is[3] && opened.has(n)) return;" "if (it !== is[3]) return;" output_of_what_a_test_starts_is_not_told_each_time
 # AT157 what a program leaves and the test takes away is told each time
-ko crates/aib-test/src/run.rs 'let went = (unseen || w.lent) && ' 'let went = (unseen || w.lent) && false && ' output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/src/run.rs 'let went = (unseen || w.lent) && copy && ' 'let went = (unseen || w.lent) && copy && false && ' output_of_what_a_test_starts_is_not_told_each_time
+# AT158 of what there is no copy nothing is said after the second time
+ko crates/aib-test/src/run.rs 'let copy = w.kept.is_some() && w.sum().is_some();' 'let copy = (w.kept.is_some() && w.sum().is_some()) || true;' what_there_is_no_copy_of_is_told_each_time
+# AT159 a save under one name while the other goes is taken for the test's own
+ko crates/aib-test/hook/record.cjs "if (!now || [0, 1, 3].some((i) => now[i] !== o.is[i])) continue;" "if (!now) continue;" what_a_person_saves_while_the_test_runs_is_kept

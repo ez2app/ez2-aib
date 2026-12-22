@@ -154,8 +154,10 @@ Not looked after:
 - **What another program, a `Worker` or `node:sqlite` writes:** it is not seen. That goes for a Node too,
   when the test starts it with settings that leave out the `NODE_OPTIONS` it got itself (`env: { PATH }`,
   as tests of a command often do); this is told once for a project. A copy made after that holds what the program left.
-  A file that programs, workers or native code in a test leave changed twice running is output from the
-  third time on, so a save during such a round goes untold.
+  A file that programs, workers or native code in a test leave changed, or take away, twice is output from
+  the third time on: what is saved there later goes untold when such a test takes it, and the copy is in
+  `output-before/`. What there is no copy of is told each time.
+- **What the recorder says it could not see:** that is told once for a test file.
 - **A save in the very moment of a write:** within the call of the test that writes the same file.
 - **A file over 256 MB:** no copy, which would take seconds; that is told.
 
