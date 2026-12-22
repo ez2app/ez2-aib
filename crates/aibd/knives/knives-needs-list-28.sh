@@ -10,7 +10,7 @@ n() { python3 -I scripts/knife.py crates/aibd/src/needs.rs "$1" "$2" --expect-fa
 r() { python3 -I scripts/knife.py crates/aibd/src/needs/read.rs "$1" "$2" --expect-fail "needs::read::tests::$3" -- cargo test -p aibd --locked --lib "needs::read::tests::$3"; }
 live() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail the_owners_page_reads_what_waits_and_is_told_when_it_changed -- cargo test -p aibd --locked --test needs the_owners_page_reads_what_waits_and_is_told_when_it_changed; }
 # NEL0 the control: a word in a comment changes nothing
-cargo run -q -p aib-xtask --locked -- knife-control --name NEL0 \
+cargo run -q --locked -p aib-xtask -- knife-control --name NEL0 \
   --mark crates/aibd/src/needs.rs '/// One thing that waits for the person.' \
   --run 'test needs::=20' \
   -- cargo test -p aibd --locked --lib needs::
