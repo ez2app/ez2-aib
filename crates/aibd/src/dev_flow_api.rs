@@ -250,7 +250,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_ITEM_TESTERS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 70] = [
+pub const ACTS: [&str; 71] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -294,6 +294,7 @@ pub const ACTS: [&str; 70] = [
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,

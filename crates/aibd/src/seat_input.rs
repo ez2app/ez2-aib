@@ -369,6 +369,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,
@@ -974,7 +975,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             // FLOW 2.4.5 B: where a project is worked is the person's
             let act = body.get("type").and_then(Value::as_str);
-            if act == Some(crate::dev_flow_move::PROJECT_FOLDER) {
+            // 開工前試跑 is asked by the page alone
+            if act == Some(crate::dev_flow_move::PROJECT_FOLDER)
+                || act == Some(crate::dev_flow_try::TRY)
+            {
                 return crate::dev_flow_four::page_only().into_response();
             }
             // FLOW 2.3 (做法 r3 §8): where the graph's cells sit is the person's
@@ -3367,6 +3371,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_team::page_act(st, page, body).await;
+        }
+        Some(crate::dev_flow_try::TRY) => {
+            let try_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if try_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_try::page_act(st, body).await;
         }
         Some(
             crate::dev_flow_four::SMALL_ADD

@@ -57,6 +57,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_rollback` | yes, through the owner's window | 403 `page_only` (an AI never rolls work back) |
 | `act dev_flow_rollback_undo` | yes, through the owner's window | 403 `page_only` |
 | `act dev_flow_snapshot_restore` | yes | 403 `page_only` |
+| `act dev_flow_try_tools` | yes | 403 `page_only` |
 | `act dev_flow_project_folder` | yes | 403 `page_only` (where a project is worked is the person's) |
 | `act dev_flow_graph_layout_set` | yes | 403 `page_only` (where the graph's cells sit is the person's) |
 
@@ -752,6 +753,10 @@ AIs of several brands each read the whole breakdown once; aibd merges what they 
 ### `act dev_flow_team_restore`
 
 `team_field dev_flow_team_restore.project`, `team_field dev_flow_team_restore.idem_key`. 還原 AI 的建議: a new version with the AI's latest plan (none: 409 `no_ai_team`; of an older breakdown: 409 `breakdown_changed`). 200 `{"team"}`.
+
+### `act dev_flow_try_tools`
+
+`{type, project}`, no key: it writes nothing and changes no seat. The built-in page only, before it opens a team (`crates/aibd/src/dev_flow_try.rs`). Whether what the project's tests are run with starts in a sandbox made of the same rules as a work seat's: the programs named by its folder's files (`package.json`, `Cargo.toml`, `pyproject.toml`, `pytest.ini`) and by the words of 怎麼試; none named, `node`. Each is run once with `--version` (macOS twice), ended at 10 s. 200 `{"go", "sandbox", "tools" [{tool, said, exit}]}`: `sandbox` null, or why there is none here and nothing was run (`sandbox_not_on_windows`, `sandbox_tools_missing`: no `bwrap` or `socat`, `sandbox_not_here`); `said` one of `starts`, `no_start`, `may_not_start` (macOS: it did not with its output where claude keeps a command's), `not_found`, `not_allowed` (a work seat may not run it), `in_home` (not tried: a work seat does not read there), `not_tried` (the sandbox itself ran nothing); `exit` its exit code where it did not start, 128 and the signal for one that was killed. `go` true only when every one starts. It is a warning: the page says it and the person may go on; it is no test record, and a review still asks for one. No path and no output is in the answer.
 
 ## The four (FLOW 6.2.1-6.2.4, 乙段 6.2 做法 r2)
 
