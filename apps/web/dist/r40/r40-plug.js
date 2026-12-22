@@ -232,6 +232,7 @@
   function body() {
     if (ST.has === false) return null;
     if (!ST.d && !ST.err) return '<p class="dim">讀取中…</p>';
+    if (window.r40four) return window.r40four.plug(); // 新的畫面(r40-four.js);沒載到就照下面這樣畫
     let h = '<p class="demo">裝了哪些、開或關;關掉時它帶來的上方頁一起收</p>';
     if (ST.err) return h + `<p class="st bad">${esc(ST.err)}</p>`;
     if (ST.d.switches_readable === false) h += '<p class="st bad">開關檔讀不懂：所有外掛都當成關，這裡改不了</p>';
@@ -249,7 +250,7 @@
     const p = document.querySelector('#lbp.up');
     if (!p || !lbIs(p)) return;
     const b = p.querySelector('.pb'), h = body();
-    if (b && h != null && b.__h !== h) { b.innerHTML = h; b.__h = h; } // 比上次畫的字，不比 innerHTML(裡面掛著外掛的格子，永遠不一樣)
+    if (b && h != null && b.__h !== h) { if (window.r40four) window.r40four.swap(b, h); else b.innerHTML = h; b.__h = h; } // 比上次畫的字，不比 innerHTML(裡面掛著外掛的格子，永遠不一樣)
     cardFix();
   }
   // 換語言時重畫(名字與說明照新的語言挑;r40-i18n 只換表裡有的中文，不會把 aibd 給的英文換成日文)
@@ -267,7 +268,8 @@
 
   window.r40plug = { _lbIs: lbIs, _repaint: repaint,
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
-    body, _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, _card: CARD, _cardFix: cardFix, // ws-static 在 vm 裡實跑
+    body, _load: load, _runs: RUNS, _cardIn: (nm) => CARD.has(nm) && cardOn(nm), _psAll: () => PS_IDS.map(psHtml).join(''), _mktLoad: mktLoad, _install: install, // r40-four.js 用
+    _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, _card: CARD, _cardFix: cardFix, // ws-static 在 vm 裡實跑
   };
   if (window.__r40plugHook) window.__r40plugHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

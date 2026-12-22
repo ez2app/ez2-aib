@@ -72,6 +72,7 @@
     if (!ST.act) return null;
     if (ST.err === 'old') return null;
     if (!ST.p && (!ST.d || Date.now() - ST.at >= TTL)) list().catch(() => {});
+    if (window.r40four) return window.r40four.skill(); // 新的畫面(r40-four.js);沒載到就照下面這樣畫
     const head = `<p class="demo">開了的技能:你在 AIB 外自己開的 Claude 會照著做;${seatsRead() ? 'AIB 開的 AI 下次開或重開時也會照做' : 'AIB 開的 AI 目前還讀不到(正在接)'}</p>`;
     const add = `<button type="button" class="add" data-r40skadd${window.r40owner ? '' : ' disabled'}>+ 新增技能</button>`;
     const msg = ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : '';
@@ -90,6 +91,7 @@
     const p = document.querySelector('#lbp.up');
     if (!p || !lbIs(p)) return;
     const b = p.querySelector('.pb'), h = body();
+    if (window.r40four && b && h != null) return window.r40four.swap(b, h);
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
   async function tog(x) {
@@ -264,7 +266,7 @@
 
   window.r40skill = { _lbIs: lbIs, _repaint: repaint,
     init(o) { ST.act = o.act; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
-    body, list, _row: row, _tog: tog, _ok: OK, _okOpen: okOpen, _okGo: okGo, _fileDiff: fileDiff, _lineDiff: lineDiff, _st: ST, _edOpen: edOpen, _edGo: edGo, _edBad: edBad, _ed: ED, // ws-static 在 vm 裡實跑
+    body, list, _is: { isOn, canTog, carryOf, card, pick, one, seats: seatsRead }, _row: row, _tog: tog, _ok: OK, _okOpen: okOpen, _okGo: okGo, _fileDiff: fileDiff, _lineDiff: lineDiff, _st: ST, _edOpen: edOpen, _edGo: edGo, _edBad: edBad, _ed: ED, // ws-static 在 vm 裡實跑
   };
   if (window.__r40skillHook) window.__r40skillHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();
