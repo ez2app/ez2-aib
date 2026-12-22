@@ -219,8 +219,19 @@ async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
         .await
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn collecting_all_seven_acts_asks_each_and_writes_only_what_is_named() {
+/// On workers with less stack than aibd's own have (2 MiB): an item collected inside the act
+/// that asked for it, one poll within the other, does not fit in these.
+#[test]
+fn collecting_all_seven_acts_asks_each_and_writes_only_what_is_named() {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(1536 * 1024)
+        .build()
+        .unwrap();
+    rt.block_on(async { tokio::spawn(all_seven()).await.unwrap() });
+}
+
+async fn all_seven() {
     let windows = Arc::new(AtomicUsize::new(0));
     aibd::owner_ok::set_presence(Arc::new(Yes(windows.clone())), Arc::new(Gate));
     aibd::pr_open::set_api(Arc::new(FakePr));
