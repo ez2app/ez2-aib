@@ -43,6 +43,7 @@ pub mod sync;
 pub mod transport;
 pub mod transport_api;
 pub mod transport_codex;
+pub mod words;
 pub mod ws;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};

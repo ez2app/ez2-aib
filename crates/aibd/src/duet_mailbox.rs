@@ -1583,8 +1583,10 @@ impl Rows for LiveRows {
         let Some(post_id) = post_id else {
             return false;
         };
+        // aibd's own line in the page's language; a bot's words as they came
+        let text = crate::bot::words::in_lang(&crate::alarm::lang_of(&self.st), text);
         let body = json!({"type": crate::threads::SEND, "thread_id": thread,
-            "body": cut_chars(text, crate::threads::BODY_MAX / 4).0, "to": [], "idem_key": key});
+            "body": cut_chars(&text, crate::threads::BODY_MAX / 4).0, "to": [], "idem_key": key});
         let r = self.rt.block_on(crate::threads::seat_act_auto(
             self.st.clone(),
             seat,
