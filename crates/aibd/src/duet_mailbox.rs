@@ -1728,7 +1728,7 @@ impl Rows for LiveRows {
     fn loop_check(&self, seat: &str, thread: &str, now: i64) -> Option<String> {
         // who said each post: only a person's post breaks a run (Andy 12-22: an AI seat
         // answering a bot is no person, so a Claude seat and Grok answering each other stop too)
-        let turns: Vec<crate::bot::loop_guard::Turn> = self
+        let said: Vec<crate::bot::loop_guard::Post> = self
             .st
             .messages
             .posts_page(thread, None, crate::bot::loop_guard::LOOK_BACK)
@@ -1736,12 +1736,17 @@ impl Rows for LiveRows {
             .unwrap_or_default()
             .into_iter()
             .map(|p| {
-                crate::bot::loop_guard::turn_of(
-                    p.item.get("sender_kind").and_then(Value::as_str),
-                    p.created_unix,
-                )
+                let word = |k: &str| p.item.get(k).and_then(Value::as_str).map(str::to_owned);
+                crate::bot::loop_guard::Post {
+                    sender_kind: word("sender_kind"),
+                    auto: word("auto"),
+                    reply_to: word("reply_to"),
+                    at: p.created_unix,
+                    id: p.message_id,
+                }
             })
             .collect();
+        let turns = crate::bot::loop_guard::turns_of(&said);
         let bot = self.provider(seat).unwrap_or_default();
         let name = crate::bot::of(&bot).map_or(bot.as_str(), |c| c.name);
         let data = crate::registry::data_of(&self.st);

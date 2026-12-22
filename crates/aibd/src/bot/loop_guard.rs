@@ -40,6 +40,45 @@ pub fn turn_of(sender_kind: Option<&str>, at: i64) -> Turn {
     }
 }
 
+/// One post of a thread as the guard reads it: who wrote it and what it answers, never its text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Post {
+    pub id: String,
+    pub sender_kind: Option<String>,
+    /// aibd's own mark; a caller cannot set it (`threads::say` refuses the field).
+    pub auto: Option<String>,
+    pub reply_to: Option<String>,
+    pub at: i64,
+}
+
+/// The marks of the posts aibd writes on the owner's own schedule: the scheduled wake
+/// ([`crate::seat_remind::AUTO_WAKE`]) and the timed sentence (`seat_tick`, written by the
+/// schedule's own work). No other post of aibd's own is left out.
+pub const ON_SCHEDULE: [&str; 2] = [crate::seat_remind::AUTO_WAKE, "timed_sentence"];
+
+/// The thread's posts (oldest first) as turns. A post on the owner's schedule and the first answer
+/// to it are nobody answering each other: both are left out, so a bot woken every day is not paused.
+/// Whatever comes after that answer counts as before.
+pub fn turns_of(posts: &[Post]) -> Vec<Turn> {
+    let mut woken: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    let mut v = Vec::new();
+    for p in posts {
+        if p.sender_kind.as_deref() == Some("system")
+            && p.auto.as_deref().is_some_and(|a| ON_SCHEDULE.contains(&a))
+        {
+            woken.insert(p.id.as_str());
+            continue;
+        }
+        if p.sender_kind.as_deref() == Some("seat")
+            && p.reply_to.as_deref().is_some_and(|r| woken.remove(r))
+        {
+            continue;
+        }
+        v.push(turn_of(p.sender_kind.as_deref(), p.at));
+    }
+    v
+}
+
 /// Whether the newest turns are bots answering each other: [`RUN`] bot turns since the last
 /// person's, or [`BURST`] of them inside [`BURST_SECS`].
 pub fn looping(turns: &[Turn]) -> bool {
@@ -331,22 +370,49 @@ mod tests {
         assert!(!looping(&t));
     }
 
-    /// As it is today (preview.27 on): aibd's own scheduled wake is a post with no person
-    /// (`sender_kind` system) and the bot's answer is one more, so with nobody talking the
-    /// answer to the fourth wake is the eighth in a row and pauses the seat, days apart or not.
-    /// How this should be is the owner's to choose; this only says what happens.
-    #[test]
-    fn four_wakes_answered_with_nobody_talking_pause_the_seat_today() {
-        let d = tempfile::tempdir().unwrap();
-        let day = 86_400;
-        let mut t = vec![turn_of(Some("human"), 0)];
-        for wake in 1..=4 {
-            t.push(turn_of(Some("system"), wake * day));
-            t.push(turn_of(Some("seat"), wake * day + 60));
-            let said = check(d.path(), "seat_w", "grokapi", "Grok", &t, wake * day + 60).unwrap();
-            assert_eq!(said.is_some(), wake == 4, "wake {wake}");
+    fn post(id: &str, kind: &str, auto: Option<&str>, to: Option<&str>, at: i64) -> Post {
+        Post {
+            id: id.into(),
+            sender_kind: Some(kind.into()),
+            auto: auto.map(str::to_owned),
+            reply_to: to.map(str::to_owned),
+            at,
         }
-        assert!(Paused::load(d.path()).is_paused("seat_w"));
+    }
+
+    #[test]
+    fn a_wake_and_its_one_answer_do_not_count_and_what_follows_does() {
+        let wake = Some(crate::seat_remind::AUTO_WAKE);
+        let end = Some("turn_end");
+        let day = 86_400;
+        // ten days of wakes and timed sentences answered once each, nobody talking
+        let mut t = Vec::new();
+        for d in 1..=10 {
+            let mark = if d % 2 == 0 {
+                wake
+            } else {
+                Some("timed_sentence")
+            };
+            t.push(post(&format!("w{d}"), "system", mark, None, d * day));
+            let w = format!("w{d}");
+            t.push(post(&format!("a{d}"), "seat", end, Some(&w), d * day + 60));
+        }
+        assert_eq!(turns_of(&t), [], "reason: a_daily_wake_counts_as_a_loop");
+        // a second answer to the same wake counts, and so does an answer to that answer
+        t.push(post("b1", "seat", end, Some("w10"), 11 * day));
+        t.push(post("b2", "seat", end, Some("b1"), 11 * day + 1));
+        assert_eq!(turns_of(&t).len(), 2, "reason: a_loop_after_a_wake_is_free");
+        // another of aibd's own posts, or a seat's post that says it is a wake, counts
+        let other = [
+            post("s", "system", Some("stuck_remind"), None, 1),
+            post("x", "seat", wake, None, 2),
+            post("y", "seat", end, Some("x"), 3),
+        ];
+        assert_eq!(
+            turns_of(&other).len(),
+            3,
+            "reason: more_than_a_wake_left_out"
+        );
     }
 
     #[test]
