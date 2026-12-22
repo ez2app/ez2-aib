@@ -958,7 +958,7 @@ fn what_a_person_saved_after_the_test_is_theirs() {
         let b = Bench::new();
         b.case(
             "t.test.mjs",
-            "fs.writeFileSync(j('db.json'), String(process.pid)); fs.writeFileSync(j('../there'), '');
+            "cp.execFileSync('git', ['--version']); fs.writeFileSync(j('db.json'), String(process.pid)); fs.writeFileSync(j('../there'), '');
             while (!fs.existsSync(j('../go'))) await new Promise((r) => setTimeout(r, 20));",
         );
         b.put("db.json", "FIRST");
