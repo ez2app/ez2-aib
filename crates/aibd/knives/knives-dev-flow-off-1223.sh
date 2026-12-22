@@ -30,6 +30,11 @@ ko '        flow_held(&shut, crate::dev_flow::plugin_on(), |_| true)' '        f
 # FO7 one that lay there goes once its seat is free
 ko '                let on = crate::dev_flow::plugin_on();' '                let on = true;' \
    both_ways_out_ask_whether_the_plugin_is_on
+# FO8, FO9 (page_static, needs node) an inbox shows the code of a letter held so, not why
+kp() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" --expect-fail the_page_is_checked_without_a_browser \
+         -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
+kp app.js ", plugin_off: '專案外掛關著,沒送出'" ''
+kp ws.js ", plugin_off: '專案外掛關著,沒送出'" ''
 
 # FO0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name FO0 \

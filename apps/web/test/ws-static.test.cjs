@@ -1830,6 +1830,9 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok((cp.match(/tab_contacts: '📥 /g) || []).length === 4 && (cp.match(/ib_lg_urg:/g) || []).length === 4, 'reason: copy_not_four_languages');
   // 被擋寫人話、代號只放滑過提示(519d0 13:1x:截圖 legacy_off 原代號露在卡上)
   ok(/IB_BLOCK = \{[^}]*legacy_off: '/.test(app) && /title="\$\{esc\('AIB 代號 '/.test(app), 'reason: blocked_code_not_human_words');
+  // a letter of the flow's held while its plugin is off (seat_send.rs FLOW_OFF) says why in words, in both inboxes
+  { const off = (fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/seat_send.rs'), 'utf8').match(/pub const FLOW_OFF: &str = "([a-z_]+)";/) || [])[1];
+    for (const [at, map] of [['app', app.match(/const IB_BLOCK = \{([^}]*)\}/)], ['ws', ws.match(/const INB_BLOCK = \{([^}]*)\}/)]]) ok(off && map && map[1].includes(`${off}: '`), 'reason: held_without_words ' + at); }
   // 7ebca 13:2x:level_by 是角色 uid ⇒ 查角色名
   ok(/IB_LVBY\[m\.level_by\] \|\| roleName\(String\(m\.level_by\)\)/.test(app) && /INB_LVBY\[m\.level_by\] \|\| roleLabel\(String\(m\.level_by\)\)/.test(ws), 'reason: level_by_role_uid_not_named');
   // 用戶資料夾頁 403 ⇒ 退回聯絡中心
