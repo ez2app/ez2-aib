@@ -326,6 +326,24 @@ mod tests {
         assert!(!looping(&t));
     }
 
+    /// As it is today (preview.27 on): aibd's own scheduled wake is a post with no person
+    /// (`sender_kind` system) and the bot's answer is one more, so with nobody talking the
+    /// answer to the fourth wake is the eighth in a row and pauses the seat, days apart or not.
+    /// How this should be is the owner's to choose; this only says what happens.
+    #[test]
+    fn four_wakes_answered_with_nobody_talking_pause_the_seat_today() {
+        let d = tempfile::tempdir().unwrap();
+        let day = 86_400;
+        let mut t = vec![turn_of(Some("human"), 0)];
+        for wake in 1..=4 {
+            t.push(turn_of(Some("system"), wake * day));
+            t.push(turn_of(Some("seat"), wake * day + 60));
+            let said = check(d.path(), "seat_w", "grokapi", "Grok", &t, wake * day + 60).unwrap();
+            assert_eq!(said.is_some(), wake == 4, "wake {wake}");
+        }
+        assert!(Paused::load(d.path()).is_paused("seat_w"));
+    }
+
     #[test]
     fn no_limits_and_the_long_run_switch_do_not_lift_the_guard() {
         // 「全不設限」 open and the seat's 「長時間不限制」 on: the guard still pauses it

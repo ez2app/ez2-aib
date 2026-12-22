@@ -23,7 +23,7 @@ use super::caps::{self, Cap, Via};
 use super::health::{chain, Outcome};
 use super::limits::{self, BY_AIBD, RETRIES};
 use super::transport::{Health, Response, Sent, Transport, TransportError};
-use super::transport_codex::{Codex, Pending, Settings};
+use super::transport_codex::{Codex, NoRecord, Pending, Settings};
 use crate::duet_mailbox::{guard_after_reply, Rows};
 
 /// The `why` a letter Dots answered closes with.
@@ -57,7 +57,14 @@ pub struct State {
     pub pending: Vec<Pending>,
     #[serde(default)]
     pub tally: Tally,
+    /// The turns that answered earlier letters, the newest last ([`USED_KEPT`] at most).
+    #[serde(default)]
+    pub used: Vec<String>,
 }
+
+/// How many answered turns are remembered: more than a look reads
+/// ([`super::transport_codex::TURNS`]).
+pub const USED_KEPT: usize = 50;
 
 impl State {
     /// Missing = a new state; a file that does not read is an error (nothing is sent then, so
@@ -71,13 +78,32 @@ impl State {
         }
     }
 
-    /// Written beside, then renamed over.
+    /// Written beside, flushed to the disk, then renamed over (never half a file, which would
+    /// stop the bot).
     pub fn save(&self, data_dir: &Path, id: &str) -> Result<(), String> {
-        let name = state_file(id);
-        let tmp = data_dir.join(format!("{name}.tmp"));
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, data_dir.join(&name)).map_err(|e| e.to_string())
+        crate::platform::write_private_file(&data_dir.join(state_file(id)), &text)
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// The record a [`Codex`] reads and marks, over the state the pass works on.
+struct Shared(Arc<Mutex<State>>);
+
+impl super::transport_codex::Record for Shared {
+    fn pending(&self) -> Vec<Pending> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.pending.clone()
+    }
+    fn used(&self) -> Vec<String> {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.used.clone()
+    }
+    fn took(&self, letter: &str, turn: &str) {
+        let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = s.pending.iter_mut().find(|p| p.id == letter) {
+            p.turn = turn.to_owned();
+        }
     }
 }
 
@@ -111,12 +137,15 @@ fn failed_line(e: &TransportError) -> String {
 /// One pass over the Codex desktop bot seats of `rows`: queue what waits, then look for turns.
 /// `transport_of` gives a row's transport (none: the conversation is told it is not set up);
 /// `state` is the queue's record, shared with the transports' look (never locked across a
-/// transport call); `now` is unix seconds. Whether `state` changed.
+/// transport call); `keep` writes it to disk in the middle of the pass, right after a letter was
+/// queued or answered, so an aibd stopped there still finds the reply; `now` is unix seconds.
+/// Whether `state` changed.
 pub fn pass(
     rows: &dyn Rows,
     transport_of: &dyn Fn(&'static Cap) -> Option<Box<dyn Transport>>,
     carry: &mut Carry,
     state: &Mutex<State>,
+    keep: &dyn Fn(&State),
     now: i64,
 ) -> (Counts, bool) {
     let mut c = Counts::default();
@@ -183,7 +212,6 @@ pub fn pass(
             let letter = super::api_pass::letter_of(rows, seat, &w);
             match t.send(&letter) {
                 Ok(Sent::Posted { remote }) => {
-                    rows.delivered(&w.id);
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     st.pending.push(Pending {
                         id: w.id.clone(),
@@ -193,8 +221,14 @@ pub fn pass(
                         sha: remote,
                         at: now,
                         read: false,
+                        turn: String::new(),
                     });
                     st.tally.sent += 1;
+                    // on disk first: a letter marked delivered that the record does not know of
+                    // would never have its reply looked for
+                    keep(&st);
+                    drop(st);
+                    rows.delivered(&w.id);
                     changed = true;
                     carry.tries.remove(&w.id);
                     c.queued += 1;
@@ -309,9 +343,21 @@ pub fn pass(
                     if !p.read {
                         st.tally.read += 1;
                     }
+                    let turn = st
+                        .pending
+                        .iter()
+                        .find(|q| q.id == p.id)
+                        .map(|q| q.turn.clone())
+                        .unwrap_or_default();
+                    if !turn.is_empty() {
+                        st.used.push(turn);
+                        let extra = st.used.len().saturating_sub(USED_KEPT);
+                        st.used.drain(..extra);
+                    }
                     st.pending.retain(|q| q.id != p.id);
                     st.tally.replied += 1;
                     st.tally.last_reply = Some(now);
+                    keep(&st);
                     changed = true;
                     c.answered += 1;
                 }
@@ -343,11 +389,10 @@ pub fn live_transport(
     if cap.via != Via::CodexDesktop {
         return None;
     }
-    let pending = move || state.lock().map(|s| s.pending.clone()).unwrap_or_default();
     Some(Box::new(Codex::new(
         cap,
         data_dir.to_path_buf(),
-        Box::new(pending),
+        Box::new(Shared(state)),
     )))
 }
 
@@ -376,7 +421,12 @@ pub fn tick(rows: &dyn Rows, data_dir: &Path, carry: &mut Carry, now: i64) {
                 .then(|| live_transport(&dir, c, s2.clone()))
                 .flatten()
         };
-        let (c, changed) = pass(rows, &of, carry, &st, now);
+        let keep = |s: &State| {
+            if let Err(e) = s.save(data_dir, only) {
+                tracing::warn!(error = %e, "bot codex: state not kept");
+            }
+        };
+        let (c, changed) = pass(rows, &of, carry, &st, &keep, now);
         if c.queued + c.answered + c.failed > 0 {
             tracing::info!(
                 queued = c.queued,
@@ -386,10 +436,7 @@ pub fn tick(rows: &dyn Rows, data_dir: &Path, carry: &mut Carry, now: i64) {
             );
         }
         if changed {
-            let s = st.lock().map(|s| s.clone()).unwrap_or_default();
-            if let Err(e) = s.save(data_dir, cap.id) {
-                tracing::warn!(error = %e, "bot codex: state not kept");
-            }
+            keep(&st.lock().unwrap_or_else(|e| e.into_inner()));
         }
     }
 }
@@ -403,7 +450,7 @@ pub fn not_ready(data_dir: &Path, id: &str) -> Option<&'static str> {
         return Some("plugin_off");
     }
     let cap = caps::of(id)?;
-    let t = Codex::new(cap, data_dir.to_path_buf(), Box::new(Vec::new));
+    let t = Codex::new(cap, data_dir.to_path_buf(), Box::new(NoRecord));
     t.reach().err().map(|f| f.word())
 }
 
@@ -431,7 +478,7 @@ pub fn health(cap: &'static Cap, data_dir: &Path, now: i64) -> Health {
         Ok(Some(_)) => Outcome::Pass,
         _ => Outcome::Fail("codex_not_set"),
     };
-    let t = Codex::new(cap, data_dir.to_path_buf(), Box::new(Vec::new));
+    let t = Codex::new(cap, data_dir.to_path_buf(), Box::new(NoRecord));
     let reach = || match t.reach() {
         Ok(()) => Outcome::Pass,
         Err(f) => Outcome::Fail(f.word()),
@@ -597,7 +644,7 @@ mod tests {
         let st = Arc::new(Mutex::new(State::load(d.path(), cap().id).unwrap()));
         let (dir, s2) = (d.path().to_path_buf(), st.clone());
         let of = move |c: &'static Cap| live_transport(&dir, c, s2.clone());
-        let (c, changed) = pass(&book, &of, &mut carry, &st, 1000);
+        let (c, changed) = pass(&book, &of, &mut carry, &st, &|_| {}, 1000);
         assert!(changed);
         assert_eq!(c.queued, 1);
         assert_eq!(book.delivered.lock().unwrap().len(), 1);
@@ -610,12 +657,12 @@ mod tests {
         assert_eq!(st.lock().unwrap().pending.len(), 1);
         let (dir, s2) = (d.path().to_path_buf(), st.clone());
         let of = move |c: &'static Cap| live_transport(&dir, c, s2.clone());
-        let (c, _) = pass(&book, &of, &mut carry, &st, 1010);
+        let (c, _) = pass(&book, &of, &mut carry, &st, &|_| {}, 1010);
         assert_eq!(c.read, 1);
         assert_eq!(*book.read.lock().unwrap(), vec![line(1, "").id]);
         // finished: the reply is posted as the seat, the letter closed
         w.lock().unwrap().turns = vec![turn("t1", "completed", &queued, &["你好，我在。"])];
-        let (c, _) = pass(&book, &of, &mut carry, &st, 1020);
+        let (c, _) = pass(&book, &of, &mut carry, &st, &|_| {}, 1020);
         assert_eq!(c.answered, 1);
         assert_eq!(book.said.lock().unwrap().last().unwrap().1, "你好，我在。");
         assert_eq!(book.closed.lock().unwrap()[0].1, ANSWERED);
@@ -679,7 +726,7 @@ mod tests {
             Some(Box::new(Answers("q_none".into())))
         };
         let st = Mutex::new(State::default());
-        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, 1000);
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &|_| {}, 1000);
         assert_eq!(c.queued, 0, "reason: paused_dots_seat_queued");
         assert!(book.delivered.lock().unwrap().is_empty());
         assert!(st.lock().unwrap().pending.is_empty());
@@ -703,17 +750,96 @@ mod tests {
                 sha: "sha".into(),
                 at: 900,
                 read: false,
+                turn: String::new(),
             }],
             ..State::default()
         });
         let of = move |_: &'static Cap| -> Option<Box<dyn Transport>> {
             Some(Box::new(Answers(id.clone())))
         };
-        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, 1000);
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &|_| {}, 1000);
         assert_eq!(c.answered, 1);
         let said = book.said.lock().unwrap();
         assert_eq!(said.len(), 2, "reason: loop_not_checked_after_dots_reply");
         assert!(said[1].0.starts_with("loop_paused:seat_dots:") && said[1].1.starts_with(BY_AIBD));
+    }
+
+    /// aibd stopped right after a letter was queued: the record on disk knows it before the row is
+    /// marked, so the next aibd neither queues it again nor misses its reply. The same words sent
+    /// again get an answer of their own.
+    #[test]
+    fn a_letter_is_on_disk_before_it_is_marked_and_an_old_answer_is_not_given_twice() {
+        let w = Arc::new(Mutex::new(World {
+            thread: THREAD.into(),
+            has_turns_list: true,
+            ..World::default()
+        }));
+        let d = tempfile::tempdir().unwrap();
+        Settings {
+            endpoint: start(w.clone()),
+            thread_id: THREAD.into(),
+        }
+        .save(d.path(), cap().id)
+        .unwrap();
+        let book = Book::default();
+        book.waiting.lock().unwrap().push(line(1, "繼續"));
+        let st = Arc::new(Mutex::new(State::default()));
+        let (dir, s2) = (d.path().to_path_buf(), st.clone());
+        let of = move |c: &'static Cap| live_transport(&dir, c, s2.clone());
+        // what was on disk when the row was marked delivered
+        let seen = Mutex::new(Vec::new());
+        let keep = |s: &State| {
+            seen.lock()
+                .unwrap()
+                .push((s.pending.len(), book.delivered.lock().unwrap().len()));
+        };
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1000);
+        assert_eq!(c.queued, 1);
+        assert_eq!(
+            seen.lock().unwrap().first(),
+            Some(&(1, 0)),
+            "reason: marked_before_it_was_on_disk"
+        );
+        w.lock().unwrap().turns = vec![turn("t1", "completed", "繼續", &["第一次"])];
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1010);
+        assert_eq!(c.answered, 1);
+        assert_eq!(st.lock().unwrap().used, ["t1"]);
+        // the same words again, before their turn runs: no answer yet
+        book.waiting.lock().unwrap().push(line(2, "繼續"));
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1100);
+        assert_eq!(
+            (c.queued, c.answered),
+            (1, 0),
+            "reason: old_answer_given_again"
+        );
+        w.lock().unwrap().turns = vec![
+            turn("t1", "completed", "繼續", &["第一次"]),
+            turn("t2", "completed", "繼續", &["第二次"]),
+        ];
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1110);
+        assert_eq!(c.answered, 1);
+        assert_eq!(book.said.lock().unwrap().last().unwrap().1, "第二次");
+    }
+
+    /// A state file cut in half stops this bot (nothing is queued twice); it is left as it is.
+    #[test]
+    fn a_broken_state_file_sends_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        Settings {
+            endpoint: "ws://127.0.0.1:9".into(),
+            thread_id: THREAD.into(),
+        }
+        .save(d.path(), cap().id)
+        .unwrap();
+        let f = d.path().join(state_file(cap().id));
+        std::fs::write(&f, b"{\"pending\":[").unwrap();
+        let book = Book::default();
+        book.waiting.lock().unwrap().push(line(1, "在嗎"));
+        tick(&book, d.path(), &mut Carry::default(), 1000);
+        assert!(book.said.lock().unwrap().is_empty() && book.closed.lock().unwrap().is_empty());
+        assert_eq!(std::fs::read(&f).unwrap(), b"{\"pending\":[");
+        let h = health(cap(), d.path(), 1000);
+        assert!(h.stuck_at().is_some());
     }
 
     #[test]
@@ -737,11 +863,11 @@ mod tests {
         let st = Mutex::new(State::default());
         let mut carry = Carry::default();
         // too long: told and closed; the second waits for its retry
-        let (c, _) = pass(&book, &of, &mut carry, &st, 0);
+        let (c, _) = pass(&book, &of, &mut carry, &st, &|_| {}, 0);
         assert_eq!((c.failed, c.waiting), (1, 1));
         assert!(book.said.lock().unwrap()[0].1.contains("上限"));
-        pass(&book, &of, &mut carry, &st, 100);
-        let (c, _) = pass(&book, &of, &mut carry, &st, 200);
+        pass(&book, &of, &mut carry, &st, &|_| {}, 100);
+        let (c, _) = pass(&book, &of, &mut carry, &st, &|_| {}, 200);
         // the third failure is told
         assert_eq!(c.failed, 1);
         let said = book.said.lock().unwrap();
@@ -767,10 +893,18 @@ mod tests {
                 sha: "x".into(),
                 at: 0,
                 read: false,
+                turn: String::new(),
             }],
             ..State::default()
         });
-        let (c, changed) = pass(&book, &none, &mut Carry::default(), &st, GIVE_UP_SECS + 1);
+        let (c, changed) = pass(
+            &book,
+            &none,
+            &mut Carry::default(),
+            &st,
+            &|_| {},
+            GIVE_UP_SECS + 1,
+        );
         assert!(changed);
         assert_eq!(c.failed, 1);
         let closed = book.closed.lock().unwrap();

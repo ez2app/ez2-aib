@@ -124,6 +124,21 @@ pub fn shared(gh: &accounts::GithubState, v: &Value) -> Vec<Item> {
                 format!("{repo} 不是私人 repo（或查不到），信件內容別人看得到，所以已停止送信和收信；請把它改成私人 repo"),
             )
         }
+        // no letter goes and none is read, so none goes twice; the page says so
+        (Some(_), _)
+            if gh.stop.as_deref() == Some(crate::duet_mailbox::STATE_UNREADABLE) =>
+        {
+            item(
+                "mailbox",
+                "信箱 repo",
+                false,
+                true,
+                format!(
+                    "信箱的狀態檔（{}）讀不懂，為了不把同一封信寄兩次，已停止送信和收信",
+                    crate::duet_mailbox::STATE_FILE
+                ),
+            )
+        }
         (Some((repo, pr)), _) => item(
             "mailbox",
             "信箱 repo",
@@ -533,7 +548,7 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
             }
         }
         RESUME => {
-            let Ok(ResumeBody { seat }) = serde_json::from_value::<ResumeBody>(body) else {
+            let Ok(ResumeBody { seat, .. }) = serde_json::from_value::<ResumeBody>(body) else {
                 return refuse(StatusCode::BAD_REQUEST, "bot_resume_fields");
             };
             if !super::local_folder::seat_id_ok(&seat) {
@@ -570,6 +585,9 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ResumeBody {
+    /// The act's own word, which the page sends with every act.
+    #[serde(rename = "type")]
+    _kind: String,
     seat: String,
 }
 
@@ -983,11 +1001,31 @@ mod tests {
 
     #[test]
     fn a_resume_body_takes_the_seat_and_nothing_else() {
-        assert!(serde_json::from_value::<ResumeBody>(json!({"seat": "seat_a"})).is_ok());
+        // the body as the page sends it: the act's word is in it (without it here, every
+        // 「繼續」 answered 400 and a paused seat stayed paused)
         assert!(
-            serde_json::from_value::<ResumeBody>(json!({"seat": "seat_a", "all": true})).is_err()
+            serde_json::from_value::<ResumeBody>(json!({"type": RESUME, "seat": "seat_a"})).is_ok(),
+            "reason: the_pages_resume_refused"
         );
-        assert!(serde_json::from_value::<ResumeBody>(json!({})).is_err());
+        assert!(serde_json::from_value::<ResumeBody>(
+            json!({"type": RESUME, "seat": "seat_a", "all": true})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ResumeBody>(json!({"type": RESUME})).is_err());
+    }
+
+    #[test]
+    fn a_state_file_that_does_not_read_is_said_on_the_page() {
+        let gh = GithubState {
+            stop: Some(crate::duet_mailbox::STATE_UNREADABLE.into()),
+            ..gh(true, true)
+        };
+        let items = shared(&gh, &values("", ""));
+        let m = items.iter().find(|i| i.id == "mailbox").unwrap();
+        assert!(!m.ok && m.say.contains("duet-mailbox-state.json"), "{m:?}");
+        assert!(!shared(&self::gh(true, true), &values("", ""))
+            .iter()
+            .any(|i| i.say.contains("讀不懂")));
     }
 
     #[test]
