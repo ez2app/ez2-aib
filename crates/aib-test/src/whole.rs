@@ -102,7 +102,10 @@ fn walk(root: &Path) -> Result<Vec<Thing>, String> {
 
 fn name_in(root: &Path, at: &Path) -> String {
     let r = at.strip_prefix(root).unwrap_or(at);
-    r.to_string_lossy().replace('\\', "/")
+    match cfg!(windows) {
+        true => r.to_string_lossy().replace('\\', "/"),
+        false => r.to_string_lossy().into_owned(),
+    }
 }
 
 fn said(what: &str, root: &Path, at: &Path, e: &std::io::Error) -> String {

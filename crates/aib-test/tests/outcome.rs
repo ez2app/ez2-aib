@@ -1302,3 +1302,216 @@ fn a_place_that_is_told_holds_what_it_says() {
     let said = heard(&b, "t.test.mjs").1;
     assert_eq!(in_aside(&said[0]), "MY WORK");
 }
+
+/// Somebody saves this file each time the test asks for it by making `../ask`.
+fn heard_while_saving(b: &Bench, file: &str) -> Vec<String> {
+    let (ask, over) = (b.dir.path().join("ask"), b.dir.path().join("over"));
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !over.exists() {
+                if ask.exists() {
+                    b.put(file, "MY WORK");
+                    std::fs::remove_file(&ask).unwrap();
+                }
+                #[allow(clippy::disallowed_methods)] // a person is slower than this
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let said = heard(b, "t.test.mjs").1;
+        std::fs::write(&over, "").unwrap();
+        said
+    })
+}
+
+/// A person works on while the test runs: what they save in the middle of it is theirs.
+#[test]
+fn what_a_person_saves_while_the_test_runs_is_kept() {
+    let ask = "const ask = () => { fs.writeFileSync(j('../ask'), ''); while (fs.existsSync(j('../ask'))); };";
+    for body in [
+        "fs.rmSync(j('d/n')); ask(); fs.writeFileSync(j('d/n'), 'T');",
+        "fs.rmSync(j('d'), { recursive: true }); ask(); fs.rmSync(j('d'), { recursive: true });",
+        "const s = fs.createWriteStream(j('d/n'), { flags: 'a' }); await new Promise((r) => s.write('1', r)); ask(); await new Promise((r) => s.write('2', r)); await new Promise((r) => s.end(r)); fs.rmSync(j('d/n'));",
+        "const h = await fs.promises.open(j('d/n'), 'a'); await h.write('1'); ask(); await h.close(); fs.rmSync(j('d/n'));",
+        "await fs.promises.writeFile(j('d'), 'T').catch(() => {}); fs.writeFileSync(j('d/n'), 'T'); ask(); fs.rmSync(j('d/n'));",
+        "const h = fs.openSync(j('d/n'), 'w'); fs.writeSync(h, '1'); fs.rmSync(j('d/n')); ask(); fs.writeSync(h, '2'); fs.closeSync(h); fs.rmSync(j('d/n'));",
+        // in a folder that the test itself made
+        "fs.rmSync(j('d'), { recursive: true }); fs.mkdirSync(j('d')); ask(); fs.rmSync(j('d'), { recursive: true });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("{ask} {body}"));
+        b.put("d/n", "OLD");
+        let said = heard_while_saving(&b, "d/n");
+        let mine = said.iter().map(|t| in_aside(t));
+        assert!(mine.clone().any(|t| t.starts_with("MY WORK")), "{body}: {said:?}");
+    }
+    // and what is saved while a file is open is not taken for the test's own the next time
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        &format!("{ask} const h = fs.openSync(j('d/n'), 'a'); ask(); fs.closeSync(h);"),
+    );
+    b.put("d/n", "OLD");
+    heard_while_saving(&b, "d/n");
+    b.case("t.test.mjs", "fs.rmSync(j('d/n'));");
+    let said = heard(&b, "t.test.mjs").1;
+    assert_eq!(in_aside(&said[0]), "MY WORK", "{said:?}");
+}
+
+/// Two files can have one size and one time.
+#[test]
+fn another_file_of_the_same_size_and_time_is_another_file() {
+    for body in [
+        "const s = fs.statSync(j('a.t')); fs.writeFileSync(j('a.t'), 'x'.repeat(s.size)); fs.utimesSync(j('a.t'), s.atime, s.mtime);",
+        "fs.writeFileSync(j('b.t'), 'NO WORK'); fs.utimesSync(j('b.t'), 5, 5); fs.renameSync(j('b.t'), j('a.t'));",
+        "fs.writeFileSync(j('b.t'), 'NO WORK'); fs.utimesSync(j('b.t'), 5, 5); fs.cpSync(j('b.t'), j('a.t'), { preserveTimestamps: true });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.put("a.t", "MY WORK");
+        let f = std::fs::File::options().write(true).open(b.root().join("a.t")).unwrap();
+        let five = std::time::UNIX_EPOCH + std::time::Duration::from_secs(5);
+        f.set_modified(five).unwrap();
+        let said = heard(&b, "t.test.mjs").1;
+        assert_eq!(said.len(), 1, "{body}: {said:?}");
+        assert_eq!(in_aside(&said[0]), "MY WORK", "{body}");
+    }
+}
+
+/// Kept somewhere, changed by a program, put back: it is as much theirs as before.
+#[test]
+fn what_is_put_back_after_a_program_changed_it_is_still_theirs() {
+    let git = "cp.execFileSync('git', ['config', '-f', 'a.t', 'x.y', '1'], { cwd: j('.') });";
+    for body in [
+        format!("const o = fs.readFileSync(j('a.t')); {git} fs.writeFileSync(j('a.t'), o);"),
+        format!("fs.copyFileSync(j('a.t'), j('b.t')); {git} fs.copyFileSync(j('b.t'), j('a.t')); fs.rmSync(j('b.t'));"),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &body);
+        b.put("a.t", "[my]\n\twork = 1\n");
+        heard(&b, "t.test.mjs");
+        assert_eq!(b.text("a.t"), "[my]\n\twork = 1\n", "{body}");
+        b.case("t.test.mjs", "fs.rmSync(j('a.t'));");
+        let said = heard(&b, "t.test.mjs").1;
+        assert_eq!(in_aside(&said[0]), "[my]\n\twork = 1\n", "{body}: {said:?}");
+    }
+}
+
+/// A program the test started has not even begun when the test is over.
+#[test]
+fn what_begins_after_the_test_finds_its_folder() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "cp.spawn(process.execPath, ['-e', `fs.writeFileSync('.env', 'T')`], { cwd: j('.'), detached: true, stdio: 'ignore' }).unref();");
+    b.put(".env", "MY WORK");
+    let mut said = heard(&b, "t.test.mjs").1;
+    until(&|| b.text(".env") == "T");
+    if said.is_empty() {
+        said = Project::open(&b.root(), &b.state())
+            .unwrap()
+            .notes()
+            .to_vec();
+    }
+    assert!(said.iter().any(|t| in_aside(t) == "MY WORK"), "{said:?}");
+}
+
+/// What is one file by two names is changed under both.
+#[test]
+fn a_file_with_two_names_is_kept() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.mkdirSync(j('o')); fs.linkSync(j('a.t'), j('o/a.t')); fs.writeFileSync(j('o/a.t'), 'T');");
+    b.put("a.t", "MY WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    assert!(said.iter().any(|t| in_aside(t) == "MY WORK"), "{said:?}");
+}
+
+/// What a test wrote is its output under every name it gives it.
+#[test]
+fn output_that_moves_on_is_not_told() {
+    for body in [
+        "if (fs.existsSync(j('out'))) fs.renameSync(j('out'), j('out.1')); fs.writeFileSync(j('out'), NOW);",
+        "for (const i of [2, 1]) if (fs.existsSync(j('out.' + i))) fs.renameSync(j('out.' + i), j('out.' + (i + 1))); if (fs.existsSync(j('out'))) fs.renameSync(j('out'), j('out.1')); fs.writeFileSync(j('out'), NOW);",
+        "fs.rmSync(j('n'), { recursive: true, force: true }); fs.mkdirSync(j('n')); fs.writeFileSync(j('n/f'), NOW); if (fs.existsSync(j('d'))) fs.renameSync(j('d'), j('old')); fs.renameSync(j('n'), j('d')); fs.rmSync(j('old'), { recursive: true, force: true });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("const NOW = String(process.hrtime.bigint()); {body}"));
+        for n in 0..6 {
+            let said = heard(&b, "t.test.mjs").1;
+            assert!(said.is_empty(), "{body}: round {n}: {said:?}");
+        }
+        let at = if body.contains("j('d')") { "d/f" } else { "out.1" };
+        b.put(at, "MY WORK");
+        let said = heard(&b, "t.test.mjs").1;
+        let moved = b.root().join("out.2").exists() && b.text("out.2") == "MY WORK";
+        assert!(moved || said.iter().any(|t| in_aside(t) == "MY WORK"), "{body}: {said:?}");
+    }
+}
+
+/// Names a command line or another system would take for something else.
+#[test]
+fn a_strange_name_is_run_like_any_other() {
+    let b = Bench::new();
+    let mut names = vec!["-a.test.mjs", "--eval.test.mjs"];
+    if cfg!(unix) {
+        names.push("tests/b\\c.test.cjs"); // Node itself takes no module of such a name
+    }
+    for f in &names {
+        b.put(
+            f,
+            "import('node:test').then((t) => t.test('x', () => {}));\n",
+        );
+    }
+    b.git(&["add", "-A"]);
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    for git in [true, false] {
+        if !git {
+            std::fs::remove_dir_all(b.root().join(".git")).unwrap();
+        }
+        let all = p.list(&[]).unwrap();
+        let found: Vec<&str> = all.iter().map(|i| i.file.as_str()).collect();
+        for f in &names {
+            assert!(found.contains(f), "{f}: {found:?}");
+        }
+        let sum = p.run(&all, &Opts::new(Level::Dev), &mut |_| {}).unwrap();
+        assert_eq!((sum.exit, sum.total), (0, names.len()), "{sum:?}");
+    }
+    let bin = |a: &[&str]| {
+        let c = Command::new(env!("CARGO_BIN_EXE_aib-test"))
+            .args(a)
+            .current_dir(b.root())
+            .env("EZ2_AIB_STATE_ROOT", b.dir.path().join("s2"))
+            .output()
+            .unwrap();
+        c.status.code()
+    };
+    assert_eq!(bin(&["run", "./-a.test.mjs"]), Some(0));
+    assert_eq!(bin(&["run", "--", "-a.test.mjs"]), Some(0));
+    assert_eq!(bin(&["run", "-a.test.mjs"]), Some(2));
+}
+
+/// In a round the project is looked at once, and what changed meanwhile is found at its end.
+#[test]
+fn a_round_looks_once_and_once_more_at_its_end() {
+    let b = Bench::new();
+    for f in ["a.test.mjs", "b.test.mjs", "c.test.mjs"] {
+        b.put(f, "import test from 'node:test'; test('x', () => {});\n");
+    }
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let all = p.list(&[]).unwrap();
+    let opts = Opts::new(Level::Dev);
+    let mut states = |change: bool| {
+        let mut r = p.round();
+        let mut out = Vec::new();
+        for (n, i) in all.iter().enumerate() {
+            if change && n == 1 {
+                b.put("data.txt", "two\n");
+            }
+            out.push(r.one(i, &opts, &mut |_| {}).unwrap().state);
+        }
+        (out, r.end().into_iter().map(|i| i.file).collect::<Vec<_>>())
+    };
+    assert_eq!(states(false), (vec!["bit".to_owned(); 3], vec![]));
+    assert_eq!(states(false), (vec!["reused".to_owned(); 3], vec![]));
+    let (said, wrong) = states(true);
+    assert_eq!(said, ["reused"; 3], "it was looked at for each");
+    assert_eq!(wrong, ["a.test.mjs", "b.test.mjs", "c.test.mjs"]);
+    assert_eq!(states(false).0, ["bit"; 3], "none of those greens holds");
+}

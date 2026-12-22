@@ -32,6 +32,8 @@ struct Line {
     k: Option<String>,
     was: Option<String>,
     why: Option<String>,
+    /// it has another name too: "over" = it is written under both, "off" = only this one goes
+    two: Option<String>,
     /// the program started; in a `begin`: the one that started this
     of: u64,
 }
@@ -52,6 +54,8 @@ pub struct Wrote {
     pub line: usize,
     /// Size and time when a process of the test itself last wrote it, one for each that did.
     pub left: Vec<(String, String)>,
+    /// The names it had before in this run, when it was moved here.
+    pub names: Vec<String>,
 }
 
 /// What stands for the sum of a file that is too big to be read each time.
@@ -80,6 +84,38 @@ pub struct Trace {
     pub wrote: Vec<Wrote>,
     /// The version of every Node that was in it.
     pub nodes: BTreeSet<String>,
+    /// How many lines were read.
+    pub lines: usize,
+    /// The sums a file had when it was read before the test wrote it, by its name.
+    pub first: BTreeMap<String, BTreeSet<String>>,
+    /// What was moved: when, from where and to where.
+    pub moves: Vec<(usize, String, String)>,
+}
+
+impl Trace {
+    /// The names that had what has this one now, or had it at this line.
+    pub fn names(&self, file: &str, line: usize) -> Vec<String> {
+        let (mut now, mut out) = (file.to_owned(), Vec::new());
+        for (_, from, to) in self.moves.iter().rev().filter(|m| m.0 < line) {
+            if let Ok(rest) = Path::new(&now).strip_prefix(to) {
+                let rest = rest.to_string_lossy();
+                now = match cfg!(windows) {
+                    _ if rest.is_empty() => from.clone(),
+                    true => format!("{from}/{}", rest.replace('\\', "/")),
+                    false => format!("{from}/{rest}"),
+                };
+                out.push(now.clone());
+            }
+        }
+        out
+    }
+}
+
+/// With this in a trace something may have written that nobody saw write.
+pub fn unseen(why: &str) -> bool {
+    ["worker", "native-addon", "ended-early"].contains(&why)
+        || why.starts_with("program:")
+        || why.starts_with("builtin:")
 }
 
 /// Read the whole trace, right after the run. `tree` is the project; the paths come out as
@@ -96,6 +132,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             }
         }
     }
+    t.lines = lines.len();
     whole(&lines, &mut t.cannot);
     t.nodes = lines.iter().filter_map(|l| l.node.clone()).collect();
     let mut stems = BTreeMap::new();
@@ -113,6 +150,8 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             .find(|(m, _)| Path::new(p).starts_with(m));
         of.is_some_and(|(_, own)| *own)
     };
+    let why = |l: &Line| l.e == "cannot" && l.why.as_deref().is_none_or(unseen);
+    let blind = t.cannot.iter().any(|c| unseen(c)) || lines.iter().any(why);
     let mut born = BTreeSet::new();
     let mut left: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for (line, l) in lines.iter().enumerate() {
@@ -137,6 +176,10 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             }
             "file" => {
                 let same = tree.file(&name) == l.h;
+                if !wrote.contains_key(&name) && !left.contains_key(&name) {
+                    let all = t.first.entry(name.clone()).or_default();
+                    all.extend(l.h.clone());
+                }
                 t.seen.files.insert(name, l.h.clone());
                 same
             }
@@ -196,10 +239,15 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                         file: name.clone(),
                         kept: l.k.as_ref().map(PathBuf::from),
                         born: false,
-                        new: was == "none" || known || its_own(&whose, p),
+                        // in a folder of its own: another program it started, or a person
+                        new: was == "none"
+                            || known
+                            || (its_own(&whose, p)
+                                && l.two.as_deref().map_or(blind, |t| t == "off")),
                         was: is,
                         line,
                         left: Vec::new(),
+                        names: Vec::new(),
                     };
                     let all = wrote.entry(name).or_default();
                     // somebody's bytes count more than that there were none, whichever came first
@@ -229,6 +277,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                 whose.extend(now);
                 // what was written there under its old name is output here
                 let (from, to) = (tree.name(from), tree.name(p));
+                t.moves.push((line, from.clone(), to.clone()));
                 let old: Vec<String> = left.keys().cloned().collect();
                 for was in old {
                     let Ok(rest) = Path::new(&was).strip_prefix(&from) else {
@@ -251,6 +300,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                                 was: None,
                                 line,
                                 left: Vec::new(),
+                                names: Vec::new(),
                             }]
                         };
                         if !wrote.contains_key(&now) {
@@ -276,6 +326,10 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     for w in &mut t.wrote {
         w.left = left.get(&w.file).cloned().unwrap_or_default();
         w.born = born.contains(&w.file);
+    }
+    let names: Vec<_> = t.wrote.iter().map(|w| t.names(&w.file, w.line)).collect();
+    for (w, names) in t.wrote.iter_mut().zip(names) {
+        w.names = names;
     }
     // a file that was read is not also asked about
     let read: Vec<String> = t.seen.files.keys().cloned().collect();
@@ -306,7 +360,8 @@ pub fn open(text: &str) -> (BTreeSet<u32>, bool) {
                 on.remove(&pid);
             }
             "child" => {
-                started.insert(l.of);
+                // (0: one without a number was waited for, or never was)
+                started.extend(Some(l.of).filter(|n| *n > 0));
             }
             _ => {}
         }

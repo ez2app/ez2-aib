@@ -8,7 +8,7 @@ use std::time::Duration;
 
 const USAGE: &str =
     "usage: aib-test list|why|run [--root DIR] [--json] [--level dev|release] [--fresh]
-                [--stop-at-red] [--timeout S] [--ids FILE] [FILE...]
+                [--stop-at-red] [--timeout S] [--ids FILE] [--] [FILE...]
   list  what there is to run            why  would it run, and why (runs nothing)
   run   run it, or use the last green again when nothing the test read has changed
 exit: 0 all green, 1 red, 2 wrong use or no test, 3 the record failed, 4 something was not run";
@@ -52,6 +52,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
                 }
                 c.opts.timeout = Duration::from_secs(s);
             }
+            "--" => c.files.extend(it.by_ref().cloned()),
             _ if a.starts_with('-') => return Err(format!("unknown option {a}")),
             _ => c.files.push(a.clone()),
         }

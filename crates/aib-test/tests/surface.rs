@@ -68,7 +68,7 @@ const args = {
   'child_process.execSync': ['git --version'], 'util.getCallSites': [1, { sourceMap: true }], 'module._resolveFilename': ['./a.txt', module],
   'module.findPackageJSON': ['./a.txt', __filename],
 };
-for (const n of ['read', 'readv']) for (const q of [n, n + 'Sync']) args['fs.' + q] = [987654, []]; // a number nobody here opened
+for (const n of ['read', 'readv', 'write', 'writev', 'ftruncate']) for (const q of [n, n + 'Sync']) args['fs.' + q] = [987654, []]; // a number nobody here opened
 const self = { 'net.Server#listen': () => new (require('net').Server)(), 'child_process.ChildProcess#spawn': null };
 const lines = () => size(T).size;
 const skip = new Set(['fs.close', 'fs.closeSync', 'process.reallyExit', 'process.execArgv', 'child_process.ChildProcess#spawn', 'process.emit', 'process.setuid', 'process.setgid', 'process.seteuid', 'process.setegid', 'process.setgroups', 'process.initgroups']);

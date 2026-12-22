@@ -142,7 +142,7 @@ ko crates/aib-test/src/ledger.rs '"not-started" | "stopped" | "not-here")' '"not
 # AT66 only the ways to write somebody thought of are looked at
 ko crates/aib-test/src/run.rs '            .any(|c| !["clock", "random", "machine", "fixed-port"].contains(&c.as_str()));' '            .any(|c| c == "no-recorder" || c == "writes-outside" || c.starts_with("program:"));' a_file_changed_by_another_door_is_no_green
 # AT67 a read that empties the file is a read
-ko crates/aib-test/hook/record.cjs "else byFlag(a[0], a[1] && a[1].flag); });" "else file(a[0]); });" a_file_changed_by_another_door_is_no_green
+ko crates/aib-test/hook/record.cjs "else if (byFlag(a[0], a[1] && a[1].flag) !== undefined) ends(a[0]); });" "else file(a[0]); });" a_file_changed_by_another_door_is_no_green
 # AT68 the only copy goes with the round
 ko crates/aib-test/src/run.rs '        if !needed {' '        if true {' what_cannot_be_put_aside_stays_where_it_was_kept
 # AT69 a file git does not follow is lost and nobody hears it
@@ -194,7 +194,7 @@ ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && ro
 # AT93 a release takes the window's settings away
 ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_takes_no_setting_away
 # AT94 what a test had left there is told as somebody's work
-ko crates/aib-test/src/run.rs '(sure || twice)' 'twice' what_tests_make_themselves_is_not_told
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))' 'had.is_some_and(|h| *h == format!("{TWICE}{is}"))' what_tests_make_themselves_is_not_told
 # AT95 the same bytes are kept and told each time
 ko crates/aib-test/src/run.rs '                if had.is_some() && !followed {' '                if false {' what_tests_make_themselves_is_not_told
 # AT96 a green release makes the red one before it forgotten
@@ -208,7 +208,7 @@ ko crates/aib-test/hook/record.cjs "if (size + s.size > MOST) not(a, 'file');" "
 # AT100 nobody hears that there were too many
 ko crates/aib-test/hook/record.cjs "      if (n > 5000) return not(top, 'many');" "      if (n > 5000) return;" more_files_than_can_be_kept_are_told
 # AT101 a folder the test made itself is told as somebody's work
-ko crates/aib-test/src/trace.rs 'known || its_own(&whose, p),' 'known,' its_own_folder_in_the_project_is_not_told
+ko crates/aib-test/src/trace.rs '|| (its_own(&whose, p)' '|| (false' its_own_folder_in_the_project_is_not_told
 # AT102 a copy goes two weeks after it was first met
 ko crates/aib-test/src/run.rs 'had.filter(|p| whole(p) && keep_on(p))' 'had.filter(|p| whole(p))' copies_live_on_and_the_biggest_oldest_go
 # AT103 copies grow without an end
@@ -224,15 +224,15 @@ ko crates/aib-test/hook/record.cjs "return at !== a && inRoot(at) ? at : a; };" 
 # AT107 a folder that is moved out of the project is not kept
 ko crates/aib-test/hook/record.cjs "      if (kind(from) === 'dir' && !inRoot(to)) writeAll(from); // out of the project" "" work_that_gets_into_its_own_folder_is_kept
 # AT108 what other programs write is told every time
-ko crates/aib-test/src/run.rs '(sure || twice)' '(sure || twice && false)' output_is_not_told_each_time
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))' 'had.is_some_and(|h| h == is)' output_is_not_told_each_time
 # AT109 what goes in by a handle is told every time
-ko crates/aib-test/hook/record.cjs "look(() => { openToo.delete(p); wrote(p); });" "look(() => openToo.delete(p));" output_is_not_told_each_time
+ko crates/aib-test/hook/record.cjs "look(() => (own ? wrote(p, h.fd) : ends(p)));" "look(() => ends(p));" output_is_not_told_each_time
 # AT110 what a test puts back is its own output from then on
-ko crates/aib-test/src/run.rs 'let now = if theirs.contains(now) {' 'let now = if false {' what_is_put_back_is_still_theirs
+ko crates/aib-test/src/run.rs 'let now = if theirs.contains(now) || ' 'let now = if ' what_is_put_back_is_still_theirs
 # AT111 what has moved away and back is not looked after any more
 ko crates/aib-test/hook/record.cjs "if (below(p, from) || below(p, to)) keptOf.delete(p);" "" what_was_swapped_away_and_back_is_still_theirs
 # AT112 what somebody saves between two writes is lost
-ko crates/aib-test/hook/record.cjs "(busy.get(a) || !is || !last.has(a) || same(last.get(a), is))" "true" what_is_saved_between_two_writes_is_kept
+ko crates/aib-test/hook/record.cjs "(!is || same(last.get(a), is) || same(keptOf.get(a), is))" "true" what_is_saved_between_two_writes_is_kept
 # AT113 what a program does that was left running is lost
 ko crates/aib-test/src/run.rs '                *needed |= ' '                let _ = ' what_goes_on_after_the_test_is_kept_too
 # AT114 and what was told in its round is told again
@@ -241,5 +241,36 @@ ko crates/aib-test/src/run.rs 'late.is_none_or(|n| w.line >= n)' 'late.is_none_o
 ko crates/aib-test/src/run.rs 'had.filter(|p| whole(p) && keep_on(p))' 'had.filter(|p| keep_on(p))' a_place_that_is_told_holds_what_it_says
 # AT116 a copy is told that has gone to make room
 ko crates/aib-test/src/run.rs '(c.place, told) = (None, true);' 'told = c.place.is_some();' a_place_that_is_told_holds_what_it_says
-# AT117 what is still open at the end is told as somebody's work
-ko crates/aib-test/hook/record.cjs "if (p) wrote(p); tell(); });" "if (!p) wrote(p); tell(); });" output_is_not_told_each_time
+# AT117 what is being written at the end is told as somebody's work
+ko crates/aib-test/hook/record.cjs "if (n > 0) wrote(p); tell(); });" "if (n < 0) wrote(p); tell(); });" output_is_not_told_each_time
+# AT118 what somebody saves after a removal is lost
+ko crates/aib-test/hook/record.cjs "same(last.get(a), is) || same(keptOf.get(a), is)" "!last.has(a) || same(last.get(a), is)" what_a_person_saves_while_the_test_runs_is_kept
+# AT119 what somebody saves in a file that is open is the test's own
+ko crates/aib-test/hook/record.cjs "function onto(p) { if (p) { write(p); begins(p); } return p; }" "function onto(p) { if (p) begins(p); return p; }" what_a_person_saves_while_the_test_runs_is_kept
+# AT120 what is written by a number is taken for what has the name now
+ko crates/aib-test/hook/record.cjs "if (n === undefined) is = like(at);" "if (true) is = like(at);" what_a_person_saves_while_the_test_runs_is_kept
+# AT121 a write that failed is under way for ever
+ko crates/aib-test/hook/record.cjs "const not = () => { if (failed) look(() => failed(a, found)); };" "const not = () => {};" what_a_person_saves_while_the_test_runs_is_kept
+# AT122 whatever is in a folder the test made is its own
+ko crates/aib-test/src/trace.rs '&& l.two.as_deref().map_or(blind, |t| t == "off"))' ')' what_a_person_saves_while_the_test_runs_is_kept
+# AT123 the same for a file that has another name outside of it
+ko crates/aib-test/src/trace.rs '.map_or(blind, |t| t == "off")' '.map_or(blind, |_| true)' a_file_with_two_names_is_kept
+# AT124 two files of one size and time are taken for one
+ko crates/aib-test/src/run.rs '(w.sum().is_none() && its == w.was)' 'its == w.was' another_file_of_the_same_size_and_time_is_another_file
+# AT125 what was read first and put back is output
+ko crates/aib-test/src/run.rs '(read(&file, now) && !output(&file, now))' 'false' what_is_put_back_after_a_program_changed_it_is_still_theirs
+# AT126 a program that has not begun yet is not waited for
+ko crates/aib-test/src/run.rs 'let on = !all_begun || ' 'let on = ' what_begins_after_the_test_finds_its_folder
+# AT127 output under a new name is somebody's work
+ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now))' 'false' output_that_moves_on_is_not_told
+# AT128 and so is what is removed under it
+ko crates/aib-test/src/run.rs 'std::iter::once(&w.file).chain(&w.names)' 'std::iter::once(&w.file)' output_that_moves_on_is_not_told
+# AT129 a name that begins with - is an option
+ko crates/aib-test/src/run.rs "match item.file.starts_with('-') {" 'match false {' a_strange_name_is_run_like_any_other
+# AT130 a \ in a name is a / everywhere
+ko crates/aib-test/src/item.rs 'let file = match cfg!(windows) {' 'let file = match true {' a_strange_name_is_run_like_any_other
+# AT131 a round looks at the project for each item
+ko crates/aib-test/src/run.rs '        let (state, row) = self.project.one(item, opts, false, on)?;' '        self.project.look_again(); let (state, row) = self.project.one(item, opts, false, on)?;' a_round_looks_once_and_once_more_at_its_end
+# AT132 nobody looks again at the end of a round
+ko crates/aib-test/src/run.rs '        self.project.look_again();
+        let mut out = Vec::new();' '        let mut out = Vec::new();' a_round_looks_once_and_once_more_at_its_end

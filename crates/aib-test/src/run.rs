@@ -396,7 +396,8 @@ impl Project {
                 continue;
             }
             let trace = dir.join("trace.jsonl");
-            let text = std::fs::read_to_string(&trace).unwrap_or_default();
+            let text = std::fs::read(&trace).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
             let changed = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
             let young = changed(&dir)
                 .and_then(|t| t.elapsed().ok())
@@ -770,6 +771,16 @@ impl Project {
         self.lost.take().map_or(Ok(row), |e| Err(Error::Ledger(e)))
     }
 
+    /// Several items, one at a time, for a caller that sees each answer before it names the next.
+    /// The project and the Node are looked at once, as in [`Project::run`], and not for each item.
+    pub fn round(&mut self) -> Round<'_> {
+        self.look_again();
+        Round {
+            project: self,
+            used: Vec::new(),
+        }
+    }
+
     /// Write one line. One that is lost does not lose the answers still to come.
     fn write(&mut self, level: Level, row: Row) {
         let done = match self.ledger(level) {
@@ -1026,10 +1037,8 @@ impl Project {
         }
         self.tree.forget();
         let mut t = if record {
-            trace::read(
-                &std::fs::read_to_string(&trace).unwrap_or_default(),
-                &self.tree,
-            )
+            let text = std::fs::read(&trace).unwrap_or_default();
+            trace::read(&String::from_utf8_lossy(&text), &self.tree)
         } else {
             Trace {
                 cannot: BTreeSet::from(["no-recorder".to_owned()]),
@@ -1051,12 +1060,17 @@ impl Project {
         let went = self.trim_aside(&mut changed);
         *needed = changed.iter().any(|c| !c.aside);
         if record {
-            // one that goes on without the test can write yet, and has to find its folder
-            let text = std::fs::read_to_string(&trace).unwrap_or_default();
+            // one that goes on without the test, or has not begun, can write yet and has to find its
+            // folder; and one may have written since the lines above were read
+            let text = || {
+                let all = std::fs::read(&trace).unwrap_or_default();
+                String::from_utf8_lossy(&all).into_owned()
+            };
             let at = std::fs::metadata(&trace).and_then(|m| m.modified()).ok();
-            if trace::open(&text).0.iter().any(|p| still_runs(*p, at)) {
-                let n = text.lines().count().to_string();
-                *needed |= std::fs::write(dir.join("told"), n).is_ok();
+            let (open, all_begun) = trace::open(&text());
+            let on = !all_begun || open.iter().any(|p| still_runs(*p, at));
+            if on || text().lines().count() > t.lines {
+                *needed |= std::fs::write(dir.join("told"), t.lines.to_string()).is_ok();
             }
         }
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
@@ -1203,35 +1217,54 @@ impl Project {
     /// behind twice running is output from then on.
     fn changed(&self, t: &Trace, dir: &Path, ended: bool) -> Vec<Changed> {
         let wrote = &t.wrote;
-        let unseen = |c: &String| {
-            c == "worker"
-                || c == "native-addon"
-                || c == "ended-early"
-                || c.starts_with("program:")
-                || c.starts_with("builtin:")
-        };
-        let unseen = t.cannot.iter().any(unseen);
-        let names: Vec<String> = wrote.iter().map(|w| w.file.clone()).collect();
+        let unseen = t.cannot.iter().any(|c| trace::unseen(c));
+        // under each name a file had in this run, and `usize::MAX`: at the end of it
+        let at_end: Vec<_> = wrote.iter().map(|w| t.names(&w.file, usize::MAX)).collect();
+        let mut names: Vec<String> = wrote.iter().map(|w| w.file.clone()).collect();
+        names.extend(wrote.iter().flat_map(|w| w.names.clone()));
+        names.extend(at_end.iter().flatten().cloned());
+        names.sort();
+        names.dedup();
         let followed = self.followed(&names);
         let mark = |f: &str| self.state.join("output").join(sum(f.as_bytes()));
+        let marks: BTreeMap<&str, String> = names
+            .iter()
+            .filter(|f| !followed.contains(*f))
+            .filter_map(|f| Some((f.as_str(), std::fs::read_to_string(mark(f)).ok()?)))
+            .collect();
+        let output = |f: &String, is: &str| {
+            let had = marks.get(f.as_str());
+            had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))
+        };
         // whose the bytes were that stood there, and which had a name of their own before the test
         let (mut theirs, mut before) = (BTreeSet::new(), BTreeSet::new());
         let mut had_of = Vec::new();
         for w in wrote {
-            let had = std::fs::read_to_string(mark(&w.file)).unwrap_or_default();
+            let had = marks.get(w.file.as_str()).cloned().unwrap_or_default();
             let was = w.sum_or_size();
-            let is = |n: &str| was.as_ref().is_some_and(|w| had == format!("{n}{w}"));
-            let (sure, once, twice) = (is(""), is(ONCE), is(TWICE));
-            let ours = w.new || (!followed.contains(&w.file) && (sure || twice));
+            let once = was.as_ref().is_some_and(|w| had == format!("{ONCE}{w}"));
+            let mut names = std::iter::once(&w.file).chain(&w.names);
+            let ours = w.new
+                || (!followed.contains(&w.file)
+                    && was.as_ref().is_some_and(|w| names.any(|f| output(f, w))));
             if !ours {
                 theirs.extend(was.clone());
                 before.extend(was.clone().filter(|_| !w.born));
             }
             had_of.push((had, was, ours, once));
         }
-        let mut kept_before = self.kept_before();
+        // and what was read before anybody wrote it: a copy of it may have been put back
+        let read = |f: &str, now: &String| t.first.get(f).is_some_and(|s| s.contains(now));
+        // from a file that has it no more: a program may have made that one of somebody's file
+        let taken = |now: &String| {
+            let of = t.first.iter().filter(|(_, s)| s.contains(now));
+            let has = |f: &String| self.tree.file(f).as_ref() == Some(now);
+            let of: Vec<_> = of.map(|(f, _)| f).collect();
+            !of.is_empty() && !of.into_iter().any(has)
+        };
+        let kept_before = self.kept_before();
         let mut out: Vec<Changed> = Vec::new();
-        for (w, (had, was, ours, once)) in wrote.iter().zip(had_of) {
+        for ((w, at_end), (had, was, ours, once)) in wrote.iter().zip(&at_end).zip(had_of) {
             let file = w.file.clone();
             let at = self.tree.at(&file);
             let its = self.tree.size_and_time(&file);
@@ -1247,11 +1280,12 @@ impl Project {
             // a mark says "this is output": never of bytes that were somebody's this very round
             if let (true, false, Some(now)) = (ended, followed, &is) {
                 // only what the test itself wrote last: a person may have saved it since
-                let now = if theirs.contains(now) {
+                let left = its.as_ref().is_some_and(|i| w.left.contains(i));
+                let now = if theirs.contains(now) || (read(&file, now) && !output(&file, now)) {
                     None
-                } else if its.as_ref().is_some_and(|i| w.left.contains(i)) {
+                } else if (left && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
                     Some(now.clone())
-                } else if unseen && is != was {
+                } else if (left || unseen) && is != was {
                     let n = if ours || once { TWICE } else { ONCE };
                     Some(format!("{n}{now}"))
                 } else {
@@ -1264,7 +1298,8 @@ impl Project {
                         .and_then(|()| std::fs::write(at, now));
                 }
             }
-            if ours || is.is_some() && (is == was || its == w.was) {
+            // by size and time only when nobody has the bytes: two files can have them the same
+            if ours || is.is_some() && (is == was || (w.sum().is_none() && its == w.was)) {
                 continue;
             }
             // a name in between, for bytes that are looked after under the one they had
@@ -1284,7 +1319,7 @@ impl Project {
             };
             let kept = w.kept.as_ref().filter(|k| k.starts_with(dir)); // where the recorder writes
             if let (Some(kept), Some(was)) = (kept, w.sum()) {
-                let had = kept_before.remove(&aside_mark(&one.file, &was));
+                let had = kept_before.get(&aside_mark(&one.file, &was)).cloned();
                 // somebody may have written in it, or its time may be nearly over
                 let whole = |p: &PathBuf| std::fs::read(p).is_ok_and(|b| sum(&b) == was);
                 let had = had.filter(|p| whole(p) && keep_on(p));
@@ -1365,6 +1400,48 @@ const TOO_BIG: u64 = 256 * 1024 * 1024;
 const ONCE: &str = "1 ";
 const TWICE: &str = "2 ";
 
+/// One round over a project: see [`Project::round`].
+pub struct Round<'a> {
+    project: &'a mut Project,
+    /// What a green was used again for.
+    used: Vec<(Item, Level)>,
+}
+
+impl Round<'_> {
+    /// Run this one, or use its last green again.
+    pub fn one(
+        &mut self,
+        item: &Item,
+        opts: &Opts,
+        on: &mut dyn FnMut(&Event),
+    ) -> Result<Row, Error> {
+        let (state, row) = self.project.one(item, opts, false, on)?;
+        if state == State::Reused {
+            self.used.push((item.clone(), opts.level));
+        }
+        let lost = self.project.lost.take();
+        lost.map_or(Ok(row), |e| Err(Error::Ledger(e)))
+    }
+
+    /// Look at everything once more. What comes back had its green used again and may not have: a
+    /// file was changed while the round went on. The caller runs these; until this was asked, no
+    /// `reused` of the round holds.
+    #[must_use = "these were not run, and their green does not hold"]
+    pub fn end(self) -> Vec<Item> {
+        if self.used.is_empty() {
+            return Vec::new();
+        }
+        self.project.look_again();
+        let mut out = Vec::new();
+        for (item, level) in self.used {
+            if !self.project.ask(&item, level).is_ok_and(|a| a.reuse) {
+                out.push(item);
+            }
+        }
+        out
+    }
+}
+
 /// The two weeks of this copy begin again. Its name stays, since somebody may have been told it.
 fn keep_on(p: &Path) -> bool {
     let now = std::time::SystemTime::now();
@@ -1421,29 +1498,29 @@ fn told(all: &[Changed]) -> Vec<String> {
 }
 
 fn args(item: &Item, root: &Path, tap: &Path) -> Vec<OsString> {
+    // one that begins with `-` is no option
+    let file = match item.file.starts_with('-') {
+        true => format!("./{}", item.file),
+        false => item.file.clone(),
+    };
     match &item.runner {
         Runner::Node => {
             let mut to = OsString::from("--test-reporter-destination=");
             to.push(tap);
-            vec!["--test-reporter=tap".into(), to, item.file.clone().into()]
+            vec!["--test-reporter=tap".into(), to, file.into()]
         }
         Runner::Python => {
             let text = std::fs::read(root.join(&item.file)).unwrap_or_default();
             if String::from_utf8_lossy(&text).contains("__main__") {
-                vec![item.file.clone().into()]
+                vec![file.into()]
             } else {
-                vec![
-                    "-m".into(),
-                    "pytest".into(),
-                    "-q".into(),
-                    item.file.clone().into(),
-                ]
+                vec!["-m".into(), "pytest".into(), "-q".into(), file.into()]
             }
         }
         Runner::Command(words) => words
             .iter()
             .skip(1)
-            .map(|w| w.replace("{file}", &item.file).into())
+            .map(|w| w.replace("{file}", &file).into())
             .collect(),
     }
 }

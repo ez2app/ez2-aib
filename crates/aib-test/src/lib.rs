@@ -22,7 +22,7 @@ mod whole;
 pub use decide::{decide, Answer, Now};
 pub use item::{Item, Runner};
 pub use ledger::{Cells, Fail, History, Row, Seen};
-pub use run::{Event, Level, Opts, Project, State, Stop, Summary};
+pub use run::{Event, Level, Opts, Project, Round, State, Stop, Summary};
 
 /// Why something could not be done at all. A test that does not pass is not one.
 #[derive(Debug, Clone, PartialEq, Eq)]

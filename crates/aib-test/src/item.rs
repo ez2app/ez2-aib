@@ -47,7 +47,11 @@ const MARK_LINES: usize = 40;
 
 impl Item {
     pub fn new(root: &Path, file: &str, runner: Runner) -> Result<Self, Error> {
-        let file = file.replace('\\', "/");
+        // a name can hold a `\` where it parts nothing
+        let file = match cfg!(windows) {
+            true => file.replace('\\', "/"),
+            false => file.to_owned(),
+        };
         let file = file.strip_prefix("./").unwrap_or(&file).to_owned();
         let inside = Path::new(&file)
             .components()

@@ -39,6 +39,9 @@ let it = p.item("tests/a.test.mjs", Runner::Node)?;       // or one the caller n
 let a: Answer = p.why(&it, Level::Dev)?;                  // runs no test (looks at everything anew)
 let all: Vec<Answer> = p.why_all(&items, Level::Dev)?;    // the same for many, looking once
 let row: Row = p.run_one(&it, &opts, &mut on_event)?;     // one item
+let mut r = p.round();                                    // one after another, looking once
+let row: Row = r.one(&it, &opts, &mut on_event)?;
+let again: Vec<Item> = r.end();                           // `reused` in it, and no longer true: run these
 let sum: Summary = p.run(&items, &opts, &mut on_event)?;  // in the order given, never re-ordered
 
 pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one place that says "use again"
@@ -54,6 +57,9 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
   may stay open. A test that is red at the end of `run` because it ran after others it stands before (it was
   used again first, and then no longer could be) is not called red yet: all are run once more in the order
   given (`in-order`). Many items: `run` and `why_all`, which read the project once, not once an item.
+- `round`, for a caller that names the next item only when it has seen the last answer: it looks once at its
+  beginning, and `end` looks once more. A file changed in between is found there and not before, so no
+  `reused` of a round holds until `end` has been asked and what it gives back has been run.
 - `Opts { level, fresh, stop: Stop::{Never, FirstRed}, timeout }`.
 - `Level::{Dev, Release}`; `Level::parse` turns every word it does not know into `Release`. On
   `Release`, `decide` is not called, nothing is used again and no recorder is put in the tests.
@@ -63,7 +69,7 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
 ```text
 aib-test list [--root DIR] [--json] [FILE…]
 aib-test why  [--root DIR] [--json] [FILE…]
-aib-test run  [--root DIR] [--json] [--level dev|release] [--fresh] [--stop-at-red] [--timeout S] [FILE…]
+aib-test run  [--root DIR] [--json] [--level dev|release] [--fresh] [--stop-at-red] [--timeout S] [--] [FILE…]
 ```
 
 No `--root` = the nearest folder up from here with a `package.json`, `.git`, `pyproject.toml` or
