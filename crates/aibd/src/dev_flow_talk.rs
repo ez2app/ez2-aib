@@ -200,7 +200,7 @@ pub(crate) fn collect_words(project: &str) -> String {
 
 /// The open seats that can collect, for the page to say before a talk is opened with none; not
 /// read: none is given, and the page says nothing of it (R25).
-fn can_collect(store: &Store) -> Option<Vec<String>> {
+pub(crate) fn can_collect(store: &Store) -> Option<Vec<String>> {
     let mut out = Vec::new();
     for s in store.seats().ok()? {
         if s.state == aib_store::ARCHIVED {

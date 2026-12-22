@@ -201,8 +201,8 @@ impl Person {
         true
     }
 
-    /// 「同意,開始做」, and again 「補開還沒開的」: everyone of the plan aibd says is not open is
-    /// opened, and each is given what aibd says it lacks. `misses`: that one does not open.
+    /// 「同意,開始做」, and again 「補開還沒開的」: AIB opens everyone of the plan that is not and
+    /// gives each what it lacks. `misses`: a press that opened all but that one.
     /// `false`: nobody was missing, the button does nothing.
     async fn agree(&self, project: &str, misses: Option<&str>) -> bool {
         let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
@@ -224,6 +224,19 @@ impl Person {
             owner = Some(to.to_owned());
         }
         let team = self.get(&flow("/team")).await;
+        let Some(misses) = misses else {
+            // the page's one press: AIB opens each that is missing and gives it its tasks
+            let press = json!({"type": "dev_flow_team_open", "project": project,
+                               "version": team["team"]["version"]});
+            let r = self.sent(&press).await.json;
+            let rows = r["done"].as_array().unwrap_or_else(|| panic!("{r}"));
+            let all = |r: &Value| r["left"] == 0 && r["code"].is_null();
+            assert!(rows.iter().all(all), "not all of them: {r}");
+            let again = self.sent(&press).await.json;
+            assert_eq!(again["done"], json!([]), "opened twice: {again}");
+            return !rows.is_empty();
+        };
+        // that press broken off half way: all but one are there
         let plan = &team["team"]["plan"];
         let mut pressed = false;
         for o in team["opened"].as_array().unwrap() {
@@ -237,7 +250,7 @@ impl Person {
                 None => (&plan[who], "review", json!({})),
             };
             let left = o["left"].as_array().unwrap();
-            if misses == Some(who) || !o["seat"].is_null() && left.is_empty() {
+            if misses == who || !o["seat"].is_null() && left.is_empty() {
                 continue;
             }
             pressed = true;

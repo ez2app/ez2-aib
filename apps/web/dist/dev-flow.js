@@ -1806,6 +1806,7 @@
   const EV_RB = ['dev_flow.rulebook.changed', 'dev_flow.ai_lang.changed', 'dev_flow.rulebook.list_changed'];
   const EV_GRAPH = 'dev_flow.graph.version_bumped'; // 2.3:圖出了新的一版(aib-core flowrec::event::GRAPH_VERSION_BUMPED):規章和圖一起重讀
   const EV_OWN = 'dev_flow.custom_cell.changed'; // 2.4.4:自己的格子加了、改了:清單和名字重讀
+  const EV_MADE = 'dev_flow.breakdown.made'; // 拆解交了一版(aib-core flowrec::event)
   const EV_ASSIGNED = 'dev_flow.rulebook.assigned'; // 項目、專案換了規章:樹(follows)和清單(用在幾個小項目)都重讀
   const AI_LANGS = [['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어']];
   const RB = { id: RB_DEFAULT, list: [], words: {}, named: {}, del: null, own: [], v: null, open: '', edit: null, kept: {}, preview: {}, previewBad: {}, turn: 0, reading: {}, lang: '', busy: false, again: false, sending: false, undoTo: 0, drag: -1, shake: '', adding: -1, addKind: '', graph: null, gview: null, map: false, wordOpen: false, drawn: '' };
@@ -2982,6 +2983,7 @@
           if (ui.accept && progEvent(blk)) accLoad(ui.accept); // 驗收開著:這個專案交單、退回了,重讀那一項
           if (openId && EV_RB.some((t) => blk.includes('"type":"' + t + '"'))) loadRb(); // 規章改了、AI 讀的語言換了:重讀(預覽跟著重抓)
           else if (openId && (blk.includes('"type":"' + EV_GRAPH + '"') || blk.includes('"type":"' + EV_OWN + '"'))) loadRb();
+          if (openId && blk.includes('"type":"' + EV_MADE + '"')) { loadTree(); pokeSide(); } // AI 拆好了:兩棵樹都重讀,不然還寫著「還沒有小項」
           if (openId && blk.includes('"type":"' + EV_ASSIGNED + '"')) loadTree(); // 換了規章:樹(跟上層 X)、清單都重讀
           ownerSaid(blk);
           document.dispatchEvent(new CustomEvent('dfw:event', { detail: blk })); // 討論只聽這裡轉的,不另接串流

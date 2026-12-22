@@ -187,8 +187,8 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    -- cargo test -p aibd --locked --lib seat_input::tests::
 # DSP41 (DSP17, 18992 L2) 重拆 is sent at once, without the row of what it clears
 python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
-   "('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });" \
-   "('dfSplitAgain').addEventListener('click', () => send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true)));" \
+   '    S.againAsk = true; draw();' \
+   "    send({ type: 'dev_flow_breakdown_ask', project: S.id }, () => say(W.asked, true));" \
    --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 # DSP42 (DSP42, 18992 r1 L3) a 先不做 writes no release: its tasks keep their queue places
@@ -296,6 +296,22 @@ kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs "$1" "$2
 kl '    Ok(walked && !db.sent_back_now(task)?)' \
    '    Ok(walked)' \
    a_send_back_with_no_step_is_made_good
+# DNW82a (DSP21) who collects breaks it down, with the tool or not: no breakdown ever comes
+kp '    if !cannot_work(store, id_of(&talk.collector)) {' \
+   '    if !talk.collector.is_empty() {' \
+   who_breaks_it_down_is_one_that_can
+# DNW82b (DSP21) one with no tool is named all the same
+kp '    if cannot_work(cx.store, &b.seat) {' \
+   '    if b.seat.is_empty() {' \
+   who_breaks_it_down_is_one_that_can
+# DNW82c (DSP21) one named while a draft waits for it is not told
+kp '    if let (Wrote::New(row), true) = (&w, to_break(&db, &project)?) {' \
+   '    if let (Wrote::Refused(_), Wrote::New(row), true) = (&w, &w, to_break(&db, &project)?) {' \
+   who_breaks_it_down_is_one_that_can
+# DNW82d (DSP22) that nobody there can break it down is not said
+kp '        can: !cannot_work(store, id_of(&seat)),' \
+   '        can: !seat.is_empty(),' \
+   nobody_that_can_break_it_down_is_said
 cargo run -q --locked -p aib-xtask -- knife-control --name DSP0 \
   --mark crates/aibd/src/dev_flow_split.rs '/// The longest name or part, in characters.' \
   --run 'test dev_flow_split::tests::=24' --tail dev_flow_split::tests:: \

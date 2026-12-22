@@ -248,6 +248,44 @@ fn work_that_cannot_be_merged_here_is_not_said_to_be_merged() {
     assert!(gone.is_err(), "reason: unread_is_nothing");
 }
 
+// WTG10 (review of 0031 M1) one accepted that can never be merged here waits for nothing: another
+// writer named changes nothing of it. One that can be merged is asked for all the same
+#[test]
+fn work_accepted_and_never_to_be_merged_here_is_not_asked_for() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    for s in [B, C] {
+        ok(h.seat(s, &file(&item, "review", "fine", "r1")));
+    }
+    let row = FolderRow {
+        id: "dfw_1".to_owned(),
+        project: "dfp_1".to_owned(),
+        folder: "/f".to_owned(),
+        owner: D.to_owned(),
+        by: BY.to_owned(),
+        at: AT.to_owned(),
+        left: "{}".to_owned(),
+    };
+    let moment = h.db.folder_moment("dfp_1").expect("moment");
+    assert!(h.db.folder_put(row, None, &moment).expect("put"));
+    let said = |owner: &str| {
+        let snap = h.db.snapshot().expect("snapshot");
+        let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
+        let p = p.expect("reason: no_project");
+        let all = p.for_person(&|_| Ok(Ok(owner.to_owned()))).expect("said");
+        let words: Vec<&str> = all.iter().map(|(why, _)| why.as_str()).collect();
+        words.join(",")
+    };
+    assert_eq!(said(B), "cannot_merge", "precondition: not from here");
+    let body = accept(&item, VERDICT_OK, "v1");
+    let t = asked(h.page(&body));
+    ok(h.page(&with_ticket(&body, &t)));
+    assert_eq!(said(B), "", "reason: nothing_ends_it");
+    assert_eq!(said(D), "merge", "reason: left_in_the_writers_copy");
+}
+
 // WTG2 what another task needs and nobody writes, or too few review, is the person's to name; with
 // nobody waiting for it, it is not asked for
 #[test]

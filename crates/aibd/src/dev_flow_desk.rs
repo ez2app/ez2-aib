@@ -84,6 +84,7 @@ pub const NO_CALLS: &[(&str, &str)] = &[
     (crate::dev_flow_summary::SUMMARY_SEAT, SUMS),
     (crate::dev_flow_summary::SUMMARY_GO, SUMS),
     (crate::dev_flow_team::TEAM_PROPOSE, SUMS),
+    (crate::dev_flow_team_open::TEAM_OPEN, SUMS),
     (crate::dev_flow_try::TRY, READS),
     (crate::dev_flow_council::START, COUNCIL),
     (crate::dev_flow_council::ANSWER, COUNCIL),

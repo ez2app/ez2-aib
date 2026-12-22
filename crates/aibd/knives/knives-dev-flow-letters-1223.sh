@@ -182,6 +182,9 @@ kn '                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= 
 kn '                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= at) {' \
    '                if open.iter().any(|(t, w, a)| t != id && (*w == by || *a <= at) && !w.is_empty()) {' \
    a_merge_that_would_bring_work_sent_back_is_not_asked_for
+# DLT53 (WTG10) accepted and never to be merged here: 等你 has a line nothing ends
+kn '                        if !never || !self.db.done(id)? {' '                        if !never || !id.is_empty() {' \
+   work_accepted_and_never_to_be_merged_here_is_not_asked_for
 # DLT45 the 回頭看 names an act no AI has a tool of
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs \
    '用 dev_flow 工具 do=lookback 交回頭看單' '交回頭看單 {SUBMIT}' \

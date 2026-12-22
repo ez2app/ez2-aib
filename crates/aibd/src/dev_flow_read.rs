@@ -50,7 +50,7 @@ pub const PER_MINUTE: usize = 60;
 /// The acts the person alone sends, from the built-in page: a seat's token does none of them.
 /// With the seat's tool's table and what it does not give, every act there is
 /// (`dev_flow_tool::tests`).
-pub const THE_PERSONS: [&str; 62] = [
+pub const THE_PERSONS: [&str; 63] = [
     crate::dev_flow::CREATE,
     crate::dev_flow_api::ITEM_ADD,
     crate::dev_flow_api::ITEM_EDIT,
@@ -87,6 +87,7 @@ pub const THE_PERSONS: [&str; 62] = [
     crate::dev_flow_summary::SUMMARY_GO,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_team_open::TEAM_OPEN,
     crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,

@@ -750,7 +750,8 @@ fn propose_answer(cx: &TeamCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
     if let Some(first) = seen(&db, &key)? {
         return first;
     }
-    let Some(breaker) = crate::dev_flow_split::breaker_of(&db, cx.msgs, &b.project)? else {
+    let Some(breaker) = crate::dev_flow_split::breaker_of(&db, cx.msgs, cx.store, &b.project)?
+    else {
         return Err(not_breaker());
     };
     if breaker.seat != who || !breaker.member {
@@ -1019,8 +1020,13 @@ pub async fn team(
     if !id_ok(&id) {
         return bad("invalid_request", "project is an id").into_response();
     }
-    let places = Places::now(&st.sessions);
-    said(with_cx(&st, move |cx| read_answer(cx, &id, &places)).await)
+    said(read_now(&st, &id).await)
+}
+
+/// The team of the project `id` as the page reads it.
+pub(crate) async fn read_now(st: &AppState, id: &str) -> Said {
+    let (id, places) = (id.to_owned(), Places::now(&st.sessions));
+    with_cx(st, move |cx| read_answer(cx, &id, &places)).await
 }
 
 #[cfg(test)]

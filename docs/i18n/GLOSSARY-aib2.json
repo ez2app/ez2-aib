@@ -2572,6 +2572,17 @@
       "scope_note": "開討論：誰能收整理、自己記"
     },
     {
+      "key": "ui.devflow.talk.doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "按了按鈕、AIB 還沒回答的時候"
+    },
+    {
       "key": "ui.devflow.queue.res_head",
       "zh-TW": "卡在資源上",
       "en": "Waiting on resources",
@@ -4882,6 +4893,61 @@
       "scope_note": "乙段 5.1 拆解:原因太長。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
     },
     {
+      "key": "ui.devflow.split.doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_ask",
+      "zh-TW": "請它拆",
+      "en": "Ask it to break it down",
+      "ja": "分解を頼む",
+      "ko": "분해 요청하기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_asked",
+      "zh-TW": "已請它拆。",
+      "en": "It has been asked to break it down.",
+      "ja": "分解を頼みました。",
+      "ko": "분해를 요청했습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_cannot",
+      "zh-TW": "這位 AI 沒有交拆解的工具，等下去也不會拆好。請在上面換一位。",
+      "en": "This AI has no tool to hand a breakdown in with, so none will come. Choose another one above.",
+      "ja": "この AI には分解を提出する道具がないため、待っても分解は届きません。上で別の AI を選んでください。",
+      "ko": "이 AI에는 분해를 제출할 도구가 없어 기다려도 분해가 오지 않습니다. 위에서 다른 AI를 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_no_tool",
+      "zh-TW": "（不能拆）",
+      "en": " (cannot break it down)",
+      "ja": "（分解できません）",
+      "ko": " (분해할 수 없음)",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
       "key": "ui.devflow.summary.head",
       "zh-TW": "總結",
       "en": "Summary",
@@ -5386,6 +5452,17 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 5.2.1–5.2.2 總結:tree_rev 不同。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.summary.s_doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "按了按鈕、AIB 還沒回答的時候"
     },
     {
       "key": "ui.devflow.team.head",
@@ -6079,6 +6156,28 @@
       "date": "2026-12-23",
       "status": "pending_andy",
       "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.opening",
+      "zh-TW": "正在開 {n} 位。關掉這一頁也會繼續開完、把任務交代好。",
+      "en": "Opening {n}. It goes on and hands out the tasks even if you close this page.",
+      "ja": "{n} 件を開いています。このページを閉じても最後まで開き、作業を渡します。",
+      "ko": "{n}개를 여는 중입니다. 이 페이지를 닫아도 끝까지 열고 작업을 맡깁니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：AIB 自己開完、派完"
+    },
+    {
+      "key": "ui.devflow.crew.no_folder",
+      "zh-TW": "先選這個專案要在誰的資料夾裡做。",
+      "en": "First choose whose folder this project is worked in.",
+      "ja": "先に、このプロジェクトを誰のフォルダーで進めるか選んでください。",
+      "ko": "먼저 이 프로젝트를 누구의 폴더에서 진행할지 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：AIB 自己開完、派完"
     },
     {
       "key": "ui.devflow.crew.queued",

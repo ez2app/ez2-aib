@@ -57,6 +57,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_rollback` | yes, through the owner's window | 403 `page_only` (an AI never rolls work back) |
 | `act dev_flow_rollback_undo` | yes, through the owner's window | 403 `page_only` |
 | `act dev_flow_snapshot_restore` | yes | 403 `page_only` |
+| `act dev_flow_team_open` | yes | 403 `page_only` (who works a project is the person's) |
 | `act dev_flow_try_tools` | yes | 403 `page_only` |
 | `act dev_flow_project_folder` | yes | 403 `page_only` (where a project is worked is the person's) |
 | `act dev_flow_graph_layout_set` | yes | 403 `page_only` (where the graph's cells sit is the person's) |
@@ -499,7 +500,7 @@ Fields: `field dev_flow_item_assign.type`, `field dev_flow_item_assign.item`, `f
 
 ### The team opened after 同意 (甲段其餘 §D, 5.2.3)
 
-No act of its own: the page does it with the two above. The person picks who writes and who reviews an item (brand, permission, persona and model as `GET /api/v1/version` and `GET /api/v1/personas` list them) and presses 「同意,開始做」, which only queues and asks no fingerprint. The page then opens each pick in turn with the workspace's own opener, `seat_open` on `POST /api/v1/act` (the checks of `POST /api/v1/seats/open`, which a page credential cannot call); a dgrs seat answers 202 with its own fingerprint ticket, one window a seat and never one for all, and the page waits for the `owner.answer` event with that ticket (no polling) before it sends the same body and key again with `ticket`. A pick not opened (the window declined or timed out, the brand missing or not signed in, the dgrs switch off) is 沒開 on the page; the others still open and nothing is taken back. Only an opened seat is then named on the item with `dev_flow_item_assign` (its role as picked, its seat id as aibd answered).
+No act of its own: the page does it with the two above. The person picks who writes and who reviews an item (brand, permission, persona and model as `GET /api/v1/version` and `GET /api/v1/personas` list them) and presses 「同意,開始做」, which only queues and asks no fingerprint. For a project's team AIB does this itself (`dev_flow_team_open`); for one item the page opens each pick in turn with the workspace's own opener, `seat_open` on `POST /api/v1/act` (the checks of `POST /api/v1/seats/open`, which a page credential cannot call); a dgrs seat answers 202 with its own fingerprint ticket, one window a seat and never one for all, and the page waits for the `owner.answer` event with that ticket (no polling) before it sends the same body and key again with `ticket`. A pick not opened (the window declined or timed out, the brand missing or not signed in, the dgrs switch off) is 沒開 on the page; the others still open and nothing is taken back. Only an opened seat is then named on the item with `dev_flow_item_assign` (its role as picked, its seat id as aibd answered).
 
 ### `act dev_flow_accept`
 
@@ -711,7 +712,9 @@ The tree now: `{"project", "tree_rev", "breakdown" (the latest: `id`, `version`,
 
 ### `act dev_flow_breaker_set`
 
-`split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.join` (as `dev_flow_collector_set`'s), `split_field dev_flow_breaker_set.idem_key`. A member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); one of a brand or a mode with no tool of the flow 409 `no_flow_tool`, and it joins nothing; no talk 404 `no_talk`. A new row. 200 `{"breaker"}`.
+`split_field dev_flow_breaker_set.project`, `split_field dev_flow_breaker_set.seat`, `split_field dev_flow_breaker_set.join` (as `dev_flow_collector_set`'s), `split_field dev_flow_breaker_set.idem_key`. With a tool of the flow, else 400 `breaker_cannot_break`, and it joins nothing; a member of the talk's thread now, else 400 `breaker_not_member` (18992 r1 N1); no talk 404 `no_talk`. A new row. 200 `{"breaker"}`. While a confirmed draft waits to be broken down the one named is sent the same fixed words as at 確認草稿.
+
+Nobody named: who collects breaks it down; where that one has no tool of the flow (a talk opened with `no_collector`), the first member of the talk that has. The read of the breakdown says `breaker.can` (false: it has none, and no breakdown will come from it), `can_break` (the open seats that can; null: not read) and `to_break` (the latest draft is confirmed and not broken down, with no task claimed: `dev_flow_breakdown_ask` may be sent).
 
 ### `act dev_flow_how_to_test_confirm`
 
@@ -778,6 +781,12 @@ AIs of several brands each read the whole breakdown once; aibd merges what they 
 ### `act dev_flow_team_restore`
 
 `team_field dev_flow_team_restore.project`, `team_field dev_flow_team_restore.idem_key`. 還原 AI 的建議: a new version with the AI's latest plan (none: 409 `no_ai_team`; of an older breakdown: 409 `breakdown_changed`). 200 `{"team"}`.
+
+### `act dev_flow_team_open`
+
+`{type, project, version}`, no key: 「同意，開始做」, the built-in page's only (`crates/aibd/src/dev_flow_team_open.rs`). AIB opens each of the plan that is `not_opened`, one after another in the plan's order, and names it for its tasks; one opened already that lacks a task is given it. The act goes on to its end when the page is closed or its connection drops, so nobody is left open with no task. `version` is the plan the person saw: another one by now, or a plan of an older breakdown, is 409 `team_changed` and nobody is opened; a writer to open and no folder kept for the project, 409 `folder_not_chosen`. Each open is the page's own `seat_open` (mode `work`, the `key` of its place, a writer in a copy of its own off the project's folder) and each naming its own `dev_flow_item_assign`, sent as that page with every check of theirs: it opens nothing the page could not. One runs at a time, and who is missing is read when it runs: asked twice, it does only what is left. A role the plan adds is made first (`role_add`).
+
+200 `{"done" [{who, seat, opened, named, left, code, status}], "opened", "places"}`: `done` one row for each that had something left to do (`[]`: nothing was); `seat` null when it did not open; `named` and `left` how many tasks it was given and still lacks; `code` and `status` of the first act refused (null: none), `persona_not_made` for one whose persona the plan only names, `status` 202 for one that waits for a fingerprint. `opened` and `places` as the read of the team has them after.
 
 ### `act dev_flow_try_tools`
 

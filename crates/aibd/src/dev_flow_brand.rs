@@ -49,6 +49,13 @@ pub fn cannot_work(store: &aib_store::Store, seat: &str) -> bool {
     meta.is_some_and(|m| !works_the_flow(&m))
 }
 
+/// Whether `seat` is open and has a tool of the flow; not read or not known: no.
+pub fn works_now(store: &aib_store::Store, seat: &str) -> bool {
+    let open = store.seat(seat).ok().flatten();
+    let meta = store.seat_meta(seat).ok().flatten();
+    open.is_some_and(|s| s.state != aib_store::ARCHIVED) && meta.is_some_and(|m| works_the_flow(&m))
+}
+
 /// What this machine has of a brand: none, all that is needed; else [`NOT_HERE`] or [`VERSION`].
 pub type Has = Option<&'static str>;
 

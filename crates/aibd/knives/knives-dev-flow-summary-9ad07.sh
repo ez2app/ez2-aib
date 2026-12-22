@@ -161,8 +161,8 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js \
    -- cargo test -p aibd --locked --lib dev_flow_summary::tests::
 # DSM35 (DSM14, R22) a word of the page is not the glossary's
 python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js \
-   't_e_bad: "목록에 없는 것이 있어 다시 읽었습니다." }' \
-   't_e_bad: "목록에 없음." }' \
+   't_e_bad: "목록에 없는 것이 있어 다시 읽었습니다.",' \
+   't_e_bad: "목록에 없음.",' \
    --expect-fail the_page_shows_the_summary_and_team_from_the_routes_and_events \
    -- cargo test -p aibd --locked --lib dev_flow_summary::tests::
 
@@ -304,6 +304,27 @@ kc 'p.key = None;' 'return Ok(());' \
 # DTM30 (DNW78; review of 0009 L1) those named by hand are known by who was named first
 kc '[Some(true), Some(false), None]' '[None::<bool>, None, None]' \
    who_was_named_by_hand_is_known_by_its_brand
+
+ko() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_team_open.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aibd --locked --lib dev_flow_team_open::tests::; }
+# DTO1 (DNW81) one opened is given no task: an AI with nothing to do
+ko '        for item in t.left.iter().filter(|_| seat.is_some()) {' '        for item in t.left.iter().filter(|_| seat.is_some() && !made) {' \
+   who_is_missing_is_opened_and_given_its_tasks
+# DTO2 (DNW81) one there already with a task not given to it is left so
+ko '        if seat.is_some() && left.is_empty() {' '        if seat.is_some() {' \
+   who_is_missing_is_opened_and_given_its_tasks
+# DTO3 (DNW81) a writer opens beside nobody's folder, not in a copy of its own
+ko '            return Err(Refused::new(StatusCode::CONFLICT, NO_FOLDER, msg));' '            let _ = msg; return Ok(Ok(Some(v)));' \
+   a_writer_has_a_copy_of_its_own_or_nobody_is_opened
+# DTO4 (DNW81) why one did not open is not said
+ko '                if !made {' '                if made {' \
+   one_that_fails_is_said_and_holds_nobody
+# DTO5 (DNW81) one that waits for a fingerprint is taken for open
+ko '                let is = v["seat"]["seat_id"].as_str().filter(|_| status < 300);' '                let is = v["seat"]["seat_id"].as_str().or(Some("seat_x"));' \
+   one_that_fails_is_said_and_holds_nobody
+# DTO6 (DNW81) one whose persona is not made is opened as nobody
+ko '    if persona.starts_with(crate::dev_flow_team::NEW_PREFIX) {' '    if persona.is_empty() {' \
+   one_that_fails_is_said_and_holds_nobody
 
 # DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
 kd '    brand == "codex"' \

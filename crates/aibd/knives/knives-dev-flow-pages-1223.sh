@@ -34,12 +34,12 @@ k dev-flow-seats.js "const IDLE = { no_place: 'i_no_place', not_running: 'i_not_
 k dev-flow-seats.js "(Number(S.max) > 0 ? fill(W.i_no_place_d, { max: S.max }) : '')" 'fill(W.i_no_place_d, { max: S.max })'
 # FP13 組隊只開第一位審查(second_reviewer_not_opened)
 k dev-flow-summary.js "concat(['reviewer', 'reviewer2'].filter((k) => p[k])" "concat(['reviewer'].filter((k) => p[k])"
-# FP14 再按一次,開好的又開一遍(opened_ones_opened_again)
-k dev-flow-summary.js 'if (isNew) {' 'if (x) {'
-# FP15 不用 AIB 給那一格的鑰匙,自己做一把:兩頁同時按就開出兩位(opened_twice_after_a_miss)
-k dev-flow-summary.js 'project_uid: project, idem_key: x.key };' 'project_uid: project, idem_key: newKey() };'
+# FP14 送出去的不是真人看過的那一版(page_hands_out_the_tasks_itself)
+k dev-flow-summary.js "type: 'dev_flow_team_open', project, version: seen }" "type: 'dev_flow_team_open', project, version: seen + 1 }"
+# FP15 資料夾還沒選,只說沒做成(team_not_opened_unsaid)
+k dev-flow-summary.js "r.code === 'folder_not_chosen' ? W.c_no_folder" "r.code === 'x' ? W.c_no_folder"
 # FP16 AIB 沒收下的任務,當成交代好了(crew_failure_unsaid)
-k dev-flow-summary.js 'if (!r.ok && !bad) bad = whyAct(r);' 'if (r.ok && !bad) bad = "";'
+k dev-flow-summary.js 'for (const d of rows) if (d.code) notes' 'for (const d of rows) if (d.code && !d.seat) notes'
 # FP17 按下去不先重讀:別頁開過的又去開(old_page_opens_them_again)
 k dev-flow-summary.js 'const t = S.team = r.body, p =' 'const t = S.team, p ='
 # FP18 位子不夠不說(crew_unsaid)
@@ -59,7 +59,7 @@ k dev-flow.js "const k = p.resting && p.state === 'working' ? 'p_resting'" "cons
 # FP25 組隊單別人改過了,照舊畫面上那張開(opened_from_a_plan_not_seen)
 k dev-flow-summary.js 'if (!p || t.team.version !== seen) {' 'if (!p) {'
 # FP26 開好了但在排隊的,不說(queued_said_as_working)
-k dev-flow-summary.js 'done.concat(queued ? fill(' 'done.concat(queued > 99 ? fill('
+k dev-flow-summary.js 'said.concat(queued ? fill(' 'said.concat(queued > 99 ? fill('
 # FP27 停著的那一位沒有路去啟動(stopped_with_no_way_to_start)
 k dev-flow-summary.js "if (o.state === 'not_running') { const a" "if (o.state === 'x') { const a"
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

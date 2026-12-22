@@ -557,6 +557,19 @@ pub fn is_member_now(
     Ok(m.iter().any(|x| x.member == member))
 }
 
+/// The seats that are members of `thread_id` now, in their order, each as its key.
+pub(crate) fn seats_now(
+    db: &aib_store::MessageDb,
+    thread_id: &str,
+) -> aib_store::Result<Vec<String>> {
+    let Some(t) = db.thread_get(thread_id)? else {
+        return Ok(Vec::new());
+    };
+    let all = members_now(&t, db.thread_members(thread_id)?);
+    let seats = all.into_iter().map(|m| m.member);
+    Ok(seats.filter(|m| m.starts_with("seat:")).collect())
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> aib_store::Result<T> + Send + 'static,
 ) -> Option<T> {

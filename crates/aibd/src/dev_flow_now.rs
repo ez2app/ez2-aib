@@ -1249,7 +1249,10 @@ impl<'a> Project<'a> {
                     if let Some(by) = self.to_merge(id)? {
                         let never = never_here(&by, kept, came_off)?;
                         let why = if never { Why::CannotMerge } else { Why::Merge };
-                        out.insert((why, id.clone()));
+                        // accepted, and never to be merged here: another writer changes nothing of it
+                        if !never || !self.db.done(id)? {
+                            out.insert((why, id.clone()));
+                        }
                     }
                 }
                 // the writer is called; the 問你 before an own cell is the board's `guard`
