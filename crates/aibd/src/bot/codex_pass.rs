@@ -24,7 +24,7 @@ use super::health::{chain, Outcome};
 use super::limits::{self, BY_AIBD, RETRIES};
 use super::transport::{Health, Response, Sent, Transport, TransportError};
 use super::transport_codex::{Codex, NoRecord, Pending, Settings};
-use crate::duet_mailbox::{guard_after_reply, Rows};
+use crate::duet_mailbox::{guard_after_reply, Rows, Said};
 
 /// The `why` a letter Dots answered closes with.
 pub const ANSWERED: &str = super::api_pass::ANSWERED;
@@ -174,6 +174,13 @@ pub fn pass(
         let transport = transport_of(cap);
         let lim = limits::Limits::of(cap).with_shared(rows.shared_settings().as_ref());
         for w in waiting {
+            // queued already, and aibd stopped (or the library was not written) before its row
+            // was marked: not queued a second time
+            let queued = |s: &State| s.pending.iter().any(|p| p.id == w.id);
+            if queued(&state.lock().unwrap_or_else(|e| e.into_inner())) {
+                rows.delivered(&w.id);
+                continue;
+            }
             let key = |what: &str| format!("{what}:{}", w.id);
             let len = limits::chars(&w.text);
             if len > lim.max_chars {
@@ -183,7 +190,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &limits::too_long_line(cap, &lim, len),
                     &key("too_long"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(seat, &w.id, crate::duet_mailbox::TOO_LONG);
                 }
                 c.failed += 1;
@@ -196,7 +204,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &failed_line(&TransportError::NotSet),
                     &key("not_set"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(seat, &w.id, NOT_SENT);
                 }
                 c.failed += 1;
@@ -248,7 +257,8 @@ pub fn pass(
                         w.post_id.as_deref(),
                         &failed_line(&e),
                         &key("failed"),
-                    ) {
+                    ) != Said::Later
+                    {
                         rows.answered(seat, &w.id, NOT_SENT);
                     }
                     carry.tries.remove(&w.id);
@@ -263,7 +273,7 @@ pub fn pass(
         let before = st.pending.len();
         let (keep, old): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut st.pending)
             .into_iter()
-            .filter(|p| seats.contains(&p.seat))
+            .filter(|p| !rows.gone(&p.seat))
             .partition(|p| now - p.at < GIVE_UP_SECS);
         st.pending = keep;
         drop(st);
@@ -277,7 +287,8 @@ pub fn pass(
                 p.post_id.as_deref(),
                 &line,
                 &format!("gave_up:{}", p.id),
-            ) {
+            ) != Said::Later
+            {
                 rows.answered(&p.seat, &p.id, GAVE_UP);
             }
         }
@@ -328,16 +339,18 @@ pub fn pass(
                     c.read += 1;
                 }
                 Response::Reply { text, .. } => {
-                    if !rows.reply(
+                    let said = rows.reply(
                         &p.seat,
                         &p.thread,
                         p.post_id.as_deref(),
                         &text,
                         &format!("codex:{}", p.id),
-                    ) {
-                        continue;
+                    );
+                    match said {
+                        Said::Later => continue,
+                        Said::Never => rows.answered(&p.seat, &p.id, super::held::NO_PLACE),
+                        Said::In => rows.answered(&p.seat, &p.id, ANSWERED),
                     }
-                    rows.answered(&p.seat, &p.id, ANSWERED);
                     guard_after_reply(rows, &p.seat, &p.thread, p.post_id.as_deref(), now);
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     if !p.read {
@@ -588,12 +601,12 @@ mod tests {
         fn delivered(&self, id: &str) {
             self.delivered.lock().unwrap().push(id.to_owned());
         }
-        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> bool {
+        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> Said {
             self.said
                 .lock()
                 .unwrap()
                 .push((key.to_owned(), text.to_owned()));
-            true
+            Said::In
         }
         fn read(&self, _: &str, id: &str) {
             self.read.lock().unwrap().push(id.to_owned());
@@ -800,6 +813,15 @@ mod tests {
             Some(&(1, 0)),
             "reason: marked_before_it_was_on_disk"
         );
+        // aibd stopped between the two: the row still waits, the record knows it
+        book.delivered.lock().unwrap().clear();
+        let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1005);
+        assert_eq!(
+            (c.queued, st.lock().unwrap().pending.len()),
+            (0, 1),
+            "reason: queued_a_second_time"
+        );
+        assert_eq!(book.delivered.lock().unwrap().len(), 1);
         w.lock().unwrap().turns = vec![turn("t1", "completed", "繼續", &["第一次"])];
         let (c, _) = pass(&book, &of, &mut Carry::default(), &st, &keep, 1010);
         assert_eq!(c.answered, 1);

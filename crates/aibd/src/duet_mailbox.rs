@@ -257,10 +257,39 @@ pub struct Waiting {
     pub text: String,
 }
 
+/// What became of a post into a conversation ([`Rows::reply`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    /// It is there.
+    In,
+    /// Not now: the conversation is full for a while, or the library was not read or written.
+    Later,
+    /// Never: there is no post to answer, or the conversation refuses this for good.
+    Never,
+}
+
+impl Said {
+    /// What the conversation's own answer (its status) says of the post. `409` is the same key
+    /// used before with other words: the letter's answer is there already (an API asked again
+    /// after aibd stopped in between answers in other words).
+    fn of(status: u16) -> Said {
+        match status {
+            200..=299 | 409 => Said::In,
+            400 | 404 | 413 => Said::Never,
+            _ => Said::Later,
+        }
+    }
+}
+
 /// The conversations' side of the bot seats: what waits for them, and where a reply goes.
 pub trait Rows {
     /// The bot seats there are now.
     fn seats(&self) -> Vec<String>;
+    /// Whether `seat` is no bot seat any more, known for sure (seats that could not be read are
+    /// not gone: what is kept for them stays).
+    fn gone(&self, seat: &str) -> bool {
+        !self.seats().iter().any(|s| s == seat)
+    }
     /// How `seat`'s letters go (its row in [`crate::bot::caps`]); only a GitHub mailbox seat's
     /// letters are posted here.
     fn via(&self, _seat: &str) -> crate::bot::Via {
@@ -279,10 +308,9 @@ pub trait Rows {
     fn waiting(&self, seat: &str) -> Vec<Waiting>;
     /// The row was posted: it is delivered, under the letter id.
     fn delivered(&self, id: &str);
-    /// The seat's reply, posted into `thread` as the seat (answering `post_id`); true when it
-    /// was posted.
+    /// The seat's reply, posted into `thread` as the seat (answering `post_id`).
     fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
-        -> bool;
+        -> Said;
     /// The bot started reading the letter `id` (its 👀): the row is read, the page's 已讀.
     fn read(&self, _seat: &str, _id: &str) {}
     /// The letter `id` to `seat` was answered: it is closed (done, with `why`), so the seat's
@@ -700,7 +728,7 @@ fn not_carried(rows: &dyn Rows, seat: &str) {
             ),
             &format!("not_carried:{}", w.id),
         );
-        if said {
+        if said != Said::Later {
             rows.answered(seat, &w.id, NOT_CARRIED);
         }
     }
@@ -914,7 +942,7 @@ fn send_rows(
                     &crate::bot::limits::too_long_line(cap, &limits, len),
                     &format!("too_long:{}", w.id),
                 );
-                if said {
+                if said != Said::Later {
                     rows.answered(&seat, &w.id, TOO_LONG);
                 }
                 continue;
@@ -1034,6 +1062,7 @@ fn read_in(
                         why: reply_reason(text, &comment_url(&s.repo, s.pr, id)),
                         answer: true,
                         at: env.now,
+                        n: 0,
                     };
                     crate::bot::held::post_or_hold(rows, letter, line, env.now)
                         != crate::bot::held::Put::Lost
@@ -1507,6 +1536,11 @@ impl Rows for LiveRows {
             .collect()
     }
 
+    fn gone(&self, seat: &str) -> bool {
+        let meta = self.st.store.seat_meta(seat);
+        meta.is_ok_and(|m| !m.is_some_and(|m| is_bot(&m.provider)))
+    }
+
     fn shared_settings(&self) -> Option<Value> {
         let table = crate::plugin_settings::table_of(PLUGIN)?;
         crate::plugin_settings::get(&crate::registry::data_of(&self.st), PLUGIN, table).ok()
@@ -1579,9 +1613,9 @@ impl Rows for LiveRows {
         post_id: Option<&str>,
         text: &str,
         key: &str,
-    ) -> bool {
+    ) -> Said {
         let Some(post_id) = post_id else {
-            return false;
+            return Said::Never;
         };
         // aibd's own line in the page's language; a bot's words as they came
         let text = crate::bot::words::in_lang(&crate::alarm::lang_of(&self.st), text);
@@ -1595,7 +1629,7 @@ impl Rows for LiveRows {
             None,
             None,
         ));
-        r.status().is_success()
+        Said::of(r.status().as_u16())
     }
 
     fn read(&self, seat: &str, id: &str) {
@@ -1849,45 +1883,19 @@ pub fn start(st: crate::api::AppState) -> bool {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
                 };
-                let is_api = |live: &LiveRows, s: &str| live.via(s) == crate::bot::caps::Via::Api;
-                // answers their conversation did not take before (bot::held); an API bot's on
-                // its own thread below
-                let n = crate::bot::held::retry(live.as_ref(), unix_now(), &|s| !is_api(&live, s));
-                if n > 0 {
-                    tracing::info!(posted = n, "bot held lines: posted");
-                }
-                // the API bots' lines (batch 5): sent and answered in one pass, beside this
-                // thread, since an API may take two minutes and the mailbox does not wait for it
-                if crate::bot::api_pass::any_set(&data_dir)
-                    || live.held().values().any(|l| is_api(&live, &l.seat))
-                {
-                    let (live, carry, dir) = (live.clone(), carry.clone(), data_dir.clone());
-                    beside.run(
-                        woken,
-                        move || {
-                            let n = crate::bot::held::retry(live.as_ref(), unix_now(), &|s| {
-                                is_api(&live, s)
-                            });
-                            let of = |cap| crate::bot::api_pass::live_transport(&dir, cap);
-                            let mut carry = carry.lock().unwrap_or_else(|e| e.into_inner());
-                            let c = crate::bot::api_pass::pass(
-                                live.as_ref(),
-                                &of,
-                                &mut carry,
-                                unix_now(),
-                            );
-                            if n + c.answered + c.failed > 0 {
-                                tracing::info!(
-                                    held = n,
-                                    answered = c.answered,
-                                    failed = c.failed,
-                                    "bot api: pass"
-                                );
-                            }
-                        },
-                        crate::bot::queue::kick,
-                    );
-                }
+                // the lines held before, and the API bots' letters beside this thread
+                let (c, dir) = (carry.clone(), data_dir.clone());
+                crate::bot::beside::turn(
+                    &live,
+                    &beside,
+                    (crate::bot::api_pass::any_set(&data_dir), woken),
+                    unix_now,
+                    move |rows, now| {
+                        let of = |cap| crate::bot::api_pass::live_transport(&dir, cap);
+                        let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+                        crate::bot::api_pass::pass(rows, &of, &mut c, now)
+                    },
+                );
                 // the Codex desktop bots' lines (Dots, batch 8): queued, then their turns read
                 if crate::bot::codex_pass::any_set(&data_dir) {
                     let now = std::time::SystemTime::now()
@@ -2221,9 +2229,9 @@ mod tests {
             post: Option<&str>,
             text: &str,
             key: &str,
-        ) -> bool {
+        ) -> Said {
             if *self.full.lock().unwrap() {
-                return false;
+                return Said::Later;
             }
             self.replies.lock().unwrap().push((
                 seat.into(),
@@ -2232,7 +2240,7 @@ mod tests {
                 text.into(),
                 key.into(),
             ));
-            true
+            Said::In
         }
         fn held(&self) -> crate::bot::held::Lines {
             self.held.all()
@@ -2277,6 +2285,24 @@ mod tests {
                 .filter(|id| !shut.contains(id))
                 .cloned()
                 .collect()
+        }
+    }
+
+    #[test]
+    fn what_a_conversation_answers_is_in_later_or_never() {
+        for (status, said) in [
+            (200, Said::In),
+            (201, Said::In),
+            // the letter's answer is there already, in other words
+            (409, Said::In),
+            (429, Said::Later),
+            (500, Said::Later),
+            (403, Said::Later),
+            (400, Said::Never),
+            (404, Said::Never),
+            (413, Said::Never),
+        ] {
+            assert_eq!(Said::of(status), said, "{status}");
         }
     }
 
@@ -2928,8 +2954,8 @@ mod tests {
                 Vec::new()
             }
             fn delivered(&self, _: &str) {}
-            fn reply(&self, _: &str, _: &str, _: Option<&str>, _: &str, _: &str) -> bool {
-                true
+            fn reply(&self, _: &str, _: &str, _: Option<&str>, _: &str, _: &str) -> Said {
+                Said::In
             }
             fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
                 self.0

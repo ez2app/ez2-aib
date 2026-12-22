@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::duet_mailbox::{guard_after_reply, Rows};
+use crate::duet_mailbox::{guard_after_reply, Rows, Said};
 
 /// The file in aibd's data folder.
 pub const FILE: &str = "bot-held.json";
@@ -26,6 +26,9 @@ pub const BAD_FILE: &str = "bot-held.bad.json";
 pub const KEEP_SECS: i64 = 7 * 24 * 3600;
 /// The `why` a letter closes with when its answer never got into the conversation.
 pub const GAVE_UP: &str = "回覆貼不進對話(等了 7 天)";
+/// The `why` when no post can answer the letter (one seat wrote to the bot directly), or its
+/// conversation refuses the answer for good.
+pub const NO_PLACE: &str = "回覆沒有對話可以貼";
 /// The file is read only up to this size.
 const FILE_MAX: usize = 32 * 1024 * 1024;
 
@@ -47,6 +50,9 @@ pub struct Line {
     pub answer: bool,
     /// When it was first tried, unix seconds.
     pub at: i64,
+    /// Its place among the held lines, given by [`Book::hold`]: the first one held goes first.
+    #[serde(default)]
+    pub n: u64,
 }
 
 /// The held lines, by letter id.
@@ -88,8 +94,9 @@ impl Book {
     }
 
     /// Keep `line` for the letter `id` (the first one stays when there is one already).
-    pub fn hold(&self, id: &str, line: Line) {
+    pub fn hold(&self, id: &str, mut line: Line) {
         let mut l = self.lines.lock().unwrap_or_else(|e| e.into_inner());
+        line.n = l.values().map(|l| l.n).max().unwrap_or(0) + 1;
         l.entry(id.to_owned()).or_insert(line);
         self.keep(&l);
     }
@@ -122,12 +129,15 @@ pub enum Put {
     Paused,
     /// Held: tried again on the next passes.
     Held,
+    /// Its conversation will never take it: the letter is closed with [`NO_PLACE`].
+    Closed,
     /// Neither (these [`Rows`] hold nothing).
     Lost,
 }
 
 fn put(rows: &dyn Rows, id: &str, l: &Line, now: i64) -> Option<Put> {
-    if !rows.reply(&l.seat, &l.thread, l.post_id.as_deref(), &l.text, &l.key) {
+    let said = rows.reply(&l.seat, &l.thread, l.post_id.as_deref(), &l.text, &l.key);
+    if said == Said::Later {
         return None;
     }
     if l.answer {
@@ -135,16 +145,26 @@ fn put(rows: &dyn Rows, id: &str, l: &Line, now: i64) -> Option<Put> {
         // was marked when it went out)
         rows.delivered(id);
     }
+    if said == Said::Never {
+        rows.answered(&l.seat, id, NO_PLACE);
+        return Some(Put::Closed);
+    }
     rows.answered(&l.seat, id, &l.why);
     let paused = l.answer && guard_after_reply(rows, &l.seat, &l.thread, l.post_id.as_deref(), now);
     Some(if paused { Put::Paused } else { Put::Posted })
 }
 
 /// Post `line` about the letter `id` and close the letter; a conversation that does not take it
-/// now ⇒ the line is held.
+/// now, or has an earlier line of the seat held, ⇒ the line is held behind it.
 pub fn post_or_hold(rows: &dyn Rows, id: &str, line: Line, now: i64) -> Put {
-    if let Some(p) = put(rows, id, &line, now) {
-        return p;
+    let behind = rows
+        .held()
+        .values()
+        .any(|l| l.seat == line.seat && l.thread == line.thread);
+    if !behind {
+        if let Some(p) = put(rows, id, &line, now) {
+            return p;
+        }
     }
     if rows.hold(id, line) {
         Put::Held
@@ -165,24 +185,25 @@ pub fn retry(rows: &dyn Rows, now: i64, mine: &dyn Fn(&str) -> bool) -> usize {
     if held.is_empty() {
         return 0;
     }
-    let seats = rows.seats();
     let mut order: Vec<(&String, &Line)> = held.iter().collect();
-    order.sort_by_key(|(_, l)| l.at);
+    order.sort_by_key(|(_, l)| l.n);
     let mut full: Vec<&str> = Vec::new();
     let mut n = 0;
     for (id, l) in order {
-        if !seats.contains(&l.seat) {
+        if full.contains(&l.thread.as_str()) {
+            continue;
+        }
+        if rows.gone(&l.seat) {
             rows.release(id);
+        } else if let Some(p) = put(rows, id, l, now) {
+            rows.release(id);
+            n += usize::from(p != Put::Closed);
         } else if now - l.at >= KEEP_SECS {
+            // tried once more after its week, and still not taken
             rows.answered(&l.seat, id, GAVE_UP);
             rows.release(id);
-        } else if !full.contains(&l.thread.as_str()) {
-            if put(rows, id, l, now).is_some() {
-                rows.release(id);
-                n += 1;
-            } else {
-                full.push(&l.thread);
-            }
+        } else {
+            full.push(&l.thread);
         }
     }
     n
@@ -202,26 +223,36 @@ mod tests {
         said: Mutex<Vec<(String, String)>>,
         closed: Mutex<Vec<(String, String)>>,
         gone: bool,
+        /// the seats could not be read
+        unread: bool,
+        /// conversations that refuse for good
+        shut: Vec<String>,
     }
 
     impl Rows for Fake {
         fn seats(&self) -> Vec<String> {
-            if self.gone {
+            if self.gone || self.unread {
                 Vec::new()
             } else {
                 vec!["seat_a".into()]
             }
         }
+        fn gone(&self, _: &str) -> bool {
+            self.gone
+        }
         fn waiting(&self, _: &str) -> Vec<Waiting> {
             Vec::new()
         }
         fn delivered(&self, _: &str) {}
-        fn reply(&self, _: &str, thread: &str, _: Option<&str>, text: &str, key: &str) -> bool {
+        fn reply(&self, _: &str, thread: &str, _: Option<&str>, text: &str, key: &str) -> Said {
+            if self.shut.iter().any(|t| t == thread) {
+                return Said::Never;
+            }
             if self.full.lock().unwrap().iter().any(|t| t == thread) {
-                return false;
+                return Said::Later;
             }
             self.said.lock().unwrap().push((key.into(), text.into()));
-            true
+            Said::In
         }
         fn answered(&self, _: &str, id: &str, why: &str) {
             self.closed.lock().unwrap().push((id.into(), why.into()));
@@ -248,6 +279,7 @@ mod tests {
             why: "已回".into(),
             answer: true,
             at,
+            n: 0,
         }
     }
 
@@ -295,14 +327,25 @@ mod tests {
     #[test]
     fn a_full_conversation_keeps_its_order_and_holds_no_other_back() {
         let f = Fake::default();
-        f.book.hold("q_b", line("th_1", "second", 20));
-        f.book.hold("q_c", line("th_1", "first", 10));
-        f.book.hold("q_a", line("th_2", "other", 30));
         f.full.lock().unwrap().push("th_1".into());
+        // read in one pass: the same second, and ids that say nothing of the order
+        for (id, l) in [
+            ("q_c", line("th_1", "first", 10)),
+            ("q_b", line("th_1", "second", 10)),
+        ] {
+            assert_eq!(post_or_hold(&f, id, l, 10), Put::Held);
+        }
+        f.book.hold("q_a", line("th_2", "other", 10));
         assert_eq!(retry(&f, 100, &|_| true), 1);
         assert_eq!(f.said.lock().unwrap()[0].0, "other");
         f.full.lock().unwrap().clear();
-        assert_eq!(retry(&f, 160, &|_| true), 2);
+        // a new answer does not go ahead of the held ones
+        assert_eq!(
+            post_or_hold(&f, "q_0", line("th_1", "third", 150), 150),
+            Put::Held,
+            "reason: newer_answer_first"
+        );
+        assert_eq!(retry(&f, 160, &|_| true), 3);
         let keys: Vec<String> = f
             .said
             .lock()
@@ -310,7 +353,11 @@ mod tests {
             .iter()
             .map(|(k, _)| k.clone())
             .collect();
-        assert_eq!(keys, ["other", "first", "second"], "reason: order_lost");
+        assert_eq!(
+            keys,
+            ["other", "first", "second", "third"],
+            "reason: order_lost"
+        );
     }
 
     #[test]
@@ -323,6 +370,14 @@ mod tests {
         assert_eq!(retry(&f, KEEP_SECS, &|_| true), 0);
         assert!(f.book.all().is_empty());
         assert_eq!(f.closed.lock().unwrap()[0].1, GAVE_UP);
+        // a week went by while aibd was off, and the conversation is open: it goes in
+        let late = Fake::default();
+        late.book.hold("q_1", line("th_1", "k", 0));
+        assert_eq!(
+            retry(&late, KEEP_SECS * 2, &|_| true),
+            1,
+            "reason: old_answer_dropped_untried"
+        );
         let g = Fake {
             gone: true,
             ..Fake::default()
@@ -330,6 +385,40 @@ mod tests {
         g.book.hold("q_1", line("th_1", "k", 0));
         assert_eq!(retry(&g, 1, &|_| true), 0);
         assert!(g.book.all().is_empty() && g.said.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn seats_that_could_not_be_read_lose_no_answer() {
+        let f = Fake {
+            unread: true,
+            full: Mutex::new(vec!["th_1".into()]),
+            ..Fake::default()
+        };
+        f.book.hold("q_1", line("th_1", "k", 0));
+        assert_eq!(retry(&f, 1, &|_| true), 0);
+        assert_eq!(f.book.all().len(), 1, "reason: answer_lost_with_the_seats");
+    }
+
+    #[test]
+    fn a_conversation_that_never_takes_it_closes_the_letter_and_blocks_nothing() {
+        let f = Fake {
+            shut: vec!["th_1".into()],
+            ..Fake::default()
+        };
+        assert_eq!(
+            post_or_hold(&f, "q_1", line("th_1", "k", 0), 0),
+            Put::Closed
+        );
+        f.book.hold("q_2", line("th_1", "k", 0));
+        assert_eq!(retry(&f, 1, &|_| true), 0);
+        assert!(f.book.all().is_empty(), "reason: held_for_nothing");
+        assert_eq!(
+            *f.closed.lock().unwrap(),
+            [
+                ("q_1".into(), NO_PLACE.into()),
+                ("q_2".into(), NO_PLACE.into())
+            ]
+        );
     }
 
     #[test]

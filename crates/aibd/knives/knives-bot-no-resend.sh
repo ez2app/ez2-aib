@@ -86,6 +86,48 @@ python3 -I scripts/knife.py crates/aibd/src/bot/connect.rs \
   '            if gh.stop.as_deref() == Some("") =>' \
   --expect-fail 'bot::connect::tests::a_state_file_that_does_not_read_is_said_on_the_page' \
   -- cargo test -p aibd --locked --lib 'bot::connect::tests::a_state_file_that_does_not_read_is_said_on_the_page'
+# BNR15 (a letter queued before a stop is queued again)
+python3 -I scripts/knife.py crates/aibd/src/bot/codex_pass.rs \
+  '            if queued(&state.lock().unwrap_or_else(|e| e.into_inner())) {' \
+  '            if now < 0 && queued(&state.lock().unwrap_or_else(|e| e.into_inner())) {' \
+  --expect-fail 'bot::codex_pass::tests::a_letter_is_on_disk_before_it_is_marked_and_an_old_answer_is_not_given_twice' \
+  -- cargo test -p aibd --locked --lib 'bot::codex_pass::tests::a_letter_is_on_disk_before_it_is_marked_and_an_old_answer_is_not_given_twice'
+# BNR16 (seats that could not be read take the held answers with them)
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '        if rows.gone(&l.seat) {' \
+  '        if !rows.seats().contains(&l.seat) {' \
+  --expect-fail 'bot::held::tests::seats_that_could_not_be_read_lose_no_answer' \
+  -- cargo test -p aibd --locked --lib 'bot::held::tests::seats_that_could_not_be_read_lose_no_answer'
+# BNR17 (a newer answer goes in ahead of the held ones)
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '    if !behind {' \
+  '    if !behind || now >= 0 {' \
+  --expect-fail 'bot::held::tests::a_full_conversation_keeps_its_order_and_holds_no_other_back' \
+  -- cargo test -p aibd --locked --lib 'bot::held::tests::a_full_conversation_keeps_its_order_and_holds_no_other_back'
+# BNR18 (a conversation that never takes an answer blocks the ones behind it for a week)
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '    if said == Said::Later {' \
+  '    if said != Said::In {' \
+  --expect-fail 'bot::held::tests::a_conversation_that_never_takes_it_closes_the_letter_and_blocks_nothing' \
+  -- cargo test -p aibd --locked --lib 'bot::held::tests::a_conversation_that_never_takes_it_closes_the_letter_and_blocks_nothing'
+# BNR19 (an answer past its week is dropped untried)
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '        } else if let Some(p) = put(rows, id, l, now) {' \
+  '        } else if let Some(p) = put(rows, id, l, now).filter(|_| now - l.at < KEEP_SECS) {' \
+  --expect-fail 'bot::held::tests::a_week_old_line_and_one_of_a_closed_seat_go' \
+  -- cargo test -p aibd --locked --lib 'bot::held::tests::a_week_old_line_and_one_of_a_closed_seat_go'
+# BNR20 (an API is paid for an answer that has no place to go)
+python3 -I scripts/knife.py crates/aibd/src/bot/api_pass.rs \
+  '            if w.post_id.is_none() {' \
+  '            if w.post_id.is_none() && now < 0 {' \
+  --expect-fail 'bot::api_pass::tests::a_letter_no_post_can_answer_is_not_paid_for' \
+  -- cargo test -p aibd --locked --lib 'bot::api_pass::tests::a_letter_no_post_can_answer_is_not_paid_for'
+# BNR21 (the same key with other words is taken as not in)
+python3 -I scripts/knife.py crates/aibd/src/duet_mailbox.rs \
+  '            200..=299 | 409 => Said::In,' \
+  '            200..=299 => Said::In,' \
+  --expect-fail 'duet_mailbox::tests::what_a_conversation_answers_is_in_later_or_never' \
+  -- cargo test -p aibd --locked --lib 'duet_mailbox::tests::what_a_conversation_answers_is_in_later_or_never'
 # BNR0 control: a word after a comment changes nothing; every test above stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name BNR0 \
   --mark crates/aibd/src/bot/held.rs "/// Try the held lines again, oldest first; how many got into their conversation. One conversation" \
@@ -101,4 +143,10 @@ cargo run -q --locked -p aib-xtask -- knife-control --name BNR0 \
   --named 'bot::transport_codex::tests::the_same_words_again_wait_for_a_turn_of_their_own' \
   --named 'bot::codex_pass::tests::a_letter_is_on_disk_before_it_is_marked_and_an_old_answer_is_not_given_twice' \
   --named 'bot::connect::tests::a_state_file_that_does_not_read_is_said_on_the_page' \
+  --named 'bot::held::tests::seats_that_could_not_be_read_lose_no_answer' \
+  --named 'bot::held::tests::a_full_conversation_keeps_its_order_and_holds_no_other_back' \
+  --named 'bot::held::tests::a_conversation_that_never_takes_it_closes_the_letter_and_blocks_nothing' \
+  --named 'bot::held::tests::a_week_old_line_and_one_of_a_closed_seat_go' \
+  --named 'bot::api_pass::tests::a_letter_no_post_can_answer_is_not_paid_for' \
+  --named 'duet_mailbox::tests::what_a_conversation_answers_is_in_later_or_never' \
   -- cargo test -p aibd --locked --lib -- duet_mailbox:: bot::

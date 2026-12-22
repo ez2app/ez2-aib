@@ -18,11 +18,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::bot::caps::{self, Cap, Via};
-use crate::bot::held::{post_or_hold, Line, Put};
+use crate::bot::held::{post_or_hold, Line, Put, NO_PLACE};
 use crate::bot::limits::{self, BY_AIBD, RETRIES};
 use crate::bot::transport::{Letter, Sent, Transport, TransportError};
 use crate::bot::transport_api::{self, Failure};
-use crate::duet_mailbox::{Rows, Waiting};
+use crate::duet_mailbox::{Rows, Said, Waiting};
 
 /// The `why` a letter answered by the API closes with.
 pub const ANSWERED: &str = "已回";
@@ -121,6 +121,12 @@ pub fn pass(
                 c.waiting += 1;
                 continue;
             }
+            // no post to answer: its answer could go nowhere, so nobody is asked (and paid)
+            if w.post_id.is_none() {
+                rows.answered(&seat, &w.id, NO_PLACE);
+                c.failed += 1;
+                continue;
+            }
             let key = |what: &str| format!("{what}:{}", w.id);
             let line = |text: String, what: &str, why: &str, answer: bool| Line {
                 seat: seat.clone(),
@@ -131,6 +137,7 @@ pub fn pass(
                 why: why.to_owned(),
                 answer,
                 at: now,
+                n: 0,
             };
             // over the limit: not sent, the conversation told, the row closed
             let len = limits::chars(&w.text);
@@ -141,7 +148,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &limits::too_long_line(cap, &lim, len),
                     &key("too_long"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(&seat, &w.id, crate::duet_mailbox::TOO_LONG);
                 }
                 c.failed += 1;
@@ -154,7 +162,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &failed_line(&TransportError::NotSet),
                     &key("not_set"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(&seat, &w.id, NOT_SENT);
                 }
                 c.failed += 1;
@@ -199,7 +208,7 @@ pub fn pass(
                             break;
                         }
                         Put::Held => c.waiting += 1,
-                        Put::Lost => c.failed += 1,
+                        Put::Closed | Put::Lost => c.failed += 1,
                     }
                 }
                 // an API answers in the request; anything else is not this carrier's
@@ -410,15 +419,15 @@ mod tests {
         fn release(&self, id: &str) {
             self.held.release(id);
         }
-        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> bool {
+        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> Said {
             if *self.full.lock().unwrap() {
-                return false;
+                return Said::Later;
             }
             self.said
                 .lock()
                 .unwrap()
                 .push((key.to_owned(), text.to_owned()));
-            true
+            Said::In
         }
         fn answered(&self, _: &str, id: &str, why: &str) {
             self.closed
@@ -570,6 +579,19 @@ mod tests {
     /// An answer its conversation does not take (twenty seat posts in a row, say) is kept: the
     /// API is paid once for it, the conversation's later letters wait behind it, and it is
     /// posted when the conversation takes posts again.
+    #[test]
+    fn a_letter_no_post_can_answer_is_not_paid_for() {
+        let b = book(1);
+        b.waiting.lock().unwrap()[0].post_id = None;
+        let (c, letters) = run(&b, vec![answer("一")], &mut Carry::default(), 1000);
+        assert_eq!(
+            (c.failed, letters.len()),
+            (1, 0),
+            "reason: paid_for_no_place"
+        );
+        assert_eq!(b.closed.lock().unwrap()[0].1, NO_PLACE);
+    }
+
     #[test]
     fn an_answer_the_conversation_does_not_take_is_not_asked_for_again() {
         let b = book(2);
