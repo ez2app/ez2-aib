@@ -604,7 +604,10 @@ mod tests {
         let l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(None), &items).unwrap();
         assert!(running(d.path()), "reason: running_not_seen");
         drop(l);
-        assert!(!running(d.path()));
+        // another test may start a program just then, which holds what is open for a moment
+        let free =
+            aib_ledger::take_lock(&d.path().join("round.lock"), Duration::from_secs(5)).is_ok();
+        assert!(free, "reason: still_held");
         // the second is how a ledger by the month is called
         let strange = ["my-notes.jsonl", "2026-12.jsonl"].map(|n| d.path().join("rounds").join(n));
         for s in &strange {

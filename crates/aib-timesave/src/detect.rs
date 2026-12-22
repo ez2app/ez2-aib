@@ -591,26 +591,8 @@ impl Below {
                     b.goes_over.extend(over_all(&line));
                     b.runs_below |= c.job == Job::Test && may_run_below(&line);
                 }
-                let w = p.get("workspaces");
-                let w = w.and_then(|w| w.get("packages")).or(w);
-                let mut all: Vec<String> = w
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|p| p.as_str().map(str::to_owned))
-                    .collect();
-                if let Some(t) = d.text("pnpm-workspace.yaml") {
-                    let lines = t.lines().skip_while(|l| !l.starts_with("packages:"));
-                    all.extend(
-                        lines
-                            .skip(1)
-                            .map(str::trim)
-                            .take_while(|l| l.is_empty() || l.starts_with(['-', '#']))
-                            .filter(|l| l.starts_with('-'))
-                            .map(|l| l.trim_matches([' ', '-', '"', '\'']).to_owned()),
-                    );
-                }
-                let (out, named) = all.into_iter().partition(|p| p.starts_with('!'));
+                let yaml = d.text("pnpm-workspace.yaml");
+                let (named, out) = workspaces(&p, yaml.as_deref());
                 b.parts = Parts::Named(named, out);
             }
             _ => {}
@@ -1051,17 +1033,14 @@ fn php_tests(d: &Dir, f: &mut Found) {
             }
             at += 1;
         }
-        let every = used.iter().filter_map(|n| Some((n, lines(n)?)));
-        let mut every = every.flat_map(|(n, all)| all.into_iter().map(move |l| (n, l)));
         let of = Scripts {
             d,
-            scripts: &Map::new(),
+            rel: &f.dir,
+            file: "composer.json",
         };
         f.checks.push(Check {
             script: Some(all.join(" && ")),
-            hidden: every
-                .find(|(_, l)| hides_end(l, &of))
-                .map(|(n, l)| format!("{n}: {l}")),
+            hidden: hides_end("test", &of),
             ..check(Job::Test, &["composer", "run-script", "test"])
         });
         if packages {
@@ -1212,6 +1191,7 @@ fn object(d: &Dir, name: &str) -> Option<Map<String, Value>> {
 }
 
 fn node(d: &Dir, mut f: Found) -> Found {
+    let rel = f.dir.clone();
     let Some(p) = object(d, "package.json") else {
         f.lacks.push(Lack::Unread);
         return f;
@@ -1243,12 +1223,12 @@ fn node(d: &Dir, mut f: Found) -> Found {
         argv: argv(&[tool, "run", n]),
         hidden: {
             let names = reached(&p, n);
-            let of = Scripts { d, scripts: &p };
-            let hidden = names
-                .iter()
-                .filter_map(|n| Some((n, script(n)?)))
-                .find(|(_, s)| hides_end(s, &of))
-                .map(|(n, s)| format!("{n}: {s}"));
+            let of = Scripts {
+                d,
+                rel: &rel,
+                file: "package.json",
+            };
+            let hidden = hides_end(n, &of);
             // npm then leaves out what stands before and after
             let beside = |n: &String| n.starts_with("pre") || n.starts_with("post");
             let rc = d.text(".npmrc").unwrap_or_default();
@@ -1256,8 +1236,15 @@ fn node(d: &Dir, mut f: Found) -> Found {
                 let mut w = l.split('=').map(str::trim);
                 w.next() == Some("ignore-scripts") && w.next() != Some("false")
             });
-            let hidden = hidden.or((left_out && names.iter().any(beside))
-                .then(|| ".npmrc: ignore-scripts=true".to_owned()));
+            let other = rc
+                .lines()
+                .any(|l| l.trim_start().starts_with("script-shell"));
+            let rc = [
+                (left_out && names.iter().any(beside), "ignore-scripts=true"),
+                (other, "script-shell"),
+            ];
+            let rc = rc.iter().find(|(yes, _)| *yes);
+            let hidden = hidden.or(rc.map(|(_, l)| format!(".npmrc: {l}")));
             // `turbo lint` in the test line is all there is to `"lint": "turbo lint"`
             let same = |n: &String| script(n).is_some_and(|s| over_all(&s).contains(n));
             used.extend(over_all(&expand(&p, &s)).into_iter().filter(same));
@@ -1274,6 +1261,8 @@ fn node(d: &Dir, mut f: Found) -> Found {
         .iter()
         .filter_map(|n| script(n).map(|s| (n, expand(&p, &s), s)))
         .filter(|(n, all, _)| !watches(all) && (!matches!(**n, "check" | "types") || types(all)))
+        // `echo no types yet` checks none
+        .filter(|(_, all, _)| !only_talks(all))
         .map(|(n, _, s)| run(Job::Types, n, s))
         .next();
     let tsconfig = d
@@ -1580,106 +1569,171 @@ fn own<'a>(p: &Map<String, Value>, names: impl Iterator<Item = &'a str>) -> Vec<
     all
 }
 
-/// The files and scripts of one part, for [`hides_end`].
+/// The files and scripts of one part, for [`hides_end`]. `rel`: where it lies in the project.
+/// `file`: whose scripts, `package.json` or `composer.json`.
 struct Scripts<'a> {
     d: &'a Dir,
-    scripts: &'a Map<String, Value>,
+    rel: &'a str,
+    file: &'static str,
 }
 
 impl Scripts<'_> {
-    /// What `package.json` in the folder `dir` of this part says.
-    fn package(&self, dir: &str) -> Option<Map<String, Value>> {
-        if dir.is_empty() {
-            return Some(self.scripts.clone());
-        }
-        let t = self.d.own(&format!("{dir}/package.json"))?;
-        serde_json::from_str(&t).ok()
+    fn settings(&self, dir: &str) -> Option<Map<String, Value>> {
+        let t = self
+            .d
+            .own(&format!("./{dir}/{}", self.file).replace("//", "/"))?;
+        serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()
+    }
+    /// This folder and those above it, up to the project's own: a package may be got in any.
+    fn up(&self, dir: &str) -> Vec<(PathBuf, Map<String, Value>)> {
+        let at = below(self.rel, dir);
+        let depth = at.split('/').filter(|x| !x.is_empty()).count();
+        let from = self.d.path.join(dir);
+        let from: PathBuf = from.components().collect();
+        let all = from.ancestors().take(depth + 1);
+        all.map(|p| {
+            let t = read(&p.join(self.file)).unwrap_or_default();
+            (
+                p.to_path_buf(),
+                serde_json::from_str(&t).unwrap_or_default(),
+            )
+        })
+        .collect()
     }
 }
+
+/// How many folders are looked through for parts of a project.
+const PARTS_MAX: usize = 2_000;
 
 impl Project for Scripts<'_> {
     fn text(&self, name: &str) -> Option<String> {
         self.d.own(name)
     }
-    fn asks_for(&self, dir: &str, name: &str) -> bool {
-        let there = own_file(&self.d.path, &format!("./{dir}"));
-        let has = |p: PathBuf| {
-            let bin = p.join("node_modules/.bin");
-            [name.to_owned(), format!("{name}.cmd")]
-                .iter()
-                .any(|n| bin.join(n).symlink_metadata().is_ok())
+    fn lines(&self, dir: &str, name: &str) -> Option<Vec<(String, String)>> {
+        let p = self.settings(dir)?;
+        let of = |n: &str| -> Option<Vec<(String, String)>> {
+            let all = match p.get("scripts")?.get(n)? {
+                Value::String(s) => vec![s.clone()],
+                // composer: several, one after another
+                Value::Array(a) => a
+                    .iter()
+                    .map(|s| s.as_str().map(str::to_owned))
+                    .collect::<Option<_>>()?,
+                _ => return None,
+            };
+            Some(all.into_iter().map(|l| (n.to_owned(), l)).collect())
         };
-        self.package(dir).is_some_and(|p| dep(&p, name)) || there.is_some_and(has)
-    }
-    fn scripts(&self, dir: &str, w: &[&str]) -> Option<Vec<String>> {
-        let p = self.package(dir)?;
-        let flags = [
-            "-s",
-            "--silent",
-            "-q",
-            "--quiet",
-            "--if-present",
-            "--parallel",
-            "--stream",
-            "--bun",
-            "-A",
-            "--all",
-            "-t",
-            "--topological",
-            "-v",
-            "--verbose",
-        ];
-        let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
-        let own_flags = w.iter().take_while(|x| **x != "--");
-        let parts = |x: &&&str| {
-            let name = x.split('=').next().unwrap_or(x);
-            ALL_PARTS.contains(*x) || PICKS.contains(&name)
-        };
-        if keeps && own_flags.clone().any(|x| parts(&x)) {
-            // what runs in the parts is looked at there
-            return Some(Vec::new());
-        }
-        let (names, _) = calls(&p, w);
-        // a flag before the name may take a word with it, and then that is not the name
-        let before = w[1..]
-            .iter()
-            .filter(|x| !matches!(**x, "run" | "run-script"));
-        let mut before = before.take_while(|x| x.starts_with(['-', '/']));
-        if keeps && before.any(|x| !flags.contains(x)) {
-            return None;
-        }
-        if names.is_empty() {
-            let word = w[1..].iter().find(|x| !x.starts_with('-'))?;
-            // these run nothing of the project's that is a check
-            let own = [
-                "run",
-                "run-script",
-                "install",
-                "ci",
-                "i",
-                "audit",
-                "pack",
-                "version",
-                "rebuild",
-                "dedupe",
-                "prune",
-                "ls",
-                "outdated",
-                "workspaces",
-                "workspace",
-                "t",
-                "test",
-            ];
-            return (keeps && own.contains(word)).then(Vec::new);
-        }
-        let mut all: Vec<String> = Vec::new();
-        for n in names {
-            for n in reached(&p, &n) {
-                all.extend(line_of(&p, &n).map(str::to_owned));
+        let mut all = of(name)?;
+        if self.file == "package.json" {
+            for n in [format!("pre{name}"), format!("post{name}")] {
+                all.extend(of(&n).into_iter().flatten());
             }
         }
         Some(all)
     }
+    fn names(&self, dir: &str) -> Vec<String> {
+        let p = self.settings(dir).unwrap_or_default();
+        let all = p.get("scripts").and_then(Value::as_object);
+        all.into_iter().flat_map(|o| o.keys().cloned()).collect()
+    }
+    fn parts(&self, dir: &str) -> Option<Vec<String>> {
+        let p = self.settings(dir)?;
+        let yaml = self
+            .d
+            .own(&format!("./{dir}/pnpm-workspace.yaml").replace("//", "/"));
+        let (named, out) = workspaces(&p, yaml.as_deref());
+        let inner = |d: &str| {
+            d.strip_prefix(dir)
+                .unwrap_or(d)
+                .trim_start_matches('/')
+                .to_owned()
+        };
+        let any = |l: &[String], d: &str| l.iter().any(|p| fits(p.trim_start_matches('!'), d));
+        let mut all = self.holding(dir, self.file)?;
+        all.retain(|d| any(&named, &inner(d)) && !any(&out, &inner(d)));
+        Some(all)
+    }
+    fn holding(&self, dir: &str, file: &str) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        let mut at = std::collections::VecDeque::from([dir.to_owned()]);
+        let mut seen = 0;
+        while let Some(rel) = at.pop_front() {
+            seen += 1;
+            if seen > PARTS_MAX {
+                return None;
+            }
+            let d = Dir::read(&self.d.path.join(&rel));
+            if d.cut {
+                return None;
+            }
+            if rel != dir && d.has(file) {
+                out.push(rel.clone());
+            }
+            for n in d.names.iter().filter(|n| d.has_dir(n)) {
+                if !n.starts_with('.') && !crate::tree::not_source(n) {
+                    at.push_back(below(&rel, n));
+                }
+            }
+        }
+        Some(out)
+    }
+    fn package(&self, dir: &str, name: &str) -> bool {
+        let bins = if self.file == "composer.json" {
+            "vendor/bin"
+        } else {
+            "node_modules/.bin"
+        };
+        for (p, settings) in self.up(dir) {
+            let one = |n: String| {
+                let bin = p.join(bins).join(n);
+                let m = bin.symlink_metadata().ok()?;
+                // a link that leads to the project's own files is a program of its own
+                let real = bin.canonicalize().ok();
+                let far = real.is_some_and(|r| {
+                    let mut c = r.components();
+                    c.any(|c| matches!(c.as_os_str().to_str(), Some("node_modules" | "vendor")))
+                });
+                Some(!m.is_symlink() || far)
+            };
+            if let Some(real) = one(name.to_owned()).or_else(|| one(format!("{name}.cmd"))) {
+                return real;
+            }
+            let asked = ["dependencies", "devDependencies"].iter().find_map(|k| {
+                let v = settings.get(*k)?.get(name)?;
+                Some(v.as_str().unwrap_or("").to_owned())
+            });
+            if let Some(v) = asked {
+                let own = ["workspace:", "file:", "link:", "portal:", ".", "/"];
+                return !own.iter().any(|o| v.starts_with(o));
+            }
+        }
+        false
+    }
+}
+
+/// The folders a `package.json` or `pnpm-workspace.yaml` names as parts, and those it leaves out.
+fn workspaces(p: &Map<String, Value>, yaml: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let w = p.get("workspaces");
+    let w = w.and_then(|w| w.get("packages")).or(w);
+    let mut all: Vec<String> = w
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect();
+    if let Some(t) = yaml {
+        let lines = t.lines().skip_while(|l| !l.starts_with("packages:"));
+        all.extend(
+            lines
+                .skip(1)
+                .map(str::trim)
+                .take_while(|l| l.is_empty() || l.starts_with(['-', '#']))
+                .filter(|l| l.starts_with('-'))
+                .map(|l| l.trim_matches([' ', '-', '"', '\'']).to_owned()),
+        );
+    }
+    let (out, named) = all.into_iter().partition(|p| p.starts_with('!'));
+    (named, out)
 }
 
 fn line_of<'a>(p: &'a Map<String, Value>, n: &str) -> Option<&'a str> {
@@ -1809,7 +1863,7 @@ fn test_files(d: &Dir, mark: &str, named: impl Fn(&str) -> bool, cut: &mut bool)
 }
 
 /// tsconfig.json may hold `//` and `/* */`; a setting inside one is no setting.
-fn no_comments(t: &str) -> String {
+pub(crate) fn no_comments(t: &str) -> String {
     let mut out = String::new();
     let mut c = t.chars().peekable();
     let mut quoted = false;
@@ -2569,6 +2623,33 @@ mod tests {
         assert_eq!(tips("eslint ."), [Tip::EslintCache]);
         assert!(tips("eslint . --cache").is_empty());
         assert!(tips("biome check").is_empty());
+    }
+
+    #[cfg(unix)]
+    /// A program of the project's own that is linked among the packages' is still its own.
+    #[test]
+    fn an_own_program_linked_among_the_packages_is_no_package() {
+        let d = project(&[
+            ("package.json", r#"{"devDependencies":{"b":"file:./b"}}"#),
+            ("tools/b.js", ""),
+            ("node_modules/a/a.js", ""),
+            ("node_modules/.bin/shim", ""),
+        ]);
+        for (name, to) in [("b", "../../tools/b.js"), ("a", "../a/a.js")] {
+            let at = d.path().join("node_modules/.bin").join(name);
+            std::os::unix::fs::symlink(to, at).unwrap();
+        }
+        let dir = Dir::read(d.path());
+        let of = Scripts {
+            d: &dir,
+            rel: "",
+            file: "package.json",
+        };
+        let has = |n| of.package("", n);
+        assert_eq!(
+            [has("a"), has("shim"), has("b"), has("c")],
+            [true, true, false, false]
+        );
     }
 
     #[cfg(unix)]

@@ -11,6 +11,7 @@ use aib_timesave::pack::{manifest, pack};
 use aib_timesave::round::{run, Engine, Event, Here, Now, Opts, Summary, Tell};
 use aib_timesave::tree;
 use aib_timesave_api::{Host, Need};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,8 @@ struct World {
     /// Outside the project: a run writes here, and the project stays as it was.
     log: PathBuf,
     dir: PathBuf,
+    /// What git says was changed.
+    changed: RefCell<Vec<String>>,
 }
 
 fn world() -> World {
@@ -42,6 +45,7 @@ fn world() -> World {
         root: p("project"),
         log: p("log"),
         dir: p("state"),
+        changed: RefCell::default(),
         _d: d,
     }
 }
@@ -80,7 +84,7 @@ impl World {
         Here {
             tree: tree::hash(&self.root),
             env: Some("e".into()),
-            changed: Vec::new(),
+            changed: self.changed.borrow().clone(),
             of_commit: false,
         }
     }
@@ -330,14 +334,15 @@ fn what_is_written_down_is_what_the_round_was() {
         let argv = vec![format!("no-such-program-{n}")];
         Item::command(2, n.into(), argv, String::new(), true)
     };
-    let mut items: Vec<Item> = ["a", "b", "c", "d"]
-        .map(|n| w.check(n, 2, "pass", 0))
-        .into();
+    let names = ["k", "a", "b", "c", "d", "g", "h"];
+    let one = |n: &str| match n {
+        "g" | "h" => gone(n),
+        n => w.check(n, 2, "pass", 0),
+    };
+    let mut items = names.map(one).to_vec();
     // a tool that keeps what it built
-    items[0].cached = true;
-    items.extend([gone("g"), gone("h")]);
-    let go = |ends: [(State, f64); 6]| {
-        let names = ["a", "b", "c", "d", "g", "h"];
+    items[1].cached = true;
+    let go = |ends: [(State, f64); 7]| {
         let ends = names.into_iter().zip(ends).map(|(n, (s, t))| (n, s, t));
         let e = Fixed {
             ends: ends.collect(),
@@ -346,6 +351,7 @@ fn what_is_written_down_is_what_the_round_was() {
         w.go_with(items.clone(), &World::opts(), &e).0
     };
     let first = [
+        (Unsure, 60.0),
         (Bit, 1.0),
         (Bit, 30.0),
         (Bit, 20.0),
@@ -357,9 +363,10 @@ fn what_is_written_down_is_what_the_round_was() {
     assert_eq!(s.not_counted, Some("first"));
     assert_eq!(of(&s, SHADOW).why, Some("no-data"), "reason: nought_said");
 
-    // ③ was wrong about b, ② about h. By itself: g to 5; a 9, b 8, c 10, d 10, h 17. Without
-    // what ③ was right about: b 8, h 12; without g too: 7
-    let then = [
+    // ③ was wrong about b, ② about h. By itself: g to 5; k 11, a 9, b 12, c 13, d 13, h 20.
+    // Without what ③ was right about (a, c, d): k 11, b 8, h 15; without g too: k 6, b 3, h 10
+    let mut then = [
+        (Unsure, 6.0),
         (Bit, 4.0),
         (Miss, 3.0),
         (Bit, 2.0),
@@ -374,13 +381,37 @@ fn what_is_written_down_is_what_the_round_was() {
     // a only ever ran when it had to build
     assert_eq!(shadow.guess, None, "reason: made_up");
 
-    // b and g were red: first, to 5; a 9, c 7, d 8, h 15. ③ is right about a, c, d and h
-    let mut then = then;
-    then[0].1 = 6.0;
+    // b and g were red: first, to 5; k 11, a 11, c 13, d 12, h 19. ③ is right about a, c, d
+    // and h: 11 is left
+    then[1].1 = 6.0;
     let s = go(then);
     let shadow = of(&s, SHADOW);
-    // a 11, c 7, d 8, h 15 now, and a 9 by the time it took with nothing changed
-    assert_eq!((shadow.saves, shadow.guess), (Some(10.0), Some(10.0)));
+    // by the usual times a is 4 long, as with nothing changed: a 9, c 11, d 12, h 18
+    assert_eq!((shadow.saves, shadow.guess), (Some(8.0), Some(7.0)));
+}
+
+/// Which part a change is in reaches ①: its check runs before the quicker one of the other part.
+#[test]
+fn the_part_that_was_changed_runs_first() {
+    let w = world();
+    w.install(&[GRADE]);
+    let at = |name: &str, dir: &str, ms| {
+        std::fs::create_dir_all(w.root.join(dir)).unwrap();
+        let mut i = w.check(name, 2, "pass", ms);
+        if let What::Command { dir: d, .. } = &mut i.what {
+            *d = dir.into();
+        }
+        i
+    };
+    let items = || vec![at("quick", "api", 0), at("slow", "web", 200)];
+    w.go(items(), &World::opts());
+    assert_eq!(w.go(items(), &World::opts()).1[0].0, "quick");
+    w.changed.borrow_mut().push("web/a.js".into());
+    assert_eq!(
+        w.go(items(), &World::opts()).1[0].0,
+        "slow",
+        "reason: change_not_told"
+    );
 }
 
 #[test]
@@ -779,6 +810,7 @@ fn files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_la
     let (s, _) = w.go_with(list(), &World::opts(), &Edits(&cmds, &file));
     assert_eq!(s.moved, ["src/a.txt"], "reason: change_not_said");
     assert_eq!(s.exit(), 4, "reason: mixed_is_green");
+    assert_eq!(s.not_counted, Some("files-moved"));
     // put back: which of the two "b" ran on is not known, so ③ may not vouch for it
     std::fs::write(&file, before).unwrap();
     let (s, _) = w.go(list(), &World::opts());
