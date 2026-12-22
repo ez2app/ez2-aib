@@ -1552,9 +1552,8 @@ k r40/chat.css "@media (max-width:800px){" "@media (max-width:1px){x"
 k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 @ 只送給他"
 # CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_short_fits_360 排在後面 —— afb95 L1 條件 2,算的寬度、不是量的)
 k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
-ZWS=$(printf '\342\200\213')
-# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;下一行第二個字串裡有一個 U+200B,寫成跳脫)(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_no_hidden_chars 排在後面 —— afb95 L1 條件 3)
-k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면$ZWS 모두, @ 하면 그 AI만"
+# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;寫成樣式表自己的跳脫 \200B,檔裡沒有真的隱形字元)(reason: r40_regen_equals_dist —— 抓到的是這一條;r46_group_marker_no_hidden_chars 只認真的字元,看不到跳脫 —— afb95 L1 條件 3)
+k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면\\200B 모두, @ 하면 그 AI만"
 # CK690 不知道版號的別名列又寫回長句(reason: r40_models_catalog_labels —— 先紅;r40_r22_model_menu 排在後面 —— 18992 r46 模型列:只寫別名 + 一小句)
 k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
 # CK691 英文那一小句沒翻(reason: r40_r22_every_key —— 先紅;r40_r22_model_menu 排在後面 —— 四語)

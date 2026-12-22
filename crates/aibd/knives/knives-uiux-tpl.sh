@@ -8,6 +8,7 @@ umask 022
 KNIFE_MISS=
 k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # UT1 開席時沒有帶是哪個範本(uiux_tpl_opens_with_uid_and_rev_only)
 k r40/r40-dispatch.js "{ add.tpl_uid = v.tpl.uid; add.rev = v.tpl.rev; }" "{ }"
 # UT2 開席時連項目一起送(uiux_tpl_opens_with_uid_and_rev_only)
