@@ -137,7 +137,7 @@ fn capped_within(mut c: Command, cap: std::time::Duration) -> (i32, String) {
     let group = child.id();
     let stop = |child: &mut std::process::Child| -> ! {
         let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{group}")])
+            .args(["-KILL", "--", &format!("-{group}")])
             .status();
         let _ = child.kill();
         let _ = child.wait();
