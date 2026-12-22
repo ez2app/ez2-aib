@@ -520,8 +520,7 @@ fn everything_that_is_not_seen_through_is_said() {
         ("(await import('node:vm')).runInNewContext('Date.now()');", "vm-context"),
         ("await import('node:wasi').catch(() => {});", "builtin:wasi"),
         ("process.getBuiltinModule('node:sqlite');", "builtin:sqlite"),
-        ("fs.cpSync(path.join(R, 'd'), fs.mkdtempSync(path.join(os.tmpdir(), 'w-')), { recursive: true });", "fs.cpSync"),
-        ("fs.readdirSync(path.join(R, 'd'), { recursive: true });", "lists-deep"),
+        ("fs.linkSync(path.join(R, 'data.txt'), path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'w-')), 'l'));", "fs.linkSync"),
         ("fs.writeFileSync(path.join(R, 'made.txt'), 'x');", "writes-outside"),
         ("fs.mkdirSync(path.join(R, 'made'));", "writes-outside"),
         ("process.loadEnvFile(path.join(R, 'x.txt'));", "process.loadEnvFile"),
@@ -756,4 +755,33 @@ fn settings_are_kept_as_names_only() {
         let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap()).into_owned();
         assert!(!text.contains(&path), "{}", f.display());
     }
+}
+
+/// Ordinary things that were run again for no reason (second review, 2026-12-22).
+#[test]
+fn ordinary_tests_are_used_again() {
+    const S: &str = "const http = await import('node:http'); const s = http.createServer((q, r) => r.end('{\"a\":1}')); await new Promise((r) => s.listen(0, r)); const P = s.address().port;";
+    for body in [
+        &*format!("{S} const r = await fetch('http://localhost:' + P); assert.deepEqual(await r.json(), {{ a: 1 }}); s.close(); s.closeAllConnections();"),
+        "assert.equal(cp.execFileSync(process.execPath, ['-p', '1'], { encoding: 'utf8' }), '1\\n');",
+        "assert.throws(() => cp.execFileSync(process.execPath, ['-e', 'process.exit(1)']));",
+        "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.cpSync(path.join(R, 'd'), path.join(p, 'c'), { recursive: true }); assert.ok(fs.existsSync(path.join(p, 'c/one'))); fs.rmSync(p, { recursive: true });",
+        "assert.equal(fs.readdirSync(path.join(R, 'd'), { recursive: true }).length, 1);",
+        "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.writeFileSync(path.join(p, 'a'), ''); fs.symlinkSync('a', path.join(p, 'b')); fs.rmSync(p, { recursive: true });",
+        "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); assert.ok(fs.statSync(p).isDirectory()); fs.rmdirSync(p);",
+        "assert.deepEqual(await new Response('{\"a\":1}').json(), { a: 1 });",
+    ] {
+        let b = Bench::new();
+        b.case(body);
+        b.first();
+        let a = b.why();
+        assert!(a.reuse, "{body}: {} {:?}", a.why, a.detail);
+    }
+    // what a thing is, asked without its size or time, does not change with what is in it
+    let b = Bench::new();
+    b.case("assert.ok(fs.statSync(path.join(R, 'd')).isDirectory()); assert.ok(fs.statSync(path.join(R, 'data.txt')).isFile());");
+    b.first();
+    b.put("d/two", "2");
+    b.put("data.txt", "other\n");
+    b.same();
 }

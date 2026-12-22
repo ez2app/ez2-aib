@@ -80,7 +80,7 @@ out inside them) and `uncounted` (items known by their exit alone) beside it.
 
 `cannot-tell` carries what could not be told in `detail`: `clock` `random` `network` `program:<name>`
 `worker` `native-addon` `builtin:<name>` `machine` `fixed-port` `unresolved`
-`writes-outside` `changed-while-running` `ended-early` `no-recorder` … New ones may come: show them as
+`source-maps` `writes-outside` `changed-while-running` `ended-early` `no-recorder` … New ones may come: show them as
 they are.
 
 ## The project's own files
@@ -90,6 +90,15 @@ still holds what the test left there; if not, somebody else may have written it,
 other bytes are kept for two weeks in `aside/` beside the ledger, and the message says where. A change
 made in a way that is not seen (another program, a whole folder at once) is `tree-changed`: no green,
 and nothing is put back.
+
+A round that was killed is cleared up by the next one, as soon as nothing of it still runs.
+
+## What a test can notice
+
+`NODE_OPTIONS` and `AIB_TEST_*` in its settings, one more file in `require.cache` and one more open
+file; the two lines Node prints above an error nobody caught are the recorder's (the stack under them
+is as it was). A test that asks about these is red at `dev` and green at `release`. At both levels
+Node's own report flags are in `process.execArgv` of what the test forks.
 
 ## What it does not see
 
@@ -106,6 +115,11 @@ tool's version; seconds). A line with a time in the future is a bad line.
 
 Values of settings whose names say they are secret (`…KEY`, `…TOKEN`, `…SECRET`, …) are taken out of
 messages and output before they are written or said: `[MY_TOKEN]`.
+
+## What it costs
+
+The recorder adds about 40 ms to every Node that starts, so a first round takes longer than without,
+and tests of a few milliseconds gain little. What is saved is the whole time of each test used again.
 
 ## Verified on
 

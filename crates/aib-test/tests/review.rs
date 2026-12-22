@@ -423,3 +423,191 @@ fn a_person_s_own_setup_file_is_an_input() {
     let a = run("why");
     assert!(a.contains("file-changed") && a.contains("setup.cjs"), "{a}");
 }
+
+// ── a second look, the same day: rarer ones ──
+
+#[test]
+fn a_plain_place_that_became_a_link() {
+    ask(&[
+        (
+            "a folder",
+            &[],
+            "assert.equal(fs.realpathSync(j('d/x')), j('d/x'));",
+            &[Gone("d"), Put("e/x", "1"), Link("d", "e")],
+        ),
+        (
+            "a file",
+            &[],
+            "assert.equal(fs.realpathSync(j('data.txt')), j('data.txt'));",
+            &[Put("e", "one"), Link("data.txt", "e")],
+        ),
+        (
+            "what a module takes for its folder",
+            &[Put("lib/a.cjs", "module.exports=__dirname")],
+            "assert.equal(require('../lib/a.cjs'), j('lib'));",
+            &[
+                Gone("lib"),
+                Put("e/a.cjs", "module.exports=__dirname"),
+                Link("lib", "e"),
+            ],
+        ),
+        (
+            "up from a folder",
+            &[],
+            "assert.equal(fs.existsSync(j('d') + '/../data.txt'), true);",
+            &[Gone("d"), Dir("q/r"), Link("d", "q/r")],
+        ),
+        (
+            "lstat",
+            &[],
+            "assert.equal(fs.lstatSync(j('d')).isSymbolicLink(), false);",
+            &[Gone("d"), Put("e/x", "1"), Link("d", "e")],
+        ),
+        (
+            "readlink of nothing",
+            &[],
+            "assert.throws(() => fs.readlinkSync(j('nx')));",
+            &[Link("nx", "zz")],
+        ),
+        (
+            "mkdir where nothing was",
+            &[],
+            "const p = path.join(R, '..', 'fresh'); fs.mkdirSync(p); fs.rmdirSync(p);",
+            &[Link("../fresh", "zz")],
+        ),
+        (
+            "why it could not be read",
+            &[],
+            "assert.throws(() => fs.readFileSync(j('nx')), { code: 'ENOENT' });",
+            &[Link("nx", "nx")],
+        ),
+    ]);
+}
+
+#[cfg(unix)] // Windows has one word for both
+#[test]
+fn why_it_could_not_be_read() {
+    ask(&[(
+        "a file on the way",
+        &[],
+        "assert.throws(() => fs.readFileSync(j('a/b')), { code: 'ENOENT' });",
+        &[Put("a", "")],
+    )]);
+}
+
+#[test]
+fn modules_found_along_paths_of_its_own() {
+    const V: &[Op] = &[Put("v2/x.js", "module.exports=1")];
+    const L: &[Op] = &[
+        Put("v2/x.js", "module.exports=1"),
+        Put(
+            "lib.cjs",
+            "module.paths.unshift(__dirname+'/v1',__dirname+'/v2');module.exports=require('x')",
+        ),
+    ];
+    ask(&[
+        ("module.paths", L, "assert.equal(require('../lib.cjs'), 1);", &[Put("v1/x.js", "module.exports=2")]),
+        ("module.paths, not found", &[Put("lib.cjs", "module.paths.unshift(__dirname+'/v1');try{module.exports=require('x')}catch{module.exports=0}")],
+            "assert.equal(require('../lib.cjs'), 0);", &[Put("v1/x.js", "module.exports=2")]),
+        ("paths of a module it made", V, "const M = require('module'); const m = new M(j('zz.js')); m.filename = j('zz.js'); m.paths = [j('v1'), j('v2')]; assert.equal(m.require('x'), 1);",
+            &[Put("v1/x.js", "module.exports=2")]),
+        ("_nodeModulePaths", &[Put("v2/x.js", "module.exports=1"), Put("lib.cjs", "module.exports=require('x')")],
+            "const M = require('module'); const o = M._nodeModulePaths; M._nodeModulePaths = (f) => [j('v1'), j('v2'), ...o(f)]; assert.equal(require('../lib.cjs'), 1);",
+            &[Put("v1/x.js", "module.exports=2")]),
+        ("node, a folder whose main is an ES module", &[Put("cli/package.json", r#"{"main":"../a.mjs"}"#), Put("a.mjs", ""), Put("b.mjs", "process.exit(1)")],
+            "child(['cli']);", &[Put("cli/package.json", r#"{"main":"../b.mjs"}"#)]),
+    ]);
+}
+
+#[test]
+fn files_node_reads_by_itself() {
+    const M: &[Op] = &[
+        Put("a.cjs", "throw new Error('x')\n//# sourceMappingURL=a.map"),
+        Put(
+            "a.map",
+            r#"{"version":3,"sources":["one.ts"],"names":[],"mappings":"AAAA"}"#,
+        ),
+    ];
+    const N: &[Op] = &[Put(
+        "a.map",
+        r#"{"version":3,"sources":["two.ts"],"names":[],"mappings":"AAAA"}"#,
+    )];
+    ask(&[
+        ("source maps by flag", M, "const r = cp.spawnSync(process.execPath, ['--enable-source-maps', 'a.cjs'], { cwd: R, encoding: 'utf8' }); assert.match(r.stderr, /one\\.ts/);", N),
+        ("source maps by call", M, "process.setSourceMapsEnabled(true); try { require('../a.cjs'); } catch (e) { assert.match(e.stack, /one\\.ts/); }", N),
+        ("OPENSSL_CONF", &[Put("o.cnf", "")], "child(['-p', '1'], { env: { ...process.env, OPENSSL_CONF: 'o.cnf' } });", &[Put("o.cnf", "zz")]),
+        ("NODE_EXTRA_CA_CERTS", &[Put("ca.pem", "")], "child(['-p', '1'], { env: { ...process.env, NODE_EXTRA_CA_CERTS: 'ca.pem' } });", &[Put("ca.pem", "zz")]),
+        ("a snapshot", &[Put("tests/t.test.mjs.snapshot", "exports[`t 1`] = `\n1\n`;\n")], "t.assert.snapshot(1);", &[Put("tests/t.test.mjs.snapshot", "exports[`t 1`] = `\n2\n`;\n")]),
+    ]);
+}
+
+#[test]
+fn this_machine_by_another_door() {
+    ask(&[
+        ("a certificate has a last day", &[], "const tls = await import('node:tls'); const s = tls.createServer().on('tlsClientError', () => {}); await new Promise((r) => s.listen(0, r)); await new Promise((r) => tls.connect({ port: s.address().port }).on('error', r)); s.close();", &[]),
+        ("the machine's own certificates", &[], "(await import('node:tls')).getCACertificates('system');", &[]),
+        ("a process that may be gone", &[], "process.kill(process.ppid, 0);", &[]),
+        ("memoryUsage.rss", &[], "process.memoryUsage.rss();", &[]),
+        ("nodeTiming", &[], "performance.nodeTiming.duration;", &[]),
+        ("the delay of the loop", &[], "(await import('node:perf_hooks')).monitorEventLoopDelay();", &[]),
+        ("an observer", &[], "new PerformanceObserver(() => {}).observe({ entryTypes: ['gc'] });", &[]),
+        ("an observer from its module", &[], "const p = await import('node:perf_hooks'); new p.PerformanceObserver(() => {});", &[]),
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn doors_that_are_files() {
+    const LISTEN: &str = "const net = await import('node:net'); const s = net.createServer(); await new Promise((r, x) => { s.on('error', x); s.listen(@, r); }); s.close();";
+    for p in [
+        "path.join(R, '..', 's.sock')",
+        "{ path: path.join(R, '..', 's.sock') }",
+    ] {
+        let body: &'static str = Box::leak(LISTEN.replace('@', p).into_boxed_str());
+        ask(&[("a socket at a place", &[], body, &[Put("../s.sock", "")])]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn another_node_nearer_on_the_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("p");
+    put(&root, "bin/.keep", "");
+    put(&root, "t.test.mjs", &format!("{HEAD}test('t', () => {{ const r = cp.spawnSync('node', ['-p', '1'], {{ encoding: 'utf8', env: {{ ...process.env, PATH: path.join(import.meta.dirname, 'bin') + ':' + process.env.PATH }} }}); assert.equal(r.stdout, '1\\n'); }});\n"));
+    let mut p = Project::open(&root, &d.path().join("s")).unwrap();
+    let i = p.item("t.test.mjs", Runner::Node).unwrap();
+    let r = p.run_one(&i, &Opts::new(Level::Dev), &mut |_| {}).unwrap();
+    assert_eq!(
+        (r.state.as_str(), r.cannot.len()),
+        ("bit", 0),
+        "{:?}",
+        r.cannot
+    );
+    put(&root, "bin/node", "#!/bin/sh\necho 2\n");
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(root.join("bin/node"), mode).unwrap();
+    let mut p = Project::open(&root, &d.path().join("s")).unwrap();
+    assert!(!p.why(&i, Level::Dev).unwrap().reuse);
+}
+
+/// What the shorter ways to "used again" must not let by.
+#[test]
+fn whole_folders_and_links_of_its_own() {
+    ask(&[
+        ("a copied folder, a file in it", &[], "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.cpSync(j('d'), path.join(p, 'c'), { recursive: true }); assert.equal(fs.readFileSync(path.join(p, 'c/x'), 'utf8'), '1');", &[Put("d/x", "2")]),
+        ("a copied folder, one more", &[], "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); await fs.promises.cp(j('d'), path.join(p, 'c'), { recursive: true }); assert.equal(fs.readdirSync(path.join(p, 'c')).length, 1);", &[Put("d/y", "2")]),
+        ("a copied folder, deeper", &[Put("d/e/f/g", "1")], "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.cpSync(j('d'), path.join(p, 'c'), { recursive: true }); assert.equal(fs.readFileSync(path.join(p, 'c/e/f/g'), 'utf8'), '1');", &[Put("d/e/f/g", "2")]),
+        ("a copied link", &[Link("d/l", "../data.txt")], "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.cpSync(j('d'), path.join(p, 'c'), { recursive: true }); assert.equal(fs.readFileSync(path.join(p, 'c/l'), 'utf8'), 'one');", &[Put("data.txt", "2")]),
+        ("a deep list", &[Put("d/e/f", "1")], "assert.equal(fs.readdirSync(j('d'), { recursive: true }).length, 3);", &[Put("d/e/g", "")]),
+        ("a deep list through a link", &[Put("o/a", "1"), Link("d/l", "../o")], "fs.readdirSync(j('d'), { recursive: true });", &[Put("o/b", "")]),
+        ("a link of its own to the project", &[], "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.symlinkSync(j('d'), path.join(p, 'l'), 'junction'); assert.equal(fs.readFileSync(path.join(p, 'l/x'), 'utf8'), '1');", &[Put("d/x", "2")]),
+        ("execFileSync, what it read", &[Put("c.js", "require('fs').readFileSync('data.txt','utf8')==='one'||process.exit(1)")], "cp.execFileSync(process.execPath, ['c.js'], { cwd: R });", &[Put("data.txt", "2")]),
+        ("execFileSync of another program", &[], "cp.execFileSync('git', ['--version']);", &[]),
+        ("size of a folder's file by lstat", &[], "assert.equal(fs.lstatSync(j('data.txt')).size, 3);", &[Put("data.txt", "longer")]),
+        ("time by its date", &[], "fs.statSync(j('data.txt')).mtime.getTime();", &[Put("data.txt", "one"), Put("d/x", "1")]),
+        ("all of a stat", &[], "JSON.stringify(fs.statSync(j('data.txt')));", &[Put("data.txt", "longer")]),
+        ("a printed stat", &[], "(await import('node:util')).inspect(fs.statSync(j('data.txt')));", &[Put("data.txt", "longer")]),
+    ]);
+}

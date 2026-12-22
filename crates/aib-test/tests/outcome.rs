@@ -205,37 +205,46 @@ fn a_change_nobody_saw_made_is_no_green() {
 }
 
 /// A round killed in the middle: the test had changed a file, and nobody was there to put it
-/// back. The next one does it first.
+/// back. The next one does it first, but not while that test still runs and may write again.
 #[test]
 fn a_round_that_was_killed_is_cleared_up_by_the_next() {
     let b = Bench::new();
-    b.case("t.test.mjs", "fs.writeFileSync(j('data.txt'), 'BROKEN'); await new Promise((r) => setTimeout(r, 20_000));");
+    b.case(
+        "t.test.mjs",
+        "fs.writeFileSync(j('data.txt'), 'BROKEN'); fs.writeFileSync(j('there'), '');
+        while (!fs.existsSync(j('go'))) await new Promise((r) => setTimeout(r, 20)); fs.writeFileSync(j('data.txt'), 'AGAIN');",
+    );
     b.git(&["add", "-A"]);
     b.git(&["commit", "-q", "-m", "c"]);
     let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
     let traces = || {
         walk(&b.state())
             .into_iter()
             .filter(|p| p.ends_with("trace.jsonl"))
     };
-    let seen = || {
-        traces().any(|p| {
-            std::fs::read_to_string(p)
-                .unwrap_or_default()
-                .contains("\"wrote\"")
-        })
+    let until = |is: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !is() && std::time::Instant::now() < end {
+            #[allow(clippy::disallowed_methods)] // a test waits for a program
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
     };
-    while !seen() && std::time::Instant::now() < until {
-        #[allow(clippy::disallowed_methods)] // a test waits for a program
-        std::thread::sleep(std::time::Duration::from_millis(30));
-    }
+    let open = || Project::open(&b.root(), &b.state().join("aib2-test")).unwrap();
+    until(&|| b.root().join("there").exists());
     c.kill().unwrap(); // our own child, by its handle
     c.wait().unwrap();
-    assert_eq!(b.text("data.txt"), "BROKEN");
-    let mut p = Project::open(&b.root(), &b.state().join("aib2-test")).unwrap();
+    drop(open());
+    assert_eq!(b.text("data.txt"), "BROKEN", "its test still runs");
+    assert_eq!(traces().count(), 1, "what it kept is still needed");
+
+    b.put("go", "");
+    until(&|| {
+        drop(open());
+        traces().count() == 0
+    });
     assert_eq!(b.text("data.txt"), "one\n");
     assert_eq!(traces().count(), 0, "the bytes it kept are gone");
+    let mut p = open();
     let i = p.item("t.test.mjs", Runner::Node).unwrap();
     assert_eq!(p.why(&i, Level::Dev).unwrap().why, "interrupted");
 }
@@ -458,4 +467,33 @@ fn a_red_of_another_round_counts() {
     assert_eq!(b.go("a.test.mjs", Runner::Node).state, "miss");
     std::fs::remove_file(b.dir.path().join("red")).unwrap();
     assert_eq!(one.why(&i, Level::Dev).unwrap().why, "last-not-green");
+}
+
+/// With the recorder in it a test sees what it sees without: at both levels these pass.
+#[test]
+fn a_test_does_not_see_the_recorder() {
+    for body in [
+        "try { fs.readFileSync('/nope'); } catch (e) { assert.doesNotMatch(e.stack, /record-/); assert.match(e.stack, /t\\.test\\.mjs/); }",
+        "let e; const deep = (n) => (n ? deep(n - 1) : fs.readFileSync('/nope')); try { deep(5); } catch (x) { e = x; } assert.equal(e.stack.split('\\n').filter((l) => l.includes('deep')).length, 6);",
+        "try { require('./nope.cjs'); } catch (e) { assert.doesNotMatch(e.stack, /record-/); }",
+        "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); assert.match(util.inspect(fs.statSync(p)), /mtimeMs: \\d/); fs.rmdirSync(p);",
+        "/a(b)/.exec('ab'); fs.existsSync('x/../y'); assert.equal(RegExp.$1, 'b');",
+        "const f = new Intl.DateTimeFormat('en', { timeZone: 'UTC' }); assert.equal(f.format, f.format); assert.equal(f.format(new Date(0)), '1/1/1970');",
+        "const s = fs.createReadStream(j('data.txt')); assert.equal(s.constructor, fs.ReadStream); assert.equal(s.listenerCount('close'), 0); s.destroy();",
+        "const net = await import('node:net'); const s = net.createServer(); s.listen(0); assert.equal(s.listenerCount('listening'), 0); await new Promise((r) => s.once('listening', r)); s.close();",
+        "assert.equal(Object.hasOwn(process, 'emit'), false); assert.deepEqual(Object.getOwnPropertySymbols(globalThis).filter((s) => /aib/.test(String(s))), []);",
+        "delete Error.stackTraceLimit; performance.now(); assert.equal(Object.hasOwn(Error, 'stackTraceLimit'), false);",
+    ] {
+        let b = Bench::new();
+        b.case(
+            "t.test.mjs",
+            &format!("const util = await import('node:util'); const os = await import('node:os'); const {{ createRequire }} = await import('node:module'); const require = createRequire(import.meta.url); {body}"),
+        );
+        for level in [Level::Dev, Level::Release] {
+            let mut p = Project::open(&b.root(), &b.state().join("aib2-test")).unwrap();
+            let i = p.item("t.test.mjs", Runner::Node).unwrap();
+            let r = p.run_one(&i, &Opts::new(level), &mut |_| {}).unwrap();
+            assert_eq!(r.state, "bit", "{level:?} {body}: {:?}", r.fails);
+        }
+    }
 }

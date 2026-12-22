@@ -21,6 +21,8 @@ aib-sys = { path = "../aib-sys" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
+# is a process of a round that was killed still there (as aib-lease asks it)
+sysinfo = { version = "0.40.1", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tempfile = "3"

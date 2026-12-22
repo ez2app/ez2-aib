@@ -6,11 +6,13 @@
 // content, nothing sent anywhere. All judging is done in Rust (crates/aib-test/src/trace.rs).
 //
 //   begin / end    one of each per process; one without the other: the record is not whole
+//   child of       a Node it started, by its number; 0 = the number is not known here
 //   file h|null    read, with its sum at that moment (null: could not be read)
 //   dir h          listed, with the sum of its names
-//   there s        asked whether it is there: 'file' | 'dir' | 'none'
+//   there s        asked whether it is there: 'file' | 'dir' | 'link' (one that leads nowhere) |
+//                  'none' | 'none:<number>' (another reason than that it is not there)
 //   stat s z t     asked what it is like; s as above, its size and the time it was changed
-//   link l         on the way to what was asked: a link and what it says
+//   link l         on the way to what was asked: a link and what it says; '' = no link
 //   stem h         the names in a folder that begin like the module asked for (foo, foo.js, foo/)
 //   made           a folder this run has made; what is in it from here on is its own
 //   write k        about to be written, moved or removed; k = where the first bytes were kept
@@ -21,8 +23,7 @@
 // new way to read files makes tests run, not lie.
 const TRACE = process.env.AIB_TEST_TRACE;
 const wt = require('node:worker_threads');
-if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
-  Object.defineProperty(globalThis, Symbol.for('aib.test.record'), { value: true });
+if (TRACE && wt.isMainThread) {
   const fs = require('node:fs');
   const path = { ...require('node:path') }; // the test may put others in its place
   const mod = require('node:module');
@@ -73,7 +74,9 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     quiet++;
     try { fn(); } catch { cannot('recorder'); } finally { quiet--; }
   }
-  function abs(p) {
+  // no regular expression in what every call passes: a test would find it in RegExp.$1
+  const isSep = (c) => c === '/' || c === '\\';
+  function abs(p, own) { // `own`: just made by this run, so no step of it is an input
     if (p instanceof URL || (p && typeof p === 'object' && typeof p.href === 'string' && p.protocol === 'file:')) p = url.fileURLToPath(p);
     if (p instanceof Uint8Array) {
       const b = Buffer.from(p);
@@ -85,29 +88,30 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     const raw = path.isAbsolute(p) ? p : cwd() + path.sep + p;
     // `link/..` is a place the system finds and text does not
     for (let i = raw.indexOf('..'); i > 0; i = raw.indexOf('..', i + 2)) {
-      if (!/[\\/]/.test(raw[i - 1]) || (raw[i + 2] !== undefined && !/[\\/]/.test(raw[i + 2]))) continue;
-      if (linkAt(path.resolve(raw.slice(0, i))) !== null) cannot('link-then-up');
+      if (!isSep(raw[i - 1]) || (raw[i + 2] !== undefined && !isSep(raw[i + 2]))) continue;
+      const from = path.resolve(raw.slice(0, i));
+      if (!own) links(from);
+      if (linkAt(from)) cannot('link-then-up');
     }
     const a = path.resolve(raw);
-    links(a);
+    if (!own && !ours(a)) links(a);
     return a;
   }
-  const isLink = new Map(); // folder or file -> what it says, null = no link
-  function linkAt(a) {
+  const isLink = new Map(); // folder or file -> what it says, '' = no link
+  function linkAt(a) { // null: not there, may still come
     let l = isLink.get(a);
     if (l === undefined) {
-      l = null;
-      try { if (R.lstatSync(a).isSymbolicLink()) l = R.readlinkSync(a); } catch { return null; } // not there: may still come
+      try { l = R.lstatSync(a).isSymbolicLink() ? R.readlinkSync(a) : ''; } catch { return null; }
       isLink.set(a, l);
     }
     return l;
   }
   const walked = new Set();
-  function links(a) { // every link on the way, as far as it goes
-    for (let n = 0; n < 40 && !walked.has(a); n++) {
-      walked.add(a);
+  function links(a) { // every step of the way, as far as it goes: a folder can become a link too
+    while (!walked.has(a)) {
       const l = linkAt(a);
-      if (l !== null) { emit({ e: 'link', p: a, l }); links(path.resolve(path.dirname(a), l)); }
+      if (l !== null) { walked.add(a); emit({ e: 'link', p: a, l }); }
+      if (l) links(path.resolve(path.dirname(a), l));
       if (path.dirname(a) === a) return;
       a = path.dirname(a);
     }
@@ -133,29 +137,37 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     const a = abs(p);
     if (a === null || ours(a)) return;
     let names;
-    try { names = R.readdirSync(a).sort(); } catch { return there(a); }
-    emit({ e: 'dir', p: a, h: sum(names.join('\n')) });
+    try { names = R.readdirSync(a).sort(); } catch { if (kind(a) !== 'dir') return there(a); }
+    emit({ e: 'dir', p: a, h: names ? sum(names.join('\n')) : null });
   }
   const asked = new Set();
+  function kind(a) { // the same words as `Tree::there`: a test can ask why it could not have it
+    try { return R.statSync(a).isDirectory() ? 'dir' : 'file'; } catch (e) {
+      try { R.lstatSync(a); return 'link'; } catch { /* nothing at all */ }
+      return e.code === 'ENOENT' ? 'none' : 'none:' + (isWin ? 0 : -e.errno);
+    }
+  }
   function there(p) {
     const a = abs(p);
     if (a === null || ours(a)) return;
-    let s = 'none';
-    try { const t = R.statSync(a); s = t.isDirectory() ? 'dir' : 'file'; } catch { /* none */ }
+    const s = kind(a);
     const key = a + '\0' + s;
     if (asked.has(key)) return;
     asked.add(key);
     emit({ e: 'there', p: a, s });
   }
-  function stat(p) {
+  function stat(p) { // the line to be written once a size, a time or the like is looked at
     const a = abs(p);
-    if (a === null || ours(a)) return;
+    if (a === null || ours(a)) return null;
     let o = { e: 'stat', p: a, s: 'none' };
     try {
       const t = R.statSync(a, { bigint: true });
       o = { e: 'stat', p: a, s: t.isDirectory() ? 'dir' : 'file', z: String(t.size), t: String(t.mtimeNs) };
     } catch { /* none */ }
-    const key = a + '\0' + o.s + o.z + o.t;
+    return o;
+  }
+  function told(o) {
+    const key = o.p + '\0' + o.s + o.z + o.t;
     if (asked.has(key)) return;
     asked.add(key);
     emit(o);
@@ -199,12 +211,29 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     emit({ e: 'write', p: a, k, was });
   }
   function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
-    const a = abs(p);
+    const a = abs(p, true);
     if (a === null) return;
     emit({ e: 'made', p: a });
+    scratch.push(a);
     let r = a;
     try { r = R.realpathSync(a); } catch { /* one name */ }
     if (r !== a) emit({ e: 'made', p: r });
+  }
+  const scratch = [];
+  function under(p, why, read) { // a whole folder at once: each folder in it, and with `read` each file
+    const all = [abs(p)];
+    for (let n = 0; n < all.length; n++) {
+      const a = all[n];
+      if (a === null || n > 5000) return cannot(why);
+      const is = kind(a);
+      if (is === 'file' && read) { file(a); const t = stat(a); if (t) told(t); } else if (is !== 'dir') there(a);
+      if (is !== 'dir') continue;
+      dir(a);
+      for (const e of R.readdirSync(a, { withFileTypes: true })) {
+        if (e.isSymbolicLink() && read) cannot(why); // the copy can lead back here
+        if (e.isDirectory() || e.isSymbolicLink() || read) all.push(path.join(a, e.name)); // some Nodes list through links
+      }
+    }
   }
   function wrote(p) { // only what the test itself has just put there may be taken back later
     const a = abs(p);
@@ -215,18 +244,38 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   }
 
   // ── fs ──
+  /// Take our own lines out of what went wrong: a test may look at them.
+  function clean(e) {
+    try {
+      if (e && typeof e === 'object' && typeof e.stack === 'string' && e.stack.includes(__filename))
+        e.stack = e.stack.split('\n').filter((l) => !(l.includes(__filename) && l.trimStart().startsWith('at '))).join('\n');
+    } catch { /* fixed: it stays */ }
+    return e;
+  }
+  function call(f, self, a) {
+    const deep = Error.stackTraceLimit; // our two lines take the place of none of the test's own
+    if (typeof deep === 'number') Error.stackTraceLimit = deep + 2;
+    try {
+      return Reflect.apply(f, self, a);
+    } catch (e) {
+      clean(e); // without our lines
+      throw e; // as Node threw it: this line is only passing it on, the ones below say where
+    } finally {
+      if (typeof deep === 'number') Error.stackTraceLimit = deep;
+    }
+  }
   /// `before` sees the arguments; `after` is called with them once the call has succeeded.
   function wrap(o, name, before, after) {
     const f = o[name];
     if (typeof f !== 'function') return;
     const g = function (...a) {
       look(() => before(a));
-      if (!after) return Reflect.apply(f, this, a);
+      if (!after) return call(f, this, a);
       const done = (r) => look(() => after(a, r));
       const cb = a.at(-1);
       const calls = typeof cb === 'function' && !name.endsWith('Sync');
       const b = calls ? [...a.slice(0, -1), function (e, r) { if (!e) done(r); return Reflect.apply(cb, this, arguments); }] : a;
-      const r = Reflect.apply(f, this, b);
+      const r = call(f, this, b);
       if (r && typeof r.then === 'function') return r.then((x) => { done(x); return x; });
       if (!calls) done(r);
       return r;
@@ -259,15 +308,16 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     each(o, 'readFile', (a) => { if (!isFd(a[0])) file(a[0]); });
     each(o, 'open', (a) => {
       if (reads(a[1])) return file(a[0]);
-      if (typeof a[1] === 'number' || /r|\+/.test(a[1])) file(a[0]);
+      if (typeof a[1] === 'number' || a[1].includes('r') || a[1].includes('+')) file(a[0]);
       write(a[0]);
     }, (a, r) => overHandle(r));
-    for (const n of ['readdir', 'opendir']) each(o, n, (a) => { if (deep(a)) cannot('lists-deep'); dir(a[0]); });
-    for (const n of ['stat', 'lstat']) each(o, n, (a) => stat(a[0]), (a, r) => young(r));
+    for (const n of ['readdir', 'opendir']) each(o, n, (a) => { if (deep(a)) under(a[0], 'fs.' + n, false); else dir(a[0]); });
+    // what it is at once; its size, times and rights when the test looks at them
+    for (const n of ['stat', 'lstat']) each(o, n, (a) => { there(a[0]); a.push(stat(a[0])); }, (a, r) => lazy(r, a.at(-1)));
     each(o, 'fstat', () => cannot('fstat'));
-    each(o, 'access', (a) => { if (typeof a[1] === 'number' && a[1] !== 0) stat(a[0]); else there(a[0]); });
+    each(o, 'access', (a) => { there(a[0]); if (typeof a[1] === 'number' && a[1] !== 0) { const t = stat(a[0]); if (t) told(t); } });
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
-    each(o, 'readlink', (a) => there(a[0])); // the link itself is written down on the way
+    each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
     for (const n of ['writeFile', 'appendFile', 'truncate', 'unlink'])
       each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); }, (a) => { if (!isFd(a[0])) wrote(a[0]); });
     for (const n of ['rm', 'rmdir'])
@@ -276,6 +326,13 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     each(o, 'rename', (a) => { file(a[0]); write(a[0]); write(a[1]); }, (a) => { wrote(a[0]); wrote(a[1]); });
     each(o, 'copyFile', (a) => { file(a[0]); write(a[1]); }, (a) => wrote(a[1]));
     // what was there before is asked first: a folder left by an earlier run is not its own
+    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) emit({ e: 'gone', p: to }); });
+    // a link in its own scratch may lead only to that scratch: through any other it would read what is not its own
+    each(o, 'symlink', (a) => {
+      const at = abs(a[1], true);
+      const to = at === null || typeof a[0] !== 'string' ? null : path.resolve(path.dirname(at), a[0]);
+      if (to === null || !scratch.some((m) => at.startsWith(m + path.sep)) || !scratch.some((m) => to.startsWith(m + path.sep))) cannot('fs.symlink');
+    });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
@@ -293,18 +350,21 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   }
   // The times of a thing made during this run are the clock by another name.
   const start = time() - 2000;
-  function young(s) {
+  const STATS = /^node:internal\/fs\/utils$/; // isFile() and the like look at the mode themselves
+  const PRINT = Symbol.for('nodejs.util.inspect.custom');
+  function lazy(s, line) {
     if (!s || typeof s !== 'object') return;
-    for (const n of ['atime', 'mtime', 'ctime', 'birthtime']) {
-      for (const k of [n + 'Ms', n + 'Ns']) {
-        const d = Object.getOwnPropertyDescriptor(s, k);
-        if (!d || !d.configurable || !('value' in d)) continue;
-        const ms = k.endsWith('Ns') ? Number(d.value / 1000000n) : Number(d.value);
-        if (ms < start) continue;
-        let v = d.value;
-        Object.defineProperty(s, k, { enumerable: true, configurable: true, get() { cannot('clock'); return v; }, set(x) { v = x; } });
-      }
+    const all = Object.entries(s);
+    for (const [k, was] of all) {
+      let v = was;
+      const ms = /^[a-z]+time(Ms|Ns)$/.test(k) ? (k.endsWith('Ns') ? Number(v / 1000000n) : Number(v)) : 0;
+      Object.defineProperty(s, k, { enumerable: true, configurable: true, set(x) { v = x; }, get() {
+        if (ms >= start) cannot('clock');
+        if (line && (k !== 'mode' || byTest(STATS))) told(line);
+        return v;
+      } });
     }
+    Object.defineProperty(s, PRINT, { configurable: true, writable: true, enumerable: false, value: () => Object.assign(Object.create(Object.getPrototypeOf(s)), s) });
   }
   const exists = (p) => { try { R.lstatSync(p); return true; } catch { return false; } };
   let handles = false;
@@ -313,16 +373,25 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     handles = true;
     reader(Object.getPrototypeOf(h), 'stat', 'fstat');
   }
-  const closes = (s, p) => { if (s && typeof s.once === 'function') s.once('close', () => look(() => wrote(p))); };
+  function closes(C) { // when a stream ends, without a listener the test could count
+    const say = C.prototype.emit;
+    Object.defineProperty(C.prototype, 'emit', { configurable: true, writable: true, enumerable: false, value: function emit(name) {
+      if (name === 'close' && this.path != null) look(() => wrote(this.path));
+      return Reflect.apply(say, this, arguments);
+    } });
+  }
   const onFd = (a) => a[1] && typeof a[1] === 'object' && a[1].fd != null;
   const inStream = (a) => { if (!onFd(a)) file(a[0]); };
   const outStream = (a) => { if (onFd(a)) return; if (a[1] && typeof a[1] === 'object' && a[1].start) file(a[0]); write(a[0]); };
   // `createReadStream` makes a `fs.ReadStream`, so this is the one door
+  const doors = new Map();
   for (const [names, before] of [[['ReadStream', 'FileReadStream'], inStream], [['WriteStream', 'FileWriteStream'], outStream]]) {
     for (const n of names) {
       const C = fs[n];
       if (typeof C !== 'function') continue;
-      const made = (a, s) => { look(() => before(a)); const r = s(); if (before === outStream) closes(r, a[0]); return r; };
+      if (doors.has(C)) { fs[n] = doors.get(C); continue; } // the same class by its older name
+      const made = (a, s) => { look(() => before(a)); return s(); };
+      if (before === outStream) closes(C);
       try {
         fs[n] = new Proxy(C, {
           apply: (f, self, a) => made(a, () => Reflect.apply(f, self, a)),
@@ -330,10 +399,11 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
         });
       } catch { /* below */ }
       if (fs[n] === C) cannot('recorder');
+      else { C.prototype.constructor = fs[n]; doors.set(C, fs[n]); }
     }
   }
   wrap(fs, 'createReadStream', inStream);
-  wrap(fs, 'createWriteStream', outStream, (a, r) => closes(r, a[0]));
+  wrap(fs, 'createWriteStream', outStream);
   const nativeRealpath = [fs.realpath && fs.realpath.native, fs.realpathSync && fs.realpathSync.native];
   overFs(fs);
   overFs(fs.promises);
@@ -345,7 +415,7 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   // Node's own code keeps its first copies of these, so only the test and its packages get here
   // (what a test puts in their place through `mock` is asked for in its name).
   const RealDate = Date;
-  RealDate.now = function now() { cannot('clock'); return time(); };
+  RealDate.now = function now() { if (byTest()) cannot('clock'); return time(); };
   const ND = new Proxy(RealDate, {
     apply(t, self, a) { cannot('clock'); return Reflect.apply(t, self, a); },
     construct(t, a, nt) { if (a.length === 0) cannot('clock'); return Reflect.construct(t, a, nt === ND ? t : nt); },
@@ -353,10 +423,12 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   RealDate.prototype.constructor = ND;
   globalThis.Date = ND;
   // The test runner times each case with the clock everybody has: the only caller of ours not counted.
-  const RUNNER = /^node:internal\/test_runner\/(harness|test|runner|utils)$/;
+  // What `fetch` asks for its own timing never reaches a test either.
+  const RUNNER = /^node:internal\/(test_runner\/(harness|test|runner|utils)|deps\/undici\/undici)$/;
+  const NODE = /^node:internal\//;
   function byTest(but = RUNNER) {
     const E = Error;
-    const was = [E.stackTraceLimit, E.prepareStackTrace];
+    const was = ['stackTraceLimit', 'prepareStackTrace'].map((k) => [k, Object.getOwnPropertyDescriptor(E, k)]);
     let from = null;
     try {
       E.stackTraceLimit = 4;
@@ -365,19 +437,19 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
       E.captureStackTrace(at, byTest);
       from = at.stack[1] ? at.stack[1].getFileName() : null;
     } catch { from = null; }
-    [E.stackTraceLimit, E.prepareStackTrace] = was;
+    for (const [k, d] of was) if (d) Object.defineProperty(E, k, d); else delete E[k];
     return !(typeof from === 'string' && but.test(from));
   }
   function reader(o, n, why) {
     const f = o && o[n];
     if (typeof f !== 'function') return;
-    const g = function (...a) { if (!quiet && (why !== 'clock' || byTest())) cannot(why); return Reflect.apply(f, this, a); };
+    const g = function (...a) { if (!quiet && (why !== 'clock' || byTest())) cannot(why); return call(f, this, a); };
     copyProps(f, g);
     try { o[n] = g; } catch { /* below */ }
     if (o[n] !== g) try { Object.defineProperty(o, n, { value: g, configurable: true, writable: true }); } catch { cannot('unwatched:' + n); }
   }
   reader(Math, 'random', 'random');
-  for (const n of ['now', 'mark', 'measure', 'toJSON', 'eventLoopUtilization', 'timerify']) reader(performance, n, 'clock');
+  for (const n of ['now', 'mark', 'measure', 'toJSON', 'eventLoopUtilization', 'timerify', 'getEntries', 'getEntriesByName', 'getEntriesByType']) reader(performance, n, 'clock');
   function getter(o, n, why) {
     for (let p = o; p; p = Object.getPrototypeOf(p)) {
       const d = Object.getOwnPropertyDescriptor(p, n);
@@ -388,13 +460,20 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
       return;
     }
   }
-  getter(performance, 'timeOrigin', 'clock');
+  for (const n of ['timeOrigin', 'nodeTiming']) getter(performance, n, 'clock');
+  const hooks = require('node:perf_hooks');
+  for (const n of ['monitorEventLoopDelay', 'eventLoopUtilization', 'timerify']) reader(hooks, n, 'clock');
+  const PO = new Proxy(hooks.PerformanceObserver, { construct(t, a, nt) { cannot('clock'); return Reflect.construct(t, a, nt); } });
+  hooks.PerformanceObserver = PO;
+  Object.defineProperty(globalThis, 'PerformanceObserver', { value: PO, configurable: true, writable: true });
   if (globalThis.Event) getter(globalThis.Event.prototype, 'timeStamp', 'clock');
   if (globalThis.Temporal && globalThis.Temporal.Now) for (const n of Object.getOwnPropertyNames(globalThis.Temporal.Now)) reader(globalThis.Temporal.Now, n, 'clock');
   const DTF = Intl.DateTimeFormat.prototype;
   const fmt = Object.getOwnPropertyDescriptor(DTF, 'format');
   if (fmt && fmt.get) {
-    Object.defineProperty(DTF, 'format', { ...fmt, get() { const f = Reflect.apply(fmt.get, this, []); return (d) => { if (d === undefined) cannot('clock'); return f(d); }; } });
+    const formats = new WeakMap(); // the same one each time it is asked for
+    const noName = (f) => Object.defineProperty(f, 'name', { value: '', configurable: true });
+    Object.defineProperty(DTF, 'format', { ...fmt, get() { const f = Reflect.apply(fmt.get, this, []); if (!formats.has(f)) formats.set(f, noName((d) => { if (d === undefined) cannot('clock'); return f(d); })); return formats.get(f); } });
   }
   const parts = DTF.formatToParts;
   DTF.formatToParts = function formatToParts(d) { if (d === undefined) cannot('clock'); return Reflect.apply(parts, this, [d]); };
@@ -402,7 +481,11 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   reader(process, 'hrtime', 'clock');
   process.hrtime.bigint = function bigint() { if (byTest()) cannot('clock'); return big(); };
   for (const n of ['uptime', 'cpuUsage', 'resourceUsage', 'memoryUsage', 'constrainedMemory', 'availableMemory', 'threadCpuUsage', 'getActiveResourcesInfo']) reader(process, n, 'machine');
+  reader(process.memoryUsage, 'rss', 'machine');
   for (const n of ['loadEnvFile', 'binding', '_linkedBinding', 'dlopen']) reader(process, n, n === 'dlopen' ? 'native-addon' : 'process.' + n);
+  const mine = new Set([process.pid]); // the programs this one started
+  const signal = process.kill;
+  process.kill = function kill(pid, ...a) { if (!mine.has(Math.abs(Number(pid)))) cannot('machine'); return Reflect.apply(signal, this, [pid, ...a]); };
   if (process.report) for (const n of ['getReport', 'writeReport']) reader(process.report, n, 'machine');
   const os = require('node:os');
   for (const n of ['freemem', 'loadavg', 'uptime', 'networkInterfaces', 'getPriority', 'setPriority', 'cpus', 'hostname', 'userInfo', 'release', 'version', 'totalmem', 'availableParallelism']) reader(os, n, 'machine');
@@ -425,37 +508,41 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   const vm = require('node:vm');
   for (const n of ['createContext', 'runInNewContext', 'SourceTextModule']) { // a new global has its own clock and chance
     const f = vm[n];
-    if (typeof f === 'function') vm[n] = new Proxy(f, { apply(t, s, a) { cannot('vm-context'); return Reflect.apply(t, s, a); }, construct(t, a, nt) { cannot('vm-context'); return Reflect.construct(t, a, nt); } });
+    if (typeof f === 'function') vm[n] = new Proxy(f, { apply(t, s, a) { if (byTest(NODE)) cannot('vm-context'); return Reflect.apply(t, s, a); }, construct(t, a, nt) { cannot('vm-context'); return Reflect.construct(t, a, nt); } });
   }
   reader(vm.Script.prototype, 'runInNewContext', 'vm-context');
-  wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt); } });
+  wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
+  wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');
   for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'writeHeapSnapshot', 'setFlagsFromString', 'takeCoverage']) reader(v8, n, 'machine');
 
   // ── the network: only a server this very process opened is not outside ──
   const net = require('node:net');
-  const ports = new Set();
-  const pipes = new Set();
+  const servers = new Set();
   const pipe = (p) => (isWin ? String(p).toLowerCase() : path.resolve(String(p)));
   const listen = net.Server.prototype.listen;
   net.Server.prototype.listen = function (...a) {
     const want = a[0] && typeof a[0] === 'object' ? a[0].port : a[0];
     if (Number(want) > 0) cannot('fixed-port'); // free now is not free next time
-    const mine = () => { const at = this.address(); if (typeof at === 'string') pipes.add(pipe(at)); else if (at) ports.add(Number(at.port)); };
-    this.once('listening', mine);
-    const r = Reflect.apply(listen, this, a);
-    mine();
-    return r;
+    const at = a[0] && typeof a[0] === 'object' ? a[0].path : a[0];
+    if (typeof at === 'string' && !(Number(at) >= 0)) look(() => write(at)); // a socket is a file
+    if (a[0] && typeof a[0] === 'object' && a[0].fd != null) cannot('fixed-port');
+    servers.add(this);
+    return call(listen, this, a);
   };
+  const open = (is) => { for (const s of servers) { const at = s.address(); if (at && is(at)) return true; } return false; };
   const connect = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function (...a) {
     let o = Array.isArray(a[0]) ? a[0][0] : a[0];
     if (!o || typeof o !== 'object') o = isNaN(Number(o)) ? { path: o } : { port: o, host: typeof a[1] === 'string' ? a[1] : undefined };
-    const own = o.path ? pipes.has(pipe(o.path))
-      : ports.has(Number(o.port)) && (o.host == null || /^(localhost|127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(o.host)));
+    const own = o.path ? open((at) => typeof at === 'string' && pipe(at) === pipe(o.path))
+      : open((at) => at.port === Number(o.port)) && (o.host == null || /^(localhost|127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(String(o.host)));
     if (!own) cannot('network');
     return Reflect.apply(connect, this, a);
   };
+  const tls = require('node:tls');
+  reader(tls, 'connect', 'clock'); // a certificate has a last day
+  reader(tls, 'getCACertificates', 'machine'); // this computer's own
   const dgram = require('node:dgram');
   for (const n of ['bind', 'send', 'connect']) reader(dgram.Socket.prototype, n, 'network');
   const dns = require('node:dns');
@@ -474,19 +561,21 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     const has = (k, v) => env.some((x) => String(x) === k + '=' + v);
     return !o.shell && has('AIB_TEST_TRACE', TRACE) && env.some((x) => String(x).startsWith('NODE_OPTIONS=') && String(x).includes(process.env.AIB_TEST_HOOK || __filename));
   }
-  function sameNode(f, env) {
+  function sameNode(f, o) {
     let p = String(f);
+    let env = o.env;
     if (!/[\\/]/.test(p)) {
       if (env && isWin) env = undefined; // the search there is the starter's own
       const dirs = String((env && env.PATH) ?? process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
-      const hit = dirs.flatMap((d) => (isWin ? [p, p + '.exe'] : [p]).map((n) => path.join(d, n))).find((q) => { try { return R.statSync(q).isFile(); } catch { return false; } });
+      // every nearer place is an input: a `node` can come there
+      const hit = dirs.flatMap((d) => (isWin ? [p, p + '.exe'] : [p]).map((n) => path.resolve(o.cwd ? abs(o.cwd) : cwd(), d, n))).find((q) => { there(q); return kind(q) === 'file'; });
       if (!hit) return false;
       p = hit;
-    }
+    } else there(path.resolve(o.cwd ? abs(o.cwd) : cwd(), p));
     try { return R.realpathSync(p) === R.realpathSync(process.execPath); } catch { return false; }
   }
   // Flags that change how Node reads files, or make it read some, are asked for by nobody we know.
-  const FLAG = /^(-e|-p|-pe|--eval|--print|--input-type=.*|--no-warnings|--test-reporter=tap|--test-reporter-destination=.*|--enable-source-maps|--experimental-strip-types|--no-experimental-strip-types)$/;
+  const FLAG = /^(-e|-p|-pe|--eval|--print|--input-type=.*|--no-warnings|--test-reporter=tap|--test-reporter-destination=.*|--experimental-strip-types|--no-experimental-strip-types)$/;
   function plainArgs(args) {
     for (let i = 0; i < args.length; i++) {
       const x = String(args[i]);
@@ -499,12 +588,13 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   }
   const nameOf = (f) => path.basename(String(f)).slice(0, 60);
   function child(f, args, o, pid) { // one line for each program started; Rust wants a begin and an end from it
-    if (sameNode(f, o.env) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });
+    if (sameNode(f, o) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });
     else cannot('program:' + nameOf(f));
   }
   const spawn = cp.ChildProcess.prototype.spawn;
   cp.ChildProcess.prototype.spawn = function (o) {
     const r = Reflect.apply(spawn, this, [o]);
+    if (this.pid) mine.add(this.pid);
     look(() => child(o && o.file, ((o && o.args) || []).slice(1), o || {}, this.pid));
     return r;
   };
@@ -516,7 +606,14 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
     return r;
   };
   copyProps(spawnSync, cp.spawnSync);
-  for (const n of ['execFileSync', 'execSync']) wrap(cp, n, (a) => cannot('program:' + (n === 'execSync' ? 'sh' : nameOf(a[0]))));
+  wrap(cp, 'execSync', () => cannot('program:sh'));
+  const execFileSync = cp.execFileSync;
+  cp.execFileSync = function (...a) { // no number of the process to be had: Rust counts the begins
+    const args = Array.isArray(a[1]) ? a[1] : [];
+    const o = (Array.isArray(a[1]) || a[1] == null ? a[2] : a[1]) || {};
+    try { return call(execFileSync, this, a); } finally { look(() => child(o.shell ? 'sh' : a[0], args, o, 0)); }
+  };
+  copyProps(execFileSync, cp.execFileSync);
 
   const sync = mod.syncBuiltinESMExports;
 
@@ -537,9 +634,9 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   const asked2 = new Map();
   /// Everything that could have been found instead for `s`, up to what was found (`got`, a real
   /// path, null = nothing). False: a name that could be found in a way not looked at here.
-  function wanted(s, parent, got) {
+  function wanted(s, parent, got, paths) { // `paths`: where the module itself looks, when it says so
     const from = !parent ? cwd() : parent.startsWith('file:') ? path.dirname(url.fileURLToPath(parent)) : path.isAbsolute(parent) ? path.dirname(parent) : cwd();
-    const key = from + '\0' + s;
+    const key = [from, s, ...(paths || [])].join('\0');
     const before = asked2.get(key);
     if (before !== undefined && got !== null) return before;
     const main = (b) => {
@@ -562,22 +659,35 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
       const name = seg.slice(0, s.startsWith('@') ? 2 : 1).join('/');
       const rest = seg.slice(s.startsWith('@') ? 2 : 1).join('/');
       const places = [];
-      for (let d = from; ; d = path.dirname(d)) { if (path.basename(d) !== 'node_modules') places.push(path.join(d, 'node_modules')); if (path.dirname(d) === d) break; }
-      for (const p of [...places, ...(mod.globalPaths || [])]) { // every nearer place that could win, up to the one that did
+      let found = false;
+      if (paths) places.push(...paths.map((p) => path.resolve(p)));
+      else for (let d = from; ; d = path.dirname(d)) { if (path.basename(d) !== 'node_modules') places.push(path.join(d, 'node_modules')); if (path.dirname(d) === d) break; }
+      for (const p of [...places, ...(paths ? [] : mod.globalPaths || [])]) { // every nearer place that could win, up to the one that did
         const b = path.join(p, name);
         stem(path.dirname(b), path.basename(b));
         let real = null;
         try { real = R.realpathSync(b); if (!R.statSync(b).isDirectory()) real = null; } catch { /* not there */ }
-        if (real === null) continue;
+        if (real === null) {
+          // a file of that name, with or without an ending
+          if (got !== null && path.dirname(got) === realOf(path.dirname(b)) && (path.basename(got) + '.').startsWith(path.basename(b) + '.')) { found = true; break; }
+          continue;
+        }
         main(b);
         if (rest) at(path.join(b, rest));
-        if (got !== null && (got + path.sep).startsWith(real + path.sep)) break;
+        if (got !== null && (got + path.sep).startsWith(real + path.sep)) { found = true; break; }
         if (got === null) all = false; // there, and still not found: `exports` says why, or a file it names
       }
       scopes(from); // a package can ask for itself by name
+      if (got !== null && !found && ownName(from) !== name) all = false; // found some other way
     }
     if (got !== null) asked2.set(key, all);
     return all;
+  }
+  function ownName(from) {
+    for (let d = from; ; d = path.dirname(d)) {
+      try { return JSON.parse(R.readFileSync(path.join(d, 'package.json'), 'utf8')).name; } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return null; }
+      if (path.dirname(d) === d) return null;
+    }
   }
   const realOf = (p) => { try { return R.realpathSync(p); } catch { return p; } };
   if (typeof mod.registerHooks === 'function') {
@@ -588,7 +698,9 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
         if (/^[a-z][a-z0-9+.-]+:/i.test(s) && !/^(file:|[a-z]:)/i.test(s)) cannot('import:' + s.split(':')[0]);
         const from = c && c.parentURL;
         let r;
-        try { r = next(s, c); } catch (e) { look(() => { if (!wanted(s, from, null)) cannot('unresolved'); }); throw e; }
+        try { r = next(s, c); } catch (e) {
+          clean(e);
+          look(() => { if (!wanted(s, from, null)) cannot('unresolved'); }); throw e; }
         look(() => {
           const got = r && typeof r.url === 'string' && r.url.startsWith('file:') ? realOf(url.fileURLToPath(r.url.replace(/[?#].*$/, ''))) : null;
           if (!wanted(s, from, got)) cannot('unresolved');
@@ -613,11 +725,14 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   // `require.resolve` does not pass the hooks in every Node
   const byName = mod._resolveFilename;
   mod._resolveFilename = function (s, parent, main, o) {
+    const paths = parent && Array.isArray(parent.paths) ? [...parent.paths, ...(mod.globalPaths || [])] : undefined;
     const from = parent && (parent.filename || (parent.id !== '<repl>' && parent.id)) || null;
     if (o && o.paths) cannot('resolve-paths');
     let r;
-    try { r = Reflect.apply(byName, this, arguments); } catch (e) { look(() => { if (!wanted(String(s), from, null)) cannot('unresolved'); }); throw e; }
-    if (!mod.isBuiltin(String(s))) look(() => { if (!wanted(String(s), from, realOf(r))) cannot('unresolved'); });
+    try { r = Reflect.apply(byName, this, arguments); } catch (e) {
+      clean(e);
+      look(() => { if (!wanted(String(s), from, null, paths)) cannot('unresolved'); }); throw e; }
+    if (!mod.isBuiltin(String(s))) look(() => { if (!wanted(String(s), from, realOf(r), paths)) cannot('unresolved'); });
     return r;
   };
   const find = mod._findPath;
@@ -625,17 +740,31 @@ if (TRACE && wt.isMainThread && !globalThis[Symbol.for('aib.test.record')]) {
   for (const n of ['findPackageJSON']) reader(mod, n, 'module.' + n);
   for (const n of ['register', 'registerHooks', 'enableCompileCache']) reader(mod, n, 'module.' + n);
   look(() => scopes(cwd()));
+  process.execArgv = process.execArgv.filter((x, i, all) => !all.some((y) => KEEP && y.startsWith('--test-reporter-destination=' + KEEP)) || !x.startsWith('--test-reporter')); // ours, not the test's
+  // what Node reads before any of this: its main file by name, and what its settings name
+  look(() => { if (process.argv[1] && path.isAbsolute(process.argv[1])) { there(process.argv[1]); wanted(process.argv[1], null, null); } });
+  for (const n of ['NODE_EXTRA_CA_CERTS', 'OPENSSL_CONF', 'SSL_CERT_FILE']) if (process.env[n]) look(() => file(process.env[n]));
+  if (/--openssl-/.test([...process.execArgv, process.env.NODE_OPTIONS].join(' '))) cannot('machine');
+  if (process.sourceMapsEnabled) cannot('source-maps');
+  reader(process, 'setSourceMapsEnabled', 'source-maps');
+  reader(mod, 'setSourceMapsSupport', 'source-maps');
+  const util = require('node:util');
+  const sites = util.getCallSites;
+  if (typeof sites === 'function') {
+    util.getCallSites = function getCallSites(...a) { if (a.some((x) => x && x.sourceMap)) cannot('source-maps'); return Reflect.apply(sites, this, a); };
+  }
   sync();
 
   const kill = process.reallyExit;
   if (typeof kill === 'function') process.reallyExit = function (...a) { bye(); return Reflect.apply(kill, this, a); };
   let gone = false;
   function bye() { if (gone) return; gone = true; if (!broken) emit({ e: 'end' }); }
-  emit({ e: 'begin', node: process.version });
-const say = process.emit; // after the test's own `exit` listeners, which may still read
-  process.emit = function emit(name, ...a) {
-    const r = Reflect.apply(say, this, [name, ...a]);
-    if (name === 'exit') bye();
+  emit({ e: 'begin', node: process.version, of: process.ppid });
+  // after the test's own `exit` listeners, which may still read
+  const say = process.emit;
+  Object.defineProperty(Object.getPrototypeOf(process), 'emit', { configurable: true, writable: true, enumerable: false, value: function emit(name) {
+    const r = Reflect.apply(say, this, arguments);
+    if (name === 'exit' && this === process) bye();
     return r;
-  };
+  } });
 }

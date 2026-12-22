@@ -272,6 +272,8 @@ pub struct Project {
     salt: String,
     env: BTreeMap<String, String>,
     node: Option<Result<Node, String>>,
+    /// The top folder of its git project, as git says it.
+    top: std::cell::OnceCell<Option<String>>,
     ledgers: BTreeMap<&'static str, Ledger>,
     count: u32,
     /// The first line that could not be written: the round goes on and says so at its end.
@@ -303,6 +305,7 @@ impl Project {
             salt,
             env,
             node: None,
+            top: std::cell::OnceCell::new(),
             ledgers: BTreeMap::new(),
             count: 0,
             lost: None,
@@ -326,7 +329,12 @@ impl Project {
             if f.try_lock().is_err() {
                 continue;
             }
-            let text = std::fs::read_to_string(dir.join("trace.jsonl")).unwrap_or_default();
+            let trace = dir.join("trace.jsonl");
+            let text = std::fs::read_to_string(&trace).unwrap_or_default();
+            let last = std::fs::metadata(&trace).and_then(|m| m.modified()).ok();
+            if trace::open(&text).iter().any(|p| still_runs(*p, last)) {
+                continue; // it may write again
+            }
             let t = trace::read(&text, &self.tree);
             let back = self.put_back(&t.wrote, &dir);
             self.tree.forget();
@@ -884,7 +892,10 @@ impl Project {
             "--",
             ".",
         ])?;
-        let top = self.git(&["rev-parse", "--show-toplevel"])?;
+        let top = self
+            .top
+            .get_or_init(|| self.git(&["rev-parse", "--show-toplevel"]))
+            .as_deref()?;
         let top = Path::new(top.trim_end());
         let entry = |e: &str| {
             let (how, f) = (e.get(..2)?, e.get(3..)?);
@@ -1092,6 +1103,26 @@ impl Secrets {
         }
         s
     }
+}
+
+/// Is the process that wrote a trace, `last` at that time, still there? One with its number that
+/// began later is another.
+fn still_runs(pid: u32, last: Option<SystemTime>) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
+    let pid = sysinfo::Pid::from_u32(pid);
+    let Ok(mut s) = System::new() else {
+        return true; // not known: nothing is touched
+    };
+    s.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    let last = last
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(u64::MAX, |d| d.as_secs() + 1);
+    s.process(pid)
+        .is_some_and(|p| p.start_time() <= last && p.status() != ProcessStatus::Zombie)
 }
 
 fn env_print(salt: &str) -> BTreeMap<String, String> {

@@ -65,6 +65,7 @@ pub struct Tree {
     root: PathBuf,
     files: RefCell<BTreeMap<PathBuf, Option<String>>>,
     folders: RefCell<BTreeMap<PathBuf, Rc<Names>>>,
+    links: RefCell<BTreeMap<PathBuf, Option<String>>>,
 }
 
 impl Tree {
@@ -82,6 +83,7 @@ impl Tree {
     pub fn forget(&self) {
         self.files.borrow_mut().clear();
         self.folders.borrow_mut().clear();
+        self.links.borrow_mut().clear();
     }
 
     /// A recorded path: inside the project it is kept relative, with `/`.
@@ -149,12 +151,23 @@ impl Tree {
         names_sum(hit.map(|(n, _)| n.clone()).collect())
     }
 
-    /// `file` (anything that is no folder), `dir` or `none`, through links.
-    pub fn there(&self, p: &str) -> &'static str {
-        match std::fs::metadata(self.at(p)) {
-            Ok(m) if m.is_dir() => "dir",
-            Ok(_) => "file",
-            Err(_) => "none",
+    /// `file` (anything that is no folder) or `dir`, through links; `link` for one that leads
+    /// nowhere; `none`, with the system's number when the reason is another than that it is not
+    /// there: a test can tell these apart.
+    pub fn there(&self, p: &str) -> String {
+        let at = self.at(p);
+        let e = match std::fs::metadata(&at) {
+            Ok(m) if m.is_dir() => return "dir".into(),
+            Ok(_) => return "file".into(),
+            Err(e) => e,
+        };
+        if std::fs::symlink_metadata(&at).is_ok() {
+            return "link".into();
+        }
+        match e.raw_os_error() {
+            _ if e.kind() == std::io::ErrorKind::NotFound => "none".into(),
+            Some(n) if cfg!(unix) => format!("none:{n}"),
+            _ => "none:0".into(),
         }
     }
 
@@ -180,10 +193,21 @@ impl Tree {
         Some((size(&m), ns))
     }
 
-    /// What a link says; `None` when it is none (any more).
+    /// What a link says; empty when what is there is no link, `None` when nothing is there.
     pub fn link(&self, p: &str) -> Option<String> {
-        let to = std::fs::read_link(self.at(p)).ok()?;
-        Some(to.to_string_lossy().into_owned())
+        let at = self.at(p);
+        if let Some(l) = self.links.borrow().get(&at) {
+            return l.clone();
+        }
+        let l = match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => std::fs::read_link(&at)
+                .ok()
+                .map(|to| to.to_string_lossy().into_owned()),
+            Ok(_) => Some(String::new()),
+            Err(_) => None,
+        };
+        self.links.borrow_mut().insert(at, l.clone());
+        l
     }
 }
 

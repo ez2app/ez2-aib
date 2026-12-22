@@ -30,6 +30,7 @@ struct Line {
     k: Option<String>,
     was: Option<String>,
     why: Option<String>,
+    /// the program started; in a `begin`: the one that started this
     of: u64,
 }
 
@@ -173,6 +174,25 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     t
 }
 
+/// The processes that wrote a begin and no end: killed, or still running.
+pub fn open(text: &str) -> BTreeSet<u32> {
+    let mut on = BTreeSet::new();
+    for l in text.lines() {
+        let Ok(l) = serde_json::from_str::<Line>(l) else {
+            continue;
+        };
+        let Ok(pid) = u32::try_from(l.pid) else {
+            continue;
+        };
+        match l.e.as_str() {
+            "begin" => _ = on.insert(pid),
+            "end" => _ = on.remove(&pid),
+            _ => {}
+        }
+    }
+    on
+}
+
 /// Every process has a begin and an end, and every program started is one of them.
 fn whole(lines: &[Line], cannot: &mut BTreeSet<String>) {
     let mut open: BTreeMap<u64, (u32, u32)> = BTreeMap::new();
@@ -181,10 +201,22 @@ fn whole(lines: &[Line], cannot: &mut BTreeSet<String>) {
         c.0 += u32::from(l.e == "begin");
         c.1 += u32::from(l.e == "end");
     }
+    // a child is known by its number, or (of 0) only as one more that this process started
+    let mut unnamed: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut named = BTreeSet::new();
     for l in lines.iter().filter(|l| l.e == "child") {
-        open.entry(l.of).or_default();
+        if l.of == 0 {
+            *unnamed.entry(l.pid).or_default() += 1;
+        } else {
+            open.entry(l.of).or_default();
+            named.insert(l.of);
+        }
     }
-    if open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {
+    let lost = unnamed.iter().any(|(pid, n)| {
+        let by = |l: &&Line| l.e == "begin" && l.of == *pid && !named.contains(&l.pid);
+        lines.iter().filter(by).count() < *n
+    });
+    if lost || open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {
         cannot.insert("ended-early".into());
     }
 }
@@ -203,8 +235,8 @@ pub fn first_change(seen: &Seen, tree: &Tree) -> Option<(&'static str, String)> 
     }
     for (p, s) in &seen.asked {
         let now = tree.there(p);
-        if now != s {
-            let why = if s == "none" {
+        if now != *s {
+            let why = if s.starts_with("none") {
                 "new-file"
             } else {
                 "file-changed"

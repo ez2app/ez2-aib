@@ -24,7 +24,7 @@ kl crates/aib-test/src/decide.rs '    if !env.is_empty() {' '    if !env.is_empt
 # AT7 a file that was read is not compared
 kl crates/aib-test/src/trace.rs '        if tree.file(p) != *h {' '        if tree.file(p) != *h && false {' what_it_read_changed
 # AT8 a process with no end is whole
-kl crates/aib-test/src/trace.rs '    if open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {' '    if open.is_empty() {' a_missing_end_or_child_is_not_whole
+kl crates/aib-test/src/trace.rs '    if lost || open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {' '    if lost || open.is_empty() {' a_missing_end_or_child_is_not_whole
 # AT9 what moved during the run is recorded all the same
 kl crates/aib-test/src/trace.rs '        if !steady {' '        if !steady && false {' what_is_there_now_is_not_what_it_read
 # AT10 a line nobody can read is stepped over
@@ -40,7 +40,7 @@ kl crates/aib-test/src/run.rs '        (Some(0 | 5), Some(c)) if c.ran == c.skip
 # AT15 the network is not said (1.x NK1)
 kn crates/aib-test/hook/record.cjs "    if (!own) cannot('network');" "    if (!own) void 0;" a8_the_network
 # AT16 a node it started counts as any other program (1.x NK2)
-kn crates/aib-test/hook/record.cjs "    if (sameNode(f, o.env) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });" "    if (false) emit({ e: 'child', of: pid || 0 });" a5_what_a_node_it_started_read_changed
+kn crates/aib-test/hook/record.cjs "    if (sameNode(f, o) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });" "    if (false) emit({ e: 'child', of: pid || 0 });" a5_what_a_node_it_started_read_changed
 # AT17 every other program is let through
 kn crates/aib-test/hook/record.cjs "    else cannot('program:' + nameOf(f));" "    else void 0;" a6_a_program_that_cannot_be_followed
 # AT18 node:sqlite is let through (false green 1)
@@ -79,3 +79,35 @@ ko crates/aib-test/src/run.rs '            if s.contains(v.as_str()) {' '       
 ko crates/aib-test/src/run.rs '        p.clear_up();' '        let _ = Self::clear_up;' a_round_that_was_killed_is_cleared_up_by_the_next
 # AT35 a red case is lost when the time is up
 kl crates/aib-test/src/run.rs '        _ if red => (State::Miss, "failed"),' '        _ if red && false => (State::Miss, "failed"),' green_with_nothing_run_is_no_green
+# AT36 a step that is no link now is not written down: it can become one
+kr crates/aib-test/hook/record.cjs "      if (l !== null) { walked.add(a); emit({ e: 'link', p: a, l }); }" "      if (l) { walked.add(a); emit({ e: 'link', p: a, l }); }" a_plain_place_that_became_a_link
+# AT37 a link that leads nowhere is the same as nothing
+kr crates/aib-test/src/print.rs '            return "link".into();' '            return "none".into();' a_plain_place_that_became_a_link
+# AT38 a test finds the recorder in what went wrong
+ko crates/aib-test/hook/record.cjs "      clean(e); // without our lines" "" a_test_does_not_see_the_recorder
+# AT39 the places a module looks in by itself are not asked
+kr crates/aib-test/hook/record.cjs "    const paths = parent && Array.isArray(parent.paths) ? [...parent.paths, ...(mod.globalPaths || [])] : undefined;" "    const paths = undefined;" modules_found_along_paths_of_its_own
+# AT40 how the main file was found is not looked at
+kr crates/aib-test/hook/record.cjs "wanted(process.argv[1], null, null); } });" "} });" modules_found_along_paths_of_its_own
+# AT41 a source map Node reads by itself is not said
+kr crates/aib-test/hook/record.cjs "  reader(process, 'setSourceMapsEnabled', 'source-maps');" "" files_node_reads_by_itself
+# AT42 the files Node's settings name are not looked at
+kr crates/aib-test/hook/record.cjs "if (process.env[n]) look(() => file(process.env[n]));" "void 0;" files_node_reads_by_itself
+# AT43 a certificate stands for ever
+kr crates/aib-test/hook/record.cjs "  reader(tls, 'connect', 'clock'); // a certificate has a last day" "" this_machine_by_another_door
+# AT44 another process is asked whether it lives
+kr crates/aib-test/hook/record.cjs "if (!mine.has(Math.abs(Number(pid)))) cannot('machine');" "" this_machine_by_another_door
+# AT45 a socket that is a file is not said
+kr crates/aib-test/hook/record.cjs "    if (typeof at === 'string' && !(Number(at) >= 0)) look(() => write(at)); // a socket is a file" "" doors_that_are_files
+# AT46 a nearer node on the PATH is not looked for
+kr crates/aib-test/hook/record.cjs ".find((q) => { there(q); return kind(q) === 'file'; });" ".find((q) => kind(q) === 'file');" another_node_nearer_on_the_path
+# AT47 what a killed round left is put back while its test still writes
+ko crates/aib-test/src/run.rs '            if trace::open(&text).iter().any(|p| still_runs(*p, last)) {' '            if trace::open(&text).iter().any(|p| still_runs(*p, last)) && false {' a_round_that_was_killed_is_cleared_up_by_the_next
+# AT48 a size or a time that was looked at is not said
+kr crates/aib-test/hook/record.cjs "if (line && (k !== 'mode' || byTest(STATS))) told(line);" "" what_a_thing_is_like
+# AT49 what is in a copied folder is not looked at
+kr crates/aib-test/hook/record.cjs "      if (is === 'file' && read) {" "      if (is === 'file' && false) {" whole_folders_and_links_of_its_own
+# AT50 a link out of its own scratch is let through
+kr crates/aib-test/hook/record.cjs "|| !scratch.some((m) => to.startsWith(m + path.sep))) cannot('fs.symlink');" ") cannot('fs.symlink');" whole_folders_and_links_of_its_own
+# AT51 a Node whose number is not known may be missing
+kl crates/aib-test/src/trace.rs '    if lost || open.is_empty()' '    if open.is_empty()' a_missing_end_or_child_is_not_whole
