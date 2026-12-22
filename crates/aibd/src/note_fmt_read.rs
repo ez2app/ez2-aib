@@ -144,9 +144,10 @@ impl Read {
     }
 
     /// The first paragraph as plain words, at most `max` characters: what stands for a note
-    /// while its brain has no summary.
-    pub fn first_words(&self, max: usize) -> String {
-        first_words(&self.text, max)
+    /// while its brain has no summary. A link shows the title `title_of` answers now; one it has
+    /// no answer for shows as `…`, not even its words.
+    pub fn first_words(&self, max: usize, title_of: &dyn Fn(&str) -> Option<String>) -> String {
+        first_words(&self.text, max, title_of)
     }
 }
 
@@ -534,7 +535,7 @@ fn plain(r: &mut Read, body: &str) {
     r.links = links;
 }
 
-fn first_words(text: &str, max: usize) -> String {
+fn first_words(text: &str, max: usize, title_of: &dyn Fn(&str) -> Option<String>) -> String {
     let mut words = String::new();
     for l in text.lines() {
         let l = l.trim();
@@ -555,7 +556,7 @@ fn first_words(text: &str, max: usize) -> String {
         if !words.is_empty() && words.ends_with(|c: char| c.is_ascii()) {
             words.push(' ');
         }
-        words.push_str(&unmarked(l));
+        words.push_str(&unmarked(l, title_of));
     }
     let short: String = words.chars().take(max).collect();
     if short.len() < words.len() {
@@ -566,12 +567,12 @@ fn first_words(text: &str, max: usize) -> String {
 }
 
 /// A line without its marks: a link's words for the link, no `**`, no `\` before a mark.
-fn unmarked(l: &str) -> String {
+fn unmarked(l: &str, title_of: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = l;
     while let Some(c) = rest.chars().next() {
-        if let Some((to, title, after)) = link_at(rest) {
-            out.push_str(if title.is_empty() { to } else { title });
+        if let Some((to, _, after)) = link_at(rest) {
+            out.push_str(title_of(to).as_deref().unwrap_or("…"));
             rest = after;
             continue;
         }

@@ -269,6 +269,63 @@ pub fn stamp(unix_ms: i64) -> Option<String> {
     ))
 }
 
+/// The ms of a [`stamp`], or of the same with an offset in place of `Z`. `None` for any other
+/// form, a day no month has, and before 1970.
+pub fn ms_of(s: &str) -> Option<i64> {
+    let num = |r: std::ops::Range<usize>| -> Option<i64> {
+        let d = s.get(r)?;
+        d.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| d.parse().ok())?
+    };
+    let b = s.as_bytes();
+    let marks = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')];
+    if b.len() < 20 || marks.iter().any(|(i, m)| b[*i] != *m) {
+        return None;
+    }
+    let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, sec) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    let mut rest = &s[19..];
+    let mut ms = 0;
+    if let Some(f) = rest.strip_prefix('.') {
+        let n = f.bytes().take_while(u8::is_ascii_digit).count();
+        ms = format!("{:0<3}", f.get(..n.min(3)).filter(|x| !x.is_empty())?)
+            .parse()
+            .ok()?;
+        rest = &f[n..];
+    }
+    let away = match rest.as_bytes() {
+        b"Z" => 0,
+        [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2] => {
+            let two = |a: &u8, b: &u8| {
+                let d = [*a, *b];
+                d.iter()
+                    .all(u8::is_ascii_digit)
+                    .then(|| i64::from(d[0] - b'0') * 10 + i64::from(d[1] - b'0'))
+            };
+            let min = two(h1, h2)? * 60 + two(m1, m2)?;
+            if *sign == b'+' {
+                min
+            } else {
+                -min
+            }
+        }
+        _ => return None,
+    };
+    if h > 23 || mi > 59 || sec > 59 || y < 1970 || !(1..=12).contains(&m) {
+        return None;
+    }
+    let (y2, m2) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = 365 * y2 + y2 / 4 - y2 / 100 + y2 / 400 + (153 * m2 + 2) / 5 + d - 1 - 719_468;
+    let all = ((days * 24 + h) * 60 + mi) * 60 + sec;
+    let all = all * 1000 + ms;
+    // a day past the end of its month comes back as another
+    if stamp(all)?.get(..10)? != s.get(..10)? {
+        return None;
+    }
+    Some(all - away * 60_000).filter(|a| *a >= 0)
+}
+
 /// A full-width form as its plain one (`：` is `:`, `Ａ` is `A`). 1.x normalizes the whole of
 /// NFKC; this is the part of it a title or a tag meets.
 fn half_width(c: char) -> char {

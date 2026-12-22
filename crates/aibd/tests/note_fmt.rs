@@ -877,7 +877,7 @@ fn broken_files() {
             '"', '\'', '[', ']', '\\', '\n', ':', '-', ',', '字', '`', '|',
         ][d.next(12)];
         if let Ok(r) = read(&c.iter().collect::<String>()) {
-            let _ = (r.for_ai(), r.first_words(80), r.tags().len());
+            let _ = (r.for_ai(), r.first_words(80, &known), r.tags().len());
         }
     }
 }
@@ -977,13 +977,13 @@ custom.ez2.long: |
         ]
     );
     assert_eq!(
-        r.first_words(80),
-        "做到 第二步，看 那則 和 人格名。接著做。"
+        r.first_words(80, &known),
+        "做到 第二步，看 … 和 …。接著做。"
     );
-    assert_eq!(r.first_words(5), "做到 第二…");
+    assert_eq!(r.first_words(5, &known), "做到 第二…");
     // a file with no properties, and one of another tool's
     assert_eq!(read("# 標題\n\n字").unwrap().form, Form::Other);
-    assert_eq!(read("# 標題\n\n字").unwrap().first_words(80), "字");
+    assert_eq!(read("# 標題\n\n字").unwrap().first_words(80, &known), "字");
     assert_eq!(read("---\ntags: [a]\n---\n字").unwrap().form, Form::Other);
 }
 
@@ -1084,4 +1084,36 @@ fn a_seats_related_part_is_text() {
     // a run opened a line above closes here: what follows it is not code
     assert_eq!(calm("`開\n結` <b> `", &known).0, "`開\n結` \\<b> `");
     assert_eq!(calm("`開\n\n結` <b> `", &known).0, "`開\n\n結` <b> `");
+}
+
+/// NF19: a time reads back as the ms it was made from; what is no time is no guess.
+#[test]
+fn a_time_reads_back() {
+    let mut d = Dice(3);
+    for _ in 0..5_000 {
+        let ms = i64::try_from(d.next(253_402_300_800_000)).unwrap();
+        assert_eq!(
+            ms_of(&stamp(ms).unwrap()),
+            Some(ms),
+            "reason: time_moved {ms}"
+        );
+    }
+    assert_eq!(ms_of("2026-12-22T14:30:00+08:00"), Some(AT));
+    assert_eq!(ms_of("2026-12-22T01:00:00.5-05:30"), Some(AT + 500));
+    for bad in [
+        "",
+        "2026-12-22",
+        "2026-02-29T00:00:00Z",
+        "2026-13-01T00:00:00Z",
+        "2026-12-22T24:00:00Z",
+        "2026-12-22T06:30:00",
+        "2026-12-22T06:30:00.Z",
+        "2026-12-22T06:30:00Zx",
+        "+026-12-22T06:30:00Z",
+        "1969-12-31T23:59:59Z",
+        "2026-12-22T06:30:00+8:00",
+        "２026-12-22T06:30:00Z",
+    ] {
+        assert_eq!(ms_of(bad), None, "reason: {bad}");
+    }
 }
