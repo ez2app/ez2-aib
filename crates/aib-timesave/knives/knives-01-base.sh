@@ -34,6 +34,8 @@ dd() { python3 -I scripts/knife.py crates/aib-timesave/src/decide.rs "$1" "$2" -
          -- cargo test -p aib-timesave --locked --lib "$3"; }
 sl() { python3 -I scripts/knife.py crates/aib-timesave/src/shell.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --lib "$3"; }
+ss() { python3 -I scripts/knife.py crates/aib-timesave/src/shell.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test samples "$3"; }
 sm() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test samples "$3"; }
 rc() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
@@ -271,9 +273,7 @@ dd '    e.code.is_some() && nothing_ran && said()' '    e.code.is_none() && noth
 # TB82 a test that failed is hidden behind a tool that is not there
 dd 'Ran::Failed | Ran::Some);' 'Ran::Some);' it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB86 what npm runs before and after a script is not looked at
-sm '        more.retain(|n| line_of(p, n).is_some());' '        more.retain(|n| n.is_empty()); // knife' every_sample_project_is_read_as_it_was_agreed
-# TB87 a part that hides its end passes with the one above it
-sm 'c.hidden = c.hidden.take().or(line.clone())' 'c.hidden = c.hidden.take()' every_sample_project_is_read_as_it_was_agreed
+sm '        more.retain(|n| around && line_of(p, n).is_some());' '        more.retain(|n| n.is_empty()); // knife' every_sample_project_is_read_as_it_was_agreed
 # TB88 a type check that looks at nothing, by the project's own line
 sm '    if in_parts && !well {' '    if in_parts && !well && own_line.is_none() { // knife' every_sample_project_is_read_as_it_was_agreed
 # TB89 browser tests with no script are not named
@@ -318,10 +318,6 @@ sv '                _ if !taken => Saved::of(p, cost, 0.0),' '                //
 # TB109 one that took its time and was dropped cost nothing
 at '            if matches!(h, Heard::Taken(_) | Heard::Dropped(..)) {' '            if matches!(h, Heard::Taken(_)) { // knife' \
    stuck_plugins_cost_the_budget_once_and_no_more
-# TB121 npm told to leave out what stands before
-sm 'names.iter().any(beside)' \
-   'names.is_empty()' \
-   every_sample_project_is_read_as_it_was_agreed
 # TB122 a knife engine is said to keep our order
 sv '                GRADE if !t.in_order => Saved::none(p, cost, "own-order"),' \
    '                // knife' \
@@ -394,14 +390,6 @@ sl '            '"'"'$'"'"' if matches!(at(n + 1), '"'"'('"'"' | '"'"'\'"'"''"'"
 sl '                        Some('"'"'\\'"'"') if x == '"'"'"'"'"' && matches!(at(n + 1), '"'"'"'"'"' | '"'"'\\'"'"') => {' \
    '                        Some('"'"'\\'"'"') => { // knife' \
    a_plain_line_tells_the_truth
-# TB142 a tool nobody knows is plain
-sl '                        known || (word && !n.contains('"'"'/'"'"') && self.project.package(dir, n))' \
-   '                        known || word // knife' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB143 a package that starts others is one like another
-sl '                    _ if STARTERS.contains(&bin.unwrap_or(n)) => false,' \
-   '                    // knife' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB144 a script npm runs is not looked at
 sl $'        if self.project.lines(&to, n).is_some() {\n            return self.script(&to, n);' \
    $'        if self.project.lines(&to, n).is_some() {\n            return Ok(()); // knife' \
@@ -417,10 +405,6 @@ sl '        when(found > 0 || some, &word)' \
 # TB147 what a task wants first is not looked at
 sl $'        all.extend(more);\n        if all.len() == was {' \
    $'        all.extend(more.into_iter().filter(String::is_empty)); // knife\n        if all.len() == was {' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB148 the lines of a project.json are not looked at
-sl '                    self.line(l, dir).map_err(near)?;' \
-   '                    let _ = (l, near); // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB149 a pattern that names no script is plain
 sl '        when(!all.is_empty() && rest.chars().all(|c| c == '"'"'*'"'"'), name)?;' \
@@ -450,14 +434,6 @@ sl '                at.pop().ok_or(to)?;' \
 sl '                if x.split_once('"'"'='"'"').is_some_and(|(n, _)| turns(n)) {' \
    '                if x.split_once('"'"'='"'"').is_some_and(|(n, _)| turns(n) && n.is_empty()) { // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB156 a flag npm may take a word with is passed over
-sl $'                x if x.starts_with(\'-\') => return no(x),\n                _ => words.push(x),' \
-   $'                x if x.starts_with(\'-\') => {} // knife\n                _ => words.push(x),' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB157 scripts that call each other are gone into for ever
-sl '        if self.deep.get() > DEEP {' \
-   '        if self.deep.get() > 0 {' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB158 the lines before and after a script are not looked at
 sm '            for n in [format!("pre{name}"), format!("post{name}")] {' \
    '            for n in [format!("-{name}")] { // knife' \
@@ -469,14 +445,6 @@ sm '                return !own.iter().any(|o| v.starts_with(o));' \
 # TB160 only the packages of the part itself count
 sm '        let all = from.ancestors().take(depth + 1);' \
    '        let all = from.ancestors().take(depth.min(0) + 1); // knife' \
-   every_sample_project_is_read_as_it_was_agreed
-# TB161 an own program linked among the packages' is a package
-de '                Some(!m.is_symlink() || far)' \
-   '                Some(!m.is_symlink() || far || !far) // knife' \
-   an_own_program_linked_among_the_packages_is_no_package
-# TB162 npm told to use another shell
-sm '                (other, "script-shell"),' \
-   '                (other && rc.is_empty(), "script-shell"), // knife' \
    every_sample_project_is_read_as_it_was_agreed
 # TB163 a line that only talks checks types
 sm $'        .filter(|(_, all, _)| !only_talks(all))\n        .map(|(n, _, s)| run(Job::Types, n, s))' \
@@ -490,3 +458,163 @@ ro '    touch(&mut items, &here.changed);' \
 ro '        Some("files-moved")' \
    '        None // knife' \
    files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_later
+# TB166 a tool nobody knows is plain
+sl 'when(asked && self.project.package(dir, name), n)' \
+   'when(asked || name.is_empty(), n)' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB167 a package that starts others is one like another
+sl 'if STARTERS.contains(&bin.unwrap_or(n)) {' \
+   'if n.is_empty() {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB168 one that is in the folder of the programs starts others
+sl 'if STARTERS.contains(&bin.unwrap_or(n)) {' \
+   'if STARTERS.contains(&n) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB169 the lines of a target of nx are not looked at
+sl '                ("command", Value::String(l)) => line(l)?,' \
+   '                ("command", Value::String(l)) => _ = l, // knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB170 a target of nx runs from the top whatever it says
+ss '                Some(c) => join(dir, &c.replace("{projectRoot}", d))?,' \
+   '                Some(_) => dir.to_owned(), // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB171 the script a target of nx names is not looked at
+ss '                ("script", Value::String(n)) => self.script(d, n)?,' \
+   '                // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB172 nx that finds nothing of the name is plain
+sl 'when(found || plugins.is_some_and(|p| !p.is_empty()), names[0])' \
+   'when(found || !names.is_empty(), names[0])' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB173 what the parts of turbo want first is not read
+ss $'        dirs.insert(0, dir.to_owned());\n' \
+   $'        dirs = vec![dir.to_owned()]; // knife\n' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB174 a flag npm may take a word with is passed over
+sl $'                x if x.starts_with(\'-\') => return no(x),\n                _ if words.is_empty()' \
+   $'                x if x.starts_with(\'-\') => {} // knife\n                _ if words.is_empty()' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB175 scripts that call each other are gone into for ever
+sl $'        if self.deep.get() > DEEP {\n            return no(name);' \
+   $'        if self.deep.get() > 0 {\n            return no(name);' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB176 a script of the same name in another folder is taken for seen
+sl '.insert((dir.into(), name.into()))' \
+   '.insert((String::new(), name.into()))' \
+   what_is_looked_at_once_is_known_by_its_folder_too
+# TB177 a chain of tools without an end is gone down
+sl $'        if self.deep.get() > DEEP {\n            return no(w.first()' \
+   $'        if self.deep.get() > usize::MAX - 1 {\n            return no(w.first()' \
+   what_is_looked_at_once_is_known_by_its_folder_too
+# TB178 a program of the project that is linked among the packages is one
+de '                    return Some(far(&bin).unwrap_or(false));' \
+   '                    return Some(true); // knife' \
+   an_own_program_linked_among_the_packages_is_no_package
+# TB179 what a small file in .bin starts is not looked at
+de '(!to.is_empty()).then(|| to.iter().all(|x| *x))' \
+   '(!to.is_empty()).then_some(true)' \
+   an_own_program_linked_among_the_packages_is_no_package
+# TB180 npm told to leave out what stands before
+sm $'    of.left_out = left_out;\n' \
+   $'    of.left_out = left_out.filter(String::is_empty);\n' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB181 npm told to use another shell
+sm 'hidden.or(shell.as_ref().map(' \
+   'hidden.or(None::<&String>.map(' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB182 yarn 2 is said to run what stands before
+sm $'    of.around = !berry;\n' \
+   $'    of.around = tool == "yarn" || !berry;\n' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB183 told to end well by a word of its own
+sl '        if let Some(x) = rest.iter().find(|x| soft(x)) {' \
+   '        if let Some(x) = rest.iter().find(|x| soft(x) && x.is_empty()) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB184 what stands after the words of a tool is not looked at
+sl 'if let Some(x) = hands_on(rest).filter(|_| !bin.is_some_and(|b| KNOWN.contains(&b)))' \
+   'if let Some(x) = hands_on(rest).filter(|_| n.is_empty())' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB185 what is run when a tool went well is not looked at
+sl '                if let Some(x) = flags.clone().find(then) {' \
+   '                if let Some(x) = flags.clone().find(|x| then(x) && x.is_empty()) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB186 a flag that is not known is one that takes no word
+sl $'            x if x.starts_with(\'-\') => return no(x),\n            _ => return Ok(w),' \
+   $'            x if x.starts_with(\'-\') => rest, // knife\n            _ => return Ok(w),' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB187 a flag of node that is not known takes no word
+sl 'when(known || x.contains('"'"'='"'"'), x)?;' \
+   'when(known || !x.is_empty(), x)?;' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB188 cargo starts whatever it is told
+sl $'                let n = rest.iter().find(|x| !x.starts_with(\'+\')).unwrap_or(name);\n                when(own.contains(n), n)' \
+   $'                let n = rest.iter().find(|x| !x.starts_with(\'+\')).unwrap_or(name);\n                when(own.contains(n) || n != name, n)' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB189 a name that yarn may take for its own is the script
+sl 'if tool != "npm" && !run && TAKEN.contains(&n) {' \
+   'if tool == "npm" && !run && TAKEN.contains(&n) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB190 pnpm told after the name is not heard
+sl 'if let Some(x) = near.find(ours).filter(|_| tool == "pnpm") {' \
+   'if let Some(x) = near.find(ours).filter(|_| tool == "npm") {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB191 what npm runs around an install is not looked at
+ss '        then.try_for_each(|n| self.script(dir, n))' \
+   '        then.try_for_each(|n| when(!n.is_empty(), n))' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB192 composer asked from npm is looked up in the wrong file
+ss $'            _ if !self.project.composer() => no("composer"),\n' \
+   '' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB193 npm asked from composer is looked up in the wrong file
+ss $'            // its scripts are in the other file\n            return no(tool);' \
+   '            // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB194 a form of a pattern that is not read names nothing
+sm $'            if p.contains([\'{\', \'}\', \'#\', \'?\', \'[\', \']\', \'(\', \'\\\\\', \'$\']) {\n                return None;' \
+   $'            if p.contains([\'{\', \'}\', \'#\', \'?\', \'[\', \']\', \'(\', \'\\\\\', \'$\']) {\n                continue;' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB195 an empty line ends the list of pnpm
+sm 'take_while(|l| l.is_empty() || l.starts_with(['"'"'-'"'"', '"'"'#'"'"']))' \
+   'take_while(|l| l.starts_with(['"'"'-'"'"', '"'"'#'"'"']))' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB196 words beside a pattern of pnpm are part of it
+sm 'None => l.split(" #").next().unwrap_or("").trim().to_owned(),' \
+   'None => l.to_owned(),' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB197 a folder that is not seen whole is one without parts
+de $'                    if d.cut {\n                        return None;\n                    }\n                    if deep' \
+   $'                    if d.cut {\n                        continue;\n                    }\n                    if deep' \
+   parts_that_are_not_all_seen_are_not_known
+# TB198 a part that is a link is left out in silence
+de $'                            if d.path.join(n).is_dir() {\n                                return None;\n                            }' \
+   '                            // knife' \
+   parts_that_are_not_all_seen_are_not_known
+# TB199 a build that speaks of an error is well
+dd 'None if speaks_of_errors(e.output) =>' \
+   'None if e.output.is_empty() && speaks_of_errors(e.output) =>' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB200 an error in the sum of a linter is not heard
+sa 'digit(l, "problems (").is_some_and(|n| n > 0)' \
+   'digit(l, "problems (").is_some_and(|n| n > 99)' \
+   a_build_that_speaks_of_an_error_is_heard
+# TB201 a tool that is not there is a failure of the project
+dd '    let lost = |l: &str| lost(l) || first(l);' \
+   '    let lost = |l: &str| lost(l) || first(l) && l.is_empty();' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB202 a test that is only planned has failed
+sa 'let left = name.contains(" # TODO") || name.contains(" # SKIP");' \
+   'let left = name.contains(" # SKIP");' \
+   the_tests_that_failed_are_named_as_their_tool_names_them
+# TB203 the file a test is in is named as one that failed
+sa '        all.retain(|n| !is_file(n));' \
+   '        // knife' \
+   the_tests_that_failed_are_named_as_their_tool_names_them
+# TB204 what went wrong is gone when it is looked at later
+cl 'for t in &p.last_lines {' \
+   'for t in p.last_lines.iter().take(0) {' \
+   a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_changed
+# TB205 a line of node that says why is one of its sums
+ru $'        " !== ",\n' \
+   '' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong

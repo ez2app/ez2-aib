@@ -117,6 +117,7 @@ fn a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_chang
     let at = |w: &str| text.find(w).unwrap_or(usize::MAX);
     assert!(at("failed") < at("passed"), "reason: red_not_first {text}");
     assert!(!text.contains("changed since"), "{text}");
+    assert!(text.contains("\n      > "), "reason: own_words_lost {text}");
     // what it loads changed: it is shown again
     std::fs::write(p.root.join("Cargo.toml"), format!("{TOML}# more\n")).unwrap();
     let (code, _) = p.run(&["check"]);
@@ -405,7 +406,7 @@ fn what_nothing_proves_is_said_to_be_not_sure() {
     assert_eq!(code, 4, "reason: unproved_is_green {text}");
     for t in [
         "已確認 0 項通過，2 項不確定",
-        "從外面看不出來",
+        "看不出是不是每一步都成功",
         "沒說跑了幾支測試",
     ] {
         assert!(text.contains(t), "reason: not_said {t} {text}");

@@ -932,6 +932,7 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
                     "v": 1, "kind": "item", "id": id, "state": state.word(),
                     "why": p.and_then(|p| p.why.clone()), "seconds": p.and_then(|p| p.secs),
                     "label": label, "round": r.name, "earlier": old.map(|o| o.state.word()),
+                    "failed": p.map(|p| &p.failed), "last_lines": p.map(|p| &p.last_lines),
                     "spots": p.into_iter().flat_map(|p| &p.spots)
                         .map(|s| json!({"file": s.file, "line": s.line})).collect::<Vec<_>>(),
                 });
@@ -942,6 +943,9 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
             let look = |p: &Past| p.state.red() || p.state == State::Unsure;
             if let Some(p) = p.filter(|p| look(p) || p.why.is_some()) {
                 s.push_str(&detail(p.why.as_deref(), &p.failed, &p.spots, l));
+                for t in &p.last_lines {
+                    s.push_str(&format!("\n      > {}", clean(t)));
+                }
                 let f = output_file(&dir.join("out").join(&r.name), id);
                 if look(p) && f.is_file() {
                     s.push_str(&format!("\n      {}", f.display()));

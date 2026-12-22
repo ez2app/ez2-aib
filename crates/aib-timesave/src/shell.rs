@@ -21,8 +21,16 @@ pub trait Project {
     /// The folders below `dir` that hold a file of this name; none as above.
     fn holding(&self, dir: &str, file: &str) -> Option<Vec<String>>;
     /// The project asks for a package of this name or has its program: a real one, not one of its
-    /// own that is only linked there.
+    /// own that is only linked there. `vendor/bin/x` is one of composer's.
     fn package(&self, dir: &str, name: &str) -> bool;
+    /// They are scripts of `composer.json`, not of `package.json`.
+    fn composer(&self) -> bool {
+        false
+    }
+    /// The setting that has what stands before and after a script left out, when there is one.
+    fn leaves_out(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The commands of a line, each as its words. In quotes nothing parts two commands; a word that is
@@ -174,7 +182,8 @@ impl Look<'_> {
         }
         self.deep.set(self.deep.get() + 1);
         let bad = lines.iter().find_map(|(n, l)| {
-            let e = self.line(l, dir).err()?;
+            let left = self.project.leaves_out().filter(|_| n != name);
+            let e = left.or_else(|| self.line(l, dir).err())?;
             let at = if dir.is_empty() {
                 String::new()
             } else {
@@ -217,7 +226,13 @@ impl Look<'_> {
 
     /// Another command in the words of this one.
     fn inner(&self, w: &[&str], dir: &str) -> Plain {
-        self.tells(starts(w)?, dir)
+        if self.deep.get() > DEEP {
+            return no(w.first().unwrap_or(&""));
+        }
+        self.deep.set(self.deep.get() + 1);
+        let r = starts(w).and_then(|w| self.tells(w, dir));
+        self.deep.set(self.deep.get() - 1);
+        r
     }
 
     /// Is this command's bad end a bad end, as far as can be seen from here?
@@ -225,21 +240,20 @@ impl Look<'_> {
         let Some((name, rest)) = w.split_first() else {
             return no("");
         };
-        // told to end well whatever it finds
-        let soft = ["exit-zero", "exit-0", "no-bail", "ignore-errors", "no-fail"];
         let flags = rest.iter().filter(|x| x.starts_with('-'));
-        if let Some(x) = flags.clone().find(|x| soft.iter().any(|s| x.contains(s))) {
+        if let Some(x) = rest.iter().find(|x| soft(x)) {
             return no(x);
         }
+        let composer = self.project.composer();
         match *name {
             "npm" | "pnpm" | "yarn" | "bun" => self.keeper(w, dir),
             "node" | "deno" | "tsx" | "ts-node" | "vite-node" | "babel-node" | "esno" | "jiti"
             | "python" | "python3" | "py" | "ruby" | "php" => self.program(name, rest, dir),
-            "@php" => self.program("php", rest, dir),
+            "@php" if composer => self.program("php", rest, dir),
             "composer" | "@composer" => self.composer(rest, dir),
             // the second is `Composer\\Config::…`, read as a shell would
-            "@putenv" | "ComposerConfig::disableProcessTimeout" => Ok(()),
-            n if n.starts_with('@') => self.script(dir, &n[1..]),
+            "@putenv" | "ComposerConfig::disableProcessTimeout" if composer => Ok(()),
+            n if composer && n.starts_with('@') => self.script(dir, &n[1..]),
             "concurrently" | "conc" => self.beside(rest, dir),
             "npm-run-all" | "run-s" | "run-p" => {
                 let quiet = [
@@ -267,12 +281,34 @@ impl Look<'_> {
             }
             "turbo" => self.turbo(rest, dir),
             "nx" => self.nx(rest, dir),
+            // it goes by what nx.json wants first
             "lerna" => match rest {
-                ["run", n, ..] => self.parts(dir, &[n], false),
+                ["run", n, ..] => {
+                    let set = self.settings(dir, "nx.json")?.unwrap_or_default();
+                    let names = wanted(vec![n], &[set.get("targetDefaults")]);
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    self.parts(dir, &names, false)
+                }
                 _ => no(name),
             },
+            "cargo" => {
+                let own = [
+                    "build", "test", "check", "clippy", "fmt", "nextest", "doc", "bench",
+                ];
+                let n = rest.iter().find(|x| !x.starts_with('+')).unwrap_or(name);
+                when(own.contains(n), n)
+            }
+            "go" => {
+                let own = ["build", "test", "vet", "fmt", "mod", "install"];
+                let n = rest.first().unwrap_or(name);
+                when(own.contains(n), n)
+            }
+            "dart" => {
+                let n = rest.first().unwrap_or(name);
+                when(*n != "run" && *n != "pub", n)
+            }
             // they start what stands after them
-            "c8" | "nyc" => match past(rest, COVERS) {
+            "c8" | "nyc" => match past(rest, COVERS)? {
                 [] | ["report" | "check-coverage" | "merge", ..] => Ok(()),
                 w => self.inner(w, dir),
             },
@@ -285,19 +321,35 @@ impl Look<'_> {
             "find" => when(!flags.clone().any(|x| x.contains("exec")), name),
             "shx" => when(rest.first().is_some_and(|x| SYSTEM.contains(x)), name),
             n => {
+                // `tsup --onSuccess "…"`
+                let then = |x: &&&str| {
+                    let x = x.to_ascii_lowercase().replace('-', "");
+                    x.starts_with("onsuccess") || x == "exec" || x.starts_with("exec=")
+                };
+                if let Some(x) = flags.clone().find(then) {
+                    return no(x);
+                }
                 let bins = ["node_modules/.bin/", "vendor/bin/"];
                 let path = n.strip_prefix("./").unwrap_or(n);
                 let bin = bins.iter().find_map(|b| path.strip_prefix(b));
-                let word = n.starts_with(|c: char| c.is_ascii_alphanumeric());
-                let plain = match bin {
-                    _ if STARTERS.contains(&bin.unwrap_or(n)) => false,
-                    Some(b) => self.project.package(dir, b),
-                    None => {
-                        let known = SYSTEM.contains(&n) || KNOWN.contains(&n);
-                        known || (word && !n.contains('/') && self.project.package(dir, n))
-                    }
-                };
-                when(plain, n)
+                let word = n.starts_with(|c: char| c.is_ascii_alphanumeric()) && !n.contains('/');
+                // `npx @scope/tool`
+                let scoped = n.starts_with('@') && n.matches('/').count() == 1;
+                if STARTERS.contains(&bin.unwrap_or(n)) {
+                    return no(n);
+                }
+                if bin.is_none() && (SYSTEM.contains(&n) || KNOWN.contains(&n)) {
+                    return Ok(());
+                }
+                // what nobody here knows, and looks as if it starts what stands after it
+                if let Some(x) = hands_on(rest).filter(|_| !bin.is_some_and(|b| KNOWN.contains(&b)))
+                {
+                    return no(&format!("{n} {x}"));
+                }
+                let asked = bin.is_some() || word || scoped;
+                let php = path.starts_with("vendor/");
+                let name = if php { path } else { bin.unwrap_or(n) };
+                when(asked && self.project.package(dir, name), n)
             }
         }
     }
@@ -379,15 +431,6 @@ impl Look<'_> {
         let mut to = dir.to_owned();
         let (mut parts, mut some) = (false, false);
         let mut words: Vec<&str> = Vec::new();
-        // these run nothing of the project's that is a check, whatever stands after them
-        let own = [
-            "install", "ci", "i", "audit", "pack", "version", "rebuild", "dedupe", "prune", "ls",
-            "outdated",
-        ];
-        let first = past(&w[1..], &["-C", "--prefix", "--cwd", "--dir"]).first();
-        if first.is_some_and(|n| own.contains(n)) {
-            return Ok(());
-        }
         let mut rest = w[1..].iter();
         // npm reads its own flags up to `--`, the others up to the name of the script
         let more = |words: &[&str]| {
@@ -417,8 +460,16 @@ impl Look<'_> {
                 "-s" | "--silent" | "-q" | "--quiet" | "--parallel" | "--stream" | "--bun"
                 | "-y" | "--yes" => {}
                 x if x.starts_with('-') => return no(x),
+                _ if words.is_empty() && OWN.contains(x) => {
+                    let what = rest.clone().any(|x| !x.starts_with('-'));
+                    return self.packages(tool, x, &to, what);
+                }
                 _ => words.push(x),
             }
+        }
+        if self.project.composer() {
+            // its scripts are in the other file
+            return no(tool);
         }
         let run = matches!(words.first(), Some(&("run" | "run-script")));
         let words = &words[usize::from(run)..];
@@ -432,6 +483,18 @@ impl Look<'_> {
         }
         if tool == "bun" && !run && matches!(n, "test" | "build") && !parts {
             return Ok(());
+        }
+        if tool != "npm" && !run && TAKEN.contains(&n) {
+            return no(n);
+        }
+        // pnpm takes some of its own flags after the name too
+        let ours = |x: &&&str| {
+            let x = x.split('=').next().unwrap_or(x);
+            matches!(x, "-r" | "--recursive" | "-C" | "--dir" | "--filter" | "-F")
+        };
+        let mut near = after[1..].iter().take_while(|x| **x != "--");
+        if let Some(x) = near.find(ours).filter(|_| tool == "pnpm") {
+            return no(x);
         }
         let n = match n {
             "t" | "tst" if !run && tool != "yarn" && tool != "bun" => "test",
@@ -453,6 +516,25 @@ impl Look<'_> {
         }
     }
 
+    /// `npm ci`, `yarn install`: no check, but some start scripts of the project. `what`: it is told
+    /// which package.
+    fn packages(&self, tool: &str, n: &str, dir: &str, what: bool) -> Plain {
+        let has = |n: &str| self.project.lines(dir, n).is_some();
+        // whether it is the tool's own command or this script hangs on the version of the tool
+        if tool != "npm" && !self.project.composer() && has(n) {
+            return no(n);
+        }
+        let then: &[&str] = match n {
+            _ if self.project.composer() || what && n != "version" => &[],
+            "install" | "ci" | "i" => &["preinstall", "install", "postinstall", "prepare"],
+            "pack" => &["prepack", "prepare", "postpack"],
+            "version" => &["preversion", "version", "postversion"],
+            _ => &[],
+        };
+        let mut then = then.iter().filter(|n| has(n));
+        then.try_for_each(|n| self.script(dir, n))
+    }
+
     /// `yarn workspace web build`, `yarn workspaces foreach -A run build`
     fn yarn_parts(&self, w: &[&str], dir: &str) -> Plain {
         let w = match w {
@@ -461,7 +543,7 @@ impl Look<'_> {
         };
         let w = w.strip_prefix(&["foreach"]).unwrap_or(w);
         let valued = ["--from", "--include", "--exclude", "-j", "--jobs"];
-        let w = past(w, &valued);
+        let w = past(w, &valued)?;
         let w = w.strip_prefix(&["run"]).unwrap_or(w);
         let n = w.first().ok_or("workspaces")?;
         self.parts(dir, &[n], false)
@@ -501,9 +583,20 @@ impl Look<'_> {
         ];
         let names = plain_words(w, &valued);
         when(!names.is_empty(), "turbo")?;
-        let set = self.settings(dir, "turbo.json")?.unwrap_or_default();
-        let tasks = set.get("tasks").or(set.get("pipeline"));
-        let names = wanted(names, tasks);
+        let mut dirs = self.project.parts(dir).ok_or("turbo")?;
+        dirs.insert(0, dir.to_owned());
+        let mut sets = Vec::new();
+        for d in &dirs {
+            let set = self.settings(d, "turbo.json")?;
+            let set = set.or(self.settings(d, "turbo.jsonc")?);
+            // it does not start without one at the top
+            when(d != dir || set.is_some(), "turbo.json")?;
+            sets.extend(set);
+        }
+        let of = |s: &'_ Value| s.get("tasks").or(s.get("pipeline")).cloned();
+        let sets: Vec<Option<Value>> = sets.iter().map(of).collect();
+        let sets: Vec<Option<&Value>> = sets.iter().map(Option::as_ref).collect();
+        let names = wanted(names, &sets);
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         self.parts(dir, &names, false)
     }
@@ -526,36 +619,95 @@ impl Look<'_> {
                 }
             }
             ["run", x, ..] => names.extend(x.split(':').nth(1)),
-            [x, ..] if !x.starts_with('-') => names.push(x),
+            ["exec", ..] => return no("exec"),
+            // `nx affected:build`
+            [x, ..] if !x.starts_with('-') => names.push(x.rsplit(':').next().unwrap_or(x)),
             _ => {}
         }
         when(!names.is_empty(), "nx")?;
+        // every place that says what a target does: the top's defaults and each part's own
         let set = self.settings(dir, "nx.json")?.unwrap_or_default();
-        let names = wanted(names, set.get("targetDefaults"));
+        let mut all: Vec<(String, String, Value)> = Vec::new();
+        let mut add = |d: &str, file: &str, v: Option<&Value>| {
+            all.extend(v.map(|v| (d.to_owned(), file.to_owned(), v.clone())));
+        };
+        add(dir, "nx.json", set.get("targetDefaults"));
+        for file in ["project.json", "package.json"] {
+            let mut dirs = self.project.holding(dir, file).ok_or("nx")?;
+            dirs.push(dir.to_owned());
+            for d in dirs {
+                let p = self.settings(&d, file)?.unwrap_or_default();
+                let p = if file == "package.json" {
+                    p.get("nx").cloned().unwrap_or_default()
+                } else {
+                    p
+                };
+                add(&d, file, p.get("targets"));
+            }
+        }
+        let sets: Vec<Option<&Value>> = all.iter().map(|x| Some(&x.2)).collect();
+        let names = wanted(names, &sets);
+        let mut found = false;
+        for (d, file, targets) in &all {
+            for t in names.iter().filter_map(|n| targets.get(n)) {
+                found |= file != "nx.json";
+                let file = if d.is_empty() {
+                    file.clone()
+                } else {
+                    format!("{d}/{file}")
+                };
+                self.target(t, None, dir, d, &file)?;
+            }
+        }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         self.parts(dir, &names, true)?;
-        for d in self.project.holding(dir, "project.json").ok_or("nx")? {
-            let Some(p) = self.settings(&d, "project.json")? else {
-                continue;
+        let dirs = self.project.parts(dir).unwrap_or_default();
+        found |= dirs.iter().chain([&dir.to_owned()]).any(|d| {
+            let mut n = names.iter();
+            n.any(|n| self.project.lines(d, n).is_some())
+        });
+        // a plugin of nx finds targets of its own, by the settings of a tool that is known
+        let plugins = set.get("plugins").and_then(Value::as_array);
+        when(found || plugins.is_some_and(|p| !p.is_empty()), names[0])
+    }
+
+    /// What a target of nx starts, wherever in it that stands: `command`, `commands`, in its
+    /// options or in one of its configurations. `d`: the part it is of.
+    fn target(&self, v: &Value, cwd: Option<&str>, dir: &str, d: &str, file: &str) -> Plain {
+        let o = match v {
+            Value::Object(o) => o,
+            Value::Array(a) => return a.iter().try_for_each(|v| self.target(v, cwd, dir, d, file)),
+            _ => return Ok(()),
+        };
+        let cwd = o.get("cwd").and_then(Value::as_str).or(cwd);
+        let line = |l: &str| {
+            let at = match cwd {
+                None => dir.to_owned(),
+                Some(c) => join(dir, &c.replace("{projectRoot}", d))?,
             };
-            for n in &names {
-                let Some(t) = p.get("targets").and_then(|t| t.get(n)) else {
-                    continue;
-                };
-                let opts = [Some(t), t.get("options")];
-                let mut lines: Vec<&Value> = Vec::new();
-                for o in opts.into_iter().flatten() {
-                    lines.extend(o.get("command"));
-                    let all = o.get("commands").and_then(Value::as_array);
-                    lines.extend(all.into_iter().flatten());
+            self.line(l, &at).map_err(|e| {
+                if e.contains(HERE) {
+                    e
+                } else {
+                    format!("{file}: {l}{HERE}{e}")
                 }
-                for l in lines {
-                    let l = l.as_str().or(l.get("command").and_then(Value::as_str));
-                    let l = l.ok_or("project.json")?;
-                    // it runs from the top, or from a folder that is named beside it
-                    let near = |e: String| format!("{d}/project.json: {l}{HERE}{e}");
-                    self.line(l, dir).map_err(near)?;
+            })
+        };
+        for (k, v) in o {
+            match (k.as_str(), v) {
+                ("command", Value::String(l)) => line(l)?,
+                ("commands", Value::Array(a)) => {
+                    for l in a {
+                        match l {
+                            Value::String(l) => line(l)?,
+                            l => self.target(l, cwd, dir, d, file)?,
+                        }
+                    }
                 }
+                ("script", Value::String(n)) => self.script(d, n)?,
+                // a program of the project's own
+                ("executor", Value::String(e)) => when(!e.starts_with('.'), e)?,
+                (_, v) => self.target(v, cwd, dir, d, file)?,
             }
         }
         Ok(())
@@ -571,8 +723,10 @@ impl Look<'_> {
             "outdated",
         ];
         match w {
-            ["run" | "run-script", n, ..] => self.script(dir, n),
             [n, ..] if own.contains(n) => Ok(()),
+            // its scripts are in the other file
+            _ if !self.project.composer() => no("composer"),
+            ["run" | "run-script", n, ..] => self.script(dir, n),
             [n, ..] => self.script(dir, n),
             [] => no("composer"),
         }
@@ -590,6 +744,12 @@ impl Look<'_> {
             Some(t) => alone(&t, x),
             None => no(x),
         };
+        let w = match w {
+            ["lint" | "fmt" | "check", ..] if name == "deno" => return Ok(()),
+            ["run", w @ ..] if name == "deno" => w,
+            w => w,
+        };
+        let js = !python && !matches!(name, "php" | "ruby");
         let mut w = w.iter();
         while let Some(x) = w.next() {
             let (flag, value) = x.split_once('=').map_or((*x, None), |(a, b)| (a, Some(b)));
@@ -608,7 +768,23 @@ impl Look<'_> {
                 }
                 "-c" if python => return alone(value()?, flag),
                 "-r" if name == "php" => return alone(value()?, flag),
-                "-d" if name == "php" => {
+                "-d" | "-c" if name == "php" => {
+                    value()?;
+                }
+                "-X" | "-W" if python => {
+                    value()?;
+                }
+                // of ts-node, tsx, vite-node, babel-node
+                "-P" | "--project" | "-O" | "--compiler-options" if name == "ts-node" => {
+                    value()?;
+                }
+                "--tsconfig" if name == "tsx" => {
+                    value()?;
+                }
+                "-c" | "--config" if name == "vite-node" => {
+                    value()?;
+                }
+                "--config-file" | "--presets" | "--extensions" | "-x" if name == "babel-node" => {
                     value()?;
                 }
                 "-e" | "--eval" | "-p" | "--print" | "-pe" if !python && name != "php" => {
@@ -622,21 +798,34 @@ impl Look<'_> {
                 | "-C"
                 | "--conditions"
                 | "--env-file"
-                    if !python && name != "php" =>
+                | "--env-file-if-exists"
+                    if js =>
                 {
                     let v = value()?;
-                    if v.starts_with('.') && flag != "--env-file" {
+                    if v.starts_with('.') && !flag.starts_with("--env") {
                         text(v)?;
                     }
                 }
-                _ if x.starts_with('-') => {}
+                // one that is not known may take the next word with it, and that is then no program
+                _ if x.starts_with('-') => {
+                    let known = QUIET_OF_PROGRAMS.contains(&flag)
+                        || flag.starts_with("--no-")
+                        || flag.starts_with("--experimental-")
+                        || (js && flag.starts_with("--allow-"));
+                    when(known || x.contains('='), x)?;
+                }
                 _ => {
                     let x = x.strip_prefix("./").unwrap_or(x);
                     let known = ["artisan", "manage.py", "bin/console", "bin/phpunit"];
                     let package = ["node_modules/", "vendor/"]
                         .iter()
                         .any(|p| x.starts_with(p));
-                    return if package || known.contains(&x) {
+                    let last = x.rsplit('/').next().unwrap_or(x);
+                    let more: Vec<&str> = w.copied().collect();
+                    return if package {
+                        when(!STARTERS.contains(&last), last)?;
+                        hands_on(&more).map_or(Ok(()), no)
+                    } else if known.contains(&x) {
                         Ok(())
                     } else {
                         text(x)
@@ -662,17 +851,51 @@ fn plain_words<'a>(w: &[&'a str], valued: &[&str]) -> Vec<&'a str> {
     out
 }
 
+/// Told to end well whatever it finds: `--exit-zero`, `--no-exit-code`,
+/// `ignore_errors_on_exit`.
+fn soft(x: &str) -> bool {
+    let words = [
+        "exit-zero",
+        "exit-0",
+        "no-bail",
+        "ignore-errors",
+        "no-fail",
+        "no-exit-code",
+        "suppress-exit",
+        "on-exit",
+    ];
+    let low = x.to_ascii_lowercase().replace('_', "-");
+    // a file may have such a name
+    let flag = x.starts_with('-') || !x.contains(['/', '.', ' ']);
+    flag && words.iter().any(|s| low.contains(s))
+}
+
+/// What looks like a command in the words of a tool: `-- npm run x`, `"npm run x"`, `exec …`.
+fn hands_on<'a>(w: &[&'a str]) -> Option<&'a str> {
+    let last = w.len().saturating_sub(1);
+    let mut all = w.iter().enumerate();
+    all.find(|(n, x)| {
+        let word = !x.starts_with('-') && x.contains(' ');
+        word || **x == "--" && *n < last
+            || matches!(**x, "exec" | "run")
+            || x.ends_with(":exec")
+            || x.ends_with(":run")
+    })
+    .map(|(_, x)| *x)
+}
+
 /// These tasks and those they want first, as `turbo.json` and `nx.json` say (`dependsOn`).
-fn wanted(names: Vec<&str>, tasks: Option<&Value>) -> BTreeSet<String> {
+fn wanted(names: Vec<&str>, tasks: &[Option<&Value>]) -> BTreeSet<String> {
     let mut all: BTreeSet<String> = names.into_iter().map(str::to_owned).collect();
-    let tasks = tasks.and_then(Value::as_object);
     let own = |k: &str| k.rsplit('#').next().unwrap_or(k).to_owned();
     loop {
         let more: BTreeSet<String> = tasks
-            .into_iter()
+            .iter()
+            .filter_map(|t| t.and_then(Value::as_object))
             .flatten()
             .filter(|(k, _)| all.contains(&own(k)))
-            .filter_map(|(_, t)| t.get("dependsOn")?.as_array())
+            .flat_map(|(_, t)| [t.get("dependsOn"), t.get("with")])
+            .filter_map(|l| l?.as_array())
             .flatten()
             .filter_map(|d| d.as_str().or(d.get("target").and_then(Value::as_str)))
             .filter(|d| !d.starts_with('$'))
@@ -686,19 +909,108 @@ fn wanted(names: Vec<&str>, tasks: Option<&Value>) -> BTreeSet<String> {
     }
 }
 
-/// What stands after a tool's own flags. `valued`: those that take the next word with them; one
-/// that is not known to leaves that word to be taken for a command, which then is not known.
-fn past<'a, 'b>(mut w: &'a [&'b str], valued: &[&str]) -> &'a [&'b str] {
+/// What stands after a tool's own flags. `valued`: those that take the next word with them. One
+/// that is not known may take it or not.
+fn past<'a, 'b>(mut w: &'a [&'b str], valued: &[&str]) -> Result<&'a [&'b str], String> {
     while let [x, rest @ ..] = w {
         w = match *x {
-            "--" => return rest,
-            x if valued.contains(&x) => rest.get(1..).unwrap_or(&[]),
-            x if x.starts_with('-') => rest,
-            _ => return w,
+            "--" => return Ok(rest),
+            x if valued.contains(&x) => match rest {
+                // `dotenv -c -- jest`
+                ["--", ..] | [] => rest,
+                [_, rest @ ..] => rest,
+            },
+            x if QUIET.contains(&x) || x.starts_with("--no-") => rest,
+            x if x.starts_with("--") && x.contains('=') => rest,
+            x if x.starts_with('-') => return no(x),
+            _ => return Ok(w),
         };
     }
-    w
+    Ok(w)
 }
+
+/// Flags of c8, nyc, dotenv, env-cmd and `yarn workspaces` that take no word with them.
+const QUIET: &[&str] = &[
+    "-a",
+    "--all",
+    "--check-coverage",
+    "--clean",
+    "--skip-full",
+    "-s",
+    "--silent",
+    "--per-file",
+    "--exclude-after-remap",
+    "--cache",
+    "--100",
+    "-o",
+    "--override",
+    "--fallback",
+    "--verbose",
+    "-A",
+    "-R",
+    "-W",
+    "-p",
+    "--parallel",
+    "-i",
+    "--interlaced",
+    "-t",
+    "--topological",
+    "--topological-dev",
+    "-pt",
+    "-pi",
+    "-pv",
+    "-v",
+    "-Apt",
+    "-Ap",
+    "-At",
+    "-ptv",
+    "--since",
+];
+/// The same of node, tsx, deno, python, php and their like.
+const QUIET_OF_PROGRAMS: &[&str] = &[
+    "--enable-source-maps",
+    "--trace-warnings",
+    "--trace-deprecation",
+    "--throw-deprecation",
+    "--pending-deprecation",
+    "--trace-uncaught",
+    "--expose-gc",
+    "--expose_gc",
+    "--harmony",
+    "--preserve-symlinks",
+    "--preserve-symlinks-main",
+    "--transpile-only",
+    "-T",
+    "--esm",
+    "--files",
+    "--pretty",
+    "--swc",
+    "-A",
+    "--unstable",
+    // python, php, ruby
+    "-u",
+    "-B",
+    "-O",
+    "-OO",
+    "-E",
+    "-I",
+    "-n",
+    "-q",
+    "-w",
+    "-f",
+];
+
+/// What npm, pnpm, yarn and bun do themselves; none of it is a check.
+const OWN: &[&str] = &[
+    "install", "ci", "i", "audit", "pack", "version", "rebuild", "dedupe", "prune", "ls",
+    "outdated",
+];
+/// Names of scripts that yarn, pnpm or bun may take for a command of their own.
+const TAKEN: &[&str] = &[
+    "check", "import", "link", "unlink", "list", "info", "config", "cache", "create", "node",
+    "bin", "why", "add", "remove", "publish", "deploy", "init", "up", "update", "upgrade", "patch",
+    "store", "server", "setup", "env", "doctor", "fetch", "root", "licenses", "help", "pm",
+];
 
 /// Flags of c8 and nyc that take a word with them.
 const COVERS: &[&str] = &[
@@ -737,7 +1049,7 @@ fn steps(line: &str) -> Result<Vec<Step>, String> {
     let (mut out, mut words) = (Vec::new(), Vec::new());
     let mut word: Option<String> = None;
     let (mut closed, mut wants) = (false, false);
-    let mut n = 0;
+    let (mut open, mut n) = (0_usize, 0);
     while n < c.len() {
         let x = c[n];
         // after `)` only `&&`, `||` or another one
@@ -777,7 +1089,10 @@ fn steps(line: &str) -> Result<Vec<Step>, String> {
                     _ => return no("\\"),
                 }
             }
-            '(' if word.is_none() && words.is_empty() => out.push(Step::In),
+            '(' if word.is_none() && words.is_empty() => {
+                open += 1;
+                out.push(Step::In);
+            }
             '(' => return bad(n),
             ')' => {
                 words.extend(word.take());
@@ -788,11 +1103,10 @@ fn steps(line: &str) -> Result<Vec<Step>, String> {
                     return bad(n);
                 }
                 out.push(Step::Out);
-                let open = |s: &&Step| matches!(s, Step::In);
-                let shut = |s: &&Step| matches!(s, Step::Out);
-                if out.iter().filter(open).count() < out.iter().filter(shut).count() {
+                if open == 0 {
                     return bad(n);
                 }
+                open -= 1;
                 closed = true;
             }
             // `2>&1`
@@ -815,15 +1129,15 @@ fn steps(line: &str) -> Result<Vec<Step>, String> {
                 wants = x == '&';
                 if x == '|' {
                     // as bad as before
-                    let rest: String = c[n + 1..].iter().collect();
-                    let end = rest.find(['&', '|', ')']).unwrap_or(rest.len());
-                    let mut w = rest[..end].split_whitespace();
+                    let ends = |x: &&char| !matches!(x, '&' | '|' | ')');
+                    let rest: String = c[n + 1..].iter().take_while(ends).collect();
+                    let mut w = rest.split_whitespace();
                     let exit = w.next() == Some("exit");
                     let code = w.next().and_then(|c| c.parse::<u8>().ok()).unwrap_or(0);
                     if !exit || code == 0 || w.next().is_some() {
                         return no("||");
                     }
-                    n += rest[..end].chars().count();
+                    n += rest.chars().count();
                     closed = true;
                 }
             }
@@ -868,9 +1182,10 @@ fn starts<'a, 'b>(mut w: &'a [&'b str]) -> Result<&'a [&'b str], String> {
                 let n = rest.iter().take_while(|x| quiet.contains(x)).count();
                 &rest[n..]
             }
-            ["dotenv" | "env-cmd", rest @ ..] | ["dotenvx", "run", rest @ ..] => {
-                past(rest, &["-e", "-f", "-v", "--file", "--environments", "-r"])
-            }
+            ["dotenv" | "env-cmd", rest @ ..] | ["dotenvx", "run", rest @ ..] => past(
+                rest,
+                &["-e", "-f", "-v", "-c", "--file", "--environments", "-r"],
+            )?,
             [] => return no("="),
             _ => return Ok(w),
         }
@@ -948,6 +1263,9 @@ const KNOWN: &[&str] = &[
     "tailwindcss",
     "vitepress",
     "storybook",
+    "wdio",
+    "api-extractor",
+    "husky",
     // others
     "go",
     "cargo",
@@ -1027,8 +1345,24 @@ const STARTERS: &[&str] = &[
     "just",
     "task",
     "rake",
-    "husky",
     "lint-staged",
+    "per-env",
+    "better-npm-run",
+    "bnr",
+    "nr",
+    "ni",
+    "nlx",
+    "percy",
+    "firebase",
+    "wait-on",
+    "env-shell",
+    "dotenv-run-script",
+    "npm-run-all2",
+    "run-func",
+    "preconstruct-run",
+    "script",
+    "watch",
+    "entr",
     "wsrun",
     "moon",
     "ultra",
@@ -1060,6 +1394,7 @@ fn starts_others(with: &str, text: &str) -> Option<&'static str> {
         "ruby" => &["system", "`", "exec", "spawn", "popen", "Open3", "%x"],
         w if w.starts_with("py") => &[
             "subprocess",
+            "from os import",
             "os.system",
             "os.popen",
             "os.spawn",
@@ -1069,6 +1404,9 @@ fn starts_others(with: &str, text: &str) -> Option<&'static str> {
         ],
         _ => &[
             "child_process",
+            "child-process",
+            "concurrently",
+            "npm-run-all",
             "execa",
             "cross-spawn",
             "shelljs",
@@ -1161,8 +1499,14 @@ mod tests {
         fn package(&self, dir: &str, name: &str) -> bool {
             matches!(
                 (dir, name),
-                ("", "asked" | "any" | "nodemon" | "bash") | ("web", "webs")
+                (
+                    "",
+                    "asked" | "any" | "vendor/bin/any" | "nodemon" | "bash" | "zx" | "@a/b"
+                ) | ("web", "webs")
             )
+        }
+        fn composer(&self) -> bool {
+            self.0.starts_with(['@', 'C'])
         }
     }
     fn hidden(line: &'static str) -> Option<String> {
@@ -1254,6 +1598,7 @@ pnpm -r --no-bail test
 eslint . --exit-zero
 npm run gone
 npm --loglevel error run here
+npm --ignore-scripts run here
 cd web && npm run hides
 (cd web && npm run hides)
 npm --prefix web run hides
@@ -1331,6 +1676,63 @@ node well.js --run && node starts.js --test
 node --require=./starts.js well.js
 dotenv -e .env npm run hides
 (tsc) || exit 0
+dotenv -c test -- npm run hides
+dotenv -c -- npm run hides
+env-cmd --use-shell -e test npm run here
+c8 --src test npm run hides
+c8 npm run hides
+asked exec "tsc || true"
+asked exec tsc
+asked emulators:exec tsc
+asked "tsc || true"
+asked -- npm run hides
+node_modules/.bin/asked -- npm run hides
+node_modules/.bin/zx t.mjs
+node node_modules/.bin/zx t.mjs
+node node_modules/x/y.js -- npm run hides
+npx @c/d --x
+npx @a/b exec tsc
+per-env
+nr hides
+firebase emulators:exec "npm run hides"
+tsup --onSuccess "tsc || true"
+tsup --on-success=x
+eslint . --no-exit-code
+asked --suppress_exit
+phpcs --runtime-set ignore_errors_on_exit 1 src
+phpmd --ignore-violations-on-exit
+cargo xtask build
+cargo make build
+cargo
+go run ./tools
+dart run x
+ts-node -P well.js starts.js
+tsx --tsconfig ./t.json starts.js
+vite-node -c well.js starts.js
+babel-node --config-file ./well.js starts.js
+node --env-file-if-exists .env starts.js
+node --not-known well.js starts.js
+php -c php.ini l.php
+python -X dev t.py
+python --what t.py
+yarn check
+yarn install && npm run hides
+yarn workspaces foreach -A --what run build
+pnpm here -r
+pnpm run here --filter=web
+pnpm here -C web
+npm -w ci run types
+composer here
+composer run-script here
+@here && @composer gone
+turbo run deep
+nx run-many -t gone
+nx exec -- npm run here
+nx affected:cmd
+lerna run gone
+BASH_ENV=t.sh npm run here
+ENV=t.sh npm run here
+SHELL=t.sh npm run here
 "#;
         for line in lines.lines().filter(|l| !l.is_empty()) {
             assert!(hidden(line).is_some(), "reason: hidden_end_missed {line}");
@@ -1350,6 +1752,48 @@ dotenv -e .env npm run hides
         );
         assert_eq!(word("turbo build"), "web: types: jest || true  ← ||");
         assert_eq!(word("nx cmd web"), "web/project.json: tsc || true  ← ||");
+    }
+
+    #[test]
+    fn what_is_looked_at_once_is_known_by_its_folder_too() {
+        // `types` is plain at the top and is not in `web`
+        struct Two;
+        impl Project for Two {
+            fn text(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn lines(&self, dir: &str, name: &str) -> Option<Vec<(String, String)>> {
+                let l = match (dir, name) {
+                    ("", "x") => "npm run types && cd web && npm run types",
+                    ("web", "types") => "tsc || true",
+                    (_, "types") => "tsc",
+                    _ => return None,
+                };
+                Some(vec![(name.into(), l.into())])
+            }
+            fn names(&self, _: &str) -> Vec<String> {
+                Vec::new()
+            }
+            fn parts(&self, _: &str) -> Option<Vec<String>> {
+                None
+            }
+            fn holding(&self, _: &str, _: &str) -> Option<Vec<String>> {
+                None
+            }
+            fn package(&self, _: &str, _: &str) -> bool {
+                false
+            }
+        }
+        let e = hides_end("x", &Two);
+        assert_eq!(e.as_deref(), Some("web: types: tsc || true  ← ||"));
+        // a chain without an end is given up, and does not use up the memory for it
+        let long = |n| "c8 ".repeat(n) + "tsc";
+        let look = |l: &str| {
+            let l: &'static str = Box::leak(l.to_owned().into_boxed_str());
+            hidden(l)
+        };
+        assert_eq!(look(&long(20)), None);
+        assert!(look(&long(400)).is_some(), "reason: chain_gone_down");
     }
 
     #[test]
@@ -1433,6 +1877,31 @@ export A=1 && jest
 npm run round
 (tsc) || exit 1
 jest || exit 1 && (tsc)
+dotenv -c test -- npm run here
+dotenv -c -- npm run here
+npx @a/b --x
+node_modules/.bin/asked --x
+eslint src/ignore-errors.test.ts
+cargo +nightly fmt --check
+cargo build && go vet ./...
+ts-node -P t.json well.js
+tsx --tsconfig ./t.json well.js
+vite-node -c v.config.ts well.js
+babel-node --config-file ./b.js well.js
+node --env-file-if-exists .env well.js
+node --enable-source-maps --stack-size=9 well.js
+php -c php.ini artisan test
+python -X dev -W error manage.py test
+deno run -A well.js
+deno lint
+yarn install --immutable && yarn here
+yarn workspaces foreach -Apt run build
+pnpm run here -- -r
+npm -w ci run build
+npm audit fix && npm run here
+wdio run ./wdio.conf.ts
+api-extractor run --local
+husky
 "#;
         for line in lines.lines().filter(|l| !l.is_empty()) {
             assert_eq!(hidden(line), None, "reason: said_of_a_plain_line {line}");

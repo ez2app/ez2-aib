@@ -77,6 +77,8 @@ pub struct Past {
     pub env: Option<String>,
     pub label: String,
     pub failed: Vec<String>,
+    /// What went wrong in its own words, two lines at most.
+    pub last_lines: Vec<String>,
     pub spots: Vec<Spot>,
     /// What was built, as it lay right after this one ran.
     pub built: Option<String>,
@@ -248,6 +250,10 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                 }
                 "state" => {
                     let (head, _) = head.as_ref()?;
+                    let words = |k| {
+                        let l = list(o, k).filter_map(|f| f.as_str().map(str::to_owned));
+                        l.collect::<Vec<String>>()
+                    };
                     let past = Past {
                         state: State::of(o.get("state").and_then(Value::as_str)?)?,
                         why: text(o, "why"),
@@ -257,9 +263,8 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                         tree: head.tree.clone(),
                         env: head.env.clone(),
                         label: text(o, "label").unwrap_or_default(),
-                        failed: list(o, "failed")
-                            .filter_map(|f| f.as_str().map(str::to_owned))
-                            .collect(),
+                        failed: words("failed"),
+                        last_lines: words("last_lines"),
                         spots: list(o, "at_line").filter_map(spot).collect(),
                         built: None,
                         again: o.get("again").and_then(Value::as_bool) == Some(true),

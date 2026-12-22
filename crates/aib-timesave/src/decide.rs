@@ -8,13 +8,13 @@
 //! - it ended by itself, with 0;
 //! - its line lets that end through (`jest || true`, `jest | tee log` do not);
 //! - tests: the tool is one we know, and says that at least one passed and none failed. A type
-//!   check or a build has only its end to show.
+//!   check or a build has only its end to show, and must not speak of an error of its own.
 //!
 //! That the files stayed as they were all through the round is held against the round as a whole
 //! ([`crate::round::Summary::exit`]). Knives are judged by their own engine (`aib-knife`).
 
 use crate::item::State;
-use crate::said::{bad_for_none, ran, Ran};
+use crate::said::{bad_for_none, ran, speaks_of_errors, Ran};
 
 /// How a command came to its end.
 #[derive(Debug, Clone, Default)]
@@ -63,6 +63,7 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
     match said {
         Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),
         Some(Ran::Part) => return (State::Unsure, Some("one-found-none")),
+        None if speaks_of_errors(e.output) => return (State::Unsure, Some("says-errors")),
         _ => {}
     }
     (State::Bit, None)
@@ -91,6 +92,13 @@ fn not_installed(e: &End<'_>) -> bool {
             || l.split_once(": No module named ")
                 .is_some_and(|(p, _)| python(p))
     };
+    // the very file that node was to start: `Cannot find module '…/node_modules/typescript/bin/tsc'`
+    let first = |l: &str| {
+        let file = l.split_once("Cannot find module '").map(|(_, f)| f);
+        let own = |f: &str| f.replace('\\', "/").contains("/node_modules/");
+        file.is_some_and(own) && e.output.contains("requireStack: []")
+    };
+    let lost = |l: &str| lost(l) || first(l);
     let said = || e.output.lines().rev().take(60).any(|l| lost(l.trim()));
     let nothing_ran = !e.test || !matches!(ran(e.output, e.each), Ran::Failed | Ran::Some);
     e.code.is_some() && nothing_ran && said()
@@ -177,6 +185,21 @@ mod tests {
             };
             not(e, State::NoRun, "tool-not-installed");
         }
+        // the file that node was to start, and one that a test asks for
+        let gone = |from: &str| {
+            format!("Error: Cannot find module '/p/node_modules/typescript/bin/tsc'\n  {from}")
+        };
+        for (from, state) in [
+            ("requireStack: []", State::NoRun),
+            ("requireStack: [ '/p/a.js' ]", State::Miss),
+        ] {
+            let text = gone(from);
+            let e = End {
+                code: Some(1),
+                ..end(&text)
+            };
+            assert_eq!(decide(&e).0, state, "reason: missing_tool {from}");
+        }
         let e = End {
             code: Some(127),
             ..end("not ok 1 - a\nsh: 1: tsc: not found")
@@ -223,5 +246,10 @@ mod tests {
             ..build
         };
         not(build, State::Unsure, "end-hidden");
+        let build = End {
+            test: false,
+            ..end("a.ts(1,1): error TS2322: no")
+        };
+        not(build, State::Unsure, "says-errors");
     }
 }

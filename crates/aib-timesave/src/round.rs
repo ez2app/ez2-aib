@@ -815,7 +815,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
         json!({
             "id": item.id(), "state": r.state.word(), "why": r.why, "seconds": r.secs,
             "label": aib_ledger::events::clean_text(&item.label),
-            "failed": r.failed, "left_out": r.left_out,
+            "failed": r.failed, "left_out": r.left_out, "last_lines": r.last_lines,
             "at_line": r.spots.iter().map(|s| json!([s.file, s.line])).collect::<Vec<_>>(),
             "again": r.again, "would_same": r.same, "would_not_run": r.cannot,
         }),
@@ -876,7 +876,10 @@ fn end_of(text: &str) -> Vec<String> {
         "error ts",
         "cannot find",
         "no module named",
-        "undefined",
+        " !== ",
+        "is not defined",
+        "undefined is not",
+        "of undefined",
         "error[",
         "failed asserting",
         "parse error",
@@ -1118,6 +1121,12 @@ mod tests {
         assert_eq!(end_of(cargo).len(), 2);
         let text = "a\nError: no such module\nb\n===\nsee the log";
         assert_eq!(end_of(text), ["Error: no such module"]);
+        // node: a line of its own marks is a sum only when it counts
+        let node =
+            "# Error [X]: Cannot find package 'a'\nnot ok 1 - a\n  name: 'undefined is not'\n\
+                    # tests 1\n# fail 1";
+        assert_eq!(end_of(node), ["# Error [X]: Cannot find package 'a'"]);
+        assert_eq!(end_of("a\nwhy\n\n1 !== 2\nx is undefined\nb"), ["1 !== 2"]);
         assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
         // the sums at the end are no reason
         let sums = "boom at the door\n Tests  1 failed (1)\n Test Files  1 failed (1)";
@@ -1151,6 +1160,7 @@ mod tests {
             env: Some("e".into()),
             label: String::new(),
             failed: Vec::new(),
+            last_lines: Vec::new(),
             spots: Vec::new(),
             built: None,
             again: false,

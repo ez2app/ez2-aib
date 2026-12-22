@@ -7,7 +7,7 @@ use crate::ask::program;
 use crate::decide::{decide, End};
 use crate::item::{knife_id, Item, State, What};
 use crate::round::{Engine, Now, Tell};
-use crate::said::left_out;
+use crate::said::{failed, left_out};
 use aib_knife::live::{self, Ear};
 use aib_knife::runner::{run_knives_heard, Source};
 use aib_sys::run_group::run_with_timeout;
@@ -110,6 +110,11 @@ impl Commands {
         let mut now = Now {
             why: why.map(str::to_owned),
             left_out: if *test { left_out(&r.output) } else { 0 },
+            failed: if *test && state.red() {
+                failed(&r.output)
+            } else {
+                Vec::new()
+            },
             ..Now::at(state)
         };
         now.secs = Some(start.elapsed().as_secs_f64());

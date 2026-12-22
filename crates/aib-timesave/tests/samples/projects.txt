@@ -1678,6 +1678,8 @@ packages/web: npm run test
 {"scripts":{"test":"node --test"}}
 --- packages/web/package.json
 {"scripts":{"test":"node --test"}}
+--- turbo.json
+{"tasks":{"test":{}}}
 
 === c02-build-goes-over-tests-do-not
 npm run test
@@ -2033,7 +2035,7 @@ no tests: web
 {"scripts":{"types":"tsc || true","fine":"vite build"}}
 
 === c36-npm-told-to-leave-out-what-comes-before
-npm run test ~ .npmrc: ignore-scripts=true
+npm run test ~ pretest: tsc --noEmit  ← ignore-scripts=true
 --- package.json
 {"scripts":{"pretest":"tsc --noEmit","test":"node --test"}}
 --- .npmrc
@@ -2052,6 +2054,9 @@ no tests: packages/a
 --- package.json
 {"workspaces":["packages/*"],"devDependencies":{"unbuild":"3"},"scripts":{"build":"npm run build -ws","test":"node --test"}}
 --- node_modules/.bin/own-lint
+#!/bin/sh
+exec node "$basedir/../own-lint/l.js" "$@"
+--- node_modules/own-lint/l.js
 x
 --- packages/a/package.json
 {"scripts":{"build":"unbuild","typecheck":"own-lint --x"}}
@@ -2107,6 +2112,226 @@ composer run-script test ~ test: @php l.php  ← l.php (exec()
 --- composer.json
 {"scripts":{"test":["@lint","@php l.php","phpunit"],"lint":["Composer\\Config::disableProcessTimeout","php-cs-fixer fix --dry-run","my-tool"]}}
 --- vendor/bin/my-tool
+<?php
+return include __DIR__ . '/..'.'/a/my-tool/t.php';
+--- vendor/a/my-tool/t.php
 x
 --- l.php
 <?php exec("phpstan", $o);
+
+=== d01-a-part-that-wants-more-of-turbo
+npm run build ~ packages/a: gen: tsc || true  ← ||
+npm run test
+no tests: packages/a
+--- package.json
+{"scripts":{"build":"turbo run build","test":"node --test"},"workspaces":["packages/*"]}
+--- turbo.jsonc
+// tasks
+{"tasks":{"build":{}}}
+--- packages/a/package.json
+{"scripts":{"build":"tsc","gen":"tsc || true"}}
+--- packages/a/turbo.json
+{"extends":["//"],"tasks":{"build":{"dependsOn":["gen"]}}}
+
+=== d02-nx-targets-in-every-place
+npm run typecheck ~ nx.json: tsc || true  ← ||
+npm run build ~ apps/a/project.json: tsc || true  ← ||
+npm run test ~ packages/b/package.json: jest; true  ← ;
+--- package.json
+{"scripts":{"build":"nx run-many -t build -c ci","typecheck":"nx run-many -t types","test":"nx affected:check"},"workspaces":["packages/*"]}
+--- nx.json
+{"targetDefaults":{"types":{"executor":"nx:run-commands","options":{"command":"tsc || true"}}}}
+--- apps/a/project.json
+{"targets":{"build":{"options":{"command":"tsc"},"configurations":{"ci":{"command":"tsc || true"}}},"types":{}}}
+--- packages/b/package.json
+{"nx":{"targets":{"check":{"dependsOn":["gen"],"command":"tsc"},"gen":{"command":"jest; true"}}}}
+
+=== d03-nx-and-the-folder-it-runs-in
+npm run typecheck ~ packages/web: c: tsc || true  ← ||
+npm run build
+npm run test ~ packages/web: c: tsc || true  ← ||
+--- package.json
+{"scripts":{"build":"nx build web","typecheck":"nx types web","test":"nx test web"},"workspaces":["packages/*"]}
+--- nx.json
+{}
+--- packages/web/package.json
+{"scripts":{"b":"tsc","c":"tsc || true"}}
+--- packages/web/project.json
+{"targets":{"build":{"options":{"command":"npm run b","cwd":"packages/web"}},"types":{"options":{"commands":["npm run c"],"cwd":"{projectRoot}"}},"test":{"executor":"nx:run-script","options":{"script":"c"}}}}
+
+=== d04-nx-finds-nothing-or-has-a-plugin
+npm run build ~ build: nx run-many -t biuld  ← biuld
+npm run test
+own: npm run build ~ build: nx build  ← ./tools/x:build
+own: npm run test
+web: npm run build
+web: npm run test ~ test: nx exec -- npm run build  ← exec
+--- package.json
+{"scripts":{"build":"nx run-many -t biuld","test":"node --test"}}
+--- nx.json
+{}
+--- web/package.json
+{"scripts":{"build":"nx build","test":"nx exec -- npm run build"}}
+--- web/nx.json
+{"plugins":["@nx/vite/plugin"]}
+--- own/package.json
+{"scripts":{"build":"nx build","test":"node --test"}}
+--- own/nx.json
+{}
+--- own/project.json
+{"targets":{"build":{"executor":"./tools/x:build"}}}
+
+=== d05-parts-in-a-folder-of-any-name
+npm run build ~ packages/build: compile: tsc || true  ← ||
+npm run test
+--- package.json
+{"scripts":{"build":"npm run compile -ws --if-present","test":"node --test"},"workspaces":["packages/*"]}
+--- packages/a/package.json
+{"scripts":{"compile":"tsc"}}
+--- packages/build/package.json
+{"scripts":{"compile":"tsc || true"}}
+
+=== d06-a-form-of-a-pattern-that-is-not-read
+npm run build ~ build: npm run compile -ws --if-present  ← compile
+npm run test
+--- package.json
+{"scripts":{"build":"npm run compile -ws --if-present","test":"node --test"},"workspaces":["packages/*","apps/{web,api}"]}
+--- packages/a/package.json
+{"scripts":{"compile":"tsc"}}
+
+=== d07-pnpm-and-a-word-beside-a-pattern
+pnpm run build ~ apps/web: compile: tsc || true  ← ||
+pnpm run test
+--- package.json
+{"scripts":{"build":"pnpm -r compile","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- pnpm-workspace.yaml
+packages:
+
+  # the first
+  - 'packages/*'
+  - 'apps/*' # the apps
+  - libs/** # all
+
+--- packages/a/package.json
+{"scripts":{"compile":"tsc"}}
+--- libs/a/b/package.json
+{"scripts":{"compile":"tsc"}}
+--- apps/web/package.json
+{"scripts":{"compile":"tsc || true"}}
+
+=== d08-pnpm-in-a-folder-below-a-pattern
+pnpm run build ~ libs/x: compile: tsc || true  ← ||
+pnpm run test
+no tests: libs/x
+--- package.json
+{"scripts":{"build":"pnpm -r compile","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- pnpm-workspace.yaml
+packages:
+  - ./libs/**
+  - '!libs/x'
+
+--- libs/a/b/package.json
+{"scripts":{"compile":"tsc"}}
+--- libs/x/package.json
+{"scripts":{"compile":"tsc || true"}}
+
+=== d09-pnpm-with-its-list-in-one-line
+pnpm run build ~ build: pnpm -r compile  ← compile
+pnpm run test
+no tests: packages/a
+--- package.json
+{"scripts":{"build":"pnpm -r compile","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- pnpm-workspace.yaml
+packages: ['packages/*', 'apps/*']
+
+--- packages/a/package.json
+{"scripts":{"compile":"tsc"}}
+
+=== d10-pnpm-told-after-the-name
+pnpm run build ~ build: pnpm compile -r  ← -r
+pnpm run test ~ test: pnpm check  ← check
+--- package.json
+{"scripts":{"build":"pnpm compile -r","compile":"tsc","test":"pnpm check"}}
+--- pnpm-lock.yaml
+x
+
+=== d11-composer-and-npm-side-by-side
+npm run build ~ build: composer lint && vite build  ← composer
+npm run test
+composer run-script test ~ test: npm run lint  ← npm
+not run here:  lint
+not run here:  lint
+--- package.json
+{"scripts":{"build":"composer lint && vite build","lint":"tsc","test":"node --test"}}
+--- composer.json
+{"scripts":{"lint":"tsc || true","test":["npm run lint","phpunit"]}}
+
+=== d12-yarn-that-leaves-out-what-comes-before
+yarn run test
+not run here:  lint, pretest
+--- package.json
+{"packageManager":"yarn@4.5.0","scripts":{"pretest":"yarn lint","lint":"eslint . || true","test":"node --test"}}
+--- yarn.lock
+x
+
+=== d13-yarn-1-runs-what-comes-before
+yarn run test ~ lint: eslint . || true  ← ||
+--- package.json
+{"packageManager":"yarn@1.22.0","scripts":{"pretest":"yarn lint","lint":"eslint . || true","test":"node --test"}}
+--- yarn.lock
+x
+
+=== d14-yarn-takes-a-name-for-its-own
+yarn run typecheck ~ typecheck: yarn ci  ← ci
+yarn run build ~ build: yarn check && vite build  ← check
+yarn run test
+--- package.json
+{"scripts":{"build":"yarn check && vite build","check":"tsc || true","typecheck":"yarn ci","ci":"tsc || true","test":"node --test"}}
+--- yarn.lock
+x
+
+=== d15-what-npm-ci-runs
+npm run typecheck ~ prepare: tsc || true  ← ||
+npm run build ~ prepare: tsc || true  ← ||
+npm run test
+--- package.json
+{"scripts":{"build":"npm ci && vite build","prepare":"tsc || true","typecheck":"npm ci --x && tsc","test":"node --test"}}
+
+=== d16-lerna-and-nx
+npm run build ~ packages/a: gen: tsc || true  ← ||
+npm run test
+no tests: packages/a
+--- package.json
+{"scripts":{"build":"lerna run build","test":"node --test"},"workspaces":["packages/*"]}
+--- nx.json
+{"targetDefaults":{"build":{"dependsOn":["^gen"]}}}
+--- packages/a/package.json
+{"scripts":{"build":"tsc","gen":"tsc || true"}}
+
+=== d17-a-part-that-npm-is-told-in-its-own-file
+npm run build ~ packages/a: precompile: tsc  ← ignore-scripts=true
+npm run test
+packages/a: npm run test ~ pretest: tsc  ← ignore-scripts=true
+--- package.json
+{"scripts":{"build":"npm run compile -ws","test":"node --test"},"workspaces":["packages/*"]}
+--- .npmrc
+ignore-scripts=true
+--- packages/a/package.json
+{"scripts":{"precompile":"tsc","compile":"vite build","pretest":"tsc","test":"node --test"}}
+
+=== d18-pnpm-told-to-use-another-shell
+pnpm run build ~ .npmrc: scriptShell
+pnpm run test ~ .npmrc: scriptShell
+--- package.json
+{"scripts":{"build":"tsc","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- pnpm-workspace.yaml
+scriptShell: ./s.sh
+
