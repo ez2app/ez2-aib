@@ -58,6 +58,8 @@ pub struct Wrote {
     pub names: Vec<String>,
     /// A program that was started writes to it as well.
     pub lent: bool,
+    /// Taken for output, with nothing that proves it, and too much to be copied.
+    pub unsure: bool,
 }
 
 /// What stands for the sum of a file that is too big to be read each time.
@@ -266,23 +268,23 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                     // another process of this test may have written it just so
                     let left = left.get(&name);
                     let nowhere = made_here(&name, &absent, &brought);
-                    if (was == "none" || nowhere) && !wrote.contains_key(&name) {
+                    if was == "none" && !wrote.contains_key(&name) {
                         born.insert(name.clone());
                     }
                     let here = nowhere || (born.contains(&name) && !came(&name, &brought));
                     let dim = blind || lent.contains(&name);
                     let known = left.zip(is.as_ref()).is_some_and(|(l, i)| l.contains(i));
+                    let new = known
+                        || (here && dim)
+                        // in a folder of its own: another program it started, or a person
+                        || (its_own(&whose, p)
+                            && l.two.as_deref().map_or(blind, |t| t == "off"));
                     let w = Wrote {
                         file: name.clone(),
                         kept: l.k.as_ref().map(PathBuf::from),
                         born: false,
-                        // in a folder of its own: another program it started, or a person
-                        new: was == "none"
-                            || known
-                            // made in this run, and by a program for all we know
-                            || (here && dim)
-                            || (its_own(&whose, p)
-                                && l.two.as_deref().map_or(blind, |t| t == "off")),
+                        new: was == "none" || new,
+                        unsure: was != "none" && new && !known && l.k.is_none(),
                         was: is,
                         line,
                         left: Vec::new(),
@@ -292,9 +294,9 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                     let all = wrote.entry(name).or_default();
                     // somebody's bytes count more than that there were none, whichever came first
                     if !w.new {
-                        all.retain(|w| !w.new || w.kept.is_some());
+                        all.retain(|w| !w.new || w.kept.is_some() || w.unsure);
                     }
-                    if !w.new || w.kept.is_some() || all.is_empty() {
+                    if !w.new || w.kept.is_some() || w.unsure || all.is_empty() {
                         all.push(w);
                     }
                 }
@@ -350,6 +352,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                                 left: Vec::new(),
                                 names: Vec::new(),
                                 lent: false,
+                                unsure: false,
                             }]
                         };
                         if !wrote.contains_key(&now) {

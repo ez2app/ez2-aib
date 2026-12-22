@@ -450,8 +450,9 @@ impl Project {
 
     fn trim(&self, dir: &str, most: u64, now: &mut [Changed]) -> Option<Vec<String>> {
         const OLD: Duration = Duration::from_secs(14 * 86_400);
-        const SMALL: u64 = 1024 * 1024;
-        let mut all: Vec<(bool, Duration, u64, PathBuf)> = Vec::new();
+        // what somebody wrote by hand is small, and goes last
+        const SMALL: [u64; 2] = [64 * 1024, 1024 * 1024];
+        let mut all: Vec<(usize, Duration, u64, PathBuf)> = Vec::new();
         for e in std::fs::read_dir(self.state.join(dir)).ok()?.flatten() {
             // its name says since when: the file itself may be as old as what it is a copy of. When
             // the file is younger, it was met again.
@@ -468,7 +469,12 @@ impl Project {
             if age > OLD {
                 let _ = std::fs::remove_file(e.path()); // ours; one that stays is only room
             } else {
-                all.push((size > SMALL, age, size, e.path()));
+                all.push((
+                    SMALL.iter().filter(|s| size > **s).count(),
+                    age,
+                    size,
+                    e.path(),
+                ));
             }
         }
         all.sort();
@@ -807,6 +813,7 @@ impl Project {
             project: self,
             used: Vec::new(),
             ran: Vec::new(),
+            due: Vec::new(),
         }
     }
 
@@ -1333,7 +1340,7 @@ impl Project {
                 continue;
             }
             let kept = w.kept.as_ref().filter(|k| k.starts_with(dir)); // where the recorder writes
-            if ours {
+            if ours && !w.unsure {
                 // most likely output, and nobody can know: nothing is said, and the copy stays a while
                 if let (Some(kept), Some(was)) = (kept, &sum_of_it) {
                     let had = quiet_before.get(&aside_mark(&file, was));
@@ -1463,6 +1470,8 @@ pub struct Round<'a> {
     used: Vec<(Item, Level)>,
     /// What was really run since the project was looked at.
     ran: Vec<(Level, Row)>,
+    /// What [`Round::end`] gave back and nobody has run yet.
+    due: Vec<Item>,
 }
 
 impl Round<'_> {
@@ -1474,6 +1483,7 @@ impl Round<'_> {
         on: &mut dyn FnMut(&Event),
     ) -> Result<Row, Error> {
         let (state, row) = self.project.one(item, opts, false, on)?;
+        self.due.retain(|d| d != item);
         match state {
             State::Reused => self.used.push((item.clone(), opts.level)),
             _ => self.ran.push((opts.level, row.clone())),
@@ -1490,18 +1500,17 @@ impl Round<'_> {
         self.project.settle(&mut self.ran);
         let used = std::mem::take(&mut self.used);
         if used.is_empty() {
-            return Vec::new();
+            return self.due.clone();
         }
         self.project.look_again();
-        let mut out = Vec::new();
         for (item, level) in used {
             if self.project.ask(&item, level).is_ok_and(|a| a.reuse) {
                 self.used.push((item, level));
             } else {
-                out.push(item);
+                self.due.push(item);
             }
         }
-        out
+        self.due.clone()
     }
 }
 

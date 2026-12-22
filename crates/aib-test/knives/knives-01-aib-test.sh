@@ -218,7 +218,7 @@ ko crates/aib-test/src/run.rs 'if s.state == State::Miss.code() => {' 'if s.stat
 # AT105 what is moved into a folder of its own is its own
 ko crates/aib-test/src/trace.rs 'vec![(to.to_path_buf(), its_own(&whose, from))]' 'vec![(to.to_path_buf(), true)]' work_that_gets_into_its_own_folder_is_kept
 # AT70 a file behind a linked folder is not known to git
-ko crates/aib-test/hook/record.cjs "return at !== a && inRoot(at) ? at : a; };" "return a; };" a_file_reached_through_a_linked_folder_is_kept
+ko crates/aib-test/hook/record.cjs "this.a = real !== a && inRoot(real) ? real : a;" "this.a = a;" a_file_reached_through_a_linked_folder_is_kept
 # AT106 what is reached by a link in a folder of its own is its own
 ko crates/aib-test/hook/record.cjs "return at !== a && inRoot(at) ? at : a; };" "return a; };" work_that_gets_into_its_own_folder_is_kept
 # AT107 a folder that is moved out of the project is not kept
@@ -284,6 +284,20 @@ ko crates/aib-test/src/run.rs '(left || unseen || w.lent)' '(left || unseen)' ou
 # AT140 what a killed child made is told each time
 ko crates/aib-test/src/trace.rs '|| (here && dim)' '' output_of_what_a_test_starts_is_not_told_each_time
 # AT141 what was removed before is not known to have been absent
-ko crates/aib-test/src/trace.rs 'if (was == "none" || nowhere)' 'if (was == "none")' output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/src/trace.rs 'let here = nowhere || ' 'let here = ' output_of_what_a_test_starts_is_not_told_each_time
 # AT142 what somebody had, moved to where nothing was, is the test's own
 ko crates/aib-test/src/trace.rs 'Some((_, made)) => *made,' 'Some(_) => true,' work_that_gets_into_its_own_folder_is_kept
+# AT143 a link that is made anew is taken for what it led to
+ko crates/aib-test/hook/record.cjs "if (was !== 'other') keptOf.set(a, is);" "if (true) keptOf.set(a, is);" what_is_written_through_a_link_is_kept
+# AT144 link/.. is taken as text
+ko crates/aib-test/hook/record.cjs "      if (isWin) continue; // there it is text" "      if (true) continue;" what_is_written_through_a_link_is_kept
+# AT145 big and small copies go in the order of time alone
+ko crates/aib-test/src/run.rs 'SMALL.iter().filter(|s| size > **s).count()' 'SMALL.len()' a_flood_of_output_leaves_the_small_ones
+# AT146 what comes back at the end of a round comes back once
+ko crates/aib-test/src/run.rs 'self.due.retain(|d| d != item);' 'self.due.clear();' the_end_of_a_round_is_asked_until_nothing_comes_back
+# AT147 a handle is written to by its number and nobody looks
+ko crates/aib-test/hook/record.cjs "    opened.set(h.fd, w); // its number can be taken and used" "" what_a_person_saves_while_the_test_runs_is_kept
+# AT148 a file with a time that was put on it is the test's own
+ko crates/aib-test/hook/record.cjs "!!x && !!y && x.every((v, i) => v === y[i])" "!!x && !!y && x[0] === y[0] && x[1] === y[1]" what_a_person_saves_while_the_test_runs_is_kept
+# AT149 what is written to goes by its old name
+ko crates/aib-test/hook/record.cjs "w.a = w.at = to + w.at.slice(from.length);" "w.at;" what_a_person_saves_while_the_test_runs_is_kept

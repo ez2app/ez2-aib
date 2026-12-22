@@ -135,7 +135,7 @@ told, since it is most likely output and no work of anybody: a file that is stil
 left there, what this run itself made while a program that nobody can see through was at work, what is in
 a folder that this very test made, and bytes of that file that are kept already. Nobody can be sure of
 that, so a copy of those stays too, in `output-before/` beside the ledger, for two weeks and up to 256 MB
-(the biggest and oldest go first). A file is missing and nothing was said: look there. No copy is made
+(those over 1 MB go first, then those over 64 KB, then the oldest). A file is missing and nothing was said: look there. No copy is made
 only of what the test process itself wrote a moment ago and nobody has touched since. A folder that
 is removed or copied over at once is kept file by file, up to 5,000 files or 256 MB a call; one that is
 too big does not take the others with it, and what could not be kept is told, though nobody has it then.
@@ -149,7 +149,8 @@ Not looked after:
 - **`--level release`:** it runs the tests with nothing put in, so nothing is kept and nothing is told
   of files git does not follow.
 - **Outside the project:** also where a link in the project leads out.
-- **What another program writes:** it is not seen. A copy made after that holds what the program left.
+- **What runs without the recorder:** Python, vitest, jest, mocha and any other command.
+- **What another program, a `Worker` or `node:sqlite` writes:** it is not seen. A copy made after that holds what the program left.
   A file that programs, workers or native code in a test leave changed twice running is output from the
   third time on, so a save during such a round goes untold.
 - **A save in the very moment of a write:** within the call of the test that writes the same file.
@@ -169,7 +170,8 @@ and the message names that.
 
 `NODE_OPTIONS` and `AIB_TEST_*` in its settings, one more file in `require.cache` and one more open
 file; that `Date` and the functions looked at are not Node's own when their source is asked for; the two lines Node prints above an error nobody caught are the recorder's (the stack under them
-is as it was). A test that asks about these is red at `dev` and green at `release`. At both levels
+is as it was); that a promise of `fs.promises` which is refused at once is so one turn of the queue
+later; and that a `FileHandle` has `write`, `writeFile` and the like as names of its own. A test that asks about these is red at `dev` and green at `release`. At both levels
 Node's own report flags are in `process.execArgv` of what the test forks.
 
 ## How it is known that nothing is missed

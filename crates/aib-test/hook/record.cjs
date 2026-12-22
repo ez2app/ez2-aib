@@ -92,14 +92,20 @@ function record() {
     }
     if (typeof p !== 'string') return null;
     if (isWin && /^[a-z]:(?![\\/])/i.test(p)) cannot('odd-name'); // the folder a drive was left in
-    const raw = path.isAbsolute(p) ? p : cwd() + path.sep + p;
+    let raw = path.isAbsolute(p) ? p : cwd() + path.sep + p;
     // `link/..` is a place the system finds and text does not
     for (let i = raw.indexOf('..'); i > 0; i = raw.indexOf('..', i + 2)) {
       if (!isSep(raw[i - 1]) || (raw[i + 2] !== undefined && !isSep(raw[i + 2]))) continue;
       const from = path.resolve(raw.slice(0, i));
       if (!own) links(from);
-      if (linkAt(from)) cannot('link-then-up');
+      if (!linkAt(from)) continue;
+      cannot('link-then-up');
+      if (isWin) continue; // there it is text
+      const real = realOf(from);
+      raw = real + raw.slice(i - 1);
+      i = real.length - 1;
     }
+    if (!isWin && raw.endsWith('/.')) raw = realOf(path.resolve(raw)); // the folder, and not the link to it
     const a = path.resolve(raw);
     if (!own && !ours(a)) links(a);
     return a;
@@ -218,6 +224,7 @@ function record() {
   let kept = 0;
   const MOST = 256 * 1024 * 1024; // what is bigger takes seconds to copy
   const keptOf = new Map(); // what it was like (size and time) when it was last looked after; null = not there
+  const linksSaid = new Set();
   const busy = new Map(); // how often this process is writing it right now
   /// What this process itself just wrote, by size and time: later it can be told from what a person put there.
   const last = new Map();
@@ -236,8 +243,9 @@ function record() {
     }
   }
   const where = (p) => { if (p instanceof Place) return p; const a = abs(p); return a === null ? null : new Place(p, a); };
-  const like = (a) => { try { const s = R.statSync(a, { bigint: true }); return [String(s.size), String(s.mtimeNs)]; } catch { return null; } };
-  const same = (x, y) => !!x && !!y && x[0] === y[0] && x[1] === y[1];
+  /// Size and time; and the system's own time and number of it, which nobody can set.
+  const like = (a) => { try { const s = R.statSync(a, { bigint: true }); return [s.size, s.mtimeNs, s.ctimeNs, s.ino].map(String); } catch { return null; } };
+  const same = (x, y) => !!x && !!y && x.every((v, i) => v === y[i]);
   function write(p, itself) { // `itself`: the name goes or is taken; else a link is written through
     const w = where(p);
     if (w === null || ours(w.a) || w.a === '/dev/null') return;
@@ -267,7 +275,9 @@ function record() {
         }
       }
     } catch { k = null; }
-    keptOf.set(a, is);
+    if (was !== 'other') keptOf.set(a, is); // else it is a link, and `is` what it leads to
+    else if (linksSaid.has(a)) return;
+    else linksSaid.add(a);
     emit({ e: 'write', p: a, k, was, ...(is && { z: is[0], t: is[1] }), ...(two && { two }) });
   }
   function begins(w) { if (w) { busy.set(w.a, (busy.get(w.a) || 0) + 1); w.t = time(); } }
@@ -337,7 +347,14 @@ function record() {
     for (const p of [...keptOf.keys()]) if (below(p, from) || below(p, to)) keptOf.delete(p);
     const all = [...last];
     for (const [p] of all) if (below(p, to)) last.delete(p);
-    for (const [p, w] of all) if (below(p, from)) { const q = to + p.slice(from.length); last.delete(p); last.set(q, w); isNew(q); }
+    for (const [p, w] of all) if (below(p, from)) {
+      const q = to + p.slice(from.length);
+      last.delete(p);
+      const is = like(q); // the system has another time for it now
+      if (is && is[0] === w[0] && is[1] === w[1]) last.set(q, is);
+      isNew(q);
+    }
+    for (const w of opened.values()) if (w && below(w.at, from)) w.a = w.at = to + w.at.slice(from.length); // still written to
   }
   /// What it has written is told before another process can come upon it, and at the end.
   const toldOf = new Map();
@@ -362,7 +379,9 @@ function record() {
       if (is !== 'dir') continue;
       if (read) rights(a);
       dir(a);
-      for (const e of R.readdirSync(a, { withFileTypes: true })) {
+      let names = [];
+      try { names = R.readdirSync(a, { withFileTypes: true }); } catch { cannot(why); }
+      for (const e of names) {
         if (e.isSymbolicLink() && read) cannot(why); // the copy can lead back here
         if (e.isDirectory() || e.isSymbolicLink() || read) all.push(path.join(a, e.name)); // some Nodes list through links
       }
@@ -489,7 +508,7 @@ function record() {
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
     each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
     for (const n of ['writeFile', 'appendFile', 'truncate'])
-      each(o, n, (a) => onto(typeof a[0] === 'number' ? opened.get(a[0]) : isFd(a[0]) ? null : a[0]),
+      each(o, n, (a) => onto(isFd(a[0]) ? opened.get(typeof a[0] === 'number' ? a[0] : a[0].fd) : a[0]),
         (a, r, w) => wrote(w), (a, w) => ends(w));
     each(o, 'unlink', (a) => write(a[0], true));
     for (const n of ['rm', 'rmdir'])
@@ -508,7 +527,7 @@ function record() {
     }, (a, r, f) => { if (f) moved(...f); });
     each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); return onto(a[1]); }, (a, r, w) => wrote(w), (a, w) => ends(w));
     // what was there before is asked first: a folder left by an earlier run is not its own
-    each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const [from, to] = [abs(a[0]), abs(a[1])]; if (to === null) return null; writeAll(to, from); emit({ e: 'gone', p: to }); return [from, to, time()]; },
+    each(o, 'cp', (a) => { const [from, to] = [abs(a[0]), abs(a[1])]; if (to !== null) { writeAll(to, from); emit({ e: 'gone', p: to }); } under(a[0], 'fs.cp', true); return to &&  [from, to, time()]; },
       (a, r, by) => { if (by) wroteAll(realOf(by[1]), by[0], by[2]); });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
@@ -556,6 +575,7 @@ function record() {
     reader(Object.getPrototypeOf(h), 'stat', 'fstat');
   }
   function toWrite(h, w) { // each has ways to write of its own
+    opened.set(h.fd, w); // its number can be taken and used
     for (const n of ['write', 'writev', 'writeFile', 'appendFile', 'truncate', 'utimes']) {
       const f = h[n];
       if (typeof f !== 'function') continue;
