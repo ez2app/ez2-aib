@@ -1,0 +1,44 @@
+From 0d9ff851c53c47b74bd638dacbe8eafbdb85fd26 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 16:56:13 +0000
+Subject: [PATCH] aib-login-ticket: test-only fips204 0.5.1 -> 0.5.2
+ (RUSTSEC-2026-0707)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                         | 4 ++--
+ crates/aib-login-ticket/Cargo.toml | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 47f5dbd2..214051ff 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1098,9 +1098,9 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+ 
+ [[package]]
+ name = "fips204"
+-version = "0.5.1"
++version = "0.5.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2b675bfcea7ac5503b568793bca3738d270e360390be5627b3798e1b31ce17a9"
++checksum = "686fa7143ab7926c3e84a2bbe09714e91c21712da1ad03797faf7d5c6ce5e16f"
+ dependencies = [
+  "rand_core",
+  "sha3",
+diff --git a/crates/aib-login-ticket/Cargo.toml b/crates/aib-login-ticket/Cargo.toml
+index 1b3436b7..aabf067f 100644
+--- a/crates/aib-login-ticket/Cargo.toml
++++ b/crates/aib-login-ticket/Cargo.toml
+@@ -24,7 +24,7 @@ ml-dsa = { version = "=0.1.2", default-features = false }
+ [dev-dependencies]
+ # A second, independent ML-DSA (FIPS 204) implementation, for the differential test in mldsa.rs only
+ # (Andy 12-05 16:17 甲: one library in the repo, RustCrypto ml-dsa, checked against another in tests).
+-fips204 = { version = "=0.5.1", default-features = false, features = ["ml-dsa-65"] }
++fips204 = { version = "=0.5.2", default-features = false, features = ["ml-dsa-65"] }
+ 
+ # A third ML-DSA implementation (AWS-LC, C), for the differential test with an empty context only (it has no
+ # context interface). Unix only: it builds C; never part of a shipped build.
+-- 
+2.43.0
+
