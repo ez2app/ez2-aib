@@ -311,6 +311,33 @@ impl FlowDb {
         })
     }
 
+    /// Why the letter of the call row `call` did not go; `None`: it went, or is asked of nobody
+    /// any more. Whether that is news. Kept while aibd runs: a start sends what is unsent again,
+    /// and says it anew.
+    pub fn call_untold(&self, call: &str, why: Option<&'static str>) -> bool {
+        let mut all = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+        match why {
+            Some(w) => all.insert(call.to_owned(), w) != Some(w),
+            None => all.remove(call).is_some(),
+        }
+    }
+
+    /// The calls on now whose letter did not go, each with why, oldest first.
+    pub fn calls_untold(&self) -> Result<Vec<(CallRow, &'static str)>> {
+        let all = {
+            let kept = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.clone()
+        };
+        let mut out = Vec::new();
+        for (id, why) in all {
+            if let Some(row) = self.call_on(&id)? {
+                out.push((row, why));
+            }
+        }
+        out.sort_by(|a, b| (&a.0.at, &a.0.id).cmp(&(&b.0.at, &b.0.id)));
+        Ok(out)
+    }
+
     /// When the letter of the call row `call` went into the message library; none: not yet.
     pub fn call_sent_at(&self, call: &str) -> Result<Option<String>> {
         let c = self.read()?;

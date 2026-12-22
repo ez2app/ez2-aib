@@ -274,7 +274,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -7371,6 +7371,8 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 /// it: on macOS and Linux that lets go of every lock the process has on it (18992, 3.3.7 N4).
 pub struct FlowDb {
     path: PathBuf,
+    /// The calls whose letter did not go, and why ([`FlowDb::call_untold`]); of this run.
+    untold: std::sync::Mutex<BTreeMap<String, &'static str>>,
     idle: reader::Idle,
     tx: Option<mpsc::Sender<Job>>,
     writer: Option<JoinHandle<()>>,
@@ -7404,6 +7406,7 @@ impl FlowDb {
             .map_err(|_| FlowOpenError::Writer)?;
         Ok(FlowDb {
             path: path.to_path_buf(),
+            untold: std::sync::Mutex::default(),
             idle: reader::Idle::default(),
             tx: Some(tx),
             writer: Some(writer),

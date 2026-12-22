@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# AI 開發流程各頁(apps/web/dist/dev-flow*.js):2026-12-23 真機走查走不通的地方。每一把拿掉一道,要讓
+# page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面括號是守這一處的 reason。
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# FP1 還沒叫到的那一位,寫成「該領任務」(untold_why_unsaid)
+k dev-flow-seats.js 'if (r.untold) return [YOU, W.untold];' 'if (r.untold && !r.seat) return [YOU, W.untold];'
+# FP2 為什麼沒叫到不說(untold_why_unsaid)
+k dev-flow-seats.js 'x.more.concat(x.why, x.called)' 'x.more.concat(x.called)'
+# FP3 「再叫一次」連按兩下送兩次(untold_called_twice)
+k dev-flow-seats.js 'if (S.calling) return;' 'if (S.calling && !seat) return;'
+# FP4 還是沒叫到,寫成叫到了(untold_still_untold_unsaid)
+k dev-flow-seats.js 'Number(v.left) > 0 ? W.again_no' 'Number(v.left) > 9 ? W.again_no'
+# FP5 沒送成,寫成叫到了(untold_not_sent_unsaid)
+k dev-flow-seats.js '!v ? W.again_bad' '!v ? W.again_ok'
+# FP6 「等你」帶不到那一位的那一列(untold_not_led_to_its_row)
+k dev-flow-shell.js 'x.dataset.seat === a.seat' 'x.dataset.seat !== a.seat'
+# FP7 'dfw:go' 把已經開著的專案重開一次(devflow_go_opens_another)
+k dev-flow.js 'if (p && p.id && String(p.id) !== openId) openProject(p);' 'if (p && p.id) openProject(p);'
+if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-dev-flow-pages-1223: 全咬"
