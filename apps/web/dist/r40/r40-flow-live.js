@@ -97,6 +97,8 @@
       '一共有 {n} 位停著。': '{n} are stopped in all.',
       '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': 'The writer of {n} tasks was put away, so nobody goes on with them. Name another one under Team on that task.',
       '換一位寫': 'Name another writer',
+      '有 {n} 個任務驗收過了,做好的東西還沒合回專案的資料夾。打開那個任務,按「合回」。': '{n} tasks are accepted, but the work is not yet merged into the project\'s folder. Open that task and press “Merge back”.',
+      '去合回': 'Open it to merge',
       '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': 'The draft is confirmed. {b} is in the queue and starts breaking it down when its turn comes, once another AI stops.',
       '再啟動之後,它也會接著做「{p}」沒做完的事。': 'Once started it also goes on with what it left unfinished in “{p}”.',
       '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': 'What is below was made from the older draft and work cannot start from it. This updates by itself once the new draft is broken down.',
@@ -200,6 +202,8 @@
       '一共有 {n} 位停著。': '全部で {n} 人が止まっています。',
       '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': '書き手がもういないタスクが {n} 件あり、続きを書く AI がいません。そのタスクの「チーム」で別の AI を指定してください。',
       '換一位寫': '書き手を替える',
+      '有 {n} 個任務驗收過了,做好的東西還沒合回專案的資料夾。打開那個任務,按「合回」。': '受け入れ済みのタスク {n} 件の成果が、まだプロジェクトのフォルダーにマージされていません。そのタスクを開いて「マージする」を押してください。',
+      '去合回': '開いてマージする',
       '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': '下書きは確認済みです。{b} は順番待ちで、ほかの AI が止まって番が来たら分け始めます。',
       '再啟動之後,它也會接著做「{p}」沒做完的事。': '起動すると、「{p}」のやり残しも続けます。',
       '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': '下の内容は古い下書きから分けたもので、これでは作業を始められません。新しい下書きで分け終わると自動で更新されます。',
@@ -303,6 +307,8 @@
       '一共有 {n} 位停著。': '모두 {n}명이 멈춰 있습니다.',
       '有 {n} 個任務,寫的那一位已經收起來了,沒有人接著寫。到那個任務的「組隊」換一位。': '쓰던 AI가 이제 없는 작업이 {n}개 있어 이어서 쓸 AI가 없습니다. 그 작업의 “팀”에서 다른 AI를 지정하세요.',
       '換一位寫': '쓰는 AI 바꾸기',
+      '有 {n} 個任務驗收過了,做好的東西還沒合回專案的資料夾。打開那個任務,按「合回」。': '인수한 작업 {n}개의 결과가 아직 프로젝트 폴더에 병합되지 않았습니다. 그 작업을 열어 “병합”을 누르세요.',
+      '去合回': '열어서 병합하기',
       '草稿確認好了,{b} 在排隊,輪到它才會開始拆。停掉一位別的 AI,它才會動。': '초안은 확인됐습니다. {b}은(는) 대기 중이며, 다른 AI가 멈춰 차례가 오면 나누기를 시작합니다.',
       '再啟動之後,它也會接著做「{p}」沒做完的事。': '다시 시작하면 “{p}”에서 끝내지 못한 일도 이어서 합니다.',
       '下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。': '아래 내용은 이전 초안으로 나눈 것이라 이것으로는 작업을 시작할 수 없습니다. 새 초안으로 다시 나누면 자동으로 바뀝니다.',
@@ -477,6 +483,7 @@
     seat_off: '輪到 {b},可是它停著,不會動。', // R22:值是 tr 的鍵
     queued: '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。', // R22:值是 tr 的鍵
     working: '沒有事等你,AI 自己在走。', // R22:值是 tr 的鍵
+    merge_left: '有 {n} 個任務驗收過了,做好的東西還沒合回專案的資料夾。打開那個任務,按「合回」。', // R22:值是 tr 的鍵
     done: '全部做完了,可以在這裡回頭看、退回或清理。', // R22:值是 tr 的鍵
   };
   // 停著的那一位在別的專案還有事:再啟動之後它會接著做,按之前先說(AIB 說的 elsewhere)
@@ -489,6 +496,7 @@
     if (x.kind === 'confirm_tests') return canShow(x.item) ? [t, tr('去確認'), () => showItem(x.item)] : [t];
     if (x.kind === 'assign_writer' && x.item) return [t, tr('指派誰寫'), () => openCard({ id: x.item })];
     if (x.kind === 'writer_gone' && x.item) return [t, tr('換一位寫'), () => openCard({ id: x.item })];
+    if (x.kind === 'merge_left' && x.item) return [t, tr('去合回'), () => openCard({ id: x.item })];
     if (x.kind === 'seat_off' && x.seat) return [t, tr('再啟動'), () => again(x.seat)];
     if (x.kind === 'ask_breaker') return [t, tr('再請它拆'), askBreaker];
     if (x.kind === 'breaker_off' && br && br.why === 'stopped') return [t, tr('再啟動'), () => again(br.seat)];

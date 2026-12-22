@@ -27,7 +27,7 @@ use crate::dev_flow_brand::no_review;
 use crate::dev_flow_seats::{Idle, Places};
 use crate::dev_flow_split::{outdated, view_json};
 use crate::dev_flow_steps::{spot_of, waits_for_another, REVIEWS_NEEDED};
-use aib_store::flow::{FlowDb, Role};
+use aib_store::flow::{AfterMarkRow, FlowDb, Role, MARK_MERGED};
 use aib_store::{SeatMeta, Store, ARCHIVED};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
@@ -91,6 +91,10 @@ pub enum Next {
     Queued,
     /// The AIs are at it.
     Working,
+    /// All is done, and `n` tasks that passed were never merged, the first of them `item`: once
+    /// accepted no list asks for it (`dev_flow_now::to_merge`), and the work would stay in its
+    /// writer's copy.
+    MergeLeft,
     Done,
 }
 
@@ -115,6 +119,7 @@ impl Next {
             Next::WriterGone => "writer_gone",
             Next::Queued => "queued",
             Next::Working => "working",
+            Next::MergeLeft => "merge_left",
             Next::Done => "done",
         }
     }
@@ -136,7 +141,7 @@ impl Next {
             | Next::WriterGone
             | Next::Queued
             | Next::Working => "dev",
-            Next::Done => "done",
+            Next::MergeLeft | Next::Done => "done",
         }
     }
 }
@@ -186,10 +191,15 @@ pub struct Facts {
     /// A step moved (`station_now` is `dev`), or all is done.
     pub begun: bool,
     pub done: bool,
+    /// The tasks that passed and were not merged into the project's folder.
+    pub merge_left: usize,
 }
 
 /// The next thing and how many of it there are.
 pub fn next_of(f: &Facts) -> (Next, Option<usize>) {
+    if f.done && f.merge_left > 0 {
+        return (Next::MergeLeft, Some(f.merge_left));
+    }
     if f.done {
         return (Next::Done, None);
     }
@@ -277,6 +287,32 @@ fn collect_json(seat: &str, there: bool, up: bool, meta: Option<&SeatMeta>) -> V
         (true, true) => no_collect(meta),
     };
     json!({ "seat": seat, "can": why.is_none(), "why": why })
+}
+
+/// The tasks of `tasks` whose latest done passed (合回 is lit) and was not merged after it. None
+/// where the project says no folder: its work is where it was made.
+fn not_merged<'a>(
+    db: &FlowDb,
+    project: &str,
+    tasks: &[&'a str],
+) -> aib_store::Result<Vec<&'a str>> {
+    let mut out = Vec::new();
+    let Some(folder) = db.project_folder(project)? else {
+        return Ok(out);
+    };
+    let marks = db.after_marks()?;
+    for t in tasks {
+        let m = crate::dev_flow_steps::merge_state(db, t, None)?;
+        let Some(done) = db.latest_done(t)?.filter(|_| m.lit) else {
+            continue;
+        };
+        let merged = |k: &AfterMarkRow| k.item == *t && k.kind == MARK_MERGED && k.at >= done.at;
+        // one that worked in the project's own folder has nothing to bring
+        if m.writer.as_deref() != Some(folder.owner.as_str()) && !marks.iter().any(merged) {
+            out.push(*t);
+        }
+    }
+    Ok(out)
 }
 
 /// The route's answer, or 404 and the refusals of every read of the flow.
@@ -393,6 +429,13 @@ pub(crate) fn next_answer(
         })
         .collect();
 
+    let done = wait["station_now"] == crate::dev_flow_board::STATION_DONE;
+    let left = if done {
+        not_merged(&db, id, &tasks).map_err(read_failed)?
+    } else {
+        Vec::new()
+    };
+
     let talk = db.talk(id).map_err(read_failed)?;
     let drafts = db.drafts(id).map_err(read_failed)?;
     let last = drafts.last();
@@ -451,7 +494,8 @@ pub(crate) fn next_answer(
         writer_gone: no_writer.len(),
         queued: queued.len(),
         begun: station == crate::dev_flow_board::STATION_DEV,
-        done: station == crate::dev_flow_board::STATION_DONE,
+        done,
+        merge_left: left.len(),
     };
     let (kind, n) = next_of(&facts);
     let mut next = json!({ "kind": kind.as_str(), "station": kind.station() });
@@ -466,6 +510,9 @@ pub(crate) fn next_answer(
     }
     if kind == Next::WriterGone {
         next["item"] = json!(no_writer.first());
+    }
+    if kind == Next::MergeLeft {
+        next["item"] = json!(left.first());
     }
     if let Some(w) = stopped.first().filter(|_| kind == Next::SeatOff) {
         next["item"] = w["item"].clone();
@@ -674,6 +721,13 @@ mod tests {
         assert_eq!(kind(&f), ("for_you", Some(3)), "reason: things_wait");
         f.done = true;
         assert_eq!(kind(&f), ("done", None), "reason: done");
+        // accepted before it was merged: no list asks for the merge any more
+        f.merge_left = 1;
+        assert_eq!(
+            kind(&f),
+            ("merge_left", Some(1)),
+            "reason: work_left_in_its_writers_copy"
+        );
     }
 
     /// A project made by hand has items and no talk: who writes is asked for on the items.

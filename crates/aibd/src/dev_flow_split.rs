@@ -417,12 +417,13 @@ fn no_talk() -> Said {
     )
 }
 
-/// The breaker's fixed words (zh-TW, aibd's own; ids only, R32): what to read, what to hand in
-/// and the rules aibd does not check (第 3、5、6 條, 人看).
+/// The breaker's fixed words (zh-TW, aibd's own; ids only, R32): what to read, what to hand in,
+/// by the names the tool it has takes (`dev_flow_tool::DOS`), and the rules aibd does not check (第 3、5、6 條, 人看).
 pub fn split_words(project: &str, draft_id: &str, version: i64) -> String {
     format!(
         "請拆這個專案的草稿：專案 {project},草稿第 {version} 版(id {draft_id})。\
-         先用 dev_flow_talk_view 讀草稿，再用 {BREAKDOWN_SUBMIT} 一次交整棵樹：\
+         用工具 dev_flow:先 do=talk_read 讀草稿(每列的 point 就是那一列的 id)，\
+         再 do=breakdown(就是 {BREAKDOWN_SUBMIT})一次交整棵樹：\
          總綱(outline)→ 大項目(major)→ 小項目(minor)→ 任務(task)。\
          每個小項目寫 from_rows(草稿列的 id)和 part(完成那句話的哪一部分);\
          一個任務要一個 AI 做得完;共用的底層單獨一項、標 shared_base;\
@@ -3835,6 +3836,17 @@ mod tests {
         assert_eq!(n.seat, A);
         assert_eq!(n.key, format!("{SPLIT_KEY_PREFIX}dfd_1"));
         assert!(n.text.contains(BREAKDOWN_SUBMIT) && n.text.contains("dfd_1"));
+        // it has one tool, and no `do` but the ones that tool lists
+        for word in n.text.split("do=").skip(1) {
+            let name: String = (word.chars())
+                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .collect();
+            let known = crate::dev_flow_tool::DOS.iter().any(|d| d.name == name);
+            assert!(known, "reason: no_such_do {name}");
+        }
+        for what in ["do=talk_read", "do=breakdown"] {
+            assert!(n.text.contains(what), "reason: not_told {what}");
+        }
         assert!(!n.text.contains("綠界"), "reason: talk_words_in_note");
         ok(h.page(&json!({ "type": BREAKDOWN_ASK, "project": p, "idem_key": "a1" })));
         assert_eq!(h.notes().len(), 1, "reason: ask_not_sent");

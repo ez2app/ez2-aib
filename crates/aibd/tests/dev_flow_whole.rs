@@ -1,0 +1,437 @@
+//! AI Dev Flow walked whole: from the first word of a talk to 完成, twice, with stand-ins for the
+//! AIs (`src/bin/aibd-fake-flow-ai.rs`) that move only when a letter of aibd's reaches them.
+//!
+//! What is real here: aibd with its routes, its judgement, its letters and its git; each AI is a
+//! program of its own that aibd started, with a token of its own, and works through aibd's tool
+//! server. Nothing is put into a database by this file. The person here does what
+//! `GET …/next` says and nothing else, each by the act the page's own button sends.
+//!
+//! What is not: the AIs' wits (what they write is fixed), the person's finger (this process
+//! answers yes by [`aibd::owner_ok::set_presence`], which only a test calls), the page itself
+//! (`apps/web/test/r40-flow-live.test.cjs`) and a sandbox (a stand-in starts without one).
+#![cfg(unix)]
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
+
+#[path = "support/seat_input_harness.rs"]
+mod harness;
+use harness::Daemon;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Nothing pressed and nothing new said for this long: nobody is coming.
+const STILL: Duration = Duration::from_secs(30);
+
+/// Says yes to every window: the person's finger, in this test process only.
+struct Yes;
+
+impl aibd::touch::Presence for Yes {
+    fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+        Ok(())
+    }
+}
+
+struct Open;
+
+impl aibd::owner_ok::WindowGate for Open {
+    fn open(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn closed(&self, _yes: bool) {}
+}
+
+/// The person at the built-in page: reads what the page reads, sends what its buttons send.
+struct Person {
+    d: Daemon,
+    cred: String,
+    logs: PathBuf,
+    keys: std::cell::Cell<u32>,
+    /// How often an AI had to be asked again by hand: letters that did not come.
+    by_hand: std::cell::Cell<u32>,
+}
+
+/// One project as it is walked.
+struct Walk {
+    /// The first words said in its talk.
+    says: &'static str,
+    /// 「同意,開始做」 opens the first who reviews only, as the page did before both were
+    /// planned: `next` has to say that one is missing.
+    one_reviewer: bool,
+}
+
+impl Person {
+    async fn get(&self, path: &str) -> Value {
+        let r = self.d.call("GET", path, Some(&self.cred), None).await;
+        assert_eq!(r.code, 200, "GET {path}: {}", r.body);
+        r.json
+    }
+
+    async fn sent(&self, body: &Value) -> harness::Reply {
+        let b = body.to_string();
+        self.d
+            .call("POST", "/api/v1/act", Some(&self.cred), Some(&b))
+            .await
+    }
+
+    /// One press: with a key of its own, and where aibd asks for the finger, the same again with
+    /// the ticket it was given.
+    async fn act(&self, mut body: Value) -> Value {
+        self.keys.set(self.keys.get() + 1);
+        // the plugin's switch takes no key
+        if body["type"] != "plugin_set" {
+            body["idem_key"] = json!(format!("person-{}", self.keys.get()));
+        }
+        let mut r = self.sent(&body).await;
+        if r.code == 202 {
+            body["ticket"] = r.json["ticket"].clone();
+            let until = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                r = self.sent(&body).await;
+                if r.code != 202 && r.code != 409 {
+                    break;
+                }
+            }
+        }
+        assert!(
+            (200..300).contains(&r.code),
+            "{body}: {} {}",
+            r.code,
+            r.body
+        );
+        r.json
+    }
+
+    /// What `next` asks for, done as the page's own button does it. `false`: nothing to press
+    /// now, somebody is at work.
+    async fn follow(&self, project: &str, next: &Value, w: &Walk) -> bool {
+        let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
+        match next["kind"].as_str().unwrap() {
+            "invite" => {
+                let lead = self.open_seat("w0rker", json!({})).await;
+                self.act(json!({"type": "dev_flow_talk_open", "project": project,
+                                "members": [lead], "lang": "zh-TW"}))
+                    .await;
+                let talk = self.get(&flow("/talk")).await;
+                self.act(
+                    json!({"type": "thread_send", "thread_id": talk["talk"]["thread_id"],
+                                "body": w.says, "to": "all"}),
+                )
+                .await;
+            }
+            "make_draft" => {
+                self.act(json!({"type": "dev_flow_draft_make", "project": project}))
+                    .await;
+            }
+            "confirm_draft" => {
+                let talk = self.get(&flow("/talk")).await;
+                let d = talk["drafts"].as_array().unwrap().iter();
+                let d = d.max_by_key(|d| d["version"].as_i64()).unwrap();
+                self.act(json!({"type": "dev_flow_draft_confirm", "project": project,
+                                "version": d["version"], "sha256": d["sha256"]}))
+                    .await;
+            }
+            "confirm_tests" => {
+                let items = self.get(&flow("/breakdown")).await;
+                let mut it = items["items"].as_array().unwrap().iter();
+                let it = it.find(|i| i["id"] == next["item"]).unwrap();
+                self.act(
+                    json!({"type": "dev_flow_how_to_test_confirm", "item": it["id"],
+                                "sha256": it["tests_sha256"]}),
+                )
+                .await;
+            }
+            "make_team" => {
+                let t = self.get(&flow("/team")).await;
+                let minors: Vec<&Value> = (t["minors"].as_array().unwrap().iter())
+                    .filter(|m| m["deferred"] != true)
+                    .map(|m| &m["id"])
+                    .collect();
+                let review = |name: &str, persona: &str| json!({"name": name, "brand": "claude", "role": "reviewer", "persona": persona});
+                self.act(json!({"type": "dev_flow_team_edit", "project": project,
+                    "breakdown_version": t["breakdown_version"],
+                    "seats": [{"name": "寫", "brand": "claude", "role": "author",
+                               "persona": "w0rker", "minors": minors}],
+                    "reviewer": review("審一", "r1even"),
+                    "reviewer2": review("審二", "strict"),
+                    "adds": {"roles": [], "personas": [], "brains": []}}))
+                    .await;
+            }
+            "agree_team" => self.agree(project, w.one_reviewer).await,
+            // the card of the second reviewer: one more is opened and given what lacks one
+            "reviewers" => {
+                let v = self.get(&flow("/next")).await;
+                let seat = self.open_seat("strict", json!({})).await;
+                for t in v["review"]["tasks"].as_array().unwrap() {
+                    self.act(json!({"type": "dev_flow_item_assign", "item": t,
+                                    "role": "review", "seat": seat}))
+                        .await;
+                }
+            }
+            "merge_left" => {
+                self.act(json!({"type": "dev_flow_merge_back", "item": next["item"]}))
+                    .await;
+            }
+            "ask_breaker" => {
+                self.by_hand.set(self.by_hand.get() + 1);
+                self.act(json!({"type": "dev_flow_breakdown_ask", "project": project}))
+                    .await;
+            }
+            "for_you" => return self.waiting(project).await,
+            _ => return false,
+        }
+        true
+    }
+
+    /// 「同意,開始做」: everyone the plan names is opened and given its tasks.
+    async fn agree(&self, project: &str, one_reviewer: bool) {
+        let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
+        let folder = self.get(&flow("/folder")).await;
+        let mut owner = folder["owner"]["seat"].as_str().map(str::to_owned);
+        if owner.is_none() {
+            // the one it was talked over with
+            let talk = self.get(&flow("/talk")).await;
+            let lead = talk["talk"]["collector"].as_str().unwrap().to_owned();
+            let to = lead.strip_prefix("seat:").unwrap();
+            let choices = folder["choices"].as_array().unwrap();
+            assert!(choices.contains(&json!(to)), "{folder}");
+            let v = self.get(&flow(&format!("/folder?to={to}"))).await;
+            self.act(
+                json!({"type": "dev_flow_project_folder", "project": project, "to": to,
+                            "list_sha256": v["list_sha256"]}),
+            )
+            .await;
+            owner = Some(to.to_owned());
+        }
+        let plan = self.get(&flow("/team")).await["team"]["plan"].clone();
+        let items = self.get(&flow("/breakdown")).await;
+        let tasks = |minors: &Value| -> Vec<String> {
+            let m = minors.as_array().unwrap();
+            (items["items"].as_array().unwrap().iter())
+                .filter(|i| i["layer"] == "task" && m.contains(&i["parent"]))
+                .map(|i| i["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let mut all = Vec::new();
+        for s in plan["seats"].as_array().unwrap() {
+            let body = json!({"with_seat": owner, "own_tree": true});
+            all.push((s, "write", tasks(&s["minors"]), body));
+        }
+        let every: Vec<String> = all.iter().flat_map(|a| a.2.clone()).collect();
+        for k in ["reviewer", "reviewer2"] {
+            if plan[k].is_object() && !(one_reviewer && k == "reviewer2") {
+                all.push((&plan[k], "review", every.clone(), json!({})));
+            }
+        }
+        for (s, role, tasks, body) in all {
+            let seat = self.open_seat(s["persona"].as_str().unwrap(), body).await;
+            for t in tasks {
+                self.act(
+                    json!({"type": "dev_flow_item_assign", "item": t, "role": role,
+                                "seat": seat}),
+                )
+                .await;
+            }
+        }
+    }
+
+    /// A Claude of `persona`'s that works, opened as the page opens it.
+    async fn open_seat(&self, persona: &str, mut body: Value) -> String {
+        body["type"] = json!("seat_open");
+        body["provider"] = json!("claude");
+        body["mode"] = json!("work");
+        body["persona_uid"] = json!(persona);
+        let o = self.act(body).await;
+        o["seat"]["seat_id"].as_str().unwrap().to_owned()
+    }
+
+    /// What waits for the person once work began: the first thing on the list that has a button.
+    async fn waiting(&self, project: &str) -> bool {
+        let v = self
+            .get(&format!("/api/v1/dev-flow/projects/{project}/waiting"))
+            .await;
+        for w in v["waiting"].as_array().unwrap() {
+            match w["kind"].as_str().unwrap() {
+                "merge" => {
+                    self.act(json!({"type": "dev_flow_merge_back", "item": w["item"]}))
+                        .await;
+                }
+                "accept" => {
+                    self.act(json!({"type": "dev_flow_accept", "item": w["item"],
+                                    "verdict": "ok", "cell": "minor_accept"}))
+                        .await;
+                }
+                "not_told" => {
+                    self.by_hand.set(self.by_hand.get() + 1);
+                    self.act(json!({"type": "dev_flow_call_again", "id": w["id"]}))
+                        .await;
+                }
+                _ => continue,
+            }
+            return true; // one thing, then what waits is read again
+        }
+        false
+    }
+
+    /// `w` from nothing to 完成; the kinds `next` said on the way.
+    async fn walk(&self, name: &str, w: &Walk) -> (String, Vec<String>) {
+        let made = json!({"type": "dev_flow_project_create", "name": name});
+        let made = self.act(made).await;
+        let id = made["project"]["id"].as_str().unwrap().to_owned();
+        let at = format!("/api/v1/dev-flow/projects/{id}");
+        let mut kinds: Vec<String> = Vec::new();
+        let mut since = Instant::now();
+        loop {
+            let next = self.get(&format!("{at}/next")).await["next"].clone();
+            let kind = next["kind"].as_str().unwrap().to_owned();
+            if kinds.last() != Some(&kind) {
+                kinds.push(kind.clone());
+                since = Instant::now();
+            }
+            if kind == "done" {
+                return (id, kinds);
+            }
+            if self.follow(&id, &next, w).await {
+                since = Instant::now();
+            } else {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            assert!(
+                since.elapsed() < STILL,
+                "stands still at {next} after {kinds:?}\n{}\n{}",
+                self.get(&format!("{at}/waiting")).await,
+                self.said()
+            );
+        }
+    }
+
+    /// What 完成 has to mean: each task passed by two who are not its writer, and each file of
+    /// `files` in the project's own folder.
+    async fn whole(&self, project: &str, root: &Path, files: &[&str]) {
+        let at = format!("/api/v1/dev-flow/projects/{project}");
+        let tree = self.get(&format!("{at}/breakdown")).await;
+        let tasks = tree["items"].as_array().unwrap().iter();
+        let tasks: Vec<&Value> = tasks.filter(|i| i["layer"] == "task").collect();
+        assert_eq!(tasks.len(), files.len(), "{tree}");
+        for t in &tasks {
+            let id = t["id"].as_str().unwrap();
+            let item = self.get(&format!("/api/v1/dev-flow/items/{id}")).await;
+            let r = &item["review"];
+            assert_eq!(r["lit"], true, "not passed by two: {r}");
+            println!("{r}");
+        }
+        let folder = self.get(&format!("{at}/folder")).await;
+        assert_eq!(folder["merged"], tasks.len(), "work left behind: {folder}");
+        let owner = folder["owner"]["seat"].as_str().unwrap();
+        for name in files {
+            let all = found(root, name);
+            let there = |f: &PathBuf| f.parent().is_some_and(|d| d.ends_with(owner));
+            assert!(all.iter().any(there), "{name} is only in {all:?}");
+        }
+    }
+
+    fn said(&self) -> String {
+        let mut all = String::new();
+        for f in std::fs::read_dir(&self.logs).unwrap().flatten() {
+            all += &format!("\n== {:?}\n", f.file_name());
+            all += &std::fs::read_to_string(f.path()).unwrap();
+        }
+        all
+    }
+}
+
+fn stand_in(root: &Path) -> (PathBuf, PathBuf) {
+    let bin = root.join("ai");
+    std::fs::create_dir_all(bin.join("flow-ai")).unwrap();
+    let exe = bin.join(if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    });
+    std::fs::copy(env!("CARGO_BIN_EXE_aibd-fake-flow-ai"), &exe).unwrap();
+    std::fs::write(bin.join("aibd-program"), env!("CARGO_BIN_EXE_aibd")).unwrap();
+    (exe, bin.join("flow-ai"))
+}
+
+/// Every file of that name under `dir`.
+fn found(dir: &Path, name: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match e.file_type() {
+            Ok(t) if t.is_dir() => out.extend(found(&e.path(), name)),
+            Ok(_) if e.file_name() == name => out.push(e.path()),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by_hand() {
+    std::env::set_var("AIBD_SEAT_INPUT_DGRS", "1");
+    aibd::owner_ok::set_presence(Arc::new(Yes), Arc::new(Open));
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (exe, logs) = stand_in(&root);
+    harness::claude_is(&exe);
+    let d = Daemon::start_max(&root, 12).await;
+    let cards: serde_json::Map<String, Value> = [
+        ("w0rker", "工程師"),
+        ("r1even", "審查甲"),
+        ("strict", "審查乙"),
+    ]
+    .into_iter()
+    .map(|(u, n)| {
+        (
+            u.to_owned(),
+            json!({"uid": u, "display_name": n, "persona_sha": "c".repeat(64)}),
+        )
+    })
+    .collect();
+    let doc = json!({"schema_version": "aib-cards/v2", "cards": cards});
+    std::fs::write(root.join("cards.json"), doc.to_string()).unwrap();
+    let cred = d.page(true).await;
+    let p = Person {
+        d,
+        cred,
+        logs,
+        keys: std::cell::Cell::new(0),
+        by_hand: std::cell::Cell::new(0),
+    };
+
+    p.act(json!({"type": "plugin_set", "name": "ai-dev-flow", "on": true}))
+        .await;
+    let one = Walk {
+        says: "要一個 add.mjs,add(a, b) 回傳兩數相加",
+        one_reviewer: true,
+    };
+    let two = Walk {
+        says: "要一個 add.mjs,再一個 sum.mjs 用它把一串數字加起來",
+        one_reviewer: false,
+    };
+    let (id, kinds) = p.walk("兩數相加", &one).await;
+    println!("{kinds:?}");
+    let said = |k: &str| kinds.iter().any(|x| x == k);
+    assert!(said("reviewers"), "a missing reviewer unsaid: {kinds:?}");
+    p.whole(&id, &root, &["add.mjs"]).await;
+
+    let (id, kinds) = p.walk("一串數字相加", &two).await;
+    println!("{kinds:?}");
+    let said = |k: &str| kinds.iter().any(|x| x == k);
+    assert!(!said("reviewers"), "two were opened: {kinds:?}");
+    p.whole(&id, &root, &["add.mjs", "sum.mjs"]).await;
+
+    let log = p.said();
+    assert_eq!(p.by_hand.get(), 0, "asked again by hand\n{log}");
+    // the strict one sent a way of working back, in each project
+    let back = r#"\"verdict\":\"fail\""#;
+    assert!(
+        log.matches(back).count() >= 2,
+        "nothing was sent back\n{log}"
+    );
+    let kept = |l: &&str| l.starts_with("NO ") || l.contains("this seat ");
+    let kept: Vec<&str> = log.lines().filter(kept).collect();
+    assert!(kept.is_empty(), "a tool or a letter was missing: {kept:?}");
+}

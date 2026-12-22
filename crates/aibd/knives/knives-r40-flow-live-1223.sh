@@ -83,4 +83,6 @@ f "c0 === 'restart_refused' && own(WHY, m) ? m : c0" "c0" why_a_stopped_one_did_
 f "const up = r.ok || r.code === 'seat_running';" "const up = r.ok;" why_a_stopped_one_did_not_come_up_is_said
 # FL36 交到一半那一位收起來了,還一直交給它
 f "!seatRow(LV.rev.left.seat)) LV.rev.left = null;" "!seatRow(LV.rev.left.seat)) LV.rev.busy = false;" tasks_not_given_are_given_to_the_same_reviewer
+# FL37 做好的沒合回,只說不給按
+f "    if (x.kind === 'merge_left' && x.item) return [t, tr('去合回'), () => openCard({ id: x.item })];" "" work_accepted_and_not_merged_is_said_at_the_end
 echo "knives-r40-flow-live-1223: 全咬"

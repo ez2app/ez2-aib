@@ -189,6 +189,10 @@ const read = (n, more) => (u, b) => { const m = more && more(u, b); if (m) retur
     is(L[0].includes('停著') && L[0].includes('2') && L[0].includes('別的專案'), 'not said: ' + L[0]); eq(L[1], '再啟動', 'no way to start it'); L[2](); await tick(20); eq(acts(p).map((x) => [x.type, x.seat_id]), [['seat_restart', 'seat_off11']], 'what was sent');
     p.X.LV.next = NEXT({ next: { kind: 'writer_gone', station: 'dev', n: 1, item: 't1' } }); eq(p.X._next(4)[1], '換一位寫', 'no way to name another');
   });
+  await test('work_accepted_and_not_merged_is_said_at_the_end', async () => {
+    const p = mac({ at: 'done', next: { kind: 'merge_left', station: 'done', n: 2, item: 't1' } }); await at(p, 5); const L = p.X._next(5);
+    is(L[0].includes('2') && L[0].includes('合回'), 'not said: ' + L[0]); eq(L[1], '去合回', 'no way to get there');
+  });
   await test('one_that_is_gone_is_replaced_by_one_from_outside_the_talk', async () => {
     const p = mac({ at: 'split', next: { kind: 'breaker_off', station: 'split' }, collector: { seat: 'seat_gone1', can: false, why: 'gone' }, breaker: { seat: 'seat_gone1', can: false, why: 'gone' } }); await at(p, 0); p.X.LV.talk = { talk: { thread_id: 't1' } }; redraw(p);
     const pick = () => { const s = walk(p.ids.body, (e) => e.tag === 'select').find((e) => e.dataset.f === 'lv這位 AI'); is(s, 'nobody to choose: ' + p.body()); s.value = 'seat_busy1'; s.onchange(); btns(p, /^換這一位$/)[0].onclick(); };

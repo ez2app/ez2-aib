@@ -27,6 +27,13 @@ pub fn no_cards() {
     NO_CARDS.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+static CLAUDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// This test process's seats of `claude` run the program at `path`, not the stand-in that echoes.
+pub fn claude_is(path: &Path) {
+    let _ = CLAUDE.set(path.to_path_buf());
+}
+
 /// HOME as it is when it has a claude and a codex login (the files aibd reads; nothing in
 /// them); else one folder for this process that has both, made once and kept for its life
 /// (tests run side by side: a per-test folder would go away under another test).
@@ -202,7 +209,7 @@ impl Daemon {
         let mut programs = vec![
             aibd::allowlist::Program {
                 name: "claude".into(),
-                path: FAKE.into(),
+                path: CLAUDE.get().cloned().unwrap_or_else(|| FAKE.into()),
                 signer: None,
             },
             aibd::allowlist::Program {
