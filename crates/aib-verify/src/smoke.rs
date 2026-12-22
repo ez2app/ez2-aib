@@ -200,10 +200,11 @@ impl Started {
             return "already_exited";
         }
         // our own child, not reaped yet: its pid cannot have been given to another program
-        if cfg!(unix) && crate::daemon::signal(self.child.id(), "INT") {
-            if until(5.0, || self.ended()) {
-                return "sigint";
-            }
+        if cfg!(unix)
+            && crate::daemon::signal(self.child.id(), "INT")
+            && until(5.0, || self.ended())
+        {
+            return "sigint";
         }
         let _ = self.child.kill();
         if until(5.0, || self.ended()) {
