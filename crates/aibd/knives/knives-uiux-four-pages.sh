@@ -31,6 +31,8 @@ k r40/r40-look.js "    L = eff(L); size(L);" "    size(L);"
 k r40/r40-four.js "  const plain = (s) => esc(s).replace(" "  const plain = (s) => esc(s).normalize().split('').join('') || esc(s).replace("
 # FP11 後端不會的也給按鈕(r40_four_skill_old_backend)
 k r40/r40-four.js "Array.isArray(c.acts) && c.acts.includes(a)); };" "true) || a !== ''; };"
+# FP12 沒存過也說權杖存好了(r40_four_gh)
+k r40/r40-four.js "saved = (n) => ST.saved.includes(n);" "saved = () => true;"
 # FP13 圖示一直動(r40_four_icons)
 k r40/r40-four.css ".r4m-plug{animation:r4k-plug 1.4s ease-in-out both}" ".r4m-plug{animation:r4k-plug 1.4s ease-in-out infinite}"
 # FP14 四顆又浮在內容上面(r40_four_wired)

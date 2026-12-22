@@ -84,6 +84,21 @@
     viewonly: ['只能看', 'View only', '表示のみ', '보기만'],
     nosk: ['你還沒有自己的技能', 'You have no skills of your own yet', '自分のスキルはまだありません', '아직 내 스킬이 없어요'],
     nosks: ['同一件事你對 AI 講過三次，就值得寫成一個技能。', 'If you have explained the same thing to an AI three times, it is worth a skill.', '同じことを AI に 3 回説明したら、スキルにする価値があります。', '같은 걸 AI에게 세 번 설명했다면 스킬로 만들 만해요.'],
+    steps: ['三步就能用', 'Three steps to set it up', '3 ステップで使えます', '세 단계면 쓸 수 있어요'],
+    st1: ['告訴 AIB 程式放在哪個資料夾', 'Tell AIB which folder your code is in', 'コードのあるフォルダを AIB に教える', '코드가 있는 폴더를 AIB에 알려 주기'],
+    st2: ['給 AIB 一把這個倉庫專用的鑰匙（權杖）', 'Give AIB a key for that repository only (a token)', 'そのリポジトリ専用の鍵（トークン）を AIB に渡す', '그 저장소 전용 열쇠(토큰)를 AIB에 주기'],
+    st3: ['開 AI 席位時，選這個倉庫', 'Pick this repository when you open an AI seat', 'AI の席を開くときに、このリポジトリを選ぶ', 'AI 자리를 열 때 이 저장소 고르기'],
+    done: ['做好了', 'Done', '完了', '완료'],
+    next: ['下一步', 'Next', '次はここ', '다음 단계'],
+    safe: ['AIB 只會送到新的分支，不會直接改你的主線。每一次送出去，都要你本人確認。', 'AIB only sends to a new branch and never changes your main branch directly. Every send needs your own confirmation.', 'AIB は新しいブランチにだけ送り、メインを直接変えません。送るたびにあなた本人の確認が必要です。', 'AIB는 새 브랜치에만 보내고 메인을 직접 바꾸지 않아요. 보낼 때마다 본인 확인이 필요해요.'],
+    repos: ['連上的倉庫', 'Connected repositories', 'つないだリポジトリ', '연결된 저장소'],
+    getk: ['存權杖', 'Add a token', 'トークンを保存', '토큰 저장'],
+    chk: ['換一把權杖', 'Replace the token', 'トークンを交換', '토큰 바꾸기'],
+    addr: ['+ 連一個倉庫', '+ Connect a repository', '+ リポジトリをつなぐ', '+ 저장소 연결'],
+    norepo: ['還沒有連任何倉庫', 'No repository connected yet', 'まだつないだリポジトリはありません', '아직 연결된 저장소가 없어요'],
+    norepos: ['程式沒有放在 GitHub 的話，這一頁可以不用管。', 'If your code is not on GitHub, you can ignore this page.', 'コードを GitHub に置いていなければ、このページは使わなくて大丈夫です。', '코드를 GitHub에 두지 않는다면 이 화면은 신경 쓰지 않아도 돼요.'],
+    key1: ['權杖存好了', 'Token saved', 'トークン保存済み', '토큰 저장됨'],
+    keyq: ['這裡還讀不到有沒有存過權杖', 'This page cannot tell yet whether a token is saved', 'トークンを保存済みかは、まだここでは分かりません', '토큰이 저장됐는지는 아직 여기서 알 수 없어요'],
     nosum: ['AIB 沒辦法確認它的程式是不是裝進來時的那一份，所以先不執行。重新安裝會從官方目錄下載一份。', 'AIB cannot tell whether its program is the one that was installed, so it does not run it. Reinstalling downloads it from the official list.', 'インストール時と同じプログラムか確認できないため、実行を止めています。再インストールすると公式の一覧から入れ直します。', '설치할 때의 프로그램과 같은지 확인할 수 없어 실행하지 않아요. 다시 설치하면 공식 목록에서 받아요.'],
     nofix: ['官方目錄裡沒有它，這裡沒辦法重新安裝。', 'It is not on the official list, so it cannot be reinstalled here.', '公式の一覧にないため、ここでは再インストールできません。', '공식 목록에 없어서 여기서는 다시 설치할 수 없어요.'],
     same: ['和 AIB 內建的外掛同名，所以沒有用它。內建的照常能用。', 'It has the same name as one of AIB’s own plugins, so it is not used. The built-in one works as usual.', 'AIB 内蔵のプラグインと同じ名前なので使っていません。内蔵のものは普段どおり使えます。', 'AIB 내장 플러그인과 이름이 같아 쓰지 않아요. 내장된 것은 그대로 쓸 수 있어요.'],
@@ -131,6 +146,7 @@
     gone: ['它的程式檔不見了，所以沒有在跑。重新安裝會從官方目錄下載一份。', 'Its program file is gone, so it is not running. Reinstalling downloads it from the official list.', 'プログラムのファイルが見つからないため、動いていません。再インストールすると公式の一覧から入れ直します。', '프로그램 파일이 없어져서 실행되지 않아요. 다시 설치하면 공식 목록에서 내려받아요.'],
     differs: ['它的程式和裝進來時登記的不一樣，可能被改過，所以 AIB 不執行。不是你改的話，重新安裝會換成官方那一份。', 'Its program is not the one recorded when it was installed and may have been changed, so AIB does not run it. If you did not change it, reinstalling puts the official one back.', 'プログラムがインストール時の記録と違い、変更された可能性があるため、AIB は実行しません。自分で変えていなければ、再インストールで公式のものに戻せます。', '프로그램이 설치할 때 기록한 것과 달라요. 누가 바꿨을 수 있어서 AIB는 실행하지 않아요. 직접 바꾼 게 아니라면 다시 설치해 공식 것으로 되돌리세요.'],
     notyet: ['裝好了，但它還是沒有在跑。原因寫在它的卡片上。', 'Installed, but it is still not running. The reason is on its card.', 'インストールしましたが、まだ動いていません。理由はカードに書いてあります。', '설치했지만 아직 실행되지 않아요. 이유는 카드에 적혀 있어요.'],
+    maybe: ['做過就跳過', 'Skip if done', '済んでいれば飛ばす', '했다면 건너뛰기'],
     ext: ['這個檔案在 AIB 外面被改過，現在用的不是下面任何一版。換回去的話，那些修改會不見，救不回來。要留的話，先把內容複製出來。', 'This file was changed outside AIB, so what is in use now is none of the versions below. Going back loses that change for good. Copy the text first if you want to keep it.', 'このファイルは AIB の外で変更されていて、今使っている内容は下のどの版とも違います。戻すとその変更は完全に消えます。残したいときは、先に内容をコピーしてください。', '이 파일은 AIB 밖에서 바뀌어서 지금 쓰는 내용은 아래 어느 버전과도 달라요. 되돌리면 그 변경은 완전히 사라져요. 남기려면 먼저 내용을 복사해 두세요.'],
     vlast: ['AIB 記到的最後一版', 'Last one AIB recorded', 'AIB が記録した最後の版', 'AIB가 기록한 마지막 버전'],
     wchg: ['內容剛才又被改過，請關掉這個窗再看一次。', 'The text was just changed again. Close this and look at it once more.', '内容がまた変更されました。この画面を閉じて、もう一度確認してください。', '내용이 방금 또 바뀌었어요. 이 창을 닫고 다시 확인하세요.'],
@@ -143,6 +159,7 @@
     plug: { i: 'plug', t: ['外掛替 AIB 多加一項本事', 'A plugin gives AIB one more ability', 'プラグインは AIB にできることを増やします', '플러그인은 AIB에 기능을 하나 더해요'], s: ['像手機裝 App。打開就能用，關掉就收起來。', 'Like an app on a phone. Turn it on to use it, turn it off to put it away.', 'スマホのアプリと同じです。オンで使え、オフでしまえます。', '휴대폰 앱과 같아요. 켜면 쓰고, 끄면 치워 둘 수 있어요.'], w: ['想讓 AIB 多做一件事，例如清空間、看主機忙不忙。', 'When you want AIB to do one more thing, such as free up space or watch your hosts.', '空き容量を増やす、ホストの様子を見るなど、もう 1 つ任せたいとき。', '공간 정리나 호스트 확인처럼 한 가지를 더 맡기고 싶을 때.'] },
     theme: { i: 'theme', t: ['佈景只換顏色和字的大小', 'Theme changes only colors and text size', 'テーマで変わるのは色と文字の大きさだけ', '테마는 색과 글자 크기만 바꿔요'], s: ['按下去馬上看得到，不會動到你的席位、對話和檔案。', 'You see it at once. Your seats, chats and files are not touched.', '押すとすぐ反映されます。席、会話、ファイルはそのままです。', '누르면 바로 보여요. 자리, 대화, 파일은 그대로예요.'], w: ['覺得太亮、太暗，或字太小看不清楚。', 'When it is too bright, too dark, or the text is too small.', 'まぶしい、暗い、文字が小さいと感じるとき。', '너무 밝거나 어둡거나 글자가 작을 때.'] },
     skill: { i: 'skill', t: ['技能是一份寫好的做法', 'A skill is a written way of doing something', 'スキルは書いておいた手順です', '스킬은 미리 적어 둔 방법이에요'], s: ['AI 遇到對得上的事就照著做，你不用每次重講一遍。', 'When a task fits, the AI follows it, so you need not explain again.', '合う仕事が来ると AI がそのとおりに進めるので、毎回説明しなくて済みます。', '맞는 일이 오면 AI가 그대로 해서 매번 다시 설명하지 않아도 돼요.'], w: ['同一件事，你已經對 AI 講過三次。', 'When you have explained the same thing to an AI three times.', '同じことを AI に 3 回説明したとき。', '같은 일을 AI에게 세 번째 설명하고 있을 때.'] },
+    gh: { i: 'gh', t: ['GitHub 是放程式的網站', 'GitHub is a website that keeps your code', 'GitHub はコードを置くサイトです', 'GitHub는 코드를 보관하는 사이트예요'], s: ['連上以後，AI 改好的程式可以送上去，開一張「請你看過再合併」的單子（PR）。', 'Once connected, code the AI changed can be sent there as a request for you to review before merging (a PR).', 'つなぐと、AI が直したコードを送り、「確認してから取り込む」依頼（PR）を作れます。', '연결하면 AI가 고친 코드를 보내고, 확인한 뒤 합치는 요청(PR)을 만들 수 있어요.'], w: ['你的程式已經放在 GitHub。沒有的話，這一頁可以不用管。', 'When your code is already on GitHub. If not, you can ignore this page.', 'コードがすでに GitHub にあるとき。なければこのページは不要です。', '코드가 이미 GitHub에 있을 때. 없다면 이 화면은 넘어가도 돼요.'] },
   };
   // 權限的白話(字表 = crates/aib-plugin/src/info.rs 的 PERMISSIONS;不在表上的照原字寫出來)
   const PERM = {
@@ -407,6 +424,15 @@
     root.r40skill.list(true).catch(() => {}); paint('skill');
   }
 
+  /* ---------- GitHub ---------- */
+  function gh() {
+    const G = root.r40gh, ST = G._st, R = G._repos(), tok = G._has('repo_gh_token'), saved = (n) => ST.saved.includes(n);
+    const at = !R.length ? 0 : R.every(saved) ? 2 : 1, step = (i, k) => `<li class="${i < at ? 'ok' : i === at && i !== 1 ? 'now' : ''}"><i>${i < at ? '✓' : i + 1}</i><span>${x(k)}${i < at ? `<small>${x('done')}</small>` : i === at ? `<small>${x(i === 1 ? 'maybe' : 'next')}</small>` : ''}</span></li>`;
+    const rows = R.map((n, i) => `<article class="r4-it r4-hv on"><span class="r4-ic">${ico('gh')}</span><div class="r4-nm"><b>${esc(n)}</b><small class="${saved(n) ? 'ok' : ''}">${x(saved(n) ? 'key1' : 'keyq')}</small></div><span></span>${tok ? `<div class="r4-ac">${saved(n) ? link(x('chk'), `data-r40ghtok="${i}" aria-label="${esc(n)}: ${x('chk')}"`) : btn(x('getk'), `data-r40ghtok="${i}" aria-label="${esc(n)}: ${x('getk')}"`, true)}</div>` : ''}</article>`).join('');
+    const add = G._has('repo_register') ? `<button type="button" class="r4-add" data-r40ghadd${root.r40owner ? '' : ' disabled'}>${x('addr')}</button>` : `<button type="button" class="r4-add" data-todo="lb.gh">${x('addr')}</button>`;
+    return done('gh', wrap(intro('gh') + box('', `<h3>${x('steps')}</h3><ol class="r4-st">${step(0, 'st1')}${step(1, 'st2')}${step(2, 'st3')}</ol>`) + head('repos', R.length || '') + (rows || box('dash', `<h3>${x('norepo')}</h3><p>${x('norepos')}</p>`))) + note(ST.msg, ST.bad) + wrap(add + box('dash', `<p>${x('safe')}</p>`)));
+  }
+
   /* ---------- 重畫:捲到哪、停在哪一顆、打到一半的字都留著 ---------- */
   const LAST = {}; // 每一頁最近一次畫的字:剛打開時對得上，就不再畫一次
   const mark = (el) => { for (const a of el.attributes || []) if (/^data-(r4|lb)/.test(a.name)) return [a.name, a.value]; return null; };
@@ -468,6 +494,6 @@
   // 換語言:四頁照新的語言重畫
   if (typeof MutationObserver === 'function') new MutationObserver(() => { const n = doc.querySelector('.r4-dock'); if (n) n.remove(); PAGES.forEach(paint); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
-  root.r40four = { plug, theme, skill, swap, _s: S, _d: D, _dlg: dlgOpen, _do: dlgDo, _fix: reinstall, _dock: dock, _words: { X, INTRO, PERM, PLUGS, LEG, AIBSK, GR, AC, FZ }, _ico: ICO };
+  root.r40four = { plug, theme, skill, gh, swap, _s: S, _d: D, _dlg: dlgOpen, _do: dlgDo, _fix: reinstall, _dock: dock, _words: { X, INTRO, PERM, PLUGS, LEG, AIBSK, GR, AC, FZ }, _ico: ICO };
   PAGES.forEach(paint); // 比那四支晚載到:已經開著的那一頁換成新的畫面
 })(typeof window !== 'undefined' ? window : globalThis);

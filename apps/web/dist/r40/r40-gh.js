@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ST = { act: null, get: null, ver: null, msg: '', bad: false };
+  const ST = { act: null, get: null, ver: null, msg: '', bad: false, saved: [] }; // saved = 這次打開以後存成功的倉(後端不說以前存過沒)
   const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
   const repos = () => { const v = ST.ver && ST.ver(); return v && Array.isArray(v.repos) ? v.repos.map((x) => String((x && x.name) || x || '')).filter(Boolean) : null; };
   const todo = (k) => (window.r40data && typeof window.r40data.todo === 'function' ? window.r40data.todo(k) : '—');
@@ -20,6 +20,7 @@
     if (!ST.act) return null;
     const R = repos();
     if (!R) return null; // 舊 aibd(version 沒有 repos)照 shell.js 原本那段
+    if (window.r40four) return window.r40four.gh(); // 新的畫面(r40-four.js);沒載到就照下面這樣畫
     const tok = has('repo_gh_token');
     // 動作放在小字那一行(同「AI 登入」的重綁 / 停用)
     const rows = R.map((n, i) => `<div class="it"><b>${esc(n)}</b><span class="st dim">${todo('lb.gh.repo')}</span><small>登記的倉${tok ? ` · <button type="button" data-r40ghtok="${i}" data-st="${LINK}">存 GitHub 權杖</button>` : ''}</small></div>`).join('');
@@ -36,6 +37,7 @@
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
       if (!lbIs(p)) continue;
       const b = p.querySelector('.pb'), h = body();
+      if (window.r40four && b && h != null) { window.r40four.swap(b, h); continue; }
       if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
     }
   }
@@ -117,7 +119,7 @@
     TK.busy = true;
     try {
       await window.r40owner.act('repo_gh_token', body, '存 ' + TK.repo + ' 的 GitHub 權杖');
-      delete body.token; shut('[data-r40ghtokdlg]');
+      delete body.token; shut('[data-r40ghtokdlg]'); if (!ST.saved.includes(TK.repo)) ST.saved.push(TK.repo);
       ST.msg = TK.repo + ' 的權杖存好了(只存在這台的鑰匙圈);可以推分支、開 PR'; ST.bad = false;
     } catch (e) {
       delete body.token;
@@ -148,7 +150,7 @@
 
   window.r40gh = { _lbIs: lbIs, _repaint: repaint,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
-    body, _norm: norm, _nameBad: nameBad, _tokUrl: tokUrl, _st: ST, // ws-static 在 vm 裡實跑
+    body, _has: has, _repos: () => repos() || [], _norm: norm, _nameBad: nameBad, _tokUrl: tokUrl, _st: ST, // ws-static 在 vm 裡實跑
   };
   if (window.__r40ghHook) window.__r40ghHook();
 })();
