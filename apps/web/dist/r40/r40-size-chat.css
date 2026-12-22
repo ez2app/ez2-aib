@@ -1197,6 +1197,10 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .lked input[type=text]:not(#r40fz){font-size:inherit;line-height:inherit}
 .lked .dim:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
 .lked .lkb :is(.go,.k).sm2:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.who .clm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.who .rb.clm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rmz2:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
+.rmm:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1))}
 /* widgets/nixie.css */
 .nixie .nt:not(#r40fz){font-size:calc(17px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
 /* widgets/calendar.css */

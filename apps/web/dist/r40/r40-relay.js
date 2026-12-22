@@ -22,10 +22,10 @@
   // 帳號換好了、這一席卻沒重新開起來(18992 084bb5d2d1 事件 account.relay_not_started {seat, why, auto, to_label, path}):帳號已經是新的，所以不能寫「沒換成」;
   //   每一種原因寫「為什麼 + 要你做什麼」;表外的 why 照 other。重開的地方 = 左欄「停著的 AI」(r40-stop.js)
   const NS_WHY = {
-    waits_for_owner: '這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」',
-    start_failed: 'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」',
+    waits_for_owner: '這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」',
+    start_failed: 'AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」',
     runs_already: '這一席已經在開或在跑了，你不用做什麼',
-    other: '請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因',
+    other: '請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因',
   };
   const nsWhy = (w) => (Object.prototype.hasOwnProperty.call(NS_WHY, w) ? NS_WHY[w] : NS_WHY.other);
   const nsHead = (x) => (x.why === 'runs_already' ? (x.to ? '帳號換到 ' + x.to + ' 了' : '帳號換好了') : x.to ? '帳號換到 ' + x.to + ' 了，但這一席還沒重新開' : '帳號換好了，但這一席還沒重新開');

@@ -584,3 +584,27 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .fd.off,.fd.off:hover{background:none;border:1px dashed var(--line2,var(--line));box-shadow:none;cursor:default}
 .fd.off:after{content:none}
 .fd.off b{font-weight:400;color:var(--dim)}
+/* 2C 已關閉看得出來(左欄、「AI 在做什麼」):灰、一條斜線、寫字。虛線圈已經是「出門中的影子」(.rmsh),這裡不用;不放動畫 */
+.sav.off{--c:var(--dim);border:1.5px solid var(--dim);background:var(--panel);color:var(--dim)}
+.sav.off .sbm i{opacity:.6;filter:grayscale(1)}
+.sav.off:after,.rm .rmb.off .rmo:before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--dim);box-shadow:0 0 0 1px var(--panel);transform:rotate(45deg);pointer-events:none}
+.wr.air.off .an b{color:var(--dim)}
+small[data-st][data-r=off]:before{height:2px;border-radius:2px;vertical-align:3px;background:var(--dim)}
+small[data-st][data-r=unk]:before{background:none;border:1.5px dotted var(--dim);box-sizing:border-box}
+.rb.off u[data-r=off]{height:3px;border-radius:2px;background:var(--dim)}
+.rb.unk u[data-r=unk]{background:none;border:1.5px dotted var(--dim)}
+.who .clm{display:block;width:100%;min-height:36px;padding:0 9px;border:0;border-radius:8px;background:none;color:var(--dim);font-size:13px;text-align:left}
+.who .clm:hover{color:var(--text);background:color-mix(in srgb,var(--gold) 7%,transparent)}
+.who .rb.clm{display:grid;width:42px;padding:0;border:1px solid var(--line2);text-align:center;font-size:13px}
+.rm .rmo.st-idle{opacity:1}
+.k-off,.k-unk{--kc:var(--dim)}
+.rmc.k-off h4:before,.rml>span.k-off:before{height:2px;border-radius:2px}
+.rm .rmb.off .rmo{border-width:1.5px!important}
+.rm .rmb.off .rmo>*{opacity:.38;filter:grayscale(1)}
+.rm .rmb.off .rmo:before{top:-2px;bottom:-2px;box-shadow:0 0 0 1px var(--bg)}
+.rm .rmb.off small,.rm .rmb.unk small{color:var(--dim)}
+.rm .rmb.unk .rmo{border-style:dotted!important;opacity:.7}
+.rmz2{font-size:11px;line-height:14px;white-space:nowrap;color:var(--dim)}
+.rmm{align-self:center;flex:none;min-height:32px;padding:0 9px;border:1px solid var(--line2);border-radius:9px;background:none;color:var(--dim);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.rmm:hover{color:var(--text);border-color:var(--gold)}
+.rmm:focus-visible,.who .clm:focus-visible{outline:2px solid var(--gold);outline-offset:1px}

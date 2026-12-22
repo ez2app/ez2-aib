@@ -380,6 +380,18 @@
   // 排隊中:aibd 同時只跑 N 個場次,滿了新開 / 重開的席排隊、說話送不到它,直到有席停
   const queuedOf = (s) => { if (s && s.queue && typeof s.queue === 'object') { const lim = Number(s.queue.limit) || 0; if (lim) S.maxRun = lim; return { pos: Number(s.queue.position) || 0, slots: lim || S.maxRun || 0 }; } const x = s && lastSession(s.seat_id); if (!x || x.state !== 'pending') return null; const q = x.queue || (S.qv && S.qv[x.id]) || {}; return { pos: Number(q.position) || 0, slots: Number(q.slots) || S.maxRun || 0 }; }; // a9136 fe15f9d18:席 JSON queue {position, limit};舊 aibd 讀場次
   // r40 外框左欄問這一席是不是在排隊(r40-split S35e;五碼 = seat_ 後 5 碼):只讀,不改畫面
+  // r40 外框:這一席開著沒有('on' / 'wait' / 'ing' / 'dirty' / 'off' 已關閉 / 'unk' 還不知道)。只問外框 r40-stop.js 的 run(左欄同一份);外框沒有 ⇒ 'on',照原本
+  if (typeof window !== 'undefined') {
+    const c5 = (x) => String(x || '').replace(/^seat_/, '').slice(0, 5), stopApi = () => { try { const p = window.parent; return p && p !== window ? p.r40stop : null; } catch (e) { return null; } };
+    window.__seatRun = (c) => { const r = stopApi(), v = r && typeof r.run === 'function' ? r.run(c) : null; const k = (v && v.k) || 'on'; return k === 'unk' && window.__act && window.__act[String(c || '')] ? 'on' : k; }; // 讀不到開關,但它剛有動作 ⇒ 開著
+    // 已關閉、上面那排頭像(只列 6 席停著的)沒有的:給一份頭像。only = 這一框認得的席;其餘的是重新整理以前關的,只能從外框要名字
+    const FACE = new Map(), face = (c) => { const s = (S.seats || []).find((x) => x && c5(x.seat_id) === c); if (!s || isLegacy(s)) return null; const h = logo(s, 'big'); let e = FACE.get(c); if (!e || e.h !== h) { const el = document.createElement('span'); el.className = 'ppw'; el.innerHTML = h; FACE.set(c, (e = { h, el })); } return e.el; };
+    window.__seatFace = (c) => face(String(c || ''));
+    window.__seatGone = (only) => { const r = stopApi(), on = new Set((only || []).map((x) => x.id)); return (r && typeof r.gone === 'function' ? r.gone() : []).filter((x) => x && x.st === 'ok' && !on.has(x.code) && face(x.code)).map((x) => ({ id: x.code, n: x.n, gone: true })); };
+    // 關掉的那一位,頭像排上沒有它的鈕:直接換到它的對話(裡面有再啟動)。回 true = 換得過去;look = 只問不換
+    window.__seatOpen = (c, look) => { const s = (S.seats || []).find((x) => x && c5(x.seat_id) === String(c || '')); if (!s) return false; if (!look) setMode(s.seat_id); return true; };
+    window.__seatBack = (c) => { const r = stopApi(); if (r && typeof r.show === 'function') r.show(String(c || '')); };
+  }
   // r44 問答鈕(r40-qa-btn.js,b58db 12-17):現在是哪一席的窗('shared' / 'node' / seat_id)、aibd 有沒有那個動作;S 在這支裡面，外面讀不到
   if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); window.__typedClear = () => typedClear(); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
@@ -629,7 +641,7 @@
     // C7 第五顆(aeb5c 走 C6):每次讀到 seats 把各席模型交給外框(r40model.sync),左欄 / 席位設定那格跟 aibd 對齊;別的分頁、別席換的在這裡跟上
     if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { try { const M = window.parent !== window && window.parent.r40model; if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' }))); } catch (e) { /* 外框不在 */ } }
     netSeen(seats && seats.net_cards); // 3e53b net_cards 張數
-    S.sessions = (sessions && sessions.sessions) || [];
+    if (sessions && Array.isArray(sessions.sessions)) S.sessions = sessions.sessions; // 這次沒讀到(null)⇒ 照上一次的:清成空的會把每一席都當成停了
     if (typeof window !== 'undefined' && window.__r40Relay && window.__r40Relay.sess) window.__r40Relay.sess(S.sessions); // r46「還沒重新開」的席開起來了 ⇒ 收卡(r40-relay.js)
     // 519d0 自測 r3 M3:排隊中的場次(state pending)清單不帶位置;逐個讀 GET sessions/<id> 的 queue {position, slots},記下上限
     S.qv = S.qv || {};
@@ -7398,7 +7410,8 @@
     const se = lastSession(s.seat_id);
     const rw = !(se && se.state === 'running') && typeof s.start_refused_why === 'string' && s.start_refused_why ? `<span class="srw" role="note">上次沒開起來:${esc(openWhy(s.start_refused_why))}</span>` : ''; // 08de5 feda50dc4a:GET /seats 的 start_refused_why(固定字詞)
     const nv = s.provider === 'agy' && typeof s.provider_newer === 'string' && /^\d{1,6}(\.\d{1,6}){2}$/.test(s.provider_newer) ? `<span class="pnew" role="note" title="AIB 的席位固定用量過的版本;你自己裝的 Antigravity 不受影響">有新版 ${esc(s.provider_newer)},AIB 量過後可升級</span>` : ''; // 001c4 12-12:GET /seats 的 provider_newer(席位跑固定的一份,agy_pin)
-    const stTxt = !se ? '沒在跑' : se.state === 'running' ? (n && n.state === 'busy' ? '在做' : n && n.state === 'reply' ? '等回應' : n && n.state === 'decide' ? '等你決定' : '在跑') : se.state === 'pending' ? srW('pending') : srStuck(s) ? srStuckSay(s) : srW('stopped');
+    const stTxt0 = !se ? '沒在跑' : se.state === 'running' ? (n && n.state === 'busy' ? '在做' : n && n.state === 'reply' ? '等回應' : n && n.state === 'decide' ? '等你決定' : '在跑') : se.state === 'pending' ? srW('pending') : srStuck(s) ? srStuckSay(s) : srW('stopped');
+    const stTxt = typeof R40_FRAME !== 'undefined' && R40_FRAME && (!se || stTxt0 === srW('stopped')) ? '已關閉' : stTxt0; // 新畫面到處同一個詞;舊頁的字不動
     const steps = n && n.total ? `<progress class="ctxp" max="${Number(n.total) | 0}" value="${Number(n.done) | 0}"></progress><small>${Number(n.done) | 0}/${Number(n.total) | 0}</small>` : '';
     // 用量(7ebca GET /api/v1/usage):這一席最新一場的 pct;≥ handoff_pct 黃、≥ red_pct 紅
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));

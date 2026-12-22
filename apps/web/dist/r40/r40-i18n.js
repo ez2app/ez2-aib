@@ -297,7 +297,7 @@
     '緊急停用': ['Emergency stop', '緊急停止', '긴급 중지'],
     '+ 登入另一個帳號': ['+ Sign in to another account', '+ 別のアカウントでログイン', '+ 다른 계정으로 로그인'],
     '裝了哪些、開或關;關掉時它帶來的上方頁一起收': ['What is installed, on or off; turning one off also removes the top pages it added', '入っているもの、オン / オフ。オフにすると、それが加えた上部のページも一緒に消えます', '설치된 것과 켜기 / 끄기; 끄면 그것이 추가한 위쪽 페이지도 함께 사라집니다'],
-    '已關閉': ['Off', 'オフ', '꺼짐'],
+    '已關閉': ['Closed', '終了', '닫힘'], // 席位;外掛的開關也是這兩個字,英文是 Off,走 CTX
     '開著': ['On', 'オン', '켜짐'],
     '卡住提醒': ['Stuck alert', '停滞アラート', '멈춤 알림'],
     '剛剛升級': ['Just updated', 'アップデートしたばかり', '방금 업데이트함'],
@@ -579,11 +579,19 @@
     '網頁還不能在這裡預覽': ['Web pages cannot be previewed here yet', 'ウェブページはまだここでプレビューできません', '웹 페이지는 아직 여기서 미리 볼 수 없습니다'],
     // r44 左欄收合、先不提醒、封存停著的席(b58db 12-17,Andy 18:1x;r40-stop.js、r40-split S36b)
     '停著': ['Stopped', '停止中', '멈춤'],
-    '停著的 AI': ['Stopped AIs', '停止中の AI', '멈춘 AI'],
+    '已關閉的 AI': ['Closed AIs', '終了した AI', '닫힌 AI'],
+    // 已關閉看得出來(2C):左欄、「AI 在做什麼」、已關閉的窗、AI 頁
+    '還不知道': ['Unknown', '不明', '알 수 없음'],
+    '收起已關閉的': ['Hide closed ones', '終了したものをたたむ', '닫힌 AI 접기'],
+    '已關閉的 AI:按這裡看全部、一位一位再啟動': ['Closed AIs: press to see them all and restart them one at a time', '終了した AI:ここから全員を確認して、ひとりずつ再起動できます', '닫힌 AI: 눌러서 모두 보고 하나씩 다시 시작합니다'],
+    '沒有已關閉的 AI 了。': ['No closed AIs left.', '終了した AI はもうありません。', '닫힌 AI가 없습니다.'],
+    '看是哪幾位': ['See which ones', '誰かを見る', '누구인지 보기'],
+    '這次讀不到它開著沒有,不當成閒置': ['Could not read whether it is open, so it is not shown as idle', '動いているか読み取れないため、待機中とは表示しません', '열려 있는지 읽지 못해 대기 중으로 표시하지 않습니다'],
     '收合共同對話': ['Collapse group chat', 'グループ会話をたたむ', '그룹 대화 접기'],
     '展開共同對話': ['Expand group chat', 'グループ会話を開く', '그룹 대화 펼치기'],
-    '收合停著的 AI': ['Collapse stopped AIs', '停止中の AI をたたむ', '멈춘 AI 접기'],
-    '展開停著的 AI': ['Expand stopped AIs', '停止中の AI を開く', '멈춘 AI 펼치기'],
+    '收合已關閉的 AI': ['Collapse closed AIs', '終了した AI をたたむ', '닫힌 AI 접기'],
+    '展開已關閉的 AI': ['Expand closed AIs', '終了した AI を開く', '닫힌 AI 펼치기'],
+    '先不提醒:有新的一席關閉才再展開': ['Not now: opens again only when another one closes', '今は通知しない:別の AI が終了したときだけ再び開きます', '지금은 알리지 않음: 다른 AI가 닫힐 때만 다시 열립니다'],
     '先不提醒:有新的一席停下來才再展開': ['Not now: opens again only when another seat stops', '今は通知しない:別の席が止まったときだけ再び開きます', '지금은 알리지 않음: 다른 자리가 멈출 때만 다시 펼칩니다'],
     '這版 AIB 還不能記住收合，重整後會展開': ['This AIB version cannot remember this; it opens again after a reload', 'この AIB ではまだ覚えられません。再読み込みすると開きます', '이 AIB 버전은 아직 기억하지 못합니다. 새로고침하면 다시 펼쳐집니다'],
     '封存': ['Archive', 'アーカイブ', '보관'],
@@ -685,10 +693,10 @@
     '開不起來:剛才讀不到它的紀錄,什麼都沒改;等一下再試一次': ['Could not start: Its record could not be read just now, so nothing was changed; try again in a moment', '起動できません:今この席の記録を読めなかったため、何も変更していません。少し待ってからもう一度試してください', '열 수 없습니다: 방금 이 자리의 기록을 읽지 못해 아무것도 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요'],
     '開不起來:這次讀不到它的工作資料夾在哪裡,不知道能不能用來開發;等一下再試一次': ['Could not start: Its work folder could not be read this time, so it is not known whether it can be used for development; try again in a moment', '起動できません:今回は作業フォルダの場所を読めず、開発に使えるか分かりません。少し待ってからもう一度試してください', '열 수 없습니다: 이번에는 작업 폴더가 어디인지 읽지 못해 개발에 쓸 수 있는지 알 수 없습니다. 잠시 뒤 다시 시도하세요'],
     // 帳號換好了、這一席還沒重新開(r40-relay.js account.relay_not_started,b58db 12-19 r46;18992 084bb5d2d1)
-    '這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」': ['You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', 'この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요'],
-    'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」': ['The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', 'AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', 'AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요'],
+    '這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」': ['You start this seat yourself; AIB does not start it on its own. In the left column, open “Closed AIs” and press “Restart”', 'この席はあなたが起動します。AIB は自動では起動しません。左の「終了した AI」で「再起動」を押してください', '이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요'],
+    'AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」': ['The AI program could not start. In the left column, open “Closed AIs” and press “Restart”', 'AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', 'AI 프로그램을 시작하지 못했습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요'],
     '這一席已經在開或在跑了，你不用做什麼': ['This seat is already starting or running; nothing for you to do', 'この席はもう起動中か実行中です。何もしなくて大丈夫です', '이 자리는 이미 시작 중이거나 실행 중입니다. 할 일은 없습니다'],
-    '請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因': ['In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', '左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다'],
+    '請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因': ['In the left column, open “Closed AIs” and press “Restart”; if it still can’t start, it says why', '左の「終了した AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다'],
     '再啟動': ['Restart', '再起動', '다시 시작'],
     '再啟動中…': ['Restarting…', '再起動中…', '다시 시작하는 중…'],
     '帳號換好了': ['Account switched', 'アカウントを切り替えました', '계정을 전환했습니다'],
@@ -1007,6 +1015,14 @@
     // 上方 AI 頁的狀態(b58db 12-17 r42,aeb5c N:排隊中另外寫;順手補「· 共 n 席」那幾句原本沒換)
     ['{n} 在跑 · {m} 排隊中 / 共 {z} 席', ['{n} running · {m} queued / {z} seats', '{n} 実行中 · {m} 順番待ち / 全 {z} 席', '{n} 실행 중 · {m} 대기 / 총 {z}자리']],
     ['{n} 排隊中 / 共 {m} 席', ['{n} queued / {m} seats', '{n} 順番待ち / 全 {m} 席', '{n} 대기 / 총 {m}자리']],
+    ['開著 {n} · 已關閉 {m}', ['Open {n} · Closed {m}', '起動中 {n} · 終了 {m}', '열림 {n} · 닫힘 {m}']],
+    ['開著 {n} · 已關閉 {m} · 還不知道 {x}', ['Open {n} · Closed {m} · Unknown {x}', '起動中 {n} · 終了 {m} · 不明 {x}', '열림 {n} · 닫힘 {m} · 알 수 없음 {x}']],
+    ['開著 {n} · 還不知道 {x}', ['Open {n} · Unknown {x}', '起動中 {n} · 不明 {x}', '열림 {n} · 알 수 없음 {x}']],
+    ['還有 {n} 位已關閉', ['{n} more closed', 'ほか {n} 人が終了', '닫힘 {n}개 더']],
+    ['{n} 位 AI 已關閉', ['{n} AIs are closed', 'AI {n} 人が終了しています', 'AI {n}개가 닫혀 있습니다']],
+    ['開 {x} 的個別對話 · 已關閉', ['Open the private chat with {x} · Closed', '{x} との個別会話を開く · 終了', '{x}와의 개별 대화 열기 · 닫힘']],
+    ['分類 · 開著 {n} · 已關閉 {m}', ['Category · Open {n} · Closed {m}', '分類 · 起動中 {n} · 終了 {m}', '분류 · 열림 {n} · 닫힘 {m}']],
+    ['都已關閉 / 共 {n} 席', ['All closed / {n} seats', 'すべて終了 / 全 {n} 席', '모두 닫힘 / 총 {n}자리']],
     ['都停著 / 共 {n} 席', ['All stopped / {n} seats', 'すべて停止中 / 全 {n} 席', '모두 멈춤 / 총 {n}자리']],
     ['有 {n} 個 AI 使用中 · 共 {m} 席', ['{n} AIs in use · {m} seats', '{n} 件の AI が使用中 · 全 {m} 席', 'AI {n}개 사용 중 · 총 {m}자리']],
     ['這個人格有 {n} 個 AI 使用中 · 共 {m} 席', ['This persona has {n} AIs in use · {m} seats', 'このペルソナで {n} 件の AI が使用中 · 全 {m} 席', '이 페르소나의 AI {n}개 사용 중 · 총 {m}자리']],
@@ -1132,24 +1148,24 @@
     ['換帳號時停掉了它的程式:{x}', ['Stopped its programs to switch account: {x}', 'アカウントの切り替えで止めたプログラム:{x}', '계정을 전환하면서 멈춘 프로그램: {x}']],
     ['還沒停的:{x}。它們可能還在寫同一個資料夾', ['Still running: {x}. They may still be writing to the same folder', 'まだ動いているもの:{x}。同じフォルダーに書き込んでいる可能性があります', '아직 실행 중: {x}. 같은 폴더에 계속 쓰고 있을 수 있습니다']],
     ['{n} 位 AI 換了帳號，但還沒重新開', ['{n} AIs switched account but have not restarted yet', '{n} 件の AI がアカウントを切り替えましたが、まだ再起動していません', 'AI {n}개가 계정을 전환했지만 아직 다시 시작되지 않았습니다']],
-    ['停著的 AI · {n} 位', ['Stopped AIs · {n}', '停止中の AI · {n} 件', '멈춘 AI · {n}개']],
+    ['已關閉的 AI · {n} 位', ['Closed AIs · {n}', '終了した AI · {n} 件', '닫힌 AI · {n}개']],
     ['{n} 位 AI 換帳號沒完成', ['{n} AIs did not finish switching account', '{n} 件の AI のアカウント切り替えが終わっていません', 'AI {n}개의 계정 전환이 끝나지 않았습니다']],
     ['{n} 帳號換到 {x} 了:這一席已經在開或在跑了，你不用做什麼', ['{n} Account switched to {x}: This seat is already starting or running; nothing for you to do', '{n} アカウントを {x} に切り替えました:この席はもう起動中か実行中です。何もしなくて大丈夫です', '{n} 계정을 {x}(으)로 전환했습니다: 이 자리는 이미 시작 중이거나 실행 중입니다. 할 일은 없습니다']],
-    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」', ['{n} Account switched to {x}, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', ['{n} Account switched to {x}, but this seat has not restarted yet: The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因', ['{n} Account switched to {x}, but this seat has not restarted yet: In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
+    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」', ['{n} Account switched to {x}, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Closed AIs” and press “Restart”', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「終了した AI」で「再起動」を押してください', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」', ['{n} Account switched to {x}, but this seat has not restarted yet: The AI program could not start. In the left column, open “Closed AIs” and press “Restart”', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['{n} 帳號換到 {x} 了，但這一席還沒重新開:請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因', ['{n} Account switched to {x}, but this seat has not restarted yet: In the left column, open “Closed AIs” and press “Restart”; if it still can’t start, it says why', '{n} アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:左の「終了した AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '{n} 계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
     ['{n} 帳號換好了:這一席已經在開或在跑了，你不用做什麼', ['{n} Account switched: This seat is already starting or running; nothing for you to do', '{n} アカウントを切り替えました:この席はもう起動中か実行中です。何もしなくて大丈夫です', '{n} 계정을 전환했습니다: 이 자리는 이미 시작 중이거나 실행 중입니다. 할 일은 없습니다']],
-    ['{n} 帳號換好了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」', ['{n} Account switched, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['{n} 帳號換好了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', ['{n} Account switched, but this seat has not restarted yet: The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['{n} 帳號換好了，但這一席還沒重新開:請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因', ['{n} Account switched, but this seat has not restarted yet: In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
+    ['{n} 帳號換好了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」', ['{n} Account switched, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Closed AIs” and press “Restart”', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「終了した AI」で「再起動」を押してください', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['{n} 帳號換好了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」', ['{n} Account switched, but this seat has not restarted yet: The AI program could not start. In the left column, open “Closed AIs” and press “Restart”', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['{n} 帳號換好了，但這一席還沒重新開:請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因', ['{n} Account switched, but this seat has not restarted yet: In the left column, open “Closed AIs” and press “Restart”; if it still can’t start, it says why', '{n} アカウントは切り替わりましたが、この席はまだ再起動していません:左の「終了した AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '{n} 계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
     ['帳號換到 {x} 了:這一席已經在開或在跑了，你不用做什麼', ['Account switched to {x}: This seat is already starting or running; nothing for you to do', 'アカウントを {x} に切り替えました:この席はもう起動中か実行中です。何もしなくて大丈夫です', '계정을 {x}(으)로 전환했습니다: 이 자리는 이미 시작 중이거나 실행 중입니다. 할 일은 없습니다']],
-    ['帳號換到 {x} 了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」', ['Account switched to {x}, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['帳號換到 {x} 了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', ['Account switched to {x}, but this seat has not restarted yet: The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['帳號換到 {x} 了，但這一席還沒重新開:請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因', ['Account switched to {x}, but this seat has not restarted yet: In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
+    ['帳號換到 {x} 了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」', ['Account switched to {x}, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Closed AIs” and press “Restart”', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「終了した AI」で「再起動」を押してください', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['帳號換到 {x} 了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」', ['Account switched to {x}, but this seat has not restarted yet: The AI program could not start. In the left column, open “Closed AIs” and press “Restart”', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['帳號換到 {x} 了，但這一席還沒重新開:請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因', ['Account switched to {x}, but this seat has not restarted yet: In the left column, open “Closed AIs” and press “Restart”; if it still can’t start, it says why', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません:左の「終了した AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
     ['帳號換好了:這一席已經在開或在跑了，你不用做什麼', ['Account switched: This seat is already starting or running; nothing for you to do', 'アカウントを切り替えました:この席はもう起動中か実行中です。何もしなくて大丈夫です', '계정을 전환했습니다: 이 자리는 이미 시작 중이거나 실행 중입니다. 할 일은 없습니다']],
-    ['帳號換好了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」', ['Account switched, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Stopped AIs” and press “Restart”', 'アカウントは切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「停止中の AI」で「再起動」を押してください', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['帳號換好了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', ['Account switched, but this seat has not restarted yet: The AI program could not start. In the left column, open “Stopped AIs” and press “Restart”', 'アカウントは切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요']],
-    ['帳號換好了，但這一席還沒重新開:請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因', ['Account switched, but this seat has not restarted yet: In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', 'アカウントは切り替わりましたが、この席はまだ再起動していません:左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
+    ['帳號換好了，但這一席還沒重新開:這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」', ['Account switched, but this seat has not restarted yet: You start this seat yourself; AIB does not start it on its own. In the left column, open “Closed AIs” and press “Restart”', 'アカウントは切り替わりましたが、この席はまだ再起動していません:この席はあなたが起動します。AIB は自動では起動しません。左の「終了した AI」で「再起動」を押してください', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 이 자리는 직접 시작해야 합니다. AIB가 스스로 시작하지 않습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['帳號換好了，但這一席還沒重新開:AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」', ['Account switched, but this seat has not restarted yet: The AI program could not start. In the left column, open “Closed AIs” and press “Restart”', 'アカウントは切り替わりましたが、この席はまだ再起動していません:AI プログラムを起動できませんでした。左の「終了した AI」で「再起動」を押してください', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: AI 프로그램을 시작하지 못했습니다. 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요']],
+    ['帳號換好了，但這一席還沒重新開:請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因', ['Account switched, but this seat has not restarted yet: In the left column, open “Closed AIs” and press “Restart”; if it still can’t start, it says why', 'アカウントは切り替わりましたが、この席はまだ再起動していません:左の「終了した AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “닫힌 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
     ['帳號換到 {x} 了', ['Account switched to {x}', 'アカウントを {x} に切り替えました', '계정을 {x}(으)로 전환했습니다']],
     ['帳號換到 {x} 了，但這一席還沒重新開', ['Account switched to {x}, but this seat has not restarted yet', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다']],
     // 整艙停發那一條(r40-halt.js,b58db 12-19 r46;標題與原因是 aibd seat_send.rs 給的字)
@@ -1178,6 +1194,7 @@
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
+    ['已關閉', '.it .st', ['Off', 'オフ', '꺼짐']], // 外掛開著 / 關掉(r40-plug.js);席位的「已關閉」照上面 T
     ['關閉', '[data-a="closeov"]', ['Close', '閉じる', '닫기']],
     ['小', '.rmz', ['S', '小', '소']],
     ['中', '.rmz', ['M', '中', '중']],
@@ -1221,7 +1238,9 @@
     const cur = n.nodeValue, k = txt.get(n);
     const zh = k && cur === k.out ? k.zh : cur; // 不是上次換上去的那句 ⇒ 程式換了新的中文
     if (!/[㐀-鿿]/.test(zh)) { if (k) txt.delete(n); return; }
-    let out = i < 0 ? zh : t2(zh, i);
+    // 同一個詞、不同地方意思不同的(CTX)先看在哪裡,再照整張表
+    const cx = i >= 0 && CTX.find((x) => x[0] === zh.trim() && n.parentElement && n.parentElement.closest && n.parentElement.closest(x[1]));
+    let out = i < 0 ? zh : cx ? zh.replace(cx[0], cx[2][i]) : t2(zh, i);
     if (i === 0 && out !== zh && SG1.test(out)) { const pv = n.previousSibling; if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2'); } // 「<b>1</b> 位 AI」:數字在前一格
     if (i >= 0 && out === zh) { const z = zh.trim(), c = CTX.find((x) => x[0] === z && n.parentElement && n.parentElement.closest(x[1])); if (c) out = zh.replace(z, c[2][i]); }
     if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }

@@ -1,34 +1,59 @@
 //! `aib-xtask page-rules [--dir ROOT]`
 //!
-//! `apps/web/dist/r40/shell.js` is written by `apps/web/tools/r40-split.mjs` from a page that is
-//! not in this repository, so it cannot be regenerated here; and new tools are Rust, so the `.mjs`
-//! gets no more rules. This step is the one that runs after the generator: every change to the
-//! generated file is a row of [`RULES`] (id, the text that is there, the text that replaces it).
+//! Some files in `apps/web/dist/r40` ([`PAGES`]) are written by `apps/web/tools/*.mjs` from a page
+//! that is not in this repository, so they cannot be regenerated here; and new tools are Rust, so
+//! the `.mjs` gets no more rules. This step is the one that runs after the generator: every change
+//! to a generated file is a [`Rule`] (id, the text that is there, the text that replaces it).
 //!
-//! The file is taken only at two known contents:
+//! A file is taken only at two known contents:
 //!
-//! - [`BASE`] (what the generator wrote): each `old` must be there exactly once when its row is
-//!   reached, and the outcome must be [`RESULT`]; then the file and its one line in
+//! - [`Page::base`] (what the generator wrote): each `old` must be there exactly once when its row
+//!   is reached, and the outcome must be [`Page::result`]; then the file and its one line in
 //!   `apps/web/tools/r40-gen.sums.json` are written;
-//! - [`RESULT`] with that line right: nothing to do.
+//! - [`Page::result`] with that line right: nothing to do.
 //!
-//! Anything else is refused and nothing is written, so a hand edit of the generated file is never
-//! covered up. A new row: go back to the generated file (undo the rows, `git show` of the last
-//! generated one), add the row, run this, and put the sha it names into [`RESULT`]. After a new run
-//! of the generator: put the new sha into [`BASE`] and do the same.
+//! Anything else is refused and nothing is written, not even the pages before it, so a hand edit of
+//! a generated file is never covered up. A new row: go back to the generated file (undo the rows,
+//! `git show` of the last generated one), add the row, run this, and put the sha it names into
+//! `result`. After a new run of the generator: put the new sha into `base` and do the same.
 //!
 //! exit: 0 written or already applied, 1 refused, 2 cannot tell (a file could not be read, usage).
 
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-const FILE: &str = "apps/web/dist/r40/shell.js";
 const SUMS: &str = "apps/web/tools/r40-gen.sums.json";
 
-/// sha256 (line ends as LF) of the file as the generator wrote it.
-const BASE: &str = "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea";
-/// sha256 of the file with every row applied.
-const RESULT: &str = "fad6661e37dd57db175d1bf0be8fd64e287e93e7687822682948d1174cc534c4";
+/// One generated file.
+struct Page {
+    file: &'static str,
+    /// sha256 (line ends as LF) of the file as the generator wrote it.
+    base: &'static str,
+    /// sha256 of the file with every row applied.
+    result: &'static str,
+    rules: &'static [Rule],
+}
+
+const PAGES: &[Page] = &[
+    Page {
+        file: "apps/web/dist/r40/shell.js",
+        base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
+        result: "69a6b7acf15bbff201335a3a2d996d5b87080dd07456323dc0fd6ef856554dcd",
+        rules: SHELL,
+    },
+    Page {
+        file: "apps/web/dist/r40/chat-room40.js",
+        base: "a8234ce639e40f8d8aefd993f485068c08f271735d19ae75c01cb7f2caa4f16b",
+        result: "2694c038c899dabbe91339313cb2e1eabaef3cdbae775f5a1aec324ccd7d3dcc",
+        rules: ROOM,
+    },
+    Page {
+        file: "apps/web/dist/r40/chat-frame40.js",
+        base: "baf63dc57dd9d38140c14fe9e4422619331cabed6e37c7417f35fda9e00acbb1",
+        result: "3e68da4f2bf182ff5d89f9ac623ab945859f8a6fcd75b879a6f67ce5f0e61ae3",
+        rules: FRAME,
+    },
+];
 
 struct Rule {
     id: &'static str,
@@ -36,7 +61,7 @@ struct Rule {
     new: &'static str,
 }
 
-const RULES: &[Rule] = &[
+const SHELL: &[Rule] = &[
     // An opened seat whose model change will ask for the owner is not called unlocked.
     Rule {
         id: "P6b the owner's check is said before",
@@ -103,6 +128,227 @@ const RULES: &[Rule] = &[
         old: "function fd(a,f){",
         new: "const lkn=L=>(t=>t?`<p class=\"hint\">${esc(t)}</p>`:'')(window.r40data&&r40data.lockNote?r40data.lockNote(L):'');\nfunction fd(a,f){",
     },
+    // A closed AI is seen as closed (r40-stop.js run / gone / cnt say which ones are).
+    Rule {
+        id: "Q1 what is off",
+        old: r#"const srt=(p,L,f)=>{"#,
+        new: r#"const isOff=o=>!!(window.r40stop&&r40stop.isOff&&r40stop.isOff(o)),clo=L=>[...L.filter(o=>!isOff(o)),...L.filter(isOff)],goneL=()=>window.r40stop&&r40stop.gone?r40stop.gone():[],cntW=L=>window.r40stop&&r40stop.cnt?r40stop.cnt(L.filter(o=>o.code)):'',CX=new Set;
+const srt=(p,L,f)=>{"#,
+    },
+    Rule {
+        id: "Q2 a closed one is seen as closed",
+        old: r#"if(o.stop==='ing')return['load','停止中…'];if(o.stop==='ed')return['idle','已停止'];if(o.stop==='dirty')return['warn','還沒停乾淨'];const w=CW?.f.contentWindow?.__seatState?.[o.code];"#,
+        new: r#"const rk=o.stop==='ed'?'off':o.stop||globalThis.r40stop?.run?.(o.code).k;if(rk==='ing')return['load','停止中…'];if(rk==='off')return['off','已關閉'];if(rk==='dirty')return['warn','還沒停乾淨'];if(rk==='unk'&&!CW?.f.contentWindow?.__act?.[o.code])return['unk','還不知道'];const w=CW?.f.contentWindow?.__seatState?.[o.code];"#,
+    },
+    Rule {
+        id: "Q3 its picture",
+        old: r#"const sav=(o,s='')=>`<span class="sav ${s}""#,
+        new: r#"const sav=(o,s='')=>`<span class="sav ${s}${isOff(o)?' off':''}""#,
+    },
+    Rule {
+        id: "Q4 closed ones that are no longer in S.open",
+        old: r#"pgm()?S.A.map(a=>({ky:'h:'+a.u})):S.open){"#,
+        new: r#"pgm()?S.A.map(a=>({ky:'h:'+a.u})):[...S.open,...goneL()]){"#,
+    },
+    Rule {
+        id: "Q5 after the open ones, only on the screen",
+        old: r#"p.ai=srt(k+'#ai',p.ai,ky);p.cs=srt(k+'#c',[...C.values()].filter(c=>c.up===k),c=>'p:'+c.id);"#,
+        new: r#"p.ai=clo(srt(k+'#ai',p.ai,ky));p.cs=srt(k+'#c',[...C.values()].filter(c=>c.up===k),c=>'p:'+c.id);"#,
+    },
+    Rule {
+        id: "Q6 the row",
+        old: r#"const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p+'#ai',o.n,`<button class="wr air ${o.k===S.room?'on':''}" data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話">"#,
+        new: r#"const cxOn=(k,c)=>CX.has(k)||c.some(o=>o.k===S.room),clm=(k,c,rail)=>{const op=cxOn(k,c),t=op?'收起已關閉的':`還有 ${c.length} 位已關閉`;return `<button type="button" class="${rail?'rb clm':'clm'}" data-clx="${esc(k)}" aria-expanded="${op}" ${rail?`data-tip="${t}|" aria-label="${t}">${op?'−':'+'+c.length}`:`>${t}`}</button>`},folded=(L,k,f,rail)=>{const c=L.filter(isOff);return c.length<3?L.map(f).join(''):(cxOn(k,c)?L:L.filter(o=>!isOff(o))).map(f).join('')+(cxOn(k,c)&&!CX.has(k)?'':clm(k,c,rail))};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-clx]');if(!b)return;const k=b.dataset.clx;if(CX.has(k))CX.delete(k);else CX.add(k);sdDraw();$$('[data-clx]').find(x=>x.dataset.clx===k)?.focus({preventScroll:true})});
+const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p+'#ai',o.n,`<button class="wr air ${o.k===S.room?'on':''} ${r==='off'||r==='unk'?r:''}" data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話">"#,
+    },
+    Rule {
+        id: "Q7 who works on the project",
+        old: r#"${p.all.length?p.all.map(o=>`<button data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話" aria-label="開 ${esc(o.n)} 的個別對話">${sav(o)}</button>`)"#,
+        new: r#"${p.all.length?clo(p.all).map(o=>`<button data-room="${o.k}" title="開 ${esc(o.n)} 的個別對話${isOff(o)?' · 已關閉':''}" aria-label="開 ${esc(o.n)} 的個別對話${isOff(o)?' · 已關閉':''}">${sav(o)}</button>`)"#,
+    },
+    Rule {
+        id: "Q8 how many are open",
+        old: r#"${N&&tbAt()==='proj'&&pgAll(k)>p.all.length?p.all.length+' / '+pgAll(k):p.all.length} ${p.cat?ti().u:'位 AI'}</small>`}</button>`)}"#,
+        new: r#"${cntW(p.all)||`${N&&tbAt()==='proj'&&pgAll(k)>p.all.length?p.all.length+' / '+pgAll(k):p.all.length} ${p.cat?ti().u:'位 AI'}`}</small>`}</button>`)}"#,
+    },
+    Rule {
+        id: "Q9 more than two are one line",
+        old: r#"p.ai.map(o=>airow(o,k)).join('')}${L.length?"#,
+        new: r#"folded(p.ai,k,o=>airow(o,k))}${L.length?"#,
+    },
+    Rule {
+        id: "Q10 the group chat counts who is open",
+        old: r#"ok=S.open.filter(o=>o.st==='ok').length;"#,
+        new: r#"ok=S.open.filter(o=>o.st==='ok'&&!isOff(o)).length;"#,
+    },
+    Rule {
+        id: "Q11 the narrow column",
+        old: r#"data-tip="${esc(p.t)}|分類 · ${p.all.length} ${ti().u}""#,
+        new: r#"data-tip="${esc(p.t)}|分類 · ${cntW(p.all)||p.all.length+' '+ti().u}""#,
+    },
+    Rule {
+        id: "Q12 the narrow column, its rows",
+        old: r#"${(A0==='ai'?p.all:[]).map(o=>{const[r,t]=sst(o);return `<button class="rb wr ${o.k===S.room?'on':''}" data-room="${o.k}" data-tip="${esc(o.n)}|${esc(o.code)} · ${esc(t)}" aria-label="${esc(o.n)}">${sav(o)}<u data-st="${o.k}" data-r="${r}"></u></button>`}).join('')}"#,
+        new: r#"${folded(A0==='ai'?clo(p.all):[],'p:'+p.id,o=>{const[r,t]=sst(o);return `<button class="rb wr ${o.k===S.room?'on':''} ${r==='off'||r==='unk'?r:''}" data-room="${o.k}" data-tip="${esc(o.n)}|${esc(o.code)} · ${esc(t)}" aria-label="${esc(o.n)}${r==='off'?' · 已關閉':''}">${sav(o)}<u data-st="${o.k}" data-r="${r}"></u></button>`},1)}"#,
+    },
+    Rule {
+        id: "Q13 the tick changes it too",
+        old: r#"const o=S.open.find(x=>x.k===e.dataset.st);if(!o)continue;const[r,t]=sst(o);if(e.dataset.r!==r)e.dataset.r=r;"#,
+        new: r#"const o=S.open.find(x=>x.k===e.dataset.st)||goneL().find(x=>x.k===e.dataset.st);if(!o)continue;const[r,t]=sst(o);if(e.dataset.r!==r){e.dataset.r=r;const w=e.closest('.wr');if(w){w.classList.toggle('off',r==='off');w.classList.toggle('unk',r==='unk');w.querySelector('.sav')?.classList.toggle('off',r==='off')}}"#,
+    },
+    Rule {
+        id: "Q14 a drag keeps their own order",
+        old: r#"function mv(k,to){"#,
+        new: r#"/* 畫面上運作中的往上、關掉的往後,都不是你排的:存順序時拿原本的順序,只把拖的這一位放到你放的鄰居旁邊 */
+const ordOwn=(q,L,k)=>{if(!q.endsWith('#ai')||nai()||pgm())return L;const o=SD.ord[q]||[],at=new Map(o.map((x,i)=>[x,i])),n=new Map([...S.open,...goneL()].map((x,i)=>[ky(x),i])),g=flatG().find(p=>'p:'+p.id===q.slice(0,-3)),R=[...new Set([...L,...(g?g.ai.map(ky):[])])].filter(x=>x!==k).sort((a,b)=>(at.get(a)??1e4+(n.get(a)??0))-(at.get(b)??1e4+(n.get(b)??0))),off=kOff,z=off(k),i=L.indexOf(k),nx=L.slice(i+1).find(x=>off(x)===z),pv=L.slice(0,i).reverse().find(x=>off(x)===z),j=nx?R.indexOf(nx):pv?R.indexOf(pv)+1:R.length;R.splice(j,0,k);return R};
+/* 關掉的排在後面(置頂的也是):置不置頂只跟同一段的比。放在 n 時,同段前面有幾位、同段置頂的有幾位 */
+const kOff=x=>x.startsWith('a:')&&isOff([...S.open,...goneL()].find(y=>ky(y)===x)),pinAt=(r,k,n)=>{const z=kOff(k),I=r.filter(x=>kOff(x)===z);return[r.slice(0,n).filter(x=>kOff(x)===z).length,I.filter(x=>SD.pin.has(x)).length]};
+function mv(k,to){"#,
+    },
+    Rule {
+        id: "Q15a mv, pinned",
+        old: r#"const P=r.filter(x=>SD.pin.has(x)).length;if(to<P)SD.pin.add(k);else if(to>P)SD.pin.delete(k)"#,
+        new: r#"const[at,P]=pinAt(r,k,to);if(at<P)SD.pin.add(k);else if(at>P)SD.pin.delete(k)"#,
+    },
+    Rule {
+        id: "Q15 mv",
+        old: r#"r.splice(to,0,k);ordPut(p,r);sdDraw()}"#,
+        new: r#"r.splice(to,0,k);ordPut(p,ordOwn(p,r,k));sdDraw()}"#,
+    },
+    Rule {
+        id: "Q16 pin",
+        old: r#"{SD.pin.add(k);ordPut(p,[k,...L.filter(x=>x!==k)])}"#,
+        new: r#"{SD.pin.add(k);ordPut(p,ordOwn(p,[k,...L.filter(x=>x!==k)],k))}"#,
+    },
+    Rule {
+        id: "Q17a put in a group, pinned",
+        old: r#"c=r.filter(x=>SD.pin.has(x)).length;if(n<c)SD.pin.add(k);else if(n>c||to==null)SD.pin.delete(k)"#,
+        new: r#"[at,c]=pinAt(r,k,n);if(at<c)SD.pin.add(k);else if(at>c||to==null)SD.pin.delete(k)"#,
+    },
+    Rule {
+        id: "Q17 put in a group",
+        old: r#"r.splice(n,0,k);ordPut(q,r);openTo(g);sdDraw()}"#,
+        new: r#"r.splice(n,0,k);ordPut(q,ordOwn(q,r,k));openTo(g);sdDraw()}"#,
+    },
+    Rule {
+        id: "Q18 one word",
+        old: r#"`${x.id} · ${x.on?'在線':x.old?'已封存':'已停'}"#,
+        new: r#"`${x.id} · ${x.on?'在線':x.old?'已封存':'已關閉'}"#,
+    },
+    Rule {
+        id: "Q19 one word, the menu",
+        old: r#"x.on?'使用中':x.old?'已封存':'已停']),['new'"#,
+        new: r#"x.on?'使用中':x.old?'已封存':'已關閉']),['new'"#,
+    },
+    Rule {
+        id: "Q20 one word, the field",
+        old: r#"s.on?'使用中':s.old?'已封存':'已停'):'']"#,
+        new: r#"s.on?'使用中':s.old?'已封存':'已關閉'):'']"#,
+    },
+    Rule {
+        id: "Q21 one word, the card",
+        old: r#"都停著 / 共 ${m} 席"#,
+        new: r#"都已關閉 / 共 ${m} 席"#,
+    },
+];
+
+/// The strip 「AI 在做什麼」: the same closed ones, on the far right.
+const ROOM: &[Rule] = &[
+    Rule {
+        id: "N1 two more words",
+        old: r#"NAME=Object.fromEntries(R);"#,
+        new: r#"NAME=Object.assign(Object.fromEntries(R),{unk:'還不知道',off:'已關閉'});let ALL=SE;
+/* 關掉的不靠動作紀錄:問外框它開著沒有(左欄同一份);讀不到又沒有新動作才寫還不知道 */
+const RUN=(id)=>window.__seatRun?window.__seatRun(id):'on',OPN=new Set;"#,
+    },
+    Rule {
+        id: "N2 what it does",
+        old: r#"if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id];"#,
+        new: r#"if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id],z=window.__seatRun?.(s.id);if(z==='off')return ['off','已關閉'];if(z==='ing')return ['idle','停止中…'];if(z==='dirty')return ['idle','還沒停乾淨'];if(z==='unk'&&!a)return ['unk','還不知道'];"#,
+    },
+    Rule {
+        id: "N3 at once",
+        old: r#"||h.n==='you'||"#,
+        new: r#"||h.n==='you'||NOW2[h.n]||NOW2[h.r]||"#,
+    },
+    Rule {
+        id: "N3b at once, which",
+        old: r#"const box=document.createElement('section');box.className='rm';"#,
+        new: r#"const NOW2={off:1,unk:1};
+const box=document.createElement('section');box.className='rm';"#,
+    },
+    Rule {
+        id: "N4 who is on the strip",
+        old: r#"const L=SE.filter((s)=>src[s.id]),by={};"#,
+        new: r#"for(const s of SE)if(!src[s.id]&&RUN(s.id)==='off'){const e=window.__seatFace?.(s.id);if(e)src[s.id]=e}
+ const G=window.__seatGone?window.__seatGone(SE):[];for(const s of G)src[s.id]=window.__seatFace(s.id);ALL=[...SE,...G];
+ const L=ALL.filter((s)=>src[s.id]),by={};"#,
+    },
+    Rule {
+        id: "N6 without the slots",
+        old: r#":R.filter(([r])=>by[r])).map("#,
+        new: r#":[...R,['unk','還不知道'],['off','已關閉']].filter(([r])=>by[r])).map("#,
+    },
+    Rule {
+        id: "N7 how many are open",
+        old: r#"<div class="plate sm"><b>AI 在做什麼</b><span>${L.length} 位</span></div>`;"#,
+        new: r#"<div class="plate sm"><b>AI 在做什麼</b><span>${CNT(L)}</span></div>`;
+ const lots=(r)=>{const o=by[r].filter((s)=>RUN(s.id)==='off').length;return r==='off'?o:r!=='unk'&&NAME[r]===undefined&&o>2?o:0};"#,
+    },
+    Rule {
+        id: "N7b how many are open, the words",
+        old: r#"const tip=(id)=>{"#,
+        new: r#"const CNT=(L)=>{const o=L.filter((s)=>held[s.id]&&held[s.id].r==='off').length,u=L.filter((s)=>held[s.id]&&held[s.id].r==='unk').length;return o||u?['開著 '+(L.length-o-u),o?'已關閉 '+o:'',u?'還不知道 '+u:''].filter(Boolean).join(' · '):L.length+' 位'};
+const tip=(id)=>{"#,
+    },
+    Rule {
+        id: "N8 folded",
+        old: r#"if(open)for(const [r] of live)for(const s of by[r]){const w="#,
+        new: r#"if(open)for(const [r] of live){const n=lots(r),to=box.querySelector(`[data-in="${r}"]`);if(!n)continue;const b=document.createElement('button'),o=OPN.has(r);b.type='button';b.className='rmm';b.dataset.rmoff=r;b.setAttribute('aria-expanded',String(o));b.textContent=o?'收起已關閉的':r==='off'?'看是哪幾位':`還有 ${n} 位已關閉`;to.append(b)}
+ if(open)for(const [r] of live)for(const s of by[r]){if(lots(r)&&!OPN.has(r)&&RUN(s.id)==='off')continue;const w="#,
+    },
+    Rule {
+        id: "N9 its look",
+        old: r#"b.className='rmb';b.dataset.rs=s.id;"#,
+        new: r#"const zz=RUN(s.id)==='off'?'off':r==='unk'?'unk':'';b.className='rmb'+(zz?' '+zz:'');b.dataset.rs=s.id;"#,
+    },
+    Rule {
+        id: "N10 its word",
+        old: r#"if(p){p.removeAttribute('title');b.append(p)}box.querySelector(`[data-in="${r}"]`).append(b)}"#,
+        new: r#"if(zz){const g=document.createElement('span');g.className='rmz2';g.textContent=NAME[zz];b.append(g)}else if(p){p.removeAttribute('title');b.append(p)}{const to=box.querySelector(`[data-in="${r}"]`),m=to.querySelector('.rmm');if(m)m.before(b);else to.append(b)}}"#,
+    },
+    Rule {
+        id: "N11 the tip",
+        old: r#"const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};"#,
+        new: r#"const tip=(id)=>{const s=ALL.find((x)=>x.id===id),h=held[id]||{};if(h.r==='off')return `${s.n} · 已關閉 · ${({ en: 'Click to open it, then press Restart', ja: 'クリックして開き、「再起動」を押してください', ko: '클릭해 열고 「다시 시작」을 누르세요' })[(document.documentElement.lang || '').slice(0, 2)] || '點一下打開,按「再啟動」'}`;"#,
+    },
+    Rule {
+        id: "N13 press with the keyboard",
+        old: r#"e.stopPropagation();parent.postMessage({panel:b.dataset.rs||b.dataset.gzgo},location.origin)},true);"#,
+        new: r#"e.stopPropagation();if(typeof ALL!=="undefined"&&ALL.some((x)=>x.gone&&x.id===b.dataset.rs)){window.__seatBack(b.dataset.rs);return}parent.postMessage({panel:b.dataset.rs||b.dataset.gzgo},location.origin)},true);"#,
+    },
+    Rule {
+        id: "N12 press",
+        old: r#"const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});"#,
+        new: r#"const f=t.closest('[data-rmoff]');if(f){const r=f.dataset.rmoff;if(OPN.has(r))OPN.delete(r);else OPN.add(r);draw(true);box.querySelector(`[data-rmoff="${r}"]`)?.focus({preventScroll:true});return}
+ const y=t.closest('[data-rs]');if(y&&ALL.some((x)=>x.id===y.dataset.rs&&x.gone)){window.__seatBack(y.dataset.rs);return}
+ const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});"#,
+    },
+];
+
+/// Pressing a closed AI opens its conversation, where it can be started again.
+const FRAME: &[Rule] = &[
+    Rule {
+        id: "M1 a closed one opens too",
+        old: r#"if(!b)return;cur=id;b.click();"#,
+        new: r#"if(!b&&!(id&&window.__seatOpen?.(id,1)))return;cur=id;if(b)b.click();else window.__seatOpen(id);"#,
+    },
+    Rule {
+        id: "M2 how many are open",
+        old: r#"SE.length+' 位 AI')"#,
+        new: r#"SE.filter((x)=>window.__seatRun?.(x.id)!=='off').length+' 位 AI')"#,
+    },
 ];
 
 fn sha(text: &str) -> String {
@@ -140,8 +386,9 @@ enum Done {
     Already,
 }
 
-/// What to do with the page file and the sums file (both with LF line ends).
-fn plan(page: &str, sums: &str, rules: &[Rule], base: &str, result: &str) -> Result<Done, String> {
+/// What to do with one page file and the sums file (both with LF line ends).
+fn plan(page: &str, sums: &str, p: &Page) -> Result<Done, String> {
+    let (file, base, result) = (p.file, p.base, p.result);
     let now = sha(page);
     if now == result {
         return match sums.matches(result).count() {
@@ -151,16 +398,16 @@ fn plan(page: &str, sums: &str, rules: &[Rule], base: &str, result: &str) -> Res
     }
     if now != base {
         return Err(format!(
-            "{FILE} is {now}: not what the generator wrote ({base}) and not that with every row \
+            "{file} is {now}: not what the generator wrote ({base}) and not that with every row \
              applied ({result}); it was changed by hand, or a row was added without going back to \
              the generated file"
         ));
     }
-    let new = apply(page, rules)?;
+    let new = apply(page, p.rules)?;
     let got = sha(&new);
     if got != result {
         return Err(format!(
-            "every row applied gives {got}, RESULT says {result}"
+            "{file}: every row applied gives {got}, `result` says {result}"
         ));
     }
     let sums = once(sums, SUMS, base, result)?;
@@ -173,14 +420,23 @@ fn read(root: &Path, rel: &str) -> Result<String, String> {
         .map_err(|e| format!("{rel}: {e}"))
 }
 
-fn step(root: &Path, rules: &[Rule], base: &str, result: &str) -> Result<Done, (u8, String)> {
-    let page = read(root, FILE).map_err(|e| (2, e))?;
-    let sums = read(root, SUMS).map_err(|e| (2, e))?;
-    let done = plan(&page, &sums, rules, base, result).map_err(|e| (1, e))?;
-    if let Done::Write { page, sums } = &done {
-        for (rel, text) in [(FILE, page), (SUMS, sums)] {
-            std::fs::write(root.join(rel), text).map_err(|e| (2, format!("{rel}: {e}")))?;
+/// Every page is planned before any is written. Answers which ones were written.
+fn step(root: &Path, pages: &[Page]) -> Result<Vec<&'static str>, (u8, String)> {
+    let mut sums = read(root, SUMS).map_err(|e| (2, e))?;
+    let mut out = Vec::new();
+    for p in pages {
+        let page = read(root, p.file).map_err(|e| (2, e))?;
+        if let Done::Write { page, sums: s } = plan(&page, &sums, p).map_err(|e| (1, e))? {
+            sums = s;
+            out.push((p.file, page));
         }
+    }
+    let done = out.iter().map(|(file, _)| *file).collect();
+    if !out.is_empty() {
+        out.push((SUMS, sums));
+    }
+    for (rel, text) in &out {
+        std::fs::write(root.join(rel), text).map_err(|e| (2, format!("{rel}: {e}")))?;
     }
     Ok(done)
 }
@@ -194,13 +450,16 @@ pub fn run(rest: &[String]) -> u8 {
             return 2;
         }
     };
-    match step(Path::new(root), RULES, BASE, RESULT) {
-        Ok(Done::Already) => {
-            println!("page-rules: already applied ({} rows)", RULES.len());
-            0
-        }
-        Ok(Done::Write { .. }) => {
-            println!("page-rules: {} rows applied to {FILE}", RULES.len());
+    match step(Path::new(root), PAGES) {
+        Ok(done) => {
+            for p in PAGES {
+                let said = if done.contains(&p.file) {
+                    "applied to"
+                } else {
+                    "already in"
+                };
+                println!("page-rules: {} rows {said} {}", p.rules.len(), p.file);
+            }
             0
         }
         Err((code, e)) => {
@@ -226,6 +485,17 @@ mod tests {
             new: "three",
         },
     ];
+    const FILE: &str = "apps/web/dist/r40/shell.js";
+    const SECOND: &str = "apps/web/dist/r40/chat-room40.js";
+
+    fn page(file: &'static str, base: &str, result: &str) -> Page {
+        Page {
+            file,
+            base: base.to_string().leak(),
+            result: result.to_string().leak(),
+            rules: R,
+        }
+    }
 
     fn sums(of: &str) -> String {
         format!(
@@ -234,9 +504,9 @@ mod tests {
         )
     }
 
-    fn dir(page: &str, sums: &str) -> tempfile::TempDir {
+    fn dir(files: &[(&str, &str)]) -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
-        for (rel, text) in [(FILE, page), (SUMS, sums)] {
+        for (rel, text) in files {
             let p = d.path().join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();
@@ -251,27 +521,28 @@ mod tests {
     #[test]
     fn rows_apply_in_order_and_one_sum_changes() {
         let (base, result) = (sha("one two\n"), sha("three\n"));
-        let d = dir("one two\n", &sums(&base));
-        let got = step(d.path(), R, &base, &result).unwrap();
-        assert!(matches!(got, Done::Write { .. }));
+        let d = dir(&[(FILE, "one two\n"), (SUMS, &sums(&base))]);
+        let p = [page(FILE, &base, &result)];
+        assert_eq!(step(d.path(), &p), Ok(vec![FILE]));
         assert_eq!(both(&d), ("three\n".to_string(), sums(&result)));
         // the second run changes nothing
-        assert_eq!(step(d.path(), R, &base, &result), Ok(Done::Already));
+        assert_eq!(step(d.path(), &p), Ok(vec![]));
         assert_eq!(both(&d), ("three\n".to_string(), sums(&result)));
     }
 
     #[test]
     fn a_windows_checkout_is_the_same_file() {
         let (base, result) = (sha("one two\n"), sha("three\n"));
-        let d = dir("one two\r\n", &sums(&base).replace('\n', "\r\n"));
-        assert!(step(d.path(), R, &base, &result).is_ok());
+        let s = sums(&base).replace('\n', "\r\n");
+        let d = dir(&[(FILE, "one two\r\n"), (SUMS, &s)]);
+        assert!(step(d.path(), &[page(FILE, &base, &result)]).is_ok());
         assert_eq!(both(&d), ("three\n".to_string(), sums(&result)));
     }
 
     #[test]
     fn refusals_write_nothing() {
         let result = sha("three\n");
-        for (page, base, want) in [
+        for (text, base, want) in [
             // not there, and there twice
             (
                 "two\n",
@@ -286,49 +557,68 @@ mod tests {
             // changed by hand
             ("one two!\n", sha("one two\n"), "changed by hand"),
             // the rows give something else than the pinned outcome
-            ("one two.\n", sha("one two.\n"), "RESULT says"),
+            ("one two.\n", sha("one two.\n"), "`result` says"),
         ] {
             let s = sums(&base);
-            let d = dir(page, &s);
-            let (code, e) = step(d.path(), R, &base, &result).unwrap_err();
+            let d = dir(&[(FILE, text), (SUMS, &s)]);
+            let (code, e) = step(d.path(), &[page(FILE, &base, &result)]).unwrap_err();
             assert_eq!(code, 1);
             assert!(e.contains(want), "{e}");
-            assert_eq!(both(&d), (page.to_string(), s));
+            assert_eq!(both(&d), (text.to_string(), s));
         }
+    }
+
+    #[test]
+    fn a_later_page_that_is_refused_keeps_the_first_one_unwritten() {
+        let (one, two, result) = (sha("one two\n"), sha("one two"), sha("three\n"));
+        let s = sums(&one) + &two;
+        let d = dir(&[(FILE, "one two\n"), (SECOND, "by hand"), (SUMS, &s)]);
+        let p = [page(FILE, &one, &result), page(SECOND, &two, &sha("three"))];
+        assert_eq!(step(d.path(), &p).unwrap_err().0, 1);
+        assert_eq!(both(&d), ("one two\n".to_string(), s));
+        // and once it is as the generator wrote it, both are written with their own sums
+        std::fs::write(d.path().join(SECOND), "one two").unwrap();
+        assert_eq!(step(d.path(), &p), Ok(vec![FILE, SECOND]));
+        assert_eq!(read(d.path(), SECOND).unwrap(), "three");
+        assert_eq!(both(&d).1, sums(&result) + &sha("three"));
     }
 
     #[test]
     fn the_sums_file_must_name_the_sha_once() {
         let (base, result) = (sha("one two\n"), sha("three\n"));
+        let p = [page(FILE, &base, &result)];
         for s in ["{}".to_string(), sums(&base) + &base] {
-            let d = dir("one two\n", &s);
-            assert!(step(d.path(), R, &base, &result).is_err());
+            let d = dir(&[(FILE, "one two\n"), (SUMS, &s)]);
+            assert!(step(d.path(), &p).is_err());
             assert_eq!(both(&d), ("one two\n".to_string(), s));
         }
         // applied, but the sums file still names the generated one
-        let d = dir("three\n", &sums(&base));
-        assert!(step(d.path(), R, &base, &result).is_err());
+        let d = dir(&[(FILE, "three\n"), (SUMS, &sums(&base))]);
+        assert!(step(d.path(), &p).is_err());
     }
 
     #[test]
     fn a_missing_file_is_not_a_refusal() {
         let d = tempfile::tempdir().unwrap();
-        assert_eq!(step(d.path(), R, "x", "y").unwrap_err().0, 2);
+        assert_eq!(step(d.path(), &[page(FILE, "x", "y")]).unwrap_err().0, 2);
     }
 
-    /// The file in the repository is the generated one plus the rows, nothing else: taking the
+    /// Each file in the repository is the generated one plus the rows, nothing else: taking the
     /// rows out again (last one first) gives the generated file back, byte for byte.
     #[test]
-    fn the_shipped_page_is_the_generated_one_plus_the_rows() {
+    fn the_shipped_pages_are_the_generated_ones_plus_the_rows() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let page = read(&root, FILE).unwrap();
         let sums = read(&root, SUMS).unwrap();
-        assert_eq!(plan(&page, &sums, RULES, BASE, RESULT), Ok(Done::Already));
-        let back = RULES
-            .iter()
-            .rev()
-            .try_fold(page, |t, r| once(&t, r.id, r.new, r.old))
-            .unwrap();
-        assert_eq!(sha(&back), BASE);
+        for p in PAGES {
+            let page = read(&root, p.file).unwrap();
+            assert_eq!(plan(&page, &sums, p), Ok(Done::Already), "{}", p.file);
+            let back = p
+                .rules
+                .iter()
+                .rev()
+                .try_fold(page, |t, r| once(&t, r.id, r.new, r.old))
+                .unwrap();
+            assert_eq!(sha(&back), p.base, "{}", p.file);
+        }
     }
 }

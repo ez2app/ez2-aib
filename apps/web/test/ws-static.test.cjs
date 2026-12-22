@@ -13962,7 +13962,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 46 /* r47 上限換了也從事件歷史請外框重讀 +2(loadWorktree);r47 AI 互傳全不設限 +5:提醒卡交外框 2、事件與斷線接回請外框重讀 2、外框請換到那兩席 1;r46 openSeat +1(對話裡開某一席要請框換房);r46 整艙停發 +2(slotsTake);r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房;C7 第五顆 +6:讀 seats 交外框、__seatModelPut、__wsReload */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 48 /* 2C 已關閉 +2:seatWin 的狀態字;r47 上限換了也從事件歷史請外框重讀 +2(loadWorktree);r47 AI 互傳全不設限 +5:提醒卡交外框 2、事件與斷線接回請外框重讀 2、外框請換到那兩席 1;r46 openSeat +1(對話裡開某一席要請框換房);r46 整艙停發 +2(slotsTake);r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房;C7 第五顆 +6:讀 seats 交外框、__seatModelPut、__wsReload */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -14636,7 +14636,7 @@ lateChecks.push((async () => {
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
     // 9ad07 12-16:卡上長句被截掉 ⇒ 不只一席的卡寫「N 在跑 / 共 M 席」(側欄照原句);側欄的再啟動不折行
-    ok(sh.includes("const status=(a,full)=>{const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;if(m>1&&!full)return n||q?`<span class=\"st live\">${[n?n+' 在跑':'',q?q+' 排隊中':''].filter(Boolean).join(' · ')} / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:''") // r42 b58db:排隊中另外算(r42_ai_page_queued)
+    ok(sh.includes("const status=(a,full)=>{const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;if(m>1&&!full)return n||q?`<span class=\"st live\">${[n?n+' 在跑':'',q?q+' 排隊中':''].filter(Boolean).join(' · ')} / 共 ${m} 席</span>`:`<span class=\"st\">都已關閉 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:''") // r42 b58db:排隊中另外算(r42_ai_page_queued)
       && r('r40-extra.css').includes('.r40stopl li>button{flex:none;white-space:nowrap}') &&sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
       && rd.includes('window.R40_SESS = (L) => {') && rd.includes('const live = liveOf(ssb && ssb.sessions);') && sp.includes("if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions);") && /\n\.r40seats\{/.test(r('r40-extra.css')), 'reason: r40_ai_seats_hooks');
     lateChecks.push((async () => {
@@ -14649,7 +14649,7 @@ lateChecks.push((async () => {
       vm.createContext(sb); vm.runInContext(sp, sb); await sb.r40stop.load();
       const A = { s: [{ id: 'aaaaa', on: true, old: false, ai: 'claude', m: 'm1', at: '' }, { id: 'bbbbb', on: false, old: false, ai: 'claude', m: 'm1', at: '' }, { id: 'ccccc', on: false, old: true, ai: 'codex', m: '', at: '' }] };
       const h = sb.r40stop.seats(A, { aaaaa: 'seat_aaaaa1', bbbbb: 'seat_bbbbb1', ccccc: 'seat_ccccc1' }), li = h.split('<li>').slice(1);
-      ok(li.length === 3 && /aaaaa<\/b> <span class="ok">在跑/.test(li[0]) && !li[0].includes('data-r40go') && /bbbbb<\/b> <span class="bad">停著/.test(li[1]) && li[1].includes('data-r40go="seat_bbbbb1"')
+      ok(li.length === 3 && /aaaaa<\/b> <span class="ok">在跑/.test(li[0]) && !li[0].includes('data-r40go') && /bbbbb<\/b> <span class="bad">已關閉/.test(li[1]) && li[1].includes('data-r40go="seat_bbbbb1"')
         && /ccccc<\/b> <span class="dim">已封存/.test(li[2]) && !li[2].includes('data-r40go') && h.includes('這位的席位 · 3 席') && got.length > 0 && got.every((n) => n === 2) && sb.r40stop.seats({ s: [] }, {}) === '', 'reason: r40_ai_seats ' + h.slice(0, 300) + ' ' + got);
       // aeb5c REVIEW-r42n3 N:排隊的席(chat 框 __seatQueued)寫「排隊中」,不寫「在跑」;沒排隊的照寫在跑
       sb.document.querySelectorAll = () => [{ contentWindow: { __seatQueued: (c) => c === 'aaaaa' } }];
@@ -14675,13 +14675,82 @@ lateChecks.push((async () => {
   // 新專案要帶 uid:不然重新整理前從它開的席位不記在它底下
   ok(rd.includes("p.id = String(id); p.uid = String(id); p.isNew = false;"), 'reason: uiux_new_project_uid');
   const TR = new Function('return ' + rd.slice(rd.indexOf('const TR = {') + 11, rd.indexOf('\n  };', rd.indexOf('const TR = {')) + 4))(), said = ['開好後不能換,要換請開新席位', '照開席時選的', '{n} 位是別家,沒有改', '排隊中,第 {n} 位', '{n} 的席位建好了,但 AI 沒有開起來']; ok(['en', 'ja', 'ko'].every((l) => said.every((w) => TR[l][w] && TR[l][w] !== w)), 'reason: uiux_four_languages'); }
+// 2C 已關閉看得出來(uiux):左欄、「AI 在做什麼」、AI 頁同一份狀態(r40-stop.js run);讀不到 ≠ 都關了;關掉的排後面,但不動使用者自己排的順序
+{ const R = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8'), T = require(path.join(__dirname, '../dist/r40/r40-stop.js')), J = JSON.stringify;
+  const now = Date.parse('2026-12-23T01:00:00Z'), k = (seat, x) => T.runOf(Object.assign({ created_at: '2026-12-22T01:00:00Z' }, seat), x, now).k, end = '2026-12-23T00:30:00Z';
+  const tb = [k({}, { state: 'running', ended_at: null }), k({}, { state: 'pending', ended_at: null }), k({}, { state: 'exited', ended_at: end, holds_slot: false }), k({}, { state: 'killed', ended_at: end, holds_slot: false }), k({}, { state: 'stop_unconfirmed', ended_at: end, holds_slot: true }),
+    k({}, { state: 'stop_unconfirmed', ended_at: end }), k({}, { state: 'stop_unconfirmed', ended_at: end, holds_slot: false }), k({}, null), k({ created_at: '2026-12-23T00:59:50Z' }, null), k({ provider: 'claudebot' }, null), k({ origin: 'legacy' }, null)];
+  ok(tb.join() === 'on,wait,off,off,dirty,dirty,off,off,on,on,on', 'reason: uiux_closed_state_table ' + tb.join());
+  // 頁面:一次讀不到照上一次;連兩次才「還不知道」;讀到就回來。重新整理以前關的(不在 S.open)由 gone() 給,停不乾淨的不算已關閉
+  lateChecks.push((async () => {
+    const seat = (c, o) => Object.assign({ seat_id: 'seat_' + c + '1', state: 'open', persona: { uid: c }, provider: 'claude', created_at: '2026-12-22T01:00:00Z' }, o), H = {}, timers = []; let down = false;
+    const SE = [seat('aaaaa'), seat('bbbbb'), seat('ccccc'), seat('ddddd'), seat('eeeee', { provider: 'claudebot' })], SS = [{ id: '1', seat_id: 'seat_aaaaa1', state: 'running', ended_at: null }, { id: '2', seat_id: 'seat_bbbbb1', state: 'exited', ended_at: end, holds_slot: false, ended_by: 'owner' }, { id: '3', seat_id: 'seat_ccccc1', state: 'stop_unconfirmed', ended_at: end, holds_slot: true }];
+    const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: (f, ms) => { timers.push(ms); return 0; }, Promise, Date, JSON, Object, String, Array, Set, Map, Number, encodeURIComponent, S: { open: [{ k: 'k1', code: 'aaaaa', st: 'ok' }] }, SD: { nm: { 'a:bbbbb': '我改的名字' } },
+      document: { addEventListener: (ty, f) => { H[ty] = f; }, querySelector: () => null, getElementById: () => null },
+      fetch: async (p) => { if (down && !p.includes('personas')) throw new Error('net'); return { ok: true, json: async () => (p.includes('/seats') ? { seats: SE } : p.includes('/sessions') ? { sessions: SS } : { personas: [] }) }; } };
+    sb.window = sb; vm.createContext(sb); vm.runInContext(R('r40-stop.js'), sb); const X = sb.r40stop, all = () => ['aaaaa', 'bbbbb', 'ccccc', 'ddddd', 'eeeee', 'zzzzz'].map((c) => X.run(c).k).join();
+    await X.load(); const a = all(), g = X.gone().map((o) => [o.code, o.n, o.stop].join('/')).join();
+    down = true; await X.load(); const b = all(); await X.load(); const c = all(); down = false; await X.load(); const d = all();
+    ok(a === 'on,off,dirty,off,on,on' && b === a && c === 'unk,off,dirty,off,unk,unk' && d === a, 'reason: uiux_unread_is_not_closed ' + [a, b, c, d].join(' | '));
+    ok(g === 'bbbbb/我改的名字/ed,ccccc/ccccc/dirty,ddddd/ddddd/ed' && X.cnt([{ code: 'aaaaa', st: 'ok' }, ...X.gone()]) === '開著 2 · 已關閉 2' && X.cnt([{ code: 'aaaaa', st: 'ok' }]) === '' && timers.includes(5000), 'reason: uiux_closed_list ' + g);
+    sb.S.open.push({ k: 'k2', code: 'bbbbb', st: 'ok' }); ok(!X.gone().some((o) => o.code === 'bbbbb') && X.run('bbbbb').k === 'on', 'reason: uiux_restarted_is_open'); // 剛再啟動、還沒重讀:左欄那一位說了算
+    sb.S.open[1].stop = 'ing'; const i = X.run('bbbbb').k; sb.S.open[1].stop = 'ed'; ok(i === 'ing' && X.run('bbbbb').k === 'off' && X.run('bbbbb').at === end, 'reason: uiux_closed_by_button');
+    // 改了名字馬上是新的(不靠名單變了才重算);記著 uid,分類夾才認得是誰
+    sb.S.open.pop(); X.gone(); sb.SD.nm['a:bbbbb'] = '又改了'; const q = X.gone().find((o) => o.code === 'bbbbb'); ok(q && q.n === '又改了' && q.uid === 'bbbbb', 'reason: uiux_closed_renamed ' + J(q));
+  })());
+  // 重新整理以後,關掉的也放回自己的分類、置頂;拖它進分類會存起來;清單比分類夾晚讀到也一樣
+  lateChecks.push((async () => {
+    for (const late of [false, true]) {
+      const T = { rev: 1, folders: [{ folder_id: 'f1', parent_id: null, name: '寫稿', pinned: false, ord: 0 }], items: [{ item_key: 'u1', folder_id: 'f1', pinned: true, ord: 0 }, { item_key: 'u2', folder_id: null, pinned: false, ord: 1 }] }, sent = [];
+      const SD = { cat: [], in: {}, ord: {}, pin: new Set() }, S = { open: [{ k: 'u2-1', code: 'bbbbb', st: 'ok' }], P: [] }, gone = [{ k: 'x-aaaaa', code: 'aaaaa', uid: 'u1', st: 'ok', stop: 'ed', gone: true }]; let G = late ? [] : gone, draws = 0;
+      const sb = { S, SD, sdDraw: () => { draws++; }, pgm: () => false, draw() {}, r40stop: { gone: () => G }, setTimeout, clearTimeout, Promise, Date, Math, JSON, Object, String, Array, Set, Map, Infinity, location: { origin: 'x' }, addEventListener() {}, document: { visibilityState: 'visible', addEventListener() {}, documentElement: { lang: 'zh-TW', classList: { add() {} } }, querySelectorAll: () => [] } };
+      sb.window = sb; vm.createContext(sb); vm.runInContext(R('r40-fold.js'), sb);
+      const act = async (b) => { if (b.type === 'folders_get') return JSON.parse(J(b.tab === 'ai' ? T : { rev: 1, folders: [], items: [] })); sent.push(b); if (b.type === 'folder_put') { let i = T.items.find((x) => x.item_key === b.item_key); if (!i) T.items.push(i = { item_key: b.item_key, ord: 9 }); i.folder_id = b.folder_id; if ('pinned' in b) i.pinned = b.pinned; } T.rev++; return { rev: T.rev }; };
+      await sb.r40fold.init({ act, _ver: { capabilities: { acts: ['folder_put'] } }, D: { people: [{ u: 'u1', s: [{ id: 'aaaaa' }] }, { u: 'u2', s: [{ id: 'bbbbb' }] }] } });
+      const d0 = draws; if (late) { G = gone; sb.r40fold.place(); await new Promise((f) => setTimeout(f, 30)); }
+      ok(SD.in['a:aaaaa'] === 'p:c:f1' && SD.pin.has('a:aaaaa') && J(SD.ord['p:c:f1#ai']).includes('a:aaaaa') && !sent.length && (!late || draws > d0), 'reason: uiux_closed_keeps_its_folder ' + late + J([SD.in, SD.ord, sent]));
+      delete SD.in['a:aaaaa']; await sb.r40fold._sync(); ok(sent.length >= 1 && sent[0].type === 'folder_put' && sent[0].item_key === 'u1' && sent[0].folder_id === null, 'reason: uiux_closed_folder_saved ' + J(sent));
+    }
+  })());
+  // 右邊那一排:沒家的關掉的收到最右一格;有家的留在原格、排後面;讀不到的不算閒置
+  { const src = R('r40-aislots.js'), M = { exports: {} }; vm.runInNewContext(src, { module: M, window: undefined, console, setTimeout, clearTimeout }); const A = M.exports;
+    const m = A.create({ prefs: { slots: [{ id: 's1', name: '寫稿組' }], order: ['you', 's1'], home: { a1111: 's1', b2222: 's1' } }, setTimeout: () => 0, clearTimeout() {} }); for (const c of ['a1111', 'b2222', 'c3333', 'd4444', 'e5555']) m.state(c, 'idle');
+    const V = A.gone(m.view(), (c) => ({ a1111: 'off', c3333: 'off', e5555: 'unk' })[c] || 'on');
+    ok(J([V.order, V.cells.s1.seats, V.cells.s1.off, V.cells.idle.seats, V.cells.off?.seats, V.cells.unk?.seats]) === '[["s1","idle","unk","off"],["b2222","a1111"],["a1111"],["d4444"],["c3333"],["e5555"]]', 'reason: uiux_strip_closed_cell ' + J(V));
+    ok(J(A.gone(m.view(), () => 'on').order) === '["s1","idle"]', 'reason: uiux_strip_no_empty_cell'); }
+  { const rm = R('chat-room40.js'), w0 = rm.indexOf('function want(s,i){'), w1 = rm.indexOf('}', rm.indexOf("['idle','閒置']", w0)) + 1, Z = { a: 'off', b: 'dirty', c: 'ing', d: 'unk', e: 'on' };
+    const want = new Function('window', 'F', 'mode', 'at', 'now', rm.slice(w0, w1) + '\nreturn want;')({ __act: { a: { r: 'code', l: '寫程式' } }, __seatRun: (c) => Z[c] }, {}, 'real', () => null, () => 0);
+    ok(J(['a', 'b', 'c', 'd', 'e'].map((id) => want({ id }, 0))) === J([['off', '已關閉'], ['idle', '還沒停乾淨'], ['idle', '停止中…'], ['unk', '還不知道'], ['idle', '閒置']]), 'reason: uiux_strip_says_closed'); }
+  // 左欄:關掉的排後面只在畫面上;拖一位,存進去的還是使用者自己的順序,關掉的、正在做事的原位都不變
+  { const sh = R('shell.js'), ln = (a) => sh.slice(sh.indexOf(a), sh.indexOf('\n', sh.indexOf(a))), S = { open: ['1', '2', '3', '4', '5'].map((c) => ({ code: c, st: 'ok' })) }, off = new Set(['2', '4']), SD = { ord: { 'p:#ai': ['a:1', 'a:2', 'a:3', 'a:4', 'a:5'] }, pin: new Set() };
+    const api = new Function('S', 'SD', 'window', 'ky', 'nai', 'pgm', 'flatG', 'row', 'sibs', 'ordPut', 'sdDraw', 'const r40stop=window.r40stop;' + ln('const isOff=o=>') + '\n' + ln('const srt=(p,L,f)=>') + '\n' + ln('const ordOwn=') + '\n' + ln('const kOff=') + '\n' + ln('function mv(') + '\nreturn {clo,srt,ordOwn,mv};');
+    let A; const ky = (o) => 'a:' + o.code, shown = () => A.clo(A.srt('p:#ai', S.open, ky)); A = api(S, SD, { __r40Heat: new Set(['a:5']), r40stop: { isOff: (o) => !!o && off.has(o.code), gone: () => [] } }, ky, () => false, () => false, () => [{ id: '', ai: shown() }], () => ({ dataset: { p: 'p:#ai' } }), () => shown().map((o) => ({ dataset: { k: ky(o) } })), () => {}, () => {});
+    const v = shown().map(ky).join(), drop = (k, before) => { const L = shown().map(ky).filter((x) => x !== k); L.splice(L.indexOf(before), 0, k); return A.ordOwn('p:#ai', L, k).join(); };
+    ok(v === 'a:5,a:1,a:3,a:2,a:4' && drop('a:3', 'a:1') === 'a:3,a:1,a:2,a:4,a:5' && drop('a:4', 'a:2') === 'a:1,a:4,a:2,a:3,a:5' && J(SD.ord['p:#ai']) === '["a:1","a:2","a:3","a:4","a:5"]', 'reason: uiux_closed_order_not_saved ' + [v, drop('a:3', 'a:1'), drop('a:4', 'a:2')].join(' | '));
+    // 置頂的那一位關掉了:別人拖到最上面不會變成置頂,它自己往下拖一格以外也不會掉置頂
+    SD.pin.add('a:2'); A.mv('a:3', 0); const p1 = [...SD.pin].join(); A.mv('a:2', 3); const p2 = [...SD.pin].join(); A.mv('a:4', 3); const p3 = [...SD.pin].join(); SD.pin.clear(); SD.pin.add('a:1'); A.mv('a:3', 0); const p4 = [...SD.pin].join(); SD.pin.clear();
+    ok([p1, p2, p3, p4].join('|') === 'a:2|a:2|a:2,a:4|a:1,a:3', 'reason: uiux_closed_pin_stays ' + [p1, p2, p3, p4].join('|'));
+    ok(sh.includes('ordPut(p,ordOwn(p,r,k));sdDraw()}') && sh.includes('ordPut(q,ordOwn(q,r,k));openTo(g);sdDraw()}') && sh.includes('[...S.open,...goneL()]){const g=SD.in[ky(o)]'), 'reason: uiux_closed_order_hooks');
+    // 超過兩位收成一行;正在看的那一位在裡面就打開
+    const fo = new Function('CX', 'S', 'isOff', 'esc', ln('const cxOn=') + '\nreturn folded;'), F = (n, room, open) => fo(new Set(open ? ['g'] : []), { room }, (o) => o.off, (x) => x)([{ k: 'o1' }, ...Array.from({ length: n }, (_, i) => ({ k: 'x' + i, off: true }))], 'g', (o) => '[' + o.k + ']');
+    ok(F(2) === '[o1][x0][x1]' && F(3).startsWith('[o1]<button') && F(3).includes('還有 3 位已關閉') && F(3).includes('aria-expanded="false"') && F(3, 'x1') === '[o1][x0][x1][x2]' && F(3, '', true).includes('收起已關閉的'), 'reason: uiux_closed_folded ' + F(3)); }
+  // 同一個詞兩個意思:席位 Closed、外掛開關 Off;四語都有
+  { const nodes = (lang, zh, inPlug) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(R('r40-i18n.js'), box);
+      const n = { nodeType: 3, nodeValue: zh, previousSibling: null, parentElement: { closest: (q) => (q === '.it .st' && inPlug ? {} : null), firstChild: null } }; box.r40i18n._doText(n, { en: 0, ja: 1, ko: 2 }[lang]); return n.nodeValue; };
+    const w = [nodes('en', '已關閉'), nodes('en', '已關閉', true), nodes('ja', '已關閉'), nodes('ko', '已關閉'), nodes('en', '開著 7 · 已關閉 8 · 還不知道 1'), nodes('ja', '還有 3 位已關閉'), nodes('ko', '開著 2 · 已關閉 3'), nodes('en', '還不知道'), nodes('en', '開 小明 的個別對話 · 已關閉'), nodes('ja', '分類 · 開著 3 · 已關閉 2')];
+    ok(w.join('|') === 'Closed|Off|終了|닫힘|Open 7 · Closed 8 · Unknown 1|ほか 3 人が終了|열림 2 · 닫힘 3|Unknown|Open the private chat with 小明 · Closed|分類 · 起動中 3 · 終了 2', 'reason: uiux_closed_four_languages ' + w.join('|')); }
+  // 不是只變灰:斜線和字都在;閒置的不再變淡;對話框讀不到 sessions 時照上一次的
+  { const ex = R('r40-extra.css'), rm = R('chat-room40.js');
+    ok(/\.sav\.off:after,\.rm \.rmb\.off \.rmo:before\{content:"";/.test(ex) && /\n\.rm \.rmo\.st-idle\{opacity:1\}/.test(ex) && rm.includes("g.className='rmz2';g.textContent=NAME[zz];"), 'reason: uiux_closed_not_only_gray');
+    ok(ws.includes('if (sessions && Array.isArray(sessions.sessions)) S.sessions = sessions.sessions;') && !ws.includes('S.sessions = (sessions && sessions.sessions) || [];'), 'reason: uiux_sessions_unread_kept');
+    ok(R('chat-frame40.js').includes('if(!b&&!(id&&window.__seatOpen?.(id,1)))return;'), 'reason: uiux_closed_can_be_opened'); } }
 // AI 頁設定「席位」那格與選席位清單：排隊的寫「排隊中」(aeb5c REVIEW-r42n3 N;r40-split S35g3)
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), iq = sh.indexOf('const qd=');
   const f0 = sh.indexOf('function fd(a,f){'), c0 = sh.indexOf('function choices(){');
-  ok(iq > 0 && f0 > iq && c0 > iq && sh.includes("s?(qd(s)?'排隊中':s.on?'使用中':s.old?'已封存':'已停'):''") && sh.includes("qd(x)?'排隊中':x.on?'使用中':x.old?'已封存':'已停']") && !/[^)]\?\(s\.on\?'使用中'/.test(sh), 'reason: r42_ai_seat_field_queued');
+  ok(iq > 0 && f0 > iq && c0 > iq && sh.includes("s?(qd(s)?'排隊中':s.on?'使用中':s.old?'已封存':'已關閉'):''") && sh.includes("qd(x)?'排隊中':x.on?'使用中':x.old?'已封存':'已關閉']") && !/[^)]\?\(s\.on\?'使用中'/.test(sh), 'reason: r42_ai_seat_field_queued');
   const qd = new Function('CW', sh.slice(iq, sh.indexOf(';', iq)) + ';return qd;')({ f: { contentWindow: { __seatQueued: (c) => c === 'aaaaa' } } });
-  const pick = (x) => (qd(x) ? '排隊中' : x.on ? '使用中' : x.old ? '已封存' : '已停');
-  ok([pick({ id: 'aaaaa', on: true }), pick({ id: 'bbbbb', on: true }), pick({ id: 'aaaaa', on: false })].join() === '排隊中,使用中,已停', 'reason: r42_ai_seat_field_queued_eval'); }
+  const pick = (x) => (qd(x) ? '排隊中' : x.on ? '使用中' : x.old ? '已封存' : '已關閉');
+  ok([pick({ id: 'aaaaa', on: true }), pick({ id: 'bbbbb', on: true }), pick({ id: 'aaaaa', on: false })].join() === '排隊中,使用中,已關閉', 'reason: r42_ai_seat_field_queued_eval'); }
   { // 舊畫面:停著的席全部算,頭像列先 6 席 + 「還有 N 席停著」
     const line = (p) => { const i = ws.indexOf(p); return i < 0 ? '' : ws.slice(i, ws.indexOf('\n', i)); };
     const c = { S: { ppAll: false }, L: [] }; vm.createContext(c);
@@ -19646,8 +19715,8 @@ lateChecks.push((async () => {
   const nn = N({ shared: 'x', stopped: 'fold', quiet: ['aaaaa', 'BAD', 7, 'seat_aaaaa', 'aaaaa'] });
   { const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
     const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
-    const L4 = [tr('en', '停著的 AI'), tr('ja', '封存'), tr('ko', '確定封存?'), tr('en', '沒有封存:seat_busy'), tr('ja', '先不提醒:有新的一席停下來才再展開')];
-    ok(L4.join('|') === 'Stopped AIs|アーカイブ|보관할까요?|Not archived: seat_busy|今は通知しない:別の席が止まったときだけ再び開きます', 'reason: r44_leftcol_lang ' + JSON.stringify(L4)); }
+    const L4 = [tr('en', '已關閉的 AI'), tr('ja', '封存'), tr('ko', '確定封存?'), tr('en', '沒有封存:seat_busy'), tr('ja', '先不提醒:有新的一席停下來才再展開')];
+    ok(L4.join('|') === 'Closed AIs|アーカイブ|보관할까요?|Not archived: seat_busy|今は通知しない:別の席が止まったときだけ再び開きます', 'reason: r44_leftcol_lang ' + JSON.stringify(L4)); }
   ok(g.join() === 'full,slim,slim,full,none,slim' && JSON.stringify(nn) === JSON.stringify({ shared: 'open', stopped: 'fold', quiet: ['aaaaa'] }), 'reason: r44_leftcol_rules ' + JSON.stringify([g, nn]));
   // 頁面:讀 aibd prefs leftcol;✕ ⇒ 存下現在停著的五碼;▾ ⇒ 收合;按「封存」兩次才送 seat_archive(走 r40owner)
   const mk = (pref) => {
@@ -19668,7 +19737,7 @@ lateChecks.push((async () => {
   click(a, '[data-r40stopquiet]'); await tick(); const q1 = a.posts[0], slimQ = a.R.row();
   click(a, '[data-r40stopfold]'); await tick(); const opened = a.R.row(), q2 = a.posts[1];
   click(a, '[data-r40shfold]'); await tick(); const sh1 = a.R.shFold(), q3 = a.posts[2];
-  ok(full.includes('data-r40stopquiet') && full.includes('data-r40stopfold') && full.includes('停著的 AI') && q1 && q1.type === 'prefs_set' && q1.name === 'leftcol' && q1.expected_revision === 3 && JSON.stringify(q1.value.quiet) === '["aaaaa","bbbbb"]'
+  ok(full.includes('data-r40stopquiet') && full.includes('data-r40stopfold') && full.includes('已關閉的 AI') && q1 && q1.type === 'prefs_set' && q1.name === 'leftcol' && q1.expected_revision === 3 && JSON.stringify(q1.value.quiet) === '["aaaaa","bbbbb"]'
     && slimQ.includes('class="r40slim r40stops"') && !slimQ.includes('data-r40stopquiet') && opened.includes('data-r40stopquiet') && JSON.stringify(q2.value) === JSON.stringify({ shared: 'open', stopped: 'open', quiet: [] }) && sh1 === true && q3.value.shared === 'fold',
     'reason: r44_leftcol_page ' + JSON.stringify([full.slice(0, 120), q1, slimQ.slice(0, 80), q2, q3]));
   // 舊 aibd(沒有 leftcol,404):收得起來、不存，寫一句還不能記住
@@ -20498,7 +20567,7 @@ lateChecks.push((async () => {
   //   真的開起來(比事件晚、還沒結束)才收卡;四語都沒有漏翻(卡上、對話行、多位展開)
   { const NS = (seat, at, why, to, p) => ({ type: 'account.relay_not_started', global_seq: 'ns' + seat + at, occurred_at: iso(at), payload: Object.assign({ seat, why, auto: true, to_label: to, path: 'rejoin' }, p || {}) });
     const a = RL.fresh(); RL.keep(a, CD('seat_a', T0)); RL.keep(a, NS('seat_a', T0 + 31, 'start_failed', 'Key-C')); const v = RL.view(a, T0 + 40), h = RL.cardHtml(v, { can: true }), row = RL.rowText(a.log[a.log.length - 1]);
-    ok(v.n === 1 && v.list[0].state === 'nostart' && h.includes('帳號換到 Key-C 了，但這一席還沒重新開') && h.includes('AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」') && h.includes(' bad"') && h.includes('data-rlok') && !/沒換成|不會再自動換|data-rlnow/.test(h + row) && row.startsWith('帳號換到 Key-C 了') && !/你按的|start_failed/.test(h + row), 'reason: r46_relay_not_started_says_moved ' + row);
+    ok(v.n === 1 && v.list[0].state === 'nostart' && h.includes('帳號換到 Key-C 了，但這一席還沒重新開') && h.includes('AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」') && h.includes(' bad"') && h.includes('data-rlok') && !/沒換成|不會再自動換|data-rlnow/.test(h + row) && row.startsWith('帳號換到 Key-C 了') && !/你按的|start_failed/.test(h + row), 'reason: r46_relay_not_started_says_moved ' + row);
     const says = ['waits_for_owner', 'start_failed', 'other', 'zzz_new', 'constructor'].map((w) => { const s = RL.fresh(); RL.keep(s, NS('seat_a', T0, w, '')); return RL.cardHtml(RL.view(s, T0 + 1), {}); });
     ok(says.every((x) => x.includes('帳號換好了，但這一席還沒重新開') && x.includes('按「再啟動」') && !/zzz_new|function|undefined/.test(x)) && says[0].includes('要由你來開') && says[3].includes('再開不起來會寫原因') && says[4].includes('再開不起來會寫原因'), 'reason: r46_relay_not_started_next_step');
     const r = RL.fresh(); RL.keep(r, CD('seat_a', T0)); RL.keep(r, NS('seat_a', T0 + 31, 'runs_already', 'Key-C')); const rr = RL.rowText(r.log[r.log.length - 1]);
@@ -20930,7 +20999,7 @@ lateChecks.push((async () => {
   const sb = vm.createContext({ CW: undefined });
   vm.runInContext(sstSrc.replace('const sst=', 'this.sst='), sb);
   const J = (x) => JSON.stringify(x);
-  ok(typeof sb.sst === 'function' && J(sb.sst({ st: 'ok', stop: 'ing' })) === J(['load', '停止中…']) && J(sb.sst({ st: 'ok', stop: 'ed' })) === J(['idle', '已停止'])
+  ok(typeof sb.sst === 'function' && J(sb.sst({ st: 'ok', stop: 'ing' })) === J(['load', '停止中…']) && J(sb.sst({ st: 'ok', stop: 'ed' })) === J(['off', '已關閉'])
     && J(sb.sst({ st: 'ok', stop: 'dirty' })) === J(['warn', '還沒停乾淨']) && J(sb.sst({ st: 'ok' })) === J(['idle', '閒置中']) && J(sb.sst({ st: 'bad', stop: 'ing' })) === J(['bad', '沒開成 · 按一下重試']), 'reason: r45_stop_left_sst ' + sstSrc.slice(0, 200));
   // r40-data:R40_SESS / R40_STOP / R40_LIVE 在一個小沙盒跑
   const grab = (a, b) => { const i = rd.indexOf(a), j = rd.indexOf(b, i); return i < 0 || j < 0 ? '' : rd.slice(i, j); };
