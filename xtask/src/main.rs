@@ -29,6 +29,7 @@ mod knife_baseline;
 mod knife_compile;
 mod knife_control;
 mod knife_count;
+mod knife_groups;
 mod knife_here;
 mod knife_migr;
 mod knife_names;
@@ -399,6 +400,7 @@ fn usage() -> ExitCode {
          | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | docs-only-ci [ROOT] | release-wf [--no-skip] [ROOT] | page-rules [--dir ROOT]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
+    eprintln!("       aib-xtask knife-groups plan|run|report|learn ...");
     eprintln!("       aib-xtask knife-shards plan --shards N --secs FILE --list FILE | knife-shards secs LOG...");
     eprintln!("       {}", knife_precheck::USAGE);
     eprintln!("       {}", knife_control::USAGE);
@@ -480,6 +482,7 @@ fn main() -> ExitCode {
         [cmd, tsv, root] if cmd == "knife-compile" => {
             ExitCode::from(knife_compile::run(Path::new(root), Path::new(tsv)))
         }
+        [cmd, rest @ ..] if cmd == "knife-groups" => ExitCode::from(knife_groups::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-shards" => ExitCode::from(knife_shards::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-precheck" => ExitCode::from(knife_precheck::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-control" => ExitCode::from(knife_control::run(rest)),
