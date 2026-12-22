@@ -1390,6 +1390,16 @@ fn lock_of<'a>(marks: &'a [ItemMark], item: &str) -> Option<&'a ItemMark> {
         .find(|m| m.item == item && m.kind == MARK_TESTS_LOCKED)
 }
 
+/// The small items of `v`'s breakdown whose 怎麼試 the person has not confirmed, in the order of
+/// the items; one with none written has nothing to confirm.
+pub(crate) fn tests_unconfirmed(v: &SplitView) -> Vec<&str> {
+    let layers = Layers::of(&v.items, &v.broken);
+    let confirmed = |i: &ItemRow| lock_of(&v.marks, &i.id).is_some_and(|m| m.value == tests_sha(i));
+    let minors = v.items.iter().filter(|i| layers.is_split_minor(i));
+    let left = minors.filter(|i| !i.how_to_test.trim().is_empty() && !confirmed(i));
+    left.map(|i| i.id.as_str()).collect()
+}
+
 /// `dev_flow_how_to_test_confirm` (the page): a minor item of the tree now; the window shows
 /// the fixed words and the 怎麼試's 8 characters and binds the item and the whole hash. The same
 /// 怎麼試 locked already is 200 `already` with no window.

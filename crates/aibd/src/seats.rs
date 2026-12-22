@@ -35,6 +35,31 @@ pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 pub const REPLAYED_HEADER: &str = "idempotent-replayed";
 const CREATE_SCOPE: &str = "POST /api/v1/seats";
 const OPEN_SCOPE: &str = "POST /api/v1/seats/open";
+
+/// The key a page's `seat_open` is kept under.
+fn page_key(idem_key: &str) -> String {
+    format!("page:{idem_key}")
+}
+
+/// What a page's `seat_open` sent with `idem_key` is kept as (a test's).
+#[cfg(test)]
+pub(crate) fn page_open_kept(idem_key: &str) -> IdemKey {
+    IdemKey {
+        scope: OPEN_SCOPE.into(),
+        key: page_key(idem_key),
+        request: "{}".into(),
+    }
+}
+
+/// The seat a page's `seat_open` sent with `idem_key` made; none: no such open made one.
+pub(crate) fn opened_with(
+    store: &aib_store::Store,
+    idem_key: &str,
+) -> aib_store::Result<Option<String>> {
+    let kept = store.idem_peek(OPEN_SCOPE, &page_key(idem_key))?;
+    // one that is refused later in the open says no seat: its key is used all the same
+    Ok(kept.map(|(_, _, v)| v["seat"]["seat_id"].as_str().unwrap_or_default().to_owned()))
+}
 /// Longest cwd, in bytes.
 pub const MAX_CWD: usize = 4096;
 /// Longest cabin / axis id.
@@ -3005,13 +3030,7 @@ pub async fn page_open(
         cwd: tree_cwd.or(raw.cwd),
         ..raw
     };
-    open_checked(
-        st,
-        raw,
-        Some(format!("page:{}", req.idem_key)),
-        Some(opened_by),
-    )
-    .await
+    open_checked(st, raw, Some(page_key(&req.idem_key)), Some(opened_by)).await
 }
 
 /// B3 slice 3: a page's host seat. `hosts` 1–8 distinct ids, only with `mode: "host"`, no

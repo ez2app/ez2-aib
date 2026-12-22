@@ -1337,8 +1337,8 @@ fn call_key(council: &str, member: &str, part: Part) -> String {
 /// The note to a member with hands: which council and where to read it (R32).
 pub fn member_note(council: &str, max_words: u32) -> String {
     format!(
-        "【遇事不決】{council}:請讀 GET /api/v1/dev-flow/councils/{council} 的問題，用 act \
-         dev_flow_council_answer {{council, text, idem_key}} 回答一次，最多 {max_words} 字。"
+        "【遇事不決】{council}:用 dev_flow 工具，先 do=council_read(council 填 {council})讀問題，\
+         再 do=council_answer(council、text)回答一次，最多 {max_words} 字。"
     )
 }
 
@@ -1354,9 +1354,9 @@ pub fn member_words(council: &str, question: &str, max_words: u32) -> String {
 /// The note to a summarizer with hands.
 pub fn summarizer_note(council: &str) -> String {
     format!(
-        "【遇事不決】{council} 收齊了：請讀 GET /api/v1/dev-flow/councils/{council}(問題和各家\
-         回答;{DATA_HEAD}),用 act dev_flow_council_conclude {{council, verdict, per_member, \
-         agreed, changes, not_changed, idem_key}} 交結論。"
+        "【遇事不決】{council} 收齊了：用 dev_flow 工具，先 do=council_read(council 填 {council})讀\
+         問題和各家回答({DATA_HEAD}),再 do=council_conclude(council、verdict、per_member，\
+         還可以有 agreed、changes、not_changed)交結論。"
     )
 }
 

@@ -160,8 +160,56 @@ kt2 '                self.call.note(to, &text, &key);' '                let _ = 
 # DLT42 (DNW66) a start leaves every seat stopped, and each old project is on 等你 for it
 kw '        if !old(&c.at) || !old(moved.as_deref().unwrap_or(&c.at)) {' '        if !old(&c.at) || moved.is_some() || moved.is_none() {'
 
+kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_now.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::; }
+kl() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_talk.rs "$1" "$2" \
+         --expect-fail who_collects_is_told_so_in_every_call_there \
+         -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
+# DLT43 (WTG1) accepted before it is merged, nobody says its files are in its writer's copy
+kn '        Ok(Some(by))' '        Ok((!self.db.done(id)?).then_some(by))' \
+   a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done
+# DLT44 (WTG1) 驗收 stands before 合回: pressed in that order, the work is left behind
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs \
+   '            accepts.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));' \
+   '            out.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));' \
+   --expect-fail a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done \
+   -- cargo test -p aibd --locked --lib dev_flow_api::tests::waiting::
+# DLT51 (WTG9) 合回 is asked for on top of work sent back: the press is refused
+kn '                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= at) {' \
+   '                if open.iter().any(|(t, w, a)| t != id && *a <= at && w.is_empty()) {' \
+   a_merge_that_would_bring_work_sent_back_is_not_asked_for
+# DLT52 (WTG9) another seat's work not passed keeps this one's 合回 away
+kn '                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= at) {' \
+   '                if open.iter().any(|(t, w, a)| t != id && (*w == by || *a <= at) && !w.is_empty()) {' \
+   a_merge_that_would_bring_work_sent_back_is_not_asked_for
+# DLT45 the 回頭看 names an act no AI has a tool of
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_lookback.rs \
+   '用 dev_flow 工具 do=lookback 交回頭看單' '交回頭看單 {SUBMIT}' \
+   --expect-fail no_words_to_a_seat_name_an_act_it_has_no_tool_of \
+   -- cargo test -p aibd --locked --lib dev_flow_tool::tests::
+# DLT46 another member of the talk is told that it collects
+kl '    let Some(t) = db.talk_in_thread(thread)?.filter(|t| t.collector == me) else {' \
+   '    let Some(t) = db.talk_in_thread(thread)? else {'
+# DLT47 a talk opened for the person to write the points has its first member told to collect
+kl '    Ok(asked.then(|| collect_words(&t.project)))' \
+   '    let _ = asked; Ok(Some(collect_words(&t.project)))'
+# DLT48 (DNW79) a task whose AI ended its turn is said to be worked
+kp2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_seats.rs "$1" "$2" \
+         --expect-fail a_task_nobody_works_on_is_not_said_to_be_worked \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
+kp2 '            if state == TaskState::Working && self.places.rests(seat) {' \
+    '            if state == TaskState::Unknown && self.places.rests(seat) {'
+# DLT49 (DNW80) a 怎麼試 nobody confirmed is on no list
+kw2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs "$1" "$2" \
+         --expect-fail a_breakdown_not_confirmed_waits_for_the_person \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
+kw2 '    out.extend(to_confirm(r, p, rows)?);' '    let _ = to_confirm(r, p, rows)?;'
+# DLT50 (DNW80) every old project is on 等你 for it, work begun long ago or not
+kw2 '    if r.places.read() && v.started && moved.as_deref().is_none_or(old) && old(&b.at) {' \
+    '    if r.places.read() && v.started && moved.is_none() && moved.is_some() && old(&b.at) {'
+
 # DLT0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DLT0 \
   --mark crates/aibd/src/dev_flow_desk.rs '/// second try changes that.' \
-  --run 'test dev_flow_api::tests::made::=17' \
+  --run 'test dev_flow_api::tests::made::=19' \
   -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::

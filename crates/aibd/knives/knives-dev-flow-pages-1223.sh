@@ -35,13 +35,13 @@ k dev-flow-seats.js "(Number(S.max) > 0 ? fill(W.i_no_place_d, { max: S.max }) :
 # FP13 組隊只開第一位審查(second_reviewer_not_opened)
 k dev-flow-summary.js "concat(['reviewer', 'reviewer2'].filter((k) => p[k])" "concat(['reviewer'].filter((k) => p[k])"
 # FP14 再按一次,開好的又開一遍(opened_ones_opened_again)
-k dev-flow-summary.js "const fresh = o.state === 'not_opened';" 'const fresh = true;'
-# FP15 開好了、任務沒交代成,再按又開一位(opened_twice_after_a_miss)
-k dev-flow-summary.js 'x.seat = S.mine[x.key] = got.seat;' 'x.seat = got.seat;'
+k dev-flow-summary.js 'if (isNew) {' 'if (x) {'
+# FP15 不用 AIB 給那一格的鑰匙,自己做一把:兩頁同時按就開出兩位(opened_twice_after_a_miss)
+k dev-flow-summary.js 'project_uid: project, idem_key: x.key };' 'project_uid: project, idem_key: newKey() };'
 # FP16 AIB 沒收下的任務,當成交代好了(crew_failure_unsaid)
 k dev-flow-summary.js 'if (!r.ok && !bad) bad = whyAct(r);' 'if (r.ok && !bad) bad = "";'
-# FP17 連不上之後再按,換一把鑰匙:開出兩位(opened_twice_after_a_miss)
-k dev-flow-summary.js 'const idem_key = was && was.sig === sig ? was.key : newKey();' 'const idem_key = newKey();'
+# FP17 按下去不先重讀:別頁開過的又去開(old_page_opens_them_again)
+k dev-flow-summary.js 'const t = S.team = r.body, p =' 'const t = S.team, p ='
 # FP18 位子不夠不說(crew_unsaid)
 k dev-flow-summary.js 'if (waits || n > free) {' 'if (waits && n > free + 9) {'
 # FP19 人格替人先選好(persona_chosen_for_the_person)
@@ -52,5 +52,15 @@ k dev-flow-talk.js 'if (!collects(members[0])) return say(W.e_collect);' ''
 k dev-flow-talk.js 'members, lang, no_collector: true }' 'members, lang }'
 # FP22 能收的不排第一位(one_that_cannot_collect_is_first)
 k dev-flow-talk.js 'return all.filter(collects).concat(all.filter((x) => !collects(x)));' 'return all;'
+# FP23 這一輪說完了還沒交,照樣寫在做(said_to_work_when_it_stopped)
+k dev-flow-seats.js 'return r.resting ? [YOU, W.s_resting]' 'return r.resting && !r.seat ? [YOU, W.s_resting]'
+# FP24 進度那一列也是(devflow_progress_nobody_works_and_says_so)
+k dev-flow.js "const k = p.resting && p.state === 'working' ? 'p_resting'" "const k = p.resting && p.state === 'idle' ? 'p_resting'"
+# FP25 組隊單別人改過了,照舊畫面上那張開(opened_from_a_plan_not_seen)
+k dev-flow-summary.js 'if (!p || t.team.version !== seen) {' 'if (!p) {'
+# FP26 開好了但在排隊的,不說(queued_said_as_working)
+k dev-flow-summary.js 'done.concat(queued ? fill(' 'done.concat(queued > 99 ? fill('
+# FP27 停著的那一位沒有路去啟動(stopped_with_no_way_to_start)
+k dev-flow-summary.js "if (o.state === 'not_running') { const a" "if (o.state === 'x') { const a"
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"

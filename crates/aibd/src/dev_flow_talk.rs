@@ -122,7 +122,7 @@ pub const LANGS: [&str; 4] = ["zh-TW", "en", "ja", "ko"];
 /// The collector's fixed words (做法 r3 §2; aeb5c r2 L1: 「你」 is the collecting AI only, the
 /// person is 本人(真人)). The same in `ui.devflow.talk.collector_intro` of the glossary.
 pub const INTRO_ZH: &str = "你是這個專案(編號 `{project}`)的「收整理」。談話中每有一件事，\
-    用工具 `dev_flow`(do = point,project 填上面的編號;就是 `dev_flow_point_put`)收進右邊的整理:\
+    用工具 `dev_flow`(do = point,project 填上面的編號)收進右邊的整理:\
     本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id(thread_view \
     看得到)和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 \
     not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列\
@@ -131,7 +131,7 @@ pub const INTRO_ZH: &str = "你是這個專案(編號 `{project}`)的「收整�
 /// The same words in English.
 pub const INTRO_EN: &str = "You are the \"collector\" of this project (id `{project}`). Put \
     each thing that comes up in the talk into the points on the right with the tool `dev_flow` \
-    (do = point, project = that id; it is `dev_flow_point_put`): what the owner (the person) \
+    (do = point, project = that id): what the owner (the person) \
     clearly said is settled is state = decided, source = human_post, with that post's id (see \
     thread_view) and the exact words (quote); an AI's idea (yours too) is always source = \
     ai_suggest, state open or not_this_version only; a question the owner asked is never \
@@ -139,8 +139,7 @@ pub const INTRO_EN: &str = "You are the \"collector\" of this project (id `{proj
 
 /// The same words in Japanese.
 pub const INTRO_JA: &str = "あなたはこのプロジェクト(番号 `{project}`)の「まとめ係」です。\
-    会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号。\
-    `dev_flow_point_put` のことです)で右側のまとめに入れてください:本人(人間)がはっきり決めたと\
+    会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号)で右側のまとめに入れてください:本人(人間)がはっきり決めたと\
     言ったものは state = decided、source = human_post とし、その post の id(thread_view で見えま\
     す)と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = \
     ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは \
@@ -149,8 +148,8 @@ pub const INTRO_JA: &str = "あなたはこのプロジェクト(番号 `{projec
 
 /// The same words in Korean.
 pub const INTRO_KO: &str = "당신은 이 프로젝트(번호 `{project}`)의 「정리 담당」입니다. 대\
-    화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호; \
-    `dev_flow_point_put`입니다)로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 \
+    화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호)\
+    로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 \
     state = decided, source = human_post로 하고, 그 post의 id(thread_view에서 보임)와 글자 그대\
     로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 \
     state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 \
@@ -170,6 +169,33 @@ pub fn intro_text(lang: &str) -> &'static str {
 /// Without it the collector has read what to do and cannot do it (Andy's walk, 2026-12-23).
 pub fn intro_for(lang: &str, project: &str) -> String {
     intro_text(lang).replace(INTRO_PROJECT, project)
+}
+
+/// What a call in a talk's thread adds for the seat that collects there: it is called with what
+/// was said last, and the words that say what it is stand at the talk's top. Only the one aibd
+/// asked to collect, while it is; not read: nothing is added, and the call goes all the same.
+pub(crate) fn called_to_collect(
+    db: &FlowDb,
+    msgs: &MessageDb,
+    thread: &str,
+    seat: &str,
+) -> aib_store::Result<Option<String>> {
+    let me = format!("seat:{seat}");
+    let Some(t) = db.talk_in_thread(thread)?.filter(|t| t.collector == me) else {
+        return Ok(None);
+    };
+    // one opened for the person to write the points has a first member all the same, never asked
+    let asked = msgs.posts_of_flow(thread, INTRO_MARK)?;
+    let asked = asked.iter().any(|i| i["collector"] == json!(me));
+    Ok(asked.then(|| collect_words(&t.project)))
+}
+
+/// The words of [`called_to_collect`] (zh-TW, as every line aibd says a call with).
+pub(crate) fn collect_words(project: &str) -> String {
+    format!(
+        "你是這個專案(編號 {project})的收整理:這裡談定的事、你的主意,先用工具 dev_flow\
+         (do=point,project 填這個編號)收進整理,再回話。"
+    )
 }
 
 /// The open seats that can collect, for the page to say before a talk is opened with none; not
@@ -2097,6 +2123,31 @@ mod tests {
             self.msgs.post_insert(row, Vec::new()).expect("post");
         }
 
+        /// The collector's fixed words posted by aibd for `seat`.
+        fn intro(&self, id: &str, seat: &str) {
+            let mut item = serde_json::Map::new();
+            item.insert("flow".into(), json!(INTRO_MARK));
+            item.insert("collector".into(), json!(format!("seat:{seat}")));
+            let row = MessageRow {
+                message_id: id.to_owned(),
+                thread_id: THREAD.to_owned(),
+                from_key: "system:aibd".to_owned(),
+                to_key: THREAD.to_owned(),
+                created: AT.to_owned(),
+                created_unix: 1,
+                updated: AT.to_owned(),
+                rev: 1,
+                item,
+                body: Some("x".to_owned()),
+                body_sha256: sha256_hex("x"),
+                len: 1,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            };
+            self.msgs.post_insert(row, Vec::new()).expect("post");
+        }
+
         /// A project whose talk is [`THREAD`] with `members`, the first its collector.
         fn talk(&self, members: &[&str]) -> String {
             let p = self.project();
@@ -2244,7 +2295,7 @@ mod tests {
         for lang in LANGS {
             assert_eq!(term[lang], intro_text(lang), "reason: intro_differs {lang}");
             assert!(
-                intro_text(lang).contains(POINT_PUT),
+                intro_text(lang).contains("do = point") && !intro_text(lang).contains(POINT_PUT),
                 "reason: act_not_named {lang}"
             );
             // what is posted names the project's id, and is read whole by a seat told of the
@@ -2535,6 +2586,28 @@ mod tests {
     // DDR25 a seat with no tool of the flow, or of a mode that has none, is not said to collect
     // and is not named; one that is named is told the project's id once, and told again when it
     // is named again
+    // DTK (Andy's walk, 2026-12-23) a seat called in the talk is told there that it collects, with
+    // the project and the act; another member, one that collects no more and a talk opened for the
+    // person to write the points are told nothing of it
+    #[test]
+    fn who_collects_is_told_so_in_every_call_there() {
+        let h = here();
+        let p = h.talk(&[A, B]);
+        let said = |seat: &str| called_to_collect(&h.db, &h.msgs, THREAD, seat).expect("read");
+        assert_eq!(said(A), None, "reason: told_though_nobody_asked_it");
+        h.intro("m_i1", A);
+        let words = said(A).expect("reason: collector_not_told");
+        assert!(words.contains(&p) && words.contains("do=point"), "{words}");
+        assert!(
+            !words.contains("dev_flow_point_put"),
+            "reason: no_such_tool"
+        );
+        assert_eq!(said(B), None, "reason: another_told_it_collects");
+        let to_b = json!({ "type": COLLECTOR_SET, "project": p, "seat": B, "idem_key": "c1" });
+        ok(h.page(&to_b));
+        assert_eq!(said(A), None, "reason: the_one_before_still_told");
+    }
+
     #[test]
     fn a_collector_can_collect_and_is_told_the_project() {
         let h = here();

@@ -9001,6 +9001,19 @@ impl FlowDb {
         Ok(talk_in(&c, project)?)
     }
 
+    /// The talk in force whose thread is `thread_id`, if a project has one.
+    pub fn talk_in_thread(&self, thread_id: &str) -> Result<Option<TalkRow>> {
+        let c = self.read()?;
+        let last = c
+            .query_row(
+                &format!("{TALK_SELECT} WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1"),
+                params![thread_id],
+                talk_from,
+            )
+            .optional()?;
+        Ok(last)
+    }
+
     /// Write the project's talk once (一個專案只一條): a project with one already is
     /// `TalkThere` with it, nothing written; `TalkRow::project` must be a project.
     pub fn open_talk(

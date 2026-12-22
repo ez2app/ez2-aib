@@ -904,6 +904,21 @@ impl MessageDb {
 
     /// §18: the posts that carry a document link (`doc` in the item), newest first, at most
     /// `limit`: (thread id, message id, item).
+    /// The items of the posts of `thread_id` that AI Dev Flow made as `flow`, in the order
+    /// written.
+    pub fn posts_of_flow(&self, thread_id: &str, flow: &str) -> Result<Vec<serde_json::Value>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT item FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND from_key NOT LIKE 'seat:%' AND from_key NOT LIKE 'human:%'
+             AND json_extract(item, '$.flow') = ?2 ORDER BY rowid",
+        )?;
+        let rows = st.query_map(params![thread_id, flow], |r| r.get::<_, String>(0))?;
+        let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let read = |t: &String| serde_json::from_str(t).ok();
+        Ok(all.iter().filter_map(read).collect())
+    }
+
     pub fn posts_with_docs(&self, limit: usize) -> Result<Vec<(String, String, String)>> {
         let c = self.read()?;
         let mut st = c.prepare(

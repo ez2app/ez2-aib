@@ -1367,8 +1367,28 @@ async fn read_off(id: String, f: fn(bool, Opened, &str) -> Said) -> Response {
 
 /// `GET /api/v1/dev-flow/items/{id}`: the item, the cell it is in, its rules, its last tickets
 /// and who writes and reviews it.
-pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
-    read_off(id, item_answer).await
+pub async fn item(
+    axum::extract::State(st): axum::extract::State<AppState>,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    let places = crate::dev_flow_seats::Places::now(&st.sessions);
+    let read = move || item_answer(plugin_on(), opened(), &id).map(|a| with_rest(a, &places));
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `progress.resting` of a task said to be worked: its AIs run and are all in no turn.
+fn with_rest(
+    (code, mut v): (StatusCode, Value),
+    places: &crate::dev_flow_seats::Places,
+) -> (StatusCode, Value) {
+    let named = |role: &str| v["roles"][role].as_array().cloned().unwrap_or_default();
+    let all: Vec<Value> = named("write").into_iter().chain(named("review")).collect();
+    let rests = |s: &Value| s.as_str().is_some_and(|s| places.rests(s));
+    if v["progress"]["state"] == "working" && !all.is_empty() && all.iter().all(rests) {
+        v["progress"]["resting"] = json!(true);
+    }
+    (code, v)
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/items`: the project's tree_rev and every item of it

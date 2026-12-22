@@ -1968,10 +1968,10 @@
     },
     {
       "key": "ui.devflow.talk.collector_intro",
-      "zh-TW": "你是這個專案(編號 `{project}`)的「收整理」。談話中每有一件事，用工具 `dev_flow`(do = point,project 填上面的編號;就是 `dev_flow_point_put`)收進右邊的整理:本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id(thread_view 看得到)和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列，不要再加一列。",
-      "en": "You are the \"collector\" of this project (id `{project}`). Put each thing that comes up in the talk into the points on the right with the tool `dev_flow` (do = point, project = that id; it is `dev_flow_point_put`): what the owner (the person) clearly said is settled is state = decided, source = human_post, with that post's id (see thread_view) and the exact words (quote); an AI's idea (yours too) is always source = ai_suggest, state open or not_this_version only; a question the owner asked is never decided. A thing put in already is changed at its row with rev, not added again.",
-      "ja": "あなたはこのプロジェクト(番号 `{project}`)の「まとめ係」です。会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号。`dev_flow_point_put` のことです)で右側のまとめに入れてください:本人(人間)がはっきり決めたと言ったものは state = decided、source = human_post とし、その post の id(thread_view で見えます)と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは decided にしてはいけません。同じことをすでに入れてあれば、rev でその行を直し、行を増やさないでください。",
-      "ko": "당신은 이 프로젝트(번호 `{project}`)의 「정리 담당」입니다. 대화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호; `dev_flow_point_put`입니다)로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 state = decided, source = human_post로 하고, 그 post의 id(thread_view에서 보임)와 글자 그대로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 됩니다. 같은 일을 이미 넣었다면 rev로 그 줄을 고치고, 줄을 더 만들지 마세요.",
+      "zh-TW": "你是這個專案(編號 `{project}`)的「收整理」。談話中每有一件事，用工具 `dev_flow`(do = point,project 填上面的編號)收進右邊的整理:本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id(thread_view 看得到)和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列，不要再加一列。",
+      "en": "You are the \"collector\" of this project (id `{project}`). Put each thing that comes up in the talk into the points on the right with the tool `dev_flow` (do = point, project = that id): what the owner (the person) clearly said is settled is state = decided, source = human_post, with that post's id (see thread_view) and the exact words (quote); an AI's idea (yours too) is always source = ai_suggest, state open or not_this_version only; a question the owner asked is never decided. A thing put in already is changed at its row with rev, not added again.",
+      "ja": "あなたはこのプロジェクト(番号 `{project}`)の「まとめ係」です。会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号)で右側のまとめに入れてください:本人(人間)がはっきり決めたと言ったものは state = decided、source = human_post とし、その post の id(thread_view で見えます)と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは decided にしてはいけません。同じことをすでに入れてあれば、rev でその行を直し、行を増やさないでください。",
+      "ko": "당신은 이 프로젝트(번호 `{project}`)의 「정리 담당」입니다. 대화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호)로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 state = decided, source = human_post로 하고, 그 post의 id(thread_view에서 보임)와 글자 그대로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 됩니다. 같은 일을 이미 넣었다면 rev로 그 줄을 고치고, 줄을 더 만들지 마세요.",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
@@ -6075,6 +6075,50 @@
       "en": "It is {brand}, not the brand you chose",
       "ja": "{brand} で、選んだブランドと違います",
       "ko": "{brand}이며, 고른 브랜드와 다릅니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.queued",
+      "zh-TW": "其中 {n} 位在等位子，還沒開始做。",
+      "en": "{n} of them wait for a free place and have not started.",
+      "ja": "そのうち {n} 件は空き待ちで、まだ始まっていません。",
+      "ko": "그중 {n}개는 자리를 기다리며 아직 시작하지 않았습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.gave",
+      "zh-TW": "補交代了 {n} 位的任務。",
+      "en": "{n} already open got the tasks they were missing.",
+      "ja": "開いていた {n} 件に、足りない作業を渡しました。",
+      "ko": "이미 열린 {n}개에 빠진 작업을 맡겼습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.start",
+      "zh-TW": "去啟動它",
+      "en": "Go and start it",
+      "ja": "起動しに行く",
+      "ko": "시작하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.elsewhere",
+      "zh-TW": "別的頁面正在開這一位，稍等再看。",
+      "en": "Another page is opening this one; look again in a moment.",
+      "ja": "別のページがこの AI を開いています。少し待って見直してください。",
+      "ko": "다른 페이지가 이 AI를 여는 중입니다. 잠시 뒤 다시 보세요.",
       "source": "flow-1223",
       "date": "2026-12-23",
       "status": "pending_andy",
@@ -13297,6 +13341,17 @@
       "scope_note": "what waits for the person: an AI that has something to do and does not run"
     },
     {
+      "key": "ui.devflow.shell.k_how_to_test",
+      "zh-TW": "確認怎麼試",
+      "en": "Confirm how to test",
+      "ja": "試し方を確認",
+      "ko": "시험 방법 확인",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「等你」：拆解好後，小項目的怎麼試等本人確認"
+    },
+    {
       "key": "ui.devflow.shell.k_other",
       "zh-TW": "有一件事等你",
       "en": "Something waits for you",
@@ -13471,6 +13526,28 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.s_resting",
+      "zh-TW": "停下來了，還沒交",
+      "en": "Stopped before handing in",
+      "ja": "提出しないまま止まっています",
+      "ko": "제출 전에 멈춤",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」：任務在手上，但這一位現在沒有在做"
+    },
+    {
+      "key": "ui.devflow.seats.s_resting_d",
+      "zh-TW": "它這一輪說完了，任務還沒交。到它的對話問一句「做到哪了」，它就會繼續。",
+      "en": "It ended its turn without handing in. Ask “How far are you?” in its conversation and it goes on.",
+      "ja": "この回の返事は終わりましたが、まだ提出していません。会話で「どこまで進んだ？」と聞くと続けます。",
+      "ko": "이번 답은 끝났지만 아직 제출하지 않았습니다. 대화에서 “어디까지 했어?”라고 물으면 이어서 합니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」：任務在手上，但這一位現在沒有在做"
     },
     {
       "key": "ui.devflow.seats.s_waiting",

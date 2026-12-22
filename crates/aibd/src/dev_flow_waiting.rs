@@ -15,6 +15,7 @@
 //! | `custom_proposal` | a cell proposed by a seat: in the one project [`home`] says |
 //! | `not_told` | a call whose letter did not go ([`FlowDb::calls_untold`]): with `seat` and `why` |
 //! | `no_place`, `not_running` | a seat called to a task here that does not run ([`Idle`]): one a seat |
+//! | `how_to_test` | the small items whose 怎麼試 is not confirmed: one a project, with its `tasks` |
 //! | `draft` | the last one not confirmed, made after the first step or with none taken |
 //! | `summary` | the last one not begun with, no step taken at all |
 //!
@@ -22,8 +23,8 @@
 //! opened the seat. Work of a seat it wrote too little of, or whose copy is gone, is listed as
 //! `merge` though it may never be: the item's own card, which reads the folder, is right. A
 //! cleanup list is none of these: the person asks for it and answers it in one go. A breakdown is
-//! none either: the work goes on without a press on it. What cannot be read is the kind's name,
-//! never 0 (R25).
+//! none either: the work goes on without a press on it; its 怎麼試 is, for the AIs may change it
+//! until the person confirms it. What cannot be read is the kind's name, never 0 (R25).
 
 use crate::dev_flow_board::{Row, STATE_CANCELLED, STATE_RUNNING};
 use crate::dev_flow_folder::Not;
@@ -48,6 +49,7 @@ const CUSTOM: &str = "custom_proposal";
 const NOT_TOLD: &str = "not_told";
 const IDLE: &str = "not_running";
 const DRAFT: &str = "draft";
+const HOW_TO_TEST: &str = "how_to_test";
 const SUMMARY: &str = "summary";
 /// What [`Unread`] names when a table of several kinds is not read.
 const WAITS: &str = "waits";
@@ -83,6 +85,8 @@ enum More {
     Untold { seat: String, why: &'static str },
     /// The seat that does not begin (`no_place`, `not_running`).
     Idle { seat: String },
+    /// The small items to confirm (`how_to_test`).
+    Unsure(Vec<String>),
 }
 
 impl Waiting {
@@ -106,6 +110,7 @@ impl Waiting {
                 v["why"] = json!(why);
             }
             Some(More::Idle { seat }) => v["seat"] = json!(seat),
+            Some(More::Unsure(items)) => v["tasks"] = json!(items),
         }
         v
     }
@@ -204,6 +209,8 @@ pub(crate) fn of_project(
         since,
         more: None,
     };
+    // after what is to be merged: pressed in the list's order, nothing is accepted and left behind
+    let mut accepts = Vec::new();
     for i in rows.iter().filter(|r| r.state == STATE_RUNNING) {
         let item = i.item;
         let Some(step) = db.last_step(&item.id).map_err(unread(ACCEPT))? else {
@@ -215,7 +222,7 @@ pub(crate) fn of_project(
             out.push(one(GUARD, AT_DEV, &item.id, Some(step.at.clone())));
         }
         if awaits_acceptance(r, item, &step).map_err(unread(ACCEPT))? {
-            out.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));
+            accepts.push(one(ACCEPT, AT_DEV, &item.id, Some(step.at)));
         }
     }
     for q in to_agree(db, p, rows).map_err(unread(AGREE))? {
@@ -248,6 +255,7 @@ pub(crate) fn of_project(
         let step = db.last_step(&item).map_err(unread(WORK))?;
         out.push(one(why.as_str(), AT_DEV, &item, step.map(|s| s.at)));
     }
+    out.extend(accepts);
     for n in no_tester {
         out.push(Waiting {
             more: Some(More::Tester(n.clone())),
@@ -315,8 +323,40 @@ pub(crate) fn of_project(
             });
         }
     }
+    out.extend(to_confirm(r, p, rows)?);
     out.extend(before_the_work(db, p)?);
     Ok(out)
+}
+
+/// The small items still going whose 怎麼試 is not confirmed: one row, however many. Work begun and
+/// nothing moved for a day, it is no news.
+fn to_confirm(r: &Reads<'_>, p: &ProjectRow, rows: &[Row<'_>]) -> Result<Option<Waiting>, Unread> {
+    let of = unread(HOW_TO_TEST);
+    let Some(v) = r.db.split_view(&p.id).map_err(&of)? else {
+        return Ok(None);
+    };
+    let going = |id: &&str| {
+        let row = rows.iter().find(|r| r.item.id == *id);
+        row.is_some_and(|r| r.state == STATE_RUNNING)
+    };
+    let left = crate::dev_flow_split::tests_unconfirmed(&v);
+    let left: Vec<String> = left.into_iter().filter(going).map(str::to_owned).collect();
+    let (Some(first), Some(b)) = (left.first(), v.breakdown.as_ref()) else {
+        return Ok(None);
+    };
+    let moved = r.db.project_moved_at(first).map_err(&of)?;
+    let old = |at: &str| crate::dev_flow_desk::old(Some(at), &r.places.now);
+    if r.places.read() && v.started && moved.as_deref().is_none_or(old) && old(&b.at) {
+        return Ok(None);
+    }
+    Ok(Some(Waiting {
+        kind: HOW_TO_TEST,
+        station: AT_SPLIT,
+        item: Some(first.clone()),
+        id: Some(b.id.clone()),
+        since: Some(b.at.clone()),
+        more: Some(More::Unsure(left)),
+    }))
 }
 
 /// The seats named in `p` now that are open and do not run, each with why, in their order.

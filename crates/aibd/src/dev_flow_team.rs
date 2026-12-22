@@ -1316,8 +1316,8 @@ mod tests {
             ok(read_answer(&self.cx(), P, &Places::default()))
         }
 
-        /// A seat that is there.
-        fn there(&self, id: &str) {
+        /// The seat a page's `seat_open` sent with `key` made, of `brand`.
+        fn open_as(&self, key: &str, id: &str, brand: &str) {
             let seat = aib_store::Seat {
                 seat_id: id.to_owned(),
                 name: id.to_owned(),
@@ -1326,18 +1326,40 @@ mod tests {
                 created_at: AT.to_owned(),
                 updated_at: AT.to_owned(),
             };
+            let meta = aib_store::SeatMeta {
+                seat_id: id.to_owned(),
+                provider: brand.to_owned(),
+                role: None,
+                cwd: "/w".to_owned(),
+                model: None,
+                model_pinned: false,
+                resume_id: None,
+                project_uid: Some(P.to_owned()),
+                persona_uid: Some("aib000".to_owned()),
+                brain_route: None,
+                updated_at: AT.to_owned(),
+                mode: Some("work".to_owned()),
+                axis_id: None,
+                cabin: None,
+            };
             let event = aib_store::NewEvent {
                 event_id: format!("ev_{id}"),
                 aggregate_type: "seat".to_owned(),
                 aggregate_id: id.to_owned(),
                 sequence: 1,
-                event_type: "seat.created".to_owned(),
+                event_type: "seat.opened".to_owned(),
                 correlation_id: None,
                 occurred_at: AT.to_owned(),
                 payload: json!({}),
             };
-            let made = self.store.create_seat(seat, event, None, 201, json!({}));
-            assert!(made.is_ok(), "reason: seat_not_made");
+            let kept = crate::seats::page_open_kept(key);
+            let said = json!({ "seat": { "seat_id": id } });
+            let store = &self.store;
+            let made = store.create_seat_with_meta(seat, meta, event, Some(kept), 201, said);
+            assert!(
+                matches!(made, Ok(aib_store::SeatCreate::Created(_))),
+                "reason: seat_not_made"
+            );
         }
 
         fn away(&self, id: &str) {
@@ -1516,35 +1538,66 @@ mod tests {
         assert_eq!(none["places"]["needs"], Value::Null);
     }
 
-    // DTM21 (DNW78) which of the plan are opened, from who is named now: a second press opens only
-    // the others. A seat put away stands for nobody, one that waits for a place or is stopped is
-    // opened all the same, and what another writes is not taken from it
-    #[test]
-    fn which_of_the_plan_are_opened_is_read_from_who_is_named() {
-        let h = here();
-        assert_eq!(h.view()["opened"], Value::Null, "reason: none_planned");
+    /// What `…/team` says of each of the plan: who, how it is, its seat and what is left.
+    fn crew(h: &Here, p: &Places) -> Vec<String> {
+        let v = ok(read_answer(&h.cx(), P, p));
+        let row = |r: &Value| {
+            let left = r["left"].as_array().expect("left").iter();
+            let left: Vec<&str> = left.filter_map(Value::as_str).collect();
+            let t = |k: &str| r[k].as_str().unwrap_or("-").to_owned();
+            assert_eq!(r["key"].is_string(), r["state"] == "not_opened", "{r}");
+            format!(
+                "{} {} {} {}",
+                t("who"),
+                t("state"),
+                t("seat"),
+                left.join("+")
+            )
+        };
+        let rows = v["opened"].as_array().expect("reason: not_said").iter();
+        rows.map(row).collect()
+    }
+
+    fn open_key(h: &Here, who: &str) -> String {
+        let v = h.view();
+        let mut rows = v["opened"].as_array().expect("rows").iter();
+        let row = rows.find(|r| r["who"] == who);
+        let key = row.and_then(|r| r["key"].as_str());
+        key.expect("reason: no_key_to_open_it_with").to_owned()
+    }
+
+    /// Two writers and two reviewers, the first reviewer of another brand than the second (put in
+    /// the plan as kept: which brands review is this machine's to say, not every one's).
+    fn planned(h: &Here) {
         let two = json!([
             writer("寫一", "claude", &["s1"]),
             writer("寫二", "claude", &["s2"])
         ]);
         ok(h.page(&edit(two, reviewer("claude"), "e1")));
-        let on = |h: &Here, p: &Places| {
-            let v = ok(read_answer(&h.cx(), P, p));
-            let rows = v["opened"].as_array().expect("reason: not_said").clone();
-            let row = |r: &Value| {
-                let left = r["left"].as_array().expect("left").iter();
-                let left: Vec<&str> = left.filter_map(Value::as_str).collect();
-                let t = |k: &str| r[k].as_str().unwrap_or("-").to_owned();
-                format!(
-                    "{} {} {} {}",
-                    t("who"),
-                    t("state"),
-                    t("seat"),
-                    left.join("+")
-                )
-            };
-            rows.iter().map(row).collect::<Vec<_>>()
+        let team = h.view()["team"].clone();
+        let mut plan = team["plan"].clone();
+        plan["reviewer"]["brand"] = json!("codex");
+        let p = NewTeamPlan {
+            id: format!("{TEAM_ID_PREFIX}two"),
+            project: P.to_owned(),
+            breakdown_version: team["breakdown_version"].as_i64().expect("version"),
+            plan_json: plan.to_string(),
+            from_ai: false,
+            who: PERSON.to_owned(),
+            at: AT.to_owned(),
         };
+        let w = h.db.plan_team(p, key("two"), kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "reason: not_planned");
+    }
+
+    // DTM21 (DNW78) which place of the plan is opened is what AIB opened for it, not who was named
+    // first (試走線 on 0009 L1, L2): the one whose open failed is the one still to open, before and
+    // after the page is read again, and one put away is opened anew in its own place
+    #[test]
+    fn each_place_of_the_plan_is_its_own() {
+        let h = here();
+        assert_eq!(h.view()["opened"], Value::Null, "reason: none_planned");
+        planned(&h);
         let any = Places::default();
         let none = [
             "0 not_opened - t1",
@@ -1552,51 +1605,106 @@ mod tests {
             "reviewer not_opened - t1+t2",
             "reviewer2 not_opened - t1+t2",
         ];
-        assert_eq!(on(&h, &any), none);
-        for s in ["seat_w", "seat_r", "seat_q", "seat_x"] {
-            h.there(s);
-        }
-        h.name("t1", Role::Write, "seat_w");
-        h.name("t1", Role::Review, "seat_r");
-        let some = [
-            "0 running seat_w ",
-            "1 not_opened - t2",
-            "reviewer running seat_r t2",
-            "reviewer2 not_opened - t1+t2",
+        assert_eq!(crew(&h, &any), none);
+        let keys = ["0", "1", "reviewer", "reviewer2"].map(|w| open_key(&h, w));
+        let apart: HashSet<&String> = keys.iter().collect();
+        assert_eq!(apart.len(), 4, "reason: one_key_for_two_places");
+        // the first reviewer's open failed: every other is opened, and named after
+        h.open_as(&keys[0], "seat_w", "claude");
+        h.open_as(&keys[1], "seat_x", "claude");
+        h.open_as(&keys[3], "seat_q", "claude");
+        let unnamed = [
+            "0 running seat_w t1",
+            "1 running seat_x t2",
+            "reviewer not_opened - t1+t2",
+            "reviewer2 running seat_q t1+t2",
         ];
-        assert_eq!(on(&h, &any), some, "reason: opened_again");
-        // both review all of it; one waits for a place, the writer is stopped
-        h.name("t2", Role::Review, "seat_r");
+        assert_eq!(crew(&h, &any), unnamed, "reason: opened_and_not_known");
+        h.name("t1", Role::Write, "seat_w");
+        h.name("t2", Role::Write, "seat_x");
         for t in ["t1", "t2"] {
             h.name(t, Role::Review, "seat_q");
         }
-        let p = Places::of(4, &["seat_r"], &["seat_q"]);
+        let one_short = [
+            "0 running seat_w ",
+            "1 running seat_x ",
+            "reviewer not_opened - t1+t2",
+            "reviewer2 running seat_q ",
+        ];
+        assert_eq!(crew(&h, &any), one_short, "reason: place_of_another");
+        assert_eq!(
+            open_key(&h, "reviewer"),
+            keys[2],
+            "reason: failed_open_used_its_key"
+        );
+        h.open_as(&keys[2], "seat_r", "codex");
+        for t in ["t1", "t2"] {
+            h.name(t, Role::Review, "seat_r");
+        }
+        let p = Places::of(4, &["seat_w", "seat_x"], &["seat_q"]);
         let both = [
-            "0 not_running seat_w ",
-            "1 not_opened - t2",
-            "reviewer running seat_r ",
+            "0 running seat_w ",
+            "1 running seat_x ",
+            "reviewer not_running seat_r ",
             "reviewer2 no_place seat_q ",
         ];
-        assert_eq!(on(&h, &p), both, "reason: not_said_how_it_is");
+        assert_eq!(crew(&h, &p), both, "reason: not_said_how_it_is");
+        // put away: opened anew in its own place, under a key of its own
+        h.away("seat_r");
+        assert_eq!(
+            crew(&h, &any),
+            one_short,
+            "reason: put_away_moves_the_other"
+        );
+        let anew = open_key(&h, "reviewer");
+        assert!(!keys.contains(&anew), "reason: the_one_put_away_again");
+        h.away("seat_w");
+        assert_eq!(
+            crew(&h, &any)[0],
+            "0 not_opened - t1",
+            "reason: writer_put_away"
+        );
+        h.open_as(&open_key(&h, "0"), "seat_v", "claude");
+        assert_eq!(
+            crew(&h, &any)[..2],
+            ["0 running seat_v t1", "1 running seat_x "]
+        );
+    }
+
+    // DTM22 (DNW78) those named by hand, or before places had keys, are known by their brand, not
+    // by who was named first; what another writes is not taken from it; with no task none is opened
+    #[test]
+    fn who_was_named_by_hand_is_known_by_its_brand() {
+        let h = here();
+        planned(&h);
+        let any = Places::default();
+        h.open_as("k1", "seat_q", "claude");
+        h.open_as("k2", "seat_r", "codex");
+        h.open_as("k3", "seat_w", "claude");
+        for s in ["seat_q", "seat_r"] {
+            for t in ["t1", "t2"] {
+                h.name(t, Role::Review, s);
+            }
+        }
+        h.name("t1", Role::Write, "seat_w");
+        let rows = [
+            "0 running seat_w ",
+            "1 not_opened - t2",
+            "reviewer running seat_r ",
+            "reviewer2 running seat_q ",
+        ];
+        assert_eq!(crew(&h, &any), rows, "reason: known_by_who_was_first");
         // one writes all of it: the second of the plan has nothing left, and is not opened for it
         h.name("t2", Role::Write, "seat_w");
-        assert_eq!(on(&h, &p)[1], "1 taken - ", "reason: taken_from_it");
-        // put away: opened anew, with what it had
-        h.away("seat_w");
-        h.away("seat_r");
-        let anew = [
-            "0 not_opened - t1",
-            "1 not_opened - t2",
-            "reviewer no_place seat_q ",
-            "reviewer2 not_opened - t1+t2",
-        ];
-        assert_eq!(on(&h, &p), anew, "reason: one_put_away_stands_for_it");
+        assert_eq!(crew(&h, &any)[1], "1 taken - ", "reason: taken_from_it");
         // one that writes a task of the team reviews none for it
+        h.away("seat_r");
+        h.open_as("k4", "seat_x", "codex");
         h.name("t2", Role::Write, "seat_x");
         h.name("t1", Role::Review, "seat_x");
-        assert_eq!(on(&h, &any)[3], "reviewer2 not_opened - t2");
+        assert_eq!(crew(&h, &any)[2], "reviewer not_opened - t2");
         // who may be closed for a place: one that runs with nothing left of what it is named for
-        h.there("seat_z");
+        h.open_as("k5", "seat_z", "claude");
         h.name("t1", Role::Review, "seat_z");
         let up = Places::of(4, &["seat_q", "seat_z", BREAKER], &[]);
         let v = ok(read_answer(&h.cx(), P, &up));
@@ -1604,7 +1712,7 @@ mod tests {
         // put aside, there is nothing to open one for
         h.defer("s1");
         assert_eq!(
-            on(&h, &any)[0],
+            crew(&h, &any)[0],
             "0 no_task - ",
             "reason: opened_for_nothing"
         );

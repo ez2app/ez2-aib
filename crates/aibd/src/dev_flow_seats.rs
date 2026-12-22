@@ -75,6 +75,8 @@ pub struct Places {
     known: bool,
     up: HashSet<String>,
     queued: HashSet<String>,
+    /// Those that run and are in no turn: the last text given to it is answered.
+    rest: HashSet<String>,
     max: usize,
     used: usize,
     /// When this was read.
@@ -102,9 +104,13 @@ impl Idle {
 
 impl Places {
     pub fn now(s: &crate::sessions::Sessions) -> Places {
+        let up = s.seats_up();
+        // one nothing was written to in this run of AIB is not known to rest
+        let rests = |x: &&String| !s.in_turn(x) && s.last_input_at(x).is_some();
         Places {
             known: true,
-            up: s.seats_up().into_iter().collect(),
+            rest: up.iter().filter(rests).cloned().collect(),
+            up: up.into_iter().collect(),
             queued: s.seats_queued().into_iter().collect(),
             max: s.max_running(),
             used: s.slots_in_use(),
@@ -120,6 +126,7 @@ impl Places {
             known: true,
             up: set(up),
             queued: set(queued),
+            rest: HashSet::new(),
             max,
             used: up.len(),
             now: "2026-12-11T10:00:00.000Z".to_owned(),
@@ -135,6 +142,23 @@ impl Places {
             return Some(Idle::Queued);
         }
         (!self.up.contains(seat)).then_some(Idle::Stopped)
+    }
+
+    /// A machine where `seat` is in no turn (a test's).
+    #[cfg(test)]
+    pub(crate) fn resting(mut self, seat: &str) -> Places {
+        self.rest.insert(seat.to_owned());
+        self
+    }
+
+    /// Whether `seat` runs and does nothing now: its turn is over and it waits for a word.
+    pub(crate) fn rests(&self, seat: &str) -> bool {
+        self.rest.contains(seat) && !self.queued.contains(seat)
+    }
+
+    /// Whether the machine was read, and so [`Places::now`] is a time.
+    pub(crate) fn read(&self) -> bool {
+        self.known
     }
 
     /// The seats that run now, or are on the way to it, by id.
@@ -283,6 +307,10 @@ impl Reads<'_> {
         if let (Some(state), Some(s), Some(_)) = (state, span, at) {
             v.insert("state".to_owned(), json!(state.as_str()));
             v.insert("since".to_owned(), json!(s.start_at));
+            // its task is under way and nobody works: no letter comes for it by itself
+            if state == TaskState::Working && self.places.rests(seat) {
+                v.insert("resting".to_owned(), json!(true));
+            }
         }
         let to_do = own_here.filter(|k| at.is_none_or(|i| i == k.item));
         if let Some(k) = to_do {

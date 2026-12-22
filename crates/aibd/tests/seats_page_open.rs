@@ -66,6 +66,17 @@ async fn the_built_in_page_opens_a_safe_seat_once_per_key() {
     );
     assert!(opened["payload"]["opened_by"]["pairing"].is_string());
     d.shutdown().await;
+    // what the open is kept as says whose seat it made: 組隊 knows by it which of its plan are
+    // opened (dev_flow_crew.rs)
+    let store =
+        aib_store::Store::open(&harness::data_path(dir.path()).join("aibd.sqlite")).unwrap();
+    let kept = store.idem_peek("POST /api/v1/seats/open", "page:add-1");
+    let (_, _, v) = kept.unwrap().expect("reason: open_not_kept");
+    assert_eq!(
+        v["seat"]["seat_id"],
+        seat.as_str(),
+        "reason: kept_with_no_seat"
+    );
 }
 
 /// B1 / B2 / B5: what a page cannot open is refused before any seat is written.

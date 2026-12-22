@@ -582,6 +582,92 @@ fn a_seat_that_does_not_begin_is_said() {
     assert_eq!(row(&Places::default()), (Value::Null, Value::Null));
 }
 
+// DNW79 (gap 36) a task in hand whose seat is in no turn is not said to be worked: its row and
+// the task's own answer say it rests. One in a turn, and one that waits, say nothing of it
+#[test]
+fn a_task_nobody_works_on_is_not_said_to_be_worked() {
+    let (h, _hands, _keeper) = here_timed();
+    let (p, t) = made_task(&h, D);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    let desk = h.steps.desk();
+    let on = |places: &Places| {
+        let v = ok(seats_answer(
+            true,
+            Ok(h.db.clone()),
+            &h.store,
+            Some(desk),
+            places,
+            &p,
+        ));
+        let row = v["seats"].as_array().expect("seats")[0].clone();
+        let item = ok(item_answer(true, Ok(h.db.clone()), &t));
+        let (_, item) = with_rest((StatusCode::OK, item), places);
+        (row["resting"].clone(), item["progress"]["resting"].clone())
+    };
+    let rests = Places::of(4, &[A], &[]).resting(A);
+    let no = (Value::Null, Value::Null);
+    assert_eq!(on(&rests), no, "reason: said_of_one_not_begun");
+    ok(h.seat(A, &file(&t, "claim", "mine", "mc")));
+    assert_eq!(on(&Places::of(4, &[A], &[])), no, "reason: said_in_a_turn");
+    assert_eq!(
+        on(&rests),
+        (json!(true), json!(true)),
+        "reason: said_to_work"
+    );
+    for s in [B, C] {
+        ok(h.page(&assign(&t, "review", s, &format!("mr-{s}"))));
+    }
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "md")));
+    assert_eq!(on(&rests).0, Value::Null, "reason: said_of_one_that_waits");
+}
+
+// DNW80 (gaps 16, 42) the 怎麼試 of a breakdown nobody confirmed is on 等你: one row, however many
+// small items; gone once confirmed, and no news where nothing moved for a day after work began
+#[test]
+fn a_breakdown_not_confirmed_waits_for_the_person() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    let on = |places: &Places| -> Vec<Value> {
+        let db = Ok(h.db.clone());
+        let v = ok(waiting_answer_at(true, db, &h.store, places, &p));
+        let all = v["waiting"].as_array().expect("list").clone();
+        let all = all.into_iter();
+        all.filter(|w| w["kind"] == json!("how_to_test")).collect()
+    };
+    let now = Places::of(4, &[A], &[]);
+    let rows = on(&now);
+    assert_eq!(rows.len(), 1, "reason: not_said_to_wait");
+    assert_eq!(rows[0]["station"], "split");
+    let first = text(&rows[0]["item"]);
+    assert_eq!(rows[0]["tasks"][0], json!(first));
+    let mut later = now.clone();
+    "2026-12-31T00:00:00.000Z".clone_into(&mut later.now);
+    assert_eq!(on(&later).len(), 1, "reason: not_begun_and_forgotten");
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    ok(h.seat(A, &file(&t, "claim", "mine", "mc")));
+    assert_eq!(on(&now).len(), 1, "reason: begun_and_forgotten_at_once");
+    assert_eq!(on(&later), Vec::<Value>::new(), "reason: old_ones_counted");
+    let view = h.db.split_view(&p).expect("view").expect("there");
+    for id in rows[0]["tasks"].as_array().expect("tasks") {
+        let item = view.items.iter().find(|i| json!(i.id) == *id);
+        let item = item.expect("item");
+        let l = aib_store::flow::TestsLock {
+            id: format!("dfm_{}", item.id),
+            item: item.id.clone(),
+            how_to_test: item.how_to_test.clone(),
+            sha256: crate::dev_flow_split::tests_sha(item),
+        };
+        let k = key_of(PAGE, l.id.clone(), l.id.clone(), AT);
+        let w = h.db.lock_tests(l, k, kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "precondition: confirmed");
+    }
+    assert_eq!(
+        on(&now),
+        Vec::<Value>::new(),
+        "reason: confirmed_still_asked"
+    );
+}
+
 // DNW72 (gap 37) two reviewers are called at once: the first sends the task back, and what the
 // second found is kept beside it all the same. It moves nothing, counts as no second time sent
 // back, and the writer is told it is there; said once a seat, by a seat that reviews it, of what

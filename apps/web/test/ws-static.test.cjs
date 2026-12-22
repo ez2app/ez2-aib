@@ -468,6 +468,10 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
       // 當掉之後:中斷,等你叫回,有自己的字
       px.document.hidden = false; px.prog = P({ state: 'waiting_callback', since: null }); await px.loadProg();
       ok(px.PROG.draws === 3 && shown().includes(L['zh-TW'].p_callback), 'reason: devflow_progress_call_back_not_said');
+      // 任務在手上、可是這一輪已經說完:不寫「做事中」(1223 缺口 36)
+      px.prog = P({ state: 'working', resting: true }); await px.loadProg();
+      ok(shown().includes(L['zh-TW'].p_resting) && !shown().includes(L['zh-TW'].p_working), 'reason: devflow_progress_nobody_works_and_says_so');
+      px.prog = P({ state: 'waiting_callback', since: null }); await px.loadProg(); px.PROG.draws = 3;
       // 讀不到:那一列說讀不到,不當成沒開始
       px.call = async () => { px.reads++; return { ok: false, status: 503, code: 'dev_flow_unavailable', body: {} }; }; await px.loadProg();
       ok(shown().includes(L['zh-TW'].p_bad) && !shown().includes(L['zh-TW'].p_idle), 'reason: devflow_progress_unread_as_idle');
@@ -9858,20 +9862,21 @@ const shortcutChecks = (async () => {
     ok(!langs.some((l) => Object.values(C[l]).some((v) => /dev[_-]flow|\bseat\b|席/.test(v))) && ck.every((k) => !(k in L['zh-TW'])), 'reason: crew_shows_internal_name_or_covers_a_word');
     const a = js.indexOf('  // 同意,開始做:'), b = js.indexOf('  function drawTeam() {');
     ok(a > 0 && b > a, 'reason: agree_missing');
-    const node = (tag, cls, text) => ({ tag, cls, textContent: text === undefined ? '' : text, kids: [], append(...k) { this.kids.push(...k); }, appendChild(k) { this.kids.push(k); return k; } });
+    const node = (tag, cls, text) => ({ tag, cls, textContent: text === undefined ? '' : text, kids: [], append(...k) { this.kids.push(...k); }, appendChild(k) { this.kids.push(k); return k; }, setAttribute(k, v) { this[k] = v; } });
     const said = (x) => [x.textContent].concat(x.kids.map(said)).filter(Boolean).join('|');
     const world = (opened, answer) => {
       const calls = [], told = [], notes = [];
-      const S = { id: 'dfp_1', going: false, note: '', mine: {}, keys: {}, names: { seat_f: '老張' }, team: { roles: [{ name: '舊的' }], brands: [{ brand: 'claude', write: true, review: true }], places: { max: 4, used: 3, queued: 0 }, finished: [{ seat: 'seat_f', brand: 'claude' }], opened,
+      const S = { id: 'dfp_1', going: false, note: '', names: { seat_f: '老張' }, team: { versions: [], roles: [{ name: '舊的' }], brands: [{ brand: 'claude', write: true, review: true }], places: { max: 4, used: 3, queued: 0 }, finished: [{ seat: 'seat_f', brand: 'claude' }], opened,
         team: { version: 3, plan: { seats: [{ name: '寫一', brand: 'claude', persona: 'p1', minors: ['m1'] }], reviewer: { name: '審一', brand: 'claude', persona: 'p2' }, reviewer2: { name: '審二', brand: 'claude', persona: 'p3' }, adds: { roles: [{ name: '舊的' }] } } } } };
       let k = 0;
       const w = { S, W: Object.assign({}, L['zh-TW'], C['zh-TW']), NEW: 'new:', arr: (x) => (Array.isArray(x) ? x : []), fill: tm.fill || ((t, o) => String(t).replace(/\{(\w+)\}/g, (m, q) => (q in o ? String(o[q]) : m))), el: node, newKey: () => 'k' + ++k, drawTeam: () => {}, load: () => { told.push('load'); }, whyNot: () => '', CustomEvent: function (t) { this.type = t; },
         document: { dispatchEvent: (e) => told.push(e.type + '@' + calls.length) }, window: { dfFolder: { ready: async () => ({ owner: 'seat_home' }) } }, cantOpen: () => [],
-        call: async (m, u, body) => { if (body.type === 'dev_flow_try_tools') return { ok: true, status: 200, code: '', body: { go: true } }; calls.push(body); return answer(body, calls.length); } }; // 開工前試跑自己的檢查在 15f-3
+        base: () => '/p', encodeURIComponent, reads: 0, now: () => S.team,
+        call: async (m, u, body) => { if (m === 'GET') { w.reads++; return { ok: true, status: 200, body: w.now() }; } if (body.type === 'dev_flow_try_tools') return { ok: true, status: 200, code: '', body: { go: true } }; calls.push(body); return answer(body, calls.length); } }; // 開工前試跑自己的檢查在 15f-3
       vm.createContext(w); vm.runInContext(js.slice(a, b) + 'this.agree = agree; this.crewBox = crewBox; this.crewTodo = crewTodo;', w);
       return { w, S, calls, told, opens: () => calls.filter((c) => c.type === 'seat_open'), gives: () => calls.filter((c) => c.type === 'dev_flow_item_assign').map((c) => c.seat + ':' + c.role + ':' + c.item).join() };
     };
-    const no = (who) => ({ who, state: 'not_opened', seat: null, left: ['t1', 't2'] });
+    const no = (who) => ({ who, state: 'not_opened', seat: null, left: ['t1', 't2'], key: 'key_' + who });
     let n0 = 0;
     const good = (body) => (body.type === 'seat_open' ? { ok: true, status: 201, code: '', body: { seat: { seat_id: 'seat_' + ++n0 } } } : { ok: true, status: 200, code: '', body: {} });
     lateChecks.push((async () => {
@@ -9894,15 +9899,61 @@ const shortcutChecks = (async () => {
       }); n0 = 0;
       await z.w.agree();
       ok(z.S.note.includes('寫一') && z.S.note.includes('審一') && z.S.note.includes(Z.c_no_tool) && z.S.note.includes(Z.c_retry) && !z.S.note.includes('審二'), 'reason: crew_failure_unsaid ' + z.S.note);
-      const key = z.opens()[0].idem_key; off = false; z.calls.length = 0;
-      z.S.team.opened = [no('0'), no('reviewer'), { who: 'reviewer2', state: 'running', seat: 'seat_2', left: [] }];
+      off = false; z.calls.length = 0;
+      z.S.team.opened = [no('0'), { who: 'reviewer', state: 'not_running', seat: 'seat_1', left: ['t1', 't2'] }, { who: 'reviewer2', state: 'running', seat: 'seat_2', left: [] }];
       await z.w.agree();
-      ok(z.opens().length === 1 && z.opens()[0].idem_key === key && z.gives() === 'seat_3:write:t1,seat_3:write:t2,seat_1:review:t1,seat_1:review:t2', 'reason: opened_twice_after_a_miss ' + z.gives());
+      ok(z.opens().length === 1 && z.opens()[0].idem_key === 'key_0' && z.S.note.includes('開好 1 位') && z.S.note.includes('補交代了 1 位') && z.gives() === 'seat_3:write:t1,seat_3:write:t2,seat_1:review:t1,seat_1:review:t2', 'reason: opened_twice_after_a_miss ' + z.gives());
       // 都好了、拆解改過了:什麼都不送
       for (const [list, word] of [[[{ who: '0', state: 'taken', seat: null, left: [] }, { who: 'reviewer', state: 'running', seat: 'a', left: [] }, { who: 'reviewer2', state: 'no_task', seat: null, left: [] }], 'c_all'], [null, 'c_old_plan']]) {
         const q = world(list, good); await q.w.agree();
         ok(!q.calls.length && q.S.note === Z[word], 'reason: crew_pressed_for_nothing ' + word);
       }
+      // 停著的那一位有路去啟動它
+      const hrefs = (n) => (n.href ? [n.href] : []).concat(n.kids.flatMap(hrefs));
+      const st = world([{ who: '0', state: 'not_running', seat: 'seat_q', brand: 'claude', left: [] }, no('reviewer'), no('reviewer2')], good);
+      const box1 = st.w.crewBox(st.S.team); ok(hrefs(box1).join() === './#seat=seat_q' && said(box1).includes(Z.c_start), 'reason: stopped_with_no_way_to_start ' + hrefs(box1));
+      // AIB 的替身(複核 1223):每一格有自己的鑰匙;同一把鑰匙只有一位;封存掉的那一格換下一把
+      const aib = () => {
+        const seats = {}, by = {}, named = [], g = { fail: '', seats, version: 3, queued: '' };
+        const there = (s) => seats[s] && !seats[s].gone, key = (who) => { for (let i = 1; ; i++) { const s = by[who + ':' + i]; if (!s || there(s)) return who + ':' + i; } };
+        const x = world([], (c) => {
+          if (c.type === 'seat_open') {
+            if (c.provider === g.fail) return { ok: false, status: 409, code: 'x', body: {} };
+            if (!by[c.idem_key]) { by[c.idem_key] = 's' + (Object.keys(seats).length + 1); seats[by[c.idem_key]] = { brand: c.provider }; }
+            return { ok: true, status: 201, code: '', body: { seat: { seat_id: by[c.idem_key] } } };
+          }
+          if (!there(c.seat)) return { ok: false, status: 404, code: 'seat_not_found', body: {} };
+          named.push(c); return { ok: true, status: 200, code: '', body: {} };
+        });
+        const plan = x.S.team.team.plan; plan.reviewer.brand = 'codex';
+        const opened = () => [['0', 'write'], ['reviewer', 'review'], ['reviewer2', 'review']].map(([who, role]) => {
+          const s = by[key(who)] || null, left = ['t1', 't2'].filter((t) => !named.some((n) => n.item === t && n.role === role && (role === 'write' ? there(n.seat) : n.seat === s)));
+          return { who, state: s ? (g.queued === who ? 'no_place' : 'running') : 'not_opened', seat: s, brand: s && seats[s].brand, left, key: s ? undefined : key(who) };
+        });
+        const read1 = () => Object.assign({}, x.S.team, { opened: opened(), team: { version: g.version, plan: JSON.parse(JSON.stringify(plan)) } });
+        x.w.now = read1; x.S.team = read1();
+        return Object.assign(g, { x, read1, crew: () => opened().map((o) => o.seat && seats[o.seat].brand).join(), n: () => Object.keys(seats).length, all: () => opened().every((o) => o.seat && !o.left.length) });
+      };
+      // 第一位審查沒開成:再按補的是它,不是第二位那一家;第三次什麼都不做
+      const m1 = aib(); m1.fail = 'codex'; await m1.x.w.agree();
+      ok(m1.n() === 2 && m1.x.S.note.includes('審一') && m1.x.S.note.includes(Z.c_retry), 'reason: first_reviewer_not_said ' + m1.x.S.note);
+      m1.fail = ''; m1.x.S.team = m1.read1(); m1.x.calls.length = 0; await m1.x.w.agree();
+      ok(m1.x.opens().length === 1 && m1.x.opens()[0].provider === 'codex' && m1.x.opens()[0].persona_uid === 'p2' && m1.crew() === 'claude,codex,claude' && m1.all(), 'reason: another_place_made_up_for ' + m1.crew());
+      m1.x.calls.length = 0; await m1.x.w.agree(); ok(!m1.x.calls.length && m1.x.S.note === Z.c_all, 'reason: third_press_does_something');
+      // 封存掉第一位審查、封存掉寫的那位:同一頁再按就補得起來
+      for (const [gone, brand] of [['s2', 'codex'], ['s1', 'claude']]) {
+        const m2 = aib(); await m2.x.w.agree(); m2.seats[gone].gone = true; m2.x.calls.length = 0; await m2.x.w.agree();
+        ok(m2.x.opens().length === 1 && m2.x.opens()[0].provider === brand && m2.n() === 4 && m2.all(), 'reason: put_away_not_opened_anew ' + gone + ' ' + m2.x.S.note);
+      }
+      // 別頁還拿著舊畫面就按:先重讀,什麼都不多開;兩頁同一刻按,同一把鑰匙也只有一位
+      const m3 = aib(), old = m3.x.S.team; await m3.x.w.agree(); m3.x.S.team = old; m3.x.calls.length = 0; await m3.x.w.agree();
+      ok(!m3.x.calls.length && m3.n() === 3, 'reason: old_page_opens_them_again ' + m3.n());
+      const m4 = aib(), first = m4.read1(); let gets = 0; m4.x.w.now = () => (++gets === 1 ? first : m4.read1());
+      await m4.x.w.agree(); gets = 0; await m4.x.w.agree(); ok(m4.x.opens().length === 6 && m4.n() === 3, 'reason: two_pages_open_a_place_twice ' + m4.n());
+      // 組隊單別人改過了:說出來,一位都不開
+      const m5 = aib(); m5.version = 4; await m5.x.w.agree(); ok(!m5.x.calls.length && m5.x.S.note === Z.s_e_stale && m5.x.S.team.team.version === 4, 'reason: opened_from_a_plan_not_seen');
+      // 開好了但在排隊:分開說
+      const m6 = aib(); m6.queued = 'reviewer2'; await m6.x.w.agree(); ok(m6.x.S.note.includes('開好 3 位') && m6.x.S.note.includes('其中 1 位在等位子'), 'reason: queued_said_as_working ' + m6.x.S.note);
     })());
     ok(js.includes('reviewer2: clean(E.reviewer2, false)') && js.includes('for (const s of [E.reviewer, E.reviewer2])'), 'reason: second_reviewer_not_on_the_page');
     // 人格不替人先選,沒選就不能存
@@ -10095,7 +10146,7 @@ const shortcutChecks = (async () => {
         return a.status ? { ok: false, status: a.status, json: async () => ({ code: 'page_only' }) } : yes(a);
       }
       if (u.endsWith('/summary')) return yes({ summaries: [], brands: [brand], tree_rev: 1, chars: 1 });
-      if (u.endsWith('/team')) return yes({ versions: [team], team, opened: [{ who: '0', state: 'not_opened', seat: null, left: [] }], places: { max: 4, used: 0, queued: 0 }, finished: [], brands: [brand], personas: [{ uid: 'p1', name: 'P' }], brains: [], roles: [], breakdown_version: 1, ai_version: 1 });
+      if (u.endsWith('/team')) return yes({ versions: [team], team, opened: [{ who: '0', state: 'not_opened', seat: null, key: 'k0', left: [] }], places: { max: 4, used: 0, queued: 0 }, finished: [], brands: [brand], personas: [{ uid: 'p1', name: 'P' }], brains: [], roles: [], breakdown_version: 1, ai_version: 1 });
       if (u.endsWith('/breakdown')) return yes({ items: [] });
       return yes({ seats: [] });
     };
@@ -11428,6 +11479,9 @@ const shortcutChecks = (async () => {
     ok([['seat_b', SW.u_was_off], ['seat_c', SW.u_old]].every(([k, why]) => of(k).textContent.includes(SW.held) && of(k).textContent.includes(why) && !of(k).textContent.includes(SW.untold) && knob(k)) && of('seat_d').textContent.includes(SW.u_not_known), 'reason: held_not_said_to_wait_for_the_person');
     rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { judged: true, sent: 1, queued: 0, left: 0, why: null }; knob('seat_a').click(); await tick();
     ok(of('seat_a').textContent.includes(SW.again_ok) && !knob('seat_a'), 'reason: untold_told_unsaid');
+    // 任務在手上、這一輪說完了還沒交:說停下來了、帶去它的對話;有在做的照寫在做
+    { const was = rows; rows = [{ seat: 'seat_a', roles: ['write'], state: 'working', resting: true, item: 'i1', item_name: 'Kiwi' }, { seat: 'seat_b', roles: ['write'], state: 'working', item: 'i2', item_name: 'Fig' }]; c.fire('dfw:did'); await c.run();
+      const a = of('seat_a'); ok(a.textContent.includes(SW.s_resting) && a.textContent.includes(SW.s_resting_d) && !a.textContent.includes(SW.s_working) && a.querySelectorAll('a').map((x) => x.getAttribute('href')).join() === './#seat=seat_a' && of('seat_b').textContent.includes(SW.s_working), 'reason: said_to_work_when_it_stopped ' + a.textContent); rows = was; }
     // 有事要做、卻沒在跑:排隊的說得出上限、帶去看開著的;停著的帶去開它;沒說上限就不編數字
     rows = [{ seat: 'seat_a', roles: ['write'], do: 'claim', item: 'i1', item_name: 'Kiwi', idle: 'no_place' }, { seat: 'seat_b', roles: ['review'], do: 'review', item: 'i2', item_name: 'Fig', idle: 'not_running' }]; places = { max: 9, used: 9, queued: 1 };
     c.fire('dfw:did'); await c.run(); const link = (k) => of(k).querySelectorAll('a').map((a) => a.getAttribute('href')).join();

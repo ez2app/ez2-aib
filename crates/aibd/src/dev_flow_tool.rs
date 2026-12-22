@@ -742,6 +742,39 @@ mod tests {
         }
     }
 
+    /// What a seat reads names what it can call: `do=…` of its one tool, never the act behind it
+    /// (the 回頭看 and the queue's words named one: no AI has a tool of that name).
+    #[test]
+    fn no_words_to_a_seat_name_an_act_it_has_no_tool_of() {
+        let sources = [
+            ("talk", include_str!("dev_flow_talk.rs")),
+            ("lookback", include_str!("dev_flow_lookback.rs")),
+            ("queue", include_str!("dev_flow_queue.rs")),
+            ("desk", include_str!("dev_flow_desk.rs")),
+            ("steps", include_str!("dev_flow_steps.rs")),
+            ("custom", include_str!("dev_flow_custom.rs")),
+            ("council", include_str!("dev_flow_council.rs")),
+        ];
+        let acts: Vec<&str> = DOS.iter().filter_map(|d| d.act).collect();
+        let cjk = |l: &str| l.chars().any(|c| ('\u{3040}'..='\u{d7af}').contains(&c));
+        let mut read = 0;
+        for (of, all) in sources {
+            let own = all.split("#[cfg(test)]\nmod tests").next().unwrap_or(all);
+            for line in own.lines().map(str::trim) {
+                if line.starts_with("//") || !cjk(line) {
+                    continue;
+                }
+                read += 1;
+                let named = acts.iter().find(|a| line.contains(**a));
+                assert_eq!(named, None, "reason: act_named_to_a_seat {of}: {line}");
+                let by_const = ["{SUBMIT}", "{QUEUE_JOIN}", "{QUEUE_LEAVE}", "{POINT_PUT}"];
+                let named = by_const.iter().find(|a| line.contains(**a));
+                assert_eq!(named, None, "reason: act_named_to_a_seat {of}: {line}");
+            }
+        }
+        assert!(read > 100, "reason: sources_not_read {read}");
+    }
+
     /// The act names written in the sources: `pub const X: &str = "dev_flow_…";` outside tests.
     #[test]
     fn every_act_written_in_the_sources_is_registered() {

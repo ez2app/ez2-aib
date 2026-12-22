@@ -300,7 +300,13 @@ pub(crate) fn user_page_line(text: &str) -> Result<Vec<u8>, TextRefused> {
 /// called, and did not answer). The header names the thread, says the seat is called, and how to
 /// answer there: thread_view to read it all, thread_send with this thread_id (and `to` to call
 /// others). A person's post says it is the person's; a seat's says it is not the person's.
-pub fn thread_line(text: &str, thread_id: &str, from: Caller) -> Result<Vec<u8>, TextRefused> {
+/// `also`: aibd's own words after them, for one that has something to do there besides.
+pub fn thread_line(
+    text: &str,
+    thread_id: &str,
+    from: Caller,
+    also: &str,
+) -> Result<Vec<u8>, TextRefused> {
     text_ok(text)?;
     let person = matches!(from, Caller::Person);
     let who = match from {
@@ -310,7 +316,7 @@ pub fn thread_line(text: &str, thread_id: &str, from: Caller) -> Result<Vec<u8>,
     };
     let marker = format!(
         "[aibd] 來自 {who}:在共同對話 {thread_id} 裡點名你(@),請在這段對話回話:用工具 thread_send,\
-         thread_id 填 {thread_id}(要點名別席就帶 to);要看整段先用 thread_view。"
+         thread_id 填 {thread_id}(要點名別席就帶 to);要看整段先用 thread_view。{also}"
     );
     // only the person's post keeps its own block (a seat's or a user folder page's `/name` is
     // never the called seat's skill: afb95 OPINION-seat-slash-skill M)
@@ -333,7 +339,12 @@ pub enum Caller<'a> {
 
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
-fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+fn line_for(
+    r: &aib_store::MessageRow,
+    text: &str,
+    label: &str,
+    also: &str,
+) -> Result<Vec<u8>, TextRefused> {
     // r46 reply-once M1: an answer is never typed; the notice only
     if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
         return answer_line(r.from_key.trim_start_matches("seat:"), letter);
@@ -352,12 +363,33 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
             } else {
                 Caller::Person
             };
-            thread_line(text, t, from)
+            thread_line(text, t, from, also)
         }
         None if by_person(r) && !from_user_page(r) => person_line(text),
         None if by_person(r) => user_page_line(text),
         None => from_line(text, label),
     }
+}
+
+/// What the row `r`, a call in a thread, adds for `seat` when it collects the points of an AI Dev
+/// Flow talk there ([`crate::dev_flow_talk::called_to_collect`]); every other row: nothing.
+async fn collects_there(st: &AppState, r: &aib_store::MessageRow, seat: &str) -> String {
+    let thread = r.item.get("post_id").and(r.item.get("thread"));
+    let Some(thread) = thread.and_then(Value::as_str) else {
+        return String::new();
+    };
+    if !crate::dev_flow::plugin_on() {
+        return String::new();
+    }
+    let (msgs, thread, seat) = (st.messages.clone(), thread.to_owned(), seat.to_owned());
+    let read = move || {
+        let db = crate::dev_flow::opened().ok()?;
+        let said = crate::dev_flow_talk::called_to_collect(&db, &msgs, &thread, &seat);
+        said.map_err(|e| tracing::warn!(error = %e, "dev-flow: who collects not read"))
+            .ok()?
+    };
+    let got = tokio::task::spawn_blocking(read).await;
+    got.ok().flatten().unwrap_or_default()
 }
 
 /// r46 reply-once: whether the queued row `r` to `seat` is an answer its letter's allowance was
@@ -1993,7 +2025,8 @@ pub async fn redeliver(st: AppState, seat: String) {
         } else if by_system(&r) {
             system_line(&text)
         } else {
-            line_for(&r, &text, &label)
+            let also = collects_there(&st, &r, &seat).await;
+            line_for(&r, &text, &label, &also)
         };
         let Ok(line) = line else {
             settle(&st, &r.message_id, Settled::Failed("text_refused")).await;
@@ -2932,7 +2965,7 @@ mod tests {
         .unwrap();
         r.item
             .insert("reply_to".into(), serde_json::json!("q_0000000000000001"));
-        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b").unwrap();
+        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b", "").unwrap();
         let typed = String::from_utf8_lossy(&line).into_owned();
         assert!(
             !typed.contains("DISTINCT-ANSWER"),
@@ -3488,11 +3521,11 @@ mod tests {
                 ("next_line", next_line(t).unwrap()),
                 (
                     "thread_seat",
-                    thread_line(t, "t_1", Caller::Seat("x@ab12c")).unwrap(),
+                    thread_line(t, "t_1", Caller::Seat("x@ab12c"), "").unwrap(),
                 ),
                 (
                     "thread_user_page",
-                    thread_line(t, "t_1", Caller::UserPage).unwrap(),
+                    thread_line(t, "t_1", Caller::UserPage, "").unwrap(),
                 ),
             ];
             for (name, line) in not_persons {
@@ -3507,7 +3540,7 @@ mod tests {
                 ("person_line", person_line(t).unwrap()),
                 (
                     "thread_person",
-                    thread_line(t, "t_1", Caller::Person).unwrap(),
+                    thread_line(t, "t_1", Caller::Person, "").unwrap(),
                 ),
             ] {
                 let b = blocks_of(&line);
@@ -4254,23 +4287,23 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        let h = head(line_for(&row("seat:a", true), "請審", "寫程式席@a").unwrap());
+        let h = head(line_for(&row("seat:a", true), "請審", "寫程式席@a", "").unwrap());
         assert!(
             h.contains("t_0123456789abcdef") && h.contains("點名你") && h.contains("thread_send"),
             "reason: thread_call_not_said {h}"
         );
         assert!(h.contains("不是真人"), "{h}");
-        let h = head(line_for(&row("human:00000000000000aa", true), "請審", "x").unwrap());
+        let h = head(line_for(&row("human:00000000000000aa", true), "請審", "x", "").unwrap());
         assert!(h.starts_with("[aibd] 來自 真人:在共同對話"), "{h}");
         let mut page = row("human:00000000000000aa", true);
         page.item.insert("user_page".into(), json!(true));
-        let h = head(line_for(&page, "請審", "x").unwrap());
+        let h = head(line_for(&page, "請審", "x", "").unwrap());
         assert!(
             h.starts_with("[aibd] 來自 用戶頁:在共同對話"),
             "reason: user_page_said_person {h}"
         );
         // the person's one-to-one row (no thread) keeps person_line (5d33a cf8f32f8 N1)
-        let h = head(line_for(&row("human:00000000000000aa", false), "請審", "x").unwrap());
+        let h = head(line_for(&row("human:00000000000000aa", false), "請審", "x", "").unwrap());
         assert!(
             h.starts_with("[aibd] 來自 真人"),
             "reason: person_row_said_seat {h}"
@@ -4279,12 +4312,12 @@ mod tests {
         // block, its `/name` never a skill (afb95 OPINION-seat-slash-skill)
         let mut page1 = row("human:00000000000000aa", false);
         page1.item.insert("user_page".into(), json!(true));
-        let b = blocks_of(&line_for(&page1, "/loop", "x").unwrap());
+        let b = blocks_of(&line_for(&page1, "/loop", "x", "").unwrap());
         assert!(
             b.len() == 1 && b[0].starts_with("[aibd] 來自 用戶頁"),
             "reason: user_page_row_as_owner {b:?}"
         );
-        let h = head(line_for(&row("seat:a", false), "請審", "寫程式席@a").unwrap());
+        let h = head(line_for(&row("seat:a", false), "請審", "寫程式席@a", "").unwrap());
         assert!(
             h.contains("另一席的話") && !h.contains("thread_send"),
             "{h}"

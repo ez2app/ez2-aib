@@ -60,7 +60,7 @@
       e_est: '預計分鐘是 1–10000', e_why: '原因 1–200 字,前後不能有空白', e_page_act: '只有從這台電腦的 AIB 工作區打開的頁面能改',
       e_net_act: '連不上 AIB,不確定有沒有改好;再按一次會重送同一次,不會改兩次', e_other_act: '沒有改成', e_tree_read: '讀不到這個專案的項目',
       prog_head: '進度', prog_empty: '還沒有任務。在上面的小項下面加任務,這裡就會列出它在哪一格、花了多少時間。',
-      p_idle: '還沒開始', p_working: '做事中', p_waiting: '等待中', p_back: '等 AI 動作', p_from_act: '回來之後,做事的時間從 AI 第一個動作算起', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
+      p_idle: '還沒開始', p_working: '做事中', p_resting: '停下來了，還沒交', p_waiting: '等待中', p_back: '等 AI 動作', p_from_act: '回來之後,做事的時間從 AI 第一個動作算起', p_callback: '中斷,等你叫回:到工作區重開它,會從這一格接著做',
       p_off: '暫停中(外掛關著)', p_res: '等資源', p_unknown: '新版 AIB 的狀態', p_cell: '在「{cell}」這一格', c_claim: '領取', c_code: '寫程式', c_review: '互相審查', c_lookback: '回頭看', c_ask: '問你', c_other: '其他步驟', p_nocell: '還沒進任何一格',
       p_spent: '已花 {t}', p_est: '(含推算)', p_since: '從 {at} 起', p_bad: '讀不到這個任務的進度', d_lt1: '不到 1 分鐘', d_m: '{m} 分鐘', d_hm: '{h} 小時 {m} 分鐘', d_h: '{h} 小時',
       t_team: '組隊', t_role: '角色', r_write: '寫', r_review: '審', r_tester: '測', t_brand: '品牌', t_mode: '權限', t_persona: '人格', t_model: '模型', t_model_def: '品牌預設',
@@ -145,7 +145,7 @@
       e_est: 'Expected minutes are 1–10000', e_why: 'A reason has 1–200 characters, no space at either end', e_page_act: "Only a page opened from this computer's AIB workspace can make changes",
       e_net_act: 'Cannot reach AIB, so it is not known whether it changed; pressing again resends the same request and will not change it twice', e_other_act: 'Not changed', e_tree_read: "Cannot read this project's items",
       prog_head: 'Progress', prog_empty: 'No tasks yet. Add tasks under a small item above; each is listed here with the step it is in and the time it took.',
-      p_idle: 'Not started', p_working: 'Working', p_waiting: 'Waiting', p_back: 'Waiting for the AI to act', p_from_act: 'Back from a stop: work time counts from the AI’s first action', p_callback: 'Interrupted, waiting for you to call it back: restart it from the workspace and it goes on from this step',
+      p_idle: 'Not started', p_working: 'Working', p_resting: 'Stopped before handing in', p_waiting: 'Waiting', p_back: 'Waiting for the AI to act', p_from_act: 'Back from a stop: work time counts from the AI’s first action', p_callback: 'Interrupted, waiting for you to call it back: restart it from the workspace and it goes on from this step',
       p_off: 'Paused (the plugin is off)', p_res: 'Waiting for resources', p_unknown: 'A state from a newer AIB', p_cell: 'At step “{cell}”', c_claim: 'Claim', c_code: 'Coding', c_review: 'Review', c_lookback: 'Look back', c_ask: 'Ask you', c_other: 'Another step', p_nocell: 'Not at any step yet',
       p_spent: '{t} spent', p_est: ' (partly estimated)', p_since: 'since {at}', p_bad: "Cannot read this task's progress", d_lt1: 'under 1 min', d_m: '{m} min', d_hm: '{h} h {m} min', d_h: '{h} h',
       t_team: 'Team', t_role: 'Role', r_write: 'Write', r_review: 'Review', r_tester: 'Test', t_brand: 'Brand', t_mode: 'Permission', t_persona: 'Persona', t_model: 'Model', t_model_def: 'Brand default',
@@ -230,7 +230,7 @@
       e_est: '見込み時間は 1〜10000 分です', e_why: '理由は 1〜200 文字、前後に空白なしです', e_page_act: 'このコンピューターの AIB ワークスペースから開いたページだけが変更できます',
       e_net_act: 'AIB に接続できず、変更されたか分かりません。もう一度押すと同じ送信をやり直し、二重には変更されません', e_other_act: '変更されませんでした', e_tree_read: 'このプロジェクトの項目を読み込めません',
       prog_head: '進捗', prog_empty: 'タスクはまだありません。上の小項目の下にタスクを追加すると、どのステップにいるか、どれだけ時間がかかったかがここに並びます。',
-      p_idle: '未着手', p_working: '作業中', p_waiting: '待機中', p_back: 'AI の動作待ち', p_from_act: '復帰後の作業時間は、AI の最初の動作から数えます', p_callback: '中断、呼び戻し待ち:ワークスペースから再起動すると、このステップから続けます',
+      p_idle: '未着手', p_working: '作業中', p_resting: '提出しないまま止まっています', p_waiting: '待機中', p_back: 'AI の動作待ち', p_from_act: '復帰後の作業時間は、AI の最初の動作から数えます', p_callback: '中断、呼び戻し待ち:ワークスペースから再起動すると、このステップから続けます',
       p_off: '一時停止中(拡張がオフ)', p_res: 'リソース待ち', p_unknown: '新しい AIB の状態', p_cell: 'ステップ「{cell}」', c_claim: '着手', c_code: 'コーディング', c_review: 'レビュー', c_lookback: '振り返り', c_ask: 'あなたに聞く', c_other: 'その他のステップ', p_nocell: 'まだどのステップにも入っていません',
       p_spent: '{t} 経過', p_est: '(推定を含む)', p_since: '{at} から', p_bad: 'このタスクの進捗を読み込めません', d_lt1: '1 分未満', d_m: '{m} 分', d_hm: '{h} 時間 {m} 分', d_h: '{h} 時間',
       t_team: 'チーム編成', t_role: '役割', r_write: '書く', r_review: 'レビュー', r_tester: 'テスト', t_brand: 'ブランド', t_mode: '権限', t_persona: 'ペルソナ', t_model: 'モデル', t_model_def: 'ブランドの既定',
@@ -315,7 +315,7 @@
       e_est: '예상 시간은 1–10000분입니다', e_why: '이유는 1–200자, 앞뒤 공백 없이 써야 합니다', e_page_act: '이 컴퓨터의 AIB 워크스페이스에서 연 페이지만 바꿀 수 있습니다',
       e_net_act: 'AIB에 연결할 수 없어 바뀌었는지 알 수 없습니다. 다시 누르면 같은 요청을 다시 보내며 두 번 바뀌지 않습니다', e_other_act: '바꾸지 못했습니다', e_tree_read: '이 프로젝트의 항목을 읽을 수 없습니다',
       prog_head: '진행', prog_empty: '아직 작업이 없습니다. 위의 작은 항목 아래에 작업을 추가하면 어느 단계에 있는지와 걸린 시간이 여기에 표시됩니다.',
-      p_idle: '시작 전', p_working: '작업 중', p_waiting: '대기 중', p_back: 'AI의 동작을 기다리는 중', p_from_act: '복귀 후 작업 시간은 AI의 첫 동작부터 셉니다', p_callback: '중단됨, 다시 불러 주기를 기다림: 워크스페이스에서 다시 시작하면 이 단계부터 이어서 합니다',
+      p_idle: '시작 전', p_working: '작업 중', p_resting: '제출 전에 멈춤', p_waiting: '대기 중', p_back: 'AI의 동작을 기다리는 중', p_from_act: '복귀 후 작업 시간은 AI의 첫 동작부터 셉니다', p_callback: '중단됨, 다시 불러 주기를 기다림: 워크스페이스에서 다시 시작하면 이 단계부터 이어서 합니다',
       p_off: '일시 중지(플러그인 꺼짐)', p_res: '리소스 대기', p_unknown: '새 버전 AIB의 상태', p_cell: '「{cell}」 단계', c_claim: '착수', c_code: '코딩', c_review: '리뷰', c_lookback: '회고', c_ask: '당신에게 묻기', c_other: '기타 단계', p_nocell: '아직 어느 단계에도 없음',
       p_spent: '{t} 걸림', p_est: '(추정 포함)', p_since: '{at}부터', p_bad: '이 작업의 진행을 읽을 수 없습니다', d_lt1: '1분 미만', d_m: '{m}분', d_hm: '{h}시간 {m}분', d_h: '{h}시간',
       t_team: '팀 구성', t_role: '역할', r_write: '작성', r_review: '검토', r_tester: '테스트', t_brand: '브랜드', t_mode: '권한', t_persona: '페르소나', t_model: '모델', t_model_def: '브랜드 기본값',
@@ -944,8 +944,8 @@
     const extra = Array.isArray(it.task_rules) ? it.task_rules.length : 0; // 2.2.3 任務名旁「+N 條」
     if (extra) li.appendChild(el('span', 'dfst', fill(W.ta_plus, { n: extra })));
     if (bad || !p) { li.appendChild(el('span', 'dfat', bad ? W.p_bad : W.loading)); return li; }
-    const k = Object.prototype.hasOwnProperty.call(PROG_STATE, p.state) ? PROG_STATE[p.state] : 'p_unknown';
-    li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' || p.state === 'waiting_you' ? ' bad' : ''), W[k]));
+    const k = p.resting && p.state === 'working' ? 'p_resting' : Object.prototype.hasOwnProperty.call(PROG_STATE, p.state) ? PROG_STATE[p.state] : 'p_unknown';
+    li.appendChild(el('span', 'dfst' + (p.state === 'waiting_callback' || p.state === 'waiting_you' || k === 'p_resting' ? ' bad' : ''), W[k]));
     if (p.resource && typeof p.resource === 'object') resRow(li, it, p.resource);
     li.appendChild(el('span', 'dfat', p.cell ? fill(W.p_cell, { cell: cellWord(String(p.cell)) }) : W.p_nocell));
     li.appendChild(el('span', 'dfat', fill(W.p_spent, { t: dur(p.ms) }) + (p.estimated ? W.p_est : '')));

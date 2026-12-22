@@ -272,24 +272,38 @@ kt '    let reviews = crate::dev_flow_crew::REVIEWERS.iter();' \
    '    let reviews = crate::dev_flow_crew::REVIEWERS.iter().take(1);' \
    two_review_from_the_start
 kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_crew.rs "$1" "$2" \
-         --expect-fail which_of_the_plan_are_opened_is_read_from_who_is_named \
-         -- cargo test -p aibd --locked --lib dev_flow_team::tests::; }
+         --expect-fail "$3" -- cargo test -p aibd --locked --lib dev_flow_team::tests::; }
 # DTM21 (DNW78) one seat stands for both reviewers: the second is never opened
-kc '            self.there.contains(s) && !self.used.contains(s) && !not.contains(s)' \
-   '            self.there.contains(s) && !not.contains(s)'
+kc 'if fits && used.insert(s.to_owned()) {' 'if fits && (used.insert(s.to_owned()) || !s.is_empty()) {' \
+   who_was_named_by_hand_is_known_by_its_brand
 # DTM22 (DNW78) one put away stands for it still: nobody takes its tasks
-kc '                .is_some_and(|r| r.state != aib_store::ARCHIVED)' '                .is_some()'
+kc 'row.is_some_and(|r| r.state != aib_store::ARCHIVED)' 'row.is_some()' \
+   each_place_of_the_plan_is_its_own
 # DTM23 (DNW78) one that waits for a place is said to run
-kc '            Some(s) => self.places.idle(s).map_or(RUNNING, Idle::as_str),' \
-   '            Some(s) => self.places.idle(s).map_or(RUNNING, |_| RUNNING),'
+kc 'Some(s) => self.places.idle(s).map_or(RUNNING, Idle::as_str),' \
+   'Some(s) => self.places.idle(s).map_or(RUNNING, |_| RUNNING),' \
+   each_place_of_the_plan_is_its_own
 # DTM24 (DNW78) whoever writes a task of the team reviews for it
-kc '        let seat = crew.first(Role::Review, &tasks, &writes);' \
-   '        let seat = crew.first(Role::Review, &tasks, &HashSet::new());'
+kc 'may.filter(|s| p.role == Role::Write || !writes.contains(s))' 'may.filter(|s| !s.is_empty())' \
+   who_was_named_by_hand_is_known_by_its_brand
 # DTM25 (DNW78) what another writes is given to a second one
-kc '        let free = |t: &&str| crew.of(Role::Write, t).next().is_none();' \
-   '        let free = |t: &&str| seat.is_none() || crew.of(Role::Write, t).next().is_none();'
+kc 'Role::Write => has.is_empty(),' 'Role::Write => has.len() < REVIEWERS.len(),' \
+   who_was_named_by_hand_is_known_by_its_brand
 # DTM26 (DNW78) one with work left is said to be free to close
-kc '            left = left || !db.done(i)?;' '            left = left && !db.done(i)?;'
+kc '            left = left || !db.done(i)?;' '            left = left && !db.done(i)?;' \
+   who_was_named_by_hand_is_known_by_its_brand
+# DTM27 (DNW78; review of 0009 L1) the seat AIB opened for the place is not known as its
+kc 'p.seat = Some(seat);' 'let _ = seat;' \
+   each_place_of_the_plan_is_its_own
+# DTM28 (DNW78; review of 0009 L1) two alike have one key: the second is the first one's seat
+kc '*nth += 1;' '*nth += 0;' \
+   each_place_of_the_plan_is_its_own
+# DTM29 (DNW78; review of 0009 L2) one put away is opened with its old key: AIB gives it back
+kc 'p.key = None;' 'return Ok(());' \
+   each_place_of_the_plan_is_its_own
+# DTM30 (DNW78; review of 0009 L1) those named by hand are known by who was named first
+kc '[Some(true), Some(false), None]' '[None::<bool>, None, None]' \
+   who_was_named_by_hand_is_known_by_its_brand
 
 # DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
 kd '    brand == "codex"' \

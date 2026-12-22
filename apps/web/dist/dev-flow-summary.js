@@ -35,10 +35,10 @@
   const fmtAt = (s) => { const d = new Date(String(s || '')); if (!s || isNaN(d)) return ''; try { return d.toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return d.toLocaleString(); } };
   // 誰開好了(「同意,開始做」):字同 docs/i18n/GLOSSARY-aib2.json 的 ui.devflow.crew.*
   const W_CREW = {
-    'zh-TW': { c_head: "誰開好了", c_not_opened: "還沒開", c_running: "開好了", c_no_place: "開好了，正在等位子", c_not_running: "停著，把它啟動才會做", c_no_task: "沒有任務要做，先不開", c_taken: "它的任務已經有別的 AI 在寫", c_left: "還有 {n} 個任務沒交給它", c_need: "還要開 {n} 位，現在有 {free} 個空位。", c_full: "位子不夠，後面的會先排隊。關掉哪一位，排第一的就會開始。", c_close: "這幾位的任務都做完了，可以先關：{names}", c_rest: "補開還沒開的", c_all: "都開好了，也都交代了任務。", c_retry: "再按一次，只會補還沒好的，開好的不會重開。", c_no_open: "{name} 沒開成", c_no_name: "{name} 開好了，但有任務沒交給它", c_no_tool: "這個品牌還不能在流程裡交件，請換一個品牌。", c_outdated: "草稿改過了，要等 AI 照新的草稿重新拆好。", c_old_plan: "拆解改過了，這份組隊是舊的。請先看過，再按「存成新版本」。", c_pick: "請選人格", c_pick_first: "還沒選人格：{names}。選好再存。", c_other_brand: "是 {brand}，和你選的不同" },
-    'en': { c_head: "Who is open", c_not_opened: "Not open yet", c_running: "Open", c_no_place: "Open, waiting for a free place", c_not_running: "Stopped; start it and it works", c_no_task: "No task to do, so it is not opened", c_taken: "Another AI writes its tasks already", c_left: "{n} tasks are not given to it yet", c_need: "{n} more to open; {free} places are free now.", c_full: "There are not enough places, so the later ones wait. Close any AI and the first in line starts.", c_close: "These have finished all their tasks; you can close them first: {names}", c_rest: "Open the ones still missing", c_all: "All are open and have their tasks.", c_retry: "Press again and only the missing ones are done; the open ones are not opened twice.", c_no_open: "{name} was not opened", c_no_name: "{name} is open, but some tasks were not given to it", c_no_tool: "This brand cannot hand in work here yet; choose another brand.", c_outdated: "The draft changed; wait until the AI has broken it down again from the new one.", c_old_plan: "The breakdown changed and this team is from the old one. Look it over and press “Save as a new version” first.", c_pick: "Choose a persona", c_pick_first: "No persona chosen for: {names}. Choose one, then save.", c_other_brand: "It is {brand}, not the brand you chose" },
-    'ja': { c_head: "開いた AI", c_not_opened: "まだ開いていません", c_running: "開きました", c_no_place: "開きました。空きを待っています", c_not_running: "止まっています。起動すると動きます", c_no_task: "することがないので、まだ開きません", c_taken: "その作業は別の AI がもう書いています", c_left: "{n} 件の作業をまだ渡していません", c_need: "あと {n} 件開きます。今の空きは {free} です。", c_full: "空きが足りないので、後の AI は順番を待ちます。どれかを閉じると、先頭が始まります。", c_close: "次の AI は作業が全部終わっています。先に閉じられます:{names}", c_rest: "まだの AI だけ開く", c_all: "全員開いていて、作業も渡しました。", c_retry: "もう一度押すと、まだの分だけ行います。開いた AI を二重には開きません。", c_no_open: "{name} は開けませんでした", c_no_name: "{name} は開きましたが、渡せていない作業があります", c_no_tool: "このブランドはまだここで提出できません。別のブランドを選んでください。", c_outdated: "下書きが変わりました。AI が新しい下書きから分解し直すまで待ってください。", c_old_plan: "分解が変わり、このチームは古いものです。確かめて、先に「新しい版で保存」を押してください。", c_pick: "ペルソナを選択", c_pick_first: "ペルソナが未選択です:{names}。選んでから保存してください。", c_other_brand: "{brand} で、選んだブランドと違います" },
-    'ko': { c_head: "열린 AI", c_not_opened: "아직 안 열림", c_running: "열림", c_no_place: "열림, 자리를 기다리는 중", c_not_running: "멈춤. 시작해야 일합니다", c_no_task: "할 작업이 없어 열지 않습니다", c_taken: "그 작업은 다른 AI가 이미 쓰고 있습니다", c_left: "작업 {n}개를 아직 맡기지 않음", c_need: "{n}개를 더 열어야 하고, 지금 빈자리는 {free}개입니다.", c_full: "자리가 부족해 뒤의 AI는 줄을 섭니다. 하나를 닫으면 맨 앞의 AI가 시작합니다.", c_close: "다음 AI는 맡은 작업을 모두 마쳤습니다. 먼저 닫을 수 있습니다: {names}", c_rest: "아직 안 열린 것만 열기", c_all: "모두 열렸고 작업도 맡겼습니다.", c_retry: "다시 누르면 빠진 것만 처리하고, 이미 열린 AI는 또 열지 않습니다.", c_no_open: "{name}을(를) 열지 못했습니다", c_no_name: "{name}은(는) 열렸지만 맡기지 못한 작업이 있습니다", c_no_tool: "이 브랜드는 아직 여기서 제출할 수 없습니다. 다른 브랜드를 고르세요.", c_outdated: "초안이 바뀌었습니다. AI가 새 초안으로 다시 나눌 때까지 기다리세요.", c_old_plan: "분해가 바뀌어 이 팀은 예전 것입니다. 먼저 살펴보고 “새 판으로 저장”을 누르세요.", c_pick: "페르소나 선택", c_pick_first: "페르소나를 고르지 않았습니다: {names}. 고른 뒤 저장하세요.", c_other_brand: "{brand}이며, 고른 브랜드와 다릅니다" },
+    'zh-TW': { c_head: "誰開好了", c_not_opened: "還沒開", c_running: "開好了", c_no_place: "開好了，正在等位子", c_not_running: "停著，把它啟動才會做", c_no_task: "沒有任務要做，先不開", c_taken: "它的任務已經有別的 AI 在寫", c_left: "還有 {n} 個任務沒交給它", c_need: "還要開 {n} 位，現在有 {free} 個空位。", c_full: "位子不夠，後面的會先排隊。關掉哪一位，排第一的就會開始。", c_close: "這幾位的任務都做完了，可以先關：{names}", c_rest: "補開還沒開的", c_all: "都開好了，也都交代了任務。", c_retry: "再按一次，只會補還沒好的，開好的不會重開。", c_no_open: "{name} 沒開成", c_no_name: "{name} 開好了，但有任務沒交給它", c_no_tool: "這個品牌還不能在流程裡交件，請換一個品牌。", c_outdated: "草稿改過了，要等 AI 照新的草稿重新拆好。", c_old_plan: "拆解改過了，這份組隊是舊的。請先看過，再按「存成新版本」。", c_pick: "請選人格", c_pick_first: "還沒選人格：{names}。選好再存。", c_other_brand: "是 {brand}，和你選的不同", c_queued: "其中 {n} 位在等位子，還沒開始做。", c_gave: "補交代了 {n} 位的任務。", c_start: "去啟動它", c_elsewhere: "別的頁面正在開這一位，稍等再看。" },
+    'en': { c_head: "Who is open", c_not_opened: "Not open yet", c_running: "Open", c_no_place: "Open, waiting for a free place", c_not_running: "Stopped; start it and it works", c_no_task: "No task to do, so it is not opened", c_taken: "Another AI writes its tasks already", c_left: "{n} tasks are not given to it yet", c_need: "{n} more to open; {free} places are free now.", c_full: "There are not enough places, so the later ones wait. Close any AI and the first in line starts.", c_close: "These have finished all their tasks; you can close them first: {names}", c_rest: "Open the ones still missing", c_all: "All are open and have their tasks.", c_retry: "Press again and only the missing ones are done; the open ones are not opened twice.", c_no_open: "{name} was not opened", c_no_name: "{name} is open, but some tasks were not given to it", c_no_tool: "This brand cannot hand in work here yet; choose another brand.", c_outdated: "The draft changed; wait until the AI has broken it down again from the new one.", c_old_plan: "The breakdown changed and this team is from the old one. Look it over and press “Save as a new version” first.", c_pick: "Choose a persona", c_pick_first: "No persona chosen for: {names}. Choose one, then save.", c_other_brand: "It is {brand}, not the brand you chose", c_queued: "{n} of them wait for a free place and have not started.", c_gave: "{n} already open got the tasks they were missing.", c_start: "Go and start it", c_elsewhere: "Another page is opening this one; look again in a moment." },
+    'ja': { c_head: "開いた AI", c_not_opened: "まだ開いていません", c_running: "開きました", c_no_place: "開きました。空きを待っています", c_not_running: "止まっています。起動すると動きます", c_no_task: "することがないので、まだ開きません", c_taken: "その作業は別の AI がもう書いています", c_left: "{n} 件の作業をまだ渡していません", c_need: "あと {n} 件開きます。今の空きは {free} です。", c_full: "空きが足りないので、後の AI は順番を待ちます。どれかを閉じると、先頭が始まります。", c_close: "次の AI は作業が全部終わっています。先に閉じられます:{names}", c_rest: "まだの AI だけ開く", c_all: "全員開いていて、作業も渡しました。", c_retry: "もう一度押すと、まだの分だけ行います。開いた AI を二重には開きません。", c_no_open: "{name} は開けませんでした", c_no_name: "{name} は開きましたが、渡せていない作業があります", c_no_tool: "このブランドはまだここで提出できません。別のブランドを選んでください。", c_outdated: "下書きが変わりました。AI が新しい下書きから分解し直すまで待ってください。", c_old_plan: "分解が変わり、このチームは古いものです。確かめて、先に「新しい版で保存」を押してください。", c_pick: "ペルソナを選択", c_pick_first: "ペルソナが未選択です:{names}。選んでから保存してください。", c_other_brand: "{brand} で、選んだブランドと違います", c_queued: "そのうち {n} 件は空き待ちで、まだ始まっていません。", c_gave: "開いていた {n} 件に、足りない作業を渡しました。", c_start: "起動しに行く", c_elsewhere: "別のページがこの AI を開いています。少し待って見直してください。" },
+    'ko': { c_head: "열린 AI", c_not_opened: "아직 안 열림", c_running: "열림", c_no_place: "열림, 자리를 기다리는 중", c_not_running: "멈춤. 시작해야 일합니다", c_no_task: "할 작업이 없어 열지 않습니다", c_taken: "그 작업은 다른 AI가 이미 쓰고 있습니다", c_left: "작업 {n}개를 아직 맡기지 않음", c_need: "{n}개를 더 열어야 하고, 지금 빈자리는 {free}개입니다.", c_full: "자리가 부족해 뒤의 AI는 줄을 섭니다. 하나를 닫으면 맨 앞의 AI가 시작합니다.", c_close: "다음 AI는 맡은 작업을 모두 마쳤습니다. 먼저 닫을 수 있습니다: {names}", c_rest: "아직 안 열린 것만 열기", c_all: "모두 열렸고 작업도 맡겼습니다.", c_retry: "다시 누르면 빠진 것만 처리하고, 이미 열린 AI는 또 열지 않습니다.", c_no_open: "{name}을(를) 열지 못했습니다", c_no_name: "{name}은(는) 열렸지만 맡기지 못한 작업이 있습니다", c_no_tool: "이 브랜드는 아직 여기서 제출할 수 없습니다. 다른 브랜드를 고르세요.", c_outdated: "초안이 바뀌었습니다. AI가 새 초안으로 다시 나눌 때까지 기다리세요.", c_old_plan: "분해가 바뀌어 이 팀은 예전 것입니다. 먼저 살펴보고 “새 판으로 저장”을 누르세요.", c_pick: "페르소나 선택", c_pick_first: "페르소나를 고르지 않았습니다: {names}. 고른 뒤 저장하세요.", c_other_brand: "{brand}이며, 고른 브랜드와 다릅니다", c_queued: "그중 {n}개는 자리를 기다리며 아직 시작하지 않았습니다.", c_gave: "이미 열린 {n}개에 빠진 작업을 맡겼습니다.", c_start: "시작하러 가기", c_elsewhere: "다른 페이지가 이 AI를 여는 중입니다. 잠시 뒤 다시 보세요." },
   };
   Object.assign(W, W_CREW[lang]);
   const newKey = () => {
@@ -66,7 +66,7 @@
   }
 
   // 一個打開的專案的總結和組隊
-  const S = { id: '', sum: null, team: null, bd: null, busy: false, again: false, pending: null, acting: false, pick: {}, starting: false, opening: '', edit: null, adding: null, going: false, note: '', mine: {}, keys: {}, names: {} };
+  const S = { id: '', sum: null, team: null, bd: null, busy: false, again: false, pending: null, acting: false, pick: {}, starting: false, opening: '', edit: null, adding: null, going: false, note: '', names: {} };
   function say(text, good) { const m = $('dfSumMsg'); m.textContent = text; m.className = 'dfmsg' + (good ? ' ok' : ''); m.hidden = !text; }
   const base = () => '/api/v1/dev-flow/projects/' + encodeURIComponent(S.id);
   async function load() {
@@ -313,15 +313,23 @@
   }
   // 同意,開始做:新角色先建(role_add);新人格、第二大腦要本人在設定那裡建(這一頁不建);再一位一位開、記進這一位負責的任務
   async function agree() {
-    const t = S.team, p = t && t.team ? t.team.plan : null;
-    if (!p || S.going) return;
+    if (!S.team || !S.team.team || S.going) return;
+    const project = S.id, seen = S.team.team.version;
+    // 先重讀一次:別的頁面可能剛開過、改過(不重讀,整隊會再開一遍)
+    S.going = true; S.note = ''; drawTeam();
+    let r;
+    try { r = await call('GET', base() + '/team'); } finally { S.going = false; }
+    if (S.id !== project) return;
+    if (!r.ok || !Array.isArray(r.body.versions)) { S.note = W.t_e_read; drawTeam(); return; }
+    const t = S.team = r.body, p = t.team ? t.team.plan : null;
+    if (!p || t.team.version !== seen) { S.edit = null; S.askGo = false; S.note = W.s_e_stale; drawTeam(); return; }
     if (!Array.isArray(t.opened)) { S.note = W.c_old_plan; drawTeam(); return; }
-    const todo = crewTodo(t, p), project = S.id;
+    const todo = crewTodo(t, p);
     if (!todo.length) { S.note = W.c_all; drawTeam(); return; }
     const cant = cantOpen(todo.filter((x) => !x.seat), t.brands);
     if (cant.length) { S.note = cant.join(' '); drawTeam(); return; } // 一位都不開
     S.going = true; S.note = '';
-    let ok = 0, no = 0, short = false;
+    let ok = 0, no = 0, gave = 0, short = false;
     const notes = [];
     try {
       // 寫的人從專案的資料夾分一份自己的副本(2.4.5 B);還沒選好做在誰那裡就一位都不開
@@ -345,10 +353,11 @@
         const s = x.s, name = String(s.name || '');
         if (!x.seat && String(s.persona || '').startsWith(NEW)) { no++; notes.push(fill(W.t_not_made, { name: String(s.persona).slice(NEW.length) })); continue; }
         S.note = fill(W.t_opening, { name }); drawTeam();
-        if (!x.seat) {
+        const isNew = !x.seat;
+        if (isNew) {
           const got = await openOne(x, place.owner, project);
           if (!got.seat) { no++; notes.push(fill(W.c_no_open, { name }) + ':' + got.why); continue; }
-          x.seat = S.mine[x.key] = got.seat;
+          x.seat = got.seat; ok++;
         }
         // 交代任務:每一個都看 AIB 有沒有收下;沒收下的留著,再按一次只補這些
         let bad = '';
@@ -356,7 +365,7 @@
           const r = await call('POST', '/api/v1/act', { type: 'dev_flow_item_assign', item: task, role: x.role, seat: x.seat, idem_key: newKey() });
           if (!r.ok && !bad) bad = whyAct(r);
         }
-        ok++;
+        if (!bad && !isNew) gave++;
         if (bad) { short = true; notes.push(fill(W.c_no_name, { name }) + ':' + bad); }
       }
       if (no || short) notes.push(W.c_retry);
@@ -364,7 +373,12 @@
     // 每一位都開過、任務都交代過才說(只說一次):等你的清單、新畫面的審查卡都靠這一聲重讀
     document.dispatchEvent(new CustomEvent('dfw:did'));
     if (S.id !== project) return;
-    S.note = [fill(W.t_done, { ok, no })].concat(notes).join(' ');
+    // 排隊的不算在做事:照 AIB 現在說的數
+    const now = await call('GET', base() + '/team');
+    if (S.id !== project) return;
+    const queued = arr(now.ok && now.body.opened).filter((o) => o.state === 'no_place').length;
+    const done = ok || no ? [fill(W.t_done, { ok, no })] : [];
+    S.note = done.concat(queued ? fill(W.c_queued, { n: queued }) : [], gave ? fill(W.c_gave, { n: gave }) : [], notes).join(' ');
     load();
   }
   // 試跑的結果照 AIB 的代號寫;都跑得起來是空字串
@@ -386,28 +400,24 @@
   function crewOf(p) {
     return arr(p.seats).map((s, i) => ({ who: String(i), s, role: 'write' })).concat(['reviewer', 'reviewer2'].filter((k) => p[k]).map((k) => ({ who: k, s: p[k], role: 'review' })));
   }
-  // 還要做的:沒開的要開;開好了但有任務沒交代的只補交代。誰開好了是 AIB 說的,這一頁不自己記
-  // (只記剛開好、還沒交代到任何任務的那一位:AIB 還認不出它是誰)
+  // 還要做的:沒開的要開;開好了但有任務沒交代的只補交代。哪一格是誰、開那一格用哪把鑰匙都是 AIB 說的,這一頁不自己記
   function crewTodo(t, p) {
     return crewOf(p).map((x) => {
-      const o = arr(t.opened).find((r) => r.who === x.who) || {}, key = t.team.version + ' ' + x.who;
-      const fresh = o.state === 'not_opened';
-      return Object.assign(x, { key, left: arr(o.left), seat: fresh ? S.mine[key] || '' : String(o.seat || ''), open: fresh });
-    }).filter((x) => x.open || (x.seat && x.left.length));
+      const o = arr(t.opened).find((r) => r.who === x.who) || {};
+      return Object.assign(x, { left: arr(o.left), seat: String(o.seat || ''), key: String(o.key || ''), open: o.state === 'not_opened' });
+    }).filter((x) => (x.open && x.key) || (x.seat && x.left.length));
   }
-  // 開一位;沒開成說為什麼。開好了但沒啟動起來的,也算開好:它停著,AIB 會說,人把它啟動就好
+  // 開一位;沒開成說為什麼。鑰匙是 AIB 給這一格的:連不上再按、兩頁同時按,同一格都只會有一位。
+  // 開好了但沒啟動起來的也算開好:它停著,AIB 會說,人把它啟動就好
   async function openOne(x, owner, project) {
-    const s = x.s, body = { type: 'seat_open', provider: s.brand, mode: 'work', persona_uid: s.persona, project_uid: project };
+    const s = x.s, body = { type: 'seat_open', provider: s.brand, mode: 'work', persona_uid: s.persona, project_uid: project, idem_key: x.key };
     if (s.model) body.model = s.model;
     if (x.role === 'write') { body.with_seat = owner; body.own_tree = true; }
-    const sig = JSON.stringify(body), was = S.keys[x.key];
-    const idem_key = was && was.sig === sig ? was.key : newKey(); // 上次連不上,不知道開了沒:同一把,不會開兩位
-    const o = await call('POST', '/api/v1/act', Object.assign(body, { idem_key }));
-    S.keys[x.key] = o.code === 'offline' ? { sig, key: idem_key } : null;
+    const o = await call('POST', '/api/v1/act', body);
     const seat = o.ok && o.body && o.body.seat && typeof o.body.seat.seat_id === 'string' ? o.body.seat.seat_id : '';
     return { seat, why: seat ? '' : o.status === 202 ? W.t_finger : whyAct(o) };
   }
-  const WHY_CREW = { no_flow_tool: 'c_no_tool', breakdown_outdated: 'c_outdated' };
+  const WHY_CREW = { no_flow_tool: 'c_no_tool', breakdown_outdated: 'c_outdated', idempotency_conflict: 'c_elsewhere' };
   function whyAct(r) {
     if (r.code === 'offline') return W.s_e_net;
     return W[Object.prototype.hasOwnProperty.call(WHY_CREW, r.code) ? WHY_CREW[r.code] : r.status === 403 ? 's_e_page' : 's_e_act'];
@@ -424,6 +434,7 @@
       if (o.seat && o.brand && o.brand !== x.s.brand) said.push(fill(W.c_other_brand, { brand: o.brand }));
       const row = el('div', 'dfline dfcoll');
       row.append(el('span', 'dflv', x.role === 'write' ? W.t_writer : W.t_reviewer), el('span', '', String(x.s.name || '')), el('span', 'dfat', said.join(' · ')));
+      if (o.state === 'not_running') { const a = el('a', 'k', W.c_start); a.setAttribute('href', './#seat=' + encodeURIComponent(String(o.seat))); row.appendChild(a); } // 停著的:帶去啟動它
       box.appendChild(row);
     }
     if (!crewTodo(t, t.team.plan).length) box.appendChild(el('p', 'dfempty', W.c_all));
@@ -474,7 +485,7 @@
 
   // ── dev-flow.js 轉來的:打開、關上一個專案,串流的每一塊 ──
   document.addEventListener('dfw:open', (ev) => {
-    S.id = String((ev.detail && ev.detail.id) || ''); S.sum = null; S.team = null; S.bd = null; S.pending = null; S.pick = {}; S.edit = null; S.adding = null; S.note = ''; S.tried = false; S.askGo = false; S.mine = {}; S.keys = {};
+    S.id = String((ev.detail && ev.detail.id) || ''); S.sum = null; S.team = null; S.bd = null; S.pending = null; S.pick = {}; S.edit = null; S.adding = null; S.note = ''; S.tried = false; S.askGo = false;
     say(''); $('dfSum').hidden = true; $('dfTeam').hidden = true;
     load();
   });
