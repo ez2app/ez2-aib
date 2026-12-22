@@ -137,6 +137,37 @@ fn a_stopped_seat_whose_turn_it_is_is_said() {
     assert_eq!(v["next"]["kind"], "working");
 }
 
+// what waits is counted as 等你 counts it, the seat that does not run too: its number is read off
+// the same machine as this one's
+#[test]
+fn what_waits_for_the_person_is_counted_as_its_list_does() {
+    let h = here();
+    let p = h.project();
+    let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+    let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "u1")));
+    let plum = id_of(h.page(&add_under(&p, &fruit, "Plum", "u2")));
+    seats_on(&h, &pear);
+    for (role, s) in [("write", A), ("review", B), ("review", C)] {
+        ok(h.page(&assign(&plum, role, s, &format!("plum-{s}"))));
+    }
+    ok(h.seat(A, &file(&pear, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&pear, "done", DONE_TEXT, "d1")));
+    for s in [B, C] {
+        ok(h.seat(s, &file(&pear, "review", "fine", &format!("{s}-r"))));
+    }
+    let n = |up: &[&str]| {
+        let v = next(&h, &with(up, &[]), &p);
+        assert_eq!(v["next"]["kind"], "for_you", "{v}");
+        v["next"]["n"].as_u64().expect("n")
+    };
+    let at_work = n(&[A, B, C]);
+    assert_eq!(
+        n(&[B, C]),
+        at_work + 1,
+        "reason: counted_off_another_machine"
+    );
+}
+
 // the writer put away: another is named for the task, while it is the writer's turn; while the
 // others review it is not needed
 #[test]

@@ -44,7 +44,7 @@ kx '(!around.up(&s)).then_some(STOPPED)' 'None' \
 kx '    if f.stopped > 0 {' '    if f.stopped > 9 {' a_stopped_seat_whose_turn_it_is_is_said
 # NX14 不知道誰在跑(給的不是這台電腦現在的位子)
 kx 'waiting_answer_at(on, opened(), store, &around.places, id)?;' \
-   'waiting_answer_at(on, opened(), store, &Places::default(), id)?;' a_stopped_seat_whose_turn_it_is_is_said
+   'waiting_answer_at(on, opened(), store, &Places::default(), id)?;' what_waits_for_the_person_is_counted_as_its_list_does
 # NX15 寫的人收起來了,沒有人說
 kx '    if f.writer_gone > 0 {' '    if f.writer_gone > 9 {' a_task_whose_writer_was_put_away_wants_another
 # NX16 排隊中的那一位也叫人再請一次
