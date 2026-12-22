@@ -85,6 +85,12 @@ fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
                 serde_json::json!({"id": id, "result": {"userAgent": "fake"}}),
             ),
             Some("thread/start") => {
+                // `codex-slow-start` in the folder: its thread is there only after that many ms
+                let slow = std::fs::read_to_string("codex-slow-start").unwrap_or_default();
+                #[allow(clippy::disallowed_methods)]
+                std::thread::sleep(std::time::Duration::from_millis(
+                    slow.trim().parse().unwrap_or(0),
+                ));
                 let t = format!("th-fake-{pid}");
                 thread = Some(t.clone());
                 say(
