@@ -9,7 +9,7 @@
    ```sh
    git clone https://github.com/ez2app/ez2-aib /build/src && cd /build/src && git switch claude/relay-auto-continue-1222
    ```
-3. **確認是對的提交**:寫這份時 `git rev-parse HEAD` 是 `e29037ddeb70310b0195062ac90a373428916c9c`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
+3. **確認是對的提交**:寫這份時 `git rev-parse HEAD` 是 `07e4982f4a472993d1e4bcb91882e043dba8aa32`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
 4. **接著做**:第 9 節。
 5. **不要動**:別人在跑的刀;沙箱與讀取名單、aib-knife、xtask、收據工具、換版腳本、*.sql、aib-sys、aib-core、aib-store、crates/aibd/tests/common。只開草稿 PR,不合併。
 
@@ -41,7 +41,7 @@
 | Grok／Copilot／Agy：工具印的 429 不再把帳號當額滿 | turn_wire.rs `run_turn`、account_relay.rs `stderr_said` | 單元測試 |
 | Windows 3 項舊紅測試（copilot_box、grok_box、work_folder） | work_folder.rs `real_or_to_be` | 審過；**GitHub 的 Windows 還沒跑** |
 | 23 個位址紅燈：真實位址 0 個（18 個示範主機、2 個版本號或壞格式、3 個圖示座標） | keyguard.rs 測試、plugin_sig.rs、aib-host.js | 檢查通過，ci.yml 那 4 把刀都擋得住；規則沒放寬 |
-| 刀 LV14 以前永遠擋不住 | model_seen.rs 測試直接問上限 | 這把刀**還沒單獨跑** |
+| 刀 LV14 以前永遠擋不住 | model_seen.rs 測試直接問上限 | 這把刀單獨跑過，擋得住 |
 | 版本說明四種語言，含 preview.26 內容和退回 25／26 的步驟 | docs/aibd/RELEASE-NOTES-0.2.0-preview.27.md | 退回的說法對過 902a4b032（preview.25）的程式 |
 
 ## 4. 接力從頭到尾怎麼走（函式都在 crates/aibd/src）
@@ -102,24 +102,27 @@
 沒修、當成已知的 LOW：排隊等空位的席在離開佇列那一瞬間按停會回 404（舊有的）；某些開席途中送到的舊停席會讓那一席這次不自動接力，下次開就好；重試到時間用完的上限不會標帳號。
 
 ## 5. 測試結果和做到一半的
-- 雲端 Linux：`cargo test -p aibd` 沒有新增失敗（完整那次跑在推送前的內部版本；之後只重跑相關測試：2f7394251 上 296 項全過）。頁面測試 10226 項全過（頁面之後沒再改）。
+- 雲端 Linux：`cargo test -p aibd` 沒有新增失敗（完整那次跑在推送前的內部版本；之後只重跑相關測試：5dc0f31ef 上 331 項單元測試和 8 個流程測試檔全過，07e4982f4 改到的 4 個舊測試檔也過）。頁面測試 10227 項全過。
 - 有 17 個在這台雲端過不了，preview.26 上同名也過不了：
   - 缺 ssh／ssh-keygen：單元 ez2_host、host_sampler、trusted_hosts 各 1；流程 ez2_host_page、repo_push、owner_batch_collect_all、site_revoke_page、site_revoke_run 各 1（aib-seathook 的 keyguard 另有 3 個）
   - 用 root 跑：單元 passphrase_keep、persona_write 各 1；流程 linux_reaper 1
   - 這台的 git 是包裝過的：單元 seat_worktree 3、send_back 1
   - 流程 tree 1、work_folder_restart 1（原因是推測：行程樹、沒有 codex）
-- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在 2f7394251 都過；之後的提交只有測試，只在 Linux 檢查。Windows、Mac 只是檢查，不是實機。
+- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在 07e4982f4 都過。Windows、Mac 只是檢查，不是實機。
 - **Mac 還沒驗**：草稿 PR 的 macOS 那格不會真的跑，綠燈不算。
 - **Windows 還沒驗**：GitHub 被別的跑刀佔滿，#1038 還在排隊。preview.26 在 Windows 是 3830 過、3 沒過，就是上面那 3 項。
-- 沒跑：aib-lease 的 tests/run.rs(它在雲端 Linux 可能誤停別的程式)。
+- **GitHub 的套件安全檢查（cargo-audit）是紅的，只有一筆**：fips204 0.5.0（RUSTSEC-2026-0682）。preview.26（3373c76）同樣紅、同一筆；修正在另一個 PR #1037（升到 0.5.1），不放進這版。
+- **不要在 Linux 跑沒修過的 aib-lease tests/run.rs，也不要跑整個專案的測試**：它用 `kill -KILL -<群組>`，Linux 的 procps 會把某些群組編號讀成「所有程序」，**整台機器的程式都可能被停掉**。修正是提交 54e869af70d8685e717f878fdc0fa0177ca3ca14（只在那個測試加 `--`），已放進這個分支（5dc0f31ef）；先確認你手上的版本有它。我這邊沒跑過這個檔，只確認編得過。
 
 做到一半的：
-1. SGO1、SGO15、SGO33、SGO34、SBK3 沒擋住，原因都是**測試少寫檢查**（其中 SGO33、34 是改測試時不小心刪掉的），程式沒有漏。測試已補好、編譯檢查過，**補好的測試和刀都還沒跑過**，以實際重跑為準。
-2. 還沒跑的刀見第 6 節。
+1. **只剩等 GitHub**：#1038 的 Linux 完整測試、Windows 那 3 項、文件檢查。
+2. 89 把新的和重新定位的刀全部擋得住。第一輪有 6 把沒擋住（SGO1、SGO15、SGO33、SGO34、SGO39、SBK3），都是**測試寫得太鬆**，程式沒有漏；測試補好後單獨重跑，都擋得住。
+3. SBK3 改的是刀本身：「現在就換」的票綁兩樣東西，窗裡的字和 `ids`／`now`。刀只弄壞後者時，前者仍會擋，所以流程測試不會紅。現在弄壞的還是同一行，改由直接看票內容的單元測試來驗。窗裡的字那一道由 `owner_ok::tests::a_record_approves_only_this_act_once_before_it_expires`（other_resource）守著，有測試、沒有專屬的刀。
+4. 順手修好 4 個舊的（preview.26 就在）：host_plugin.rs 的測試沒放第二個本機名稱；static_files.rs 的 web-live 測試沒算到 r40/ez2.html，本來就紅；ws-static 少查「有卡片時不該說沒有」；knives-14-threads.sh 的 TH8 指到已經不用的那一行，改指 `move_read_mark`。舊的那個分支 `(false, None)` 現在沒有刀。
 
 ## 6. 刀
 新的刀在 `crates/aibd/knives/knives-relay-goes-on-1222.sh`(SGO1–SGO57)、`knives-relay-back-1222.sh`(SBK1–SBK5)、`knives-work-folder-18992.sh` 的 WF25;另外有約 26 把因為程式改了而重新定位,用 `git diff 3373c7675 HEAD -- crates/aibd/knives` 看。
-共 89 把。寫這份時 72 把跑過(在 2f7394251),67 把擋得住,5 把沒擋住(SGO1、SGO15、SGO33、SGO34、SBK3):都是測試少寫檢查,已補,還沒重跑。
+共 89 把，全部擋得住：83 把在 2f7394251 試，SGO1、15、33、34、39 在 61bb33197 試，SBK3 在 a72858021 試。LV14 另外單獨試過，擋得住。
 
 ## 7. 已知限制
 - 測試機的狀態讀不到時，自動接手照舊進行（手動換會擋）。
@@ -140,7 +143,7 @@
 - 退回 preview.25／26 的步驟寫在 docs/aibd/RELEASE-NOTES-0.2.0-preview.27.md 的「更新前先知道」。
 
 ## 9. 接下來照這個順序
-1. 跑補好的測試和那 5 把刀,再把剩下的刀跑完。
+1. 刀已經跑完。之後若改了程式或測試,只重跑受影響的刀。
 2. 看 #1038 的 GitHub 結果:Linux 完整測試、Windows 那 3 項、文件檢查。紅的先跟 3373c7675 比。
 3. 改了程式就重跑:
    ```sh
