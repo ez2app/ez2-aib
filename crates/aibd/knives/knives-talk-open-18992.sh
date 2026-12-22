@@ -47,7 +47,7 @@ kl crates/aibd/src/talk_brim.rs '                now < g.until && g.accounts == 
 # TU15 a press on an older card is taken
 kl crates/aibd/src/talk_brim.rs '            .filter(|u| u.since == since && u.held.can_go_on && shown(u, now))?;' '            .filter(|u| (u.since == since || true) && u.held.can_go_on && shown(u, now))?;' talk_brim::tests::the_person_lets_one_seat_go_on
 # TU16 the switch off: a reading from before it stays
-kl crates/aibd/src/talk_brim.rs '    if rows.iter().any(brands) {' '    if rows.iter().any(brands) && false {' talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts
+kl crates/aibd/src/talk_brim.rs '        if rows.iter().any(|r| r["window"] == w && brands(r)) {' '        if rows.iter().any(|r| r["window"] == w && brands(r)) && false {' talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts
 # TU17 a start takes the level with no lawful signature
 kl crates/aibd/src/talk_limit.rs '    if !verify(&crate::owner_ok::binding(&o.ticket, &ask), &sig) {' '    if !verify(&crate::owner_ok::binding(&o.ticket, &ask), &sig) && false {' talk_limit::tests::a_start_takes_only_what_the_owner_signed
 # TU18 one that ran out is taken at a start

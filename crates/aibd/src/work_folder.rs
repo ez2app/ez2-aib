@@ -202,12 +202,35 @@ pub fn in_home(home: &Path, name: &str) -> PathBuf {
     real(real(home.to_path_buf()).join(name))
 }
 
+/// The real path of `p`; of one not there yet, its nearest folder's real path and the rest as
+/// named. All are named one way then: on Windows a real path begins otherwise (`\\?\C:\`), and
+/// one that was not there compared with none that was.
+fn real_or_to_be(p: &Path) -> PathBuf {
+    if !p.is_absolute() {
+        return p.to_path_buf();
+    }
+    p.ancestors()
+        .find_map(|a| {
+            let rest = p.strip_prefix(a).ok()?;
+            // a `..` in what is not there: left as named, and refused for it
+            if rest.components().any(|c| matches!(c, Component::ParentDir)) {
+                return Some(p.to_path_buf());
+            }
+            let real = a.canonicalize().ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| p.to_path_buf())
+}
+
 /// Where a sandboxed seat writes: none of `work` and `beside` holds the person's home, and `work`
 /// holds none of `beside` nor is held by one.
 pub fn apart(work: &Path, beside: &[&Path], home: &Path) -> Result<(), String> {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    let (work, home) = (real(work), real(home));
-    let beside: Vec<PathBuf> = beside.iter().map(|p| real(p)).collect();
+    let (work, home) = (real_or_to_be(work), real_or_to_be(home));
+    let beside: Vec<PathBuf> = beside.iter().map(|p| real_or_to_be(p)).collect();
     let plain = |d: &Path| {
         d.is_absolute()
             && d.components().count() > 2
@@ -302,7 +325,11 @@ mod tests {
         let out = m.dir("project");
         let root = m.dir("seat-work");
         let beside = m.dir("seat-work-2/seat_a");
-        for cwd in [&out, &root, &beside, &format!("{root}/../project")] {
+        // through `..`, as a person types it: from the folder as it was made, since on Windows a
+        // real path (`\\?\`) takes `..` for a name
+        let typed = m._d.path().join("seat-work").join("..").join("project");
+        let typed = typed.to_str().unwrap().to_owned();
+        for cwd in [&out, &root, &beside, &typed] {
             assert_eq!(
                 m.ok("claude", "work", cwd),
                 Err(OUTSIDE),
@@ -321,9 +348,11 @@ mod tests {
                 );
             }
         }
-        // gone for now: not called a folder the person named
+        // gone for now: not called a folder the person named (joined, not written with `/`: in a
+        // Windows real path that is no separator)
+        let gone = Path::new(&root).join("none");
         assert_eq!(
-            m.ok("claude", "work", &format!("{root}/none")),
+            m.ok("claude", "work", gone.to_str().unwrap()),
             Ok(()),
             "reason: missing_called_outside"
         );
@@ -429,6 +458,39 @@ mod tests {
             apart(Path::new("x"), &[], &home).is_err(),
             "reason: not_absolute"
         );
+        let dots = m._d.path().join("no").join("..").join("seat-work/seat_a");
+        // Windows takes the `..` out before it looks, so that is the seat's folder itself there
+        assert_eq!(
+            apart(&dots, &[&state], &home).is_err(),
+            cfg!(unix),
+            "reason: dots_in_what_is_not_there"
+        );
+        // and written the same way, the home and the folder that holds it are refused everywhere
+        for to in ["u", "u/me"] {
+            let through = m._d.path().join("no").join("..").join(to);
+            assert!(
+                apart(&through, &[&state], &home).is_err(),
+                "reason: home_through_dots {to}"
+            );
+            assert!(
+                apart(&work, &[&through], &home).is_err(),
+                "reason: home_beside_through_dots {to}"
+            );
+        }
+        // a home that is not there yet is held by the folder it is to be in
+        let to_be = m._d.path().join("u").join("new");
+        assert!(
+            apart(&up, &[&state], &to_be).is_err(),
+            "reason: holds_a_home_to_be"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&up, m.data.join("linked")).unwrap();
+            assert!(
+                apart(&up, &[&state], &m.data.join("linked").join("new")).is_err(),
+                "reason: holds_a_linked_home_to_be"
+            );
+        }
     }
 
     #[cfg(unix)]

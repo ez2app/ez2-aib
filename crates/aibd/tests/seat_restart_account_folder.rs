@@ -61,6 +61,11 @@ async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_rest
     let acct = accounts.join(ACCT.replace(':', "-"));
     std::fs::create_dir_all(&acct).unwrap();
     std::env::set_var("EZ2_AIB_HOME", &home);
+    // the plugin on: off, a seat starts on the first account (below)
+    let relay = |on: bool| {
+        aib_plugin::set_switch(&aib_plugin::switches_file(&home), "account-relay", on).unwrap();
+    };
+    relay(true);
     let book = |seats: Value| {
         json!({"accounts": [{"id": ACCT, "family": "claude", "label": "第一", "method": "oauth",
                 "key_last4": null, "added_at": 1_797_253_740}],
@@ -111,7 +116,49 @@ async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_rest
     // again on the same data; N-revive brings the seat back the same way
     d.shutdown().await;
     let mut d = Daemon::start(dir.path()).await;
-    comes_back(&d, &w, &seat, &id, 3, "rejoin").await;
+    let running = comes_back(&d, &w, &seat, &id, 3, "rejoin").await;
+
+    // Andy 12-22 「沒開只能用主帳號」: the plugin off, its next start is on the first account, in
+    // the same conversation: the turns since are carried over the older copy that account's
+    // folder kept, and that copy stays beside it
+    let mine = own.join("projects").join(project(&w));
+    std::fs::create_dir_all(&mine).unwrap();
+    let old = mine.join(format!("{id}.jsonl"));
+    std::fs::write(&old, "{\"type\":\"old\"}\n").unwrap();
+    std::fs::File::options()
+        .append(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(900))
+        .unwrap();
+    relay(false);
+    let r = d
+        .call("DELETE", &format!("/api/v1/sessions/{running}"), None, None)
+        .await;
+    assert!(r.code < 300, "{} {}", r.code, r.body);
+    let cred = d.page(true).await;
+    let body = json!({"type": "seat_restart", "seat_id": seat, "idem_key": "acct-restart-off"});
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
+        .await;
+    assert_eq!(r.code, 200, "reason: not_restarted_off {}", r.body);
+    comes_back(&d, &w, &seat, &id, 4, "plugin_off").await;
+    let kept: Value =
+        serde_json::from_slice(&std::fs::read(accounts.join("book.json")).unwrap()).unwrap();
+    assert!(
+        kept["seats"].get(&seat).is_none(),
+        "reason: not_on_the_first_account {kept}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&old).unwrap(),
+        "{\"type\":\"user\"}\n",
+        "reason: turns_since_dropped"
+    );
+    assert_eq!(
+        std::fs::read_dir(&mine).unwrap().count(),
+        2,
+        "reason: old_copy_lost"
+    );
     d.shutdown().await;
 }
 

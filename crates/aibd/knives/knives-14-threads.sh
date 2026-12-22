@@ -85,9 +85,9 @@ pk '        Ok(s) if id_ok(s.trim()) => return Ok(keys_of(s.trim())),' \
 pm '        crate::guard::Caller::Page(a) => crate::person::key_for(a.user_page).or_else(|| {' \
    '        crate::guard::Caller::Page(a) => crate::person::key_for(a.user_page).filter(|_| false).or_else(|| { // knife' \
    a_page_reads_only_its_own_threads
-# TH8 a read never moves the person's mark
-ti '            (false, None) => db.set_read_mark(&tid, &me, &p.message_id)?,' \
-   '            (false, None) => { let _ = &me; } // knife' \
+# TH8 a read never moves the person's mark (the mark is moved there since it is kept with its time)
+ti '                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;' \
+   '                let _ = (&me, a, &when); // knife' \
    a_page_opens_a_thread_on_an_item_and_calls_one_member_in
 # TH9a a tree item's thread uses the members sent at open, not its assignments now
 ta '    let Some(node) = t.node.as_deref() else {' \

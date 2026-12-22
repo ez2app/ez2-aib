@@ -93,6 +93,7 @@ async fn check_now(st: &AppState, seat_id: &str) -> Option<crate::ghost::Check> 
 /// began since the check: then nothing is stopped (`changed`).
 async fn stop_seat(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
     let Some(sid) = st.sessions.live_session(seat_id) else {
+        crate::account_relay::person_stops_moving(seat_id);
         return Err("not_running");
     };
     let (s, seat) = (st.sessions.clone(), seat_id.to_owned());
@@ -100,6 +101,8 @@ async fn stop_seat(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
         if s.in_turn(&seat) {
             return Err("changed");
         }
+        // its person's stop, as the stop button's: no relay starts it again
+        crate::account_relay::person_stops_seat(&seat);
         s.stop(&sid, crate::sessions::DEFAULT_GRACE)
             .map(|_| ())
             .map_err(|_| "not_stopped")
@@ -128,6 +131,7 @@ pub async fn rest(st: AppState, body: Value, by: String) -> Response {
     };
     let anyway = body.get("anyway") == Some(&Value::Bool(true));
     let Some(check) = check_now(&st, &id).await else {
+        crate::account_relay::person_stops_moving(&id);
         return Json(json!({"done": true, "nothing": true, "reason": "not_running"}))
             .into_response();
     };

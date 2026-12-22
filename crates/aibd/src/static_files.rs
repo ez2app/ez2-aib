@@ -821,7 +821,8 @@ mod frame_tests {
                 &HeaderMap::new(),
             );
             assert_eq!(r.status(), StatusCode::OK);
-            let want = if a.path == "r40/chat.html" || a.path == "r40/flow.html" {
+            let framed = ["r40/chat.html", "r40/flow.html", "r40/ez2.html"];
+            let want = if framed.contains(&a.path) {
                 (FRAME_CSP.to_owned(), "SAMEORIGIN".to_owned())
             } else {
                 (PAGE_CSP.to_owned(), "DENY".to_owned())

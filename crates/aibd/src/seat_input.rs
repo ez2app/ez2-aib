@@ -1985,7 +1985,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
-            return crate::account_relay::pin_act(st, body, by).await;
+            // to its end even when the page is closed: it may be moving the seat
+            let act = async move { crate::account_relay::pin_act(st, body, by).await };
+            return crate::idem::detached(act).await;
         }
         // a seat's own slash commands and skills (DESIGN-seat-skills): the built-in page only,
         // never a user folder page (a description may name a project's path); read only
@@ -2036,7 +2038,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
-            return crate::account_relay::disable_act(st, body, by).await;
+            // to its end even when the page is closed: it may be moving seats
+            let act = async move { crate::account_relay::disable_act(st, body, by).await };
+            return crate::idem::detached(act).await;
         }
         Some(crate::account_relay::ENABLE) => {
             let enable_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -3753,11 +3757,31 @@ async fn session_stop(st: AppState, page: crate::pairing::PageAccess, body: Valu
             "body must be {type, session_id}",
         );
     };
+    let by_page = body.get("auto").and_then(Value::as_bool) == Some(true);
+    // with account relay on, aibd takes the seat on from there; stopped, it would stay so
+    let relay_on = crate::plugins_page::home_now()
+        .is_some_and(|h| crate::account_relay::relay_unavailable(&h).is_none());
+    if by_page && relay_on {
+        return refuse(
+            StatusCode::CONFLICT,
+            "relay_goes_on",
+            "account relay is on: aibd moves this seat on by itself",
+        );
+    }
     let s = st.sessions.clone();
     // only a seat's session (5d33a L1): a page never stops a session the terminal started on its
     // own (ctl, receipts, other tools); one with no seat is answered as unknown
     let seat_session = move || match s.get(&id).and_then(|r| r.seat_id) {
-        Some(_) => s.stop(&id, crate::sessions::DEFAULT_GRACE),
+        Some(_) => {
+            // a relay that holds this seat now does not start it again; the page's own stop of
+            // a program that hangs on an error is not its person's
+            let id = if by_page {
+                id
+            } else {
+                crate::account_relay::person_stops_session(&s, &id)
+            };
+            s.stop(&id, crate::sessions::DEFAULT_GRACE)
+        }
         None => Err(crate::sessions::ApiError::new(
             aib_core::ErrorCode::SessionNotFound,
             "no such seat session",

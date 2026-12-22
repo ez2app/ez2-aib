@@ -43,6 +43,15 @@ Logos are aligned by the visible mark, not by the file's frame: the mark's long 
 
 The owner looked at the Grok screenshot (the docs.x.ai header mark) and answered "照用" (use it), 2026-11-26. That screenshot showed the earlier version, whose colour was set to white with the path unchanged; the version here uses the file unchanged on a white square instead, so no colour is changed at all.
 
+## Logo without the name in text (owner's decision, 2026-12-22)
+
+Two places show the logo in place of the provider's name: the 「AI 登入」 account list and the 「用哪一組算力」 window of a seat (`logo()` in `apps/web/dist/r40/r40-sort.js`). The owner asked for it on 2026-12-22 ("品牌都用LOGO取代字樣", "logo hover 再跳品牌字"). It replaces the rule above that a logo always stands next to the provider's name in text, for these two places only, and so carries more of the risk that rule kept low.
+
+- The same files, byte for byte, from `apps/web/dist/r40/brands.css` (18 px, the same dark square; Grok's white). No file was added or changed.
+- The name shows in a small label at once when the pointer is on the logo or the keyboard stops at it, and is the logo's accessible name.
+- A provider with no file here is still written in text.
+- The name stays in words wherever it says what is about to happen: the fingerprint window, the confirmation, error and result messages, and logs.
+
 ## Owner's sign-off
 
 2026-11-26 02:0x, after seeing the four marks side by side and the full Codex card (screenshots r7): "現在可以了". The card is settled as of this design: Grok's layout, each brand's colour, the providers' own logos aligned by the visible mark, and Grok's original black mark on a white square.

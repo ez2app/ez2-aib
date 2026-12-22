@@ -316,6 +316,25 @@ fn one_held_for_room_goes_past_a_cell_left_out() {
     free.store(100 * GB, Ordering::SeqCst);
     resource.recheck(item).expect("look");
     assert_eq!(h.at(item), REVIEW, "reason: gone_into");
+
+    // the same out of a 自查 before it: its done's step was made, the one on is what waits
+    let (h, free, resource) = here_spaced();
+    let t = tested(&h, &[A], &[], false);
+    let item = &t[0];
+    let mut cells = h.cells();
+    let at = place(&cells, BACK);
+    cells.insert(at, review_cell("look", crate::dev_flow_steps::REVIEW_SELF));
+    ok(h.page(&rb_edit(2, &cells, "book2")));
+    plan_passed_needing(&h, item);
+    h.hand_in(A, item, "d1");
+    assert_eq!(h.at(item), "look", "precondition: in_its_self_check");
+    free.store(5 * GB, Ordering::SeqCst);
+    ok(h.seat(A, &file(item, "review", "checked", "s1")));
+    assert_eq!(h.at(item), "look", "precondition: held_out_of_it");
+    left_out(&h, item, BACK, "n1");
+    free.store(100 * GB, Ordering::SeqCst);
+    resource.recheck(item).expect("look");
+    assert_eq!(h.at(item), REVIEW, "reason: gone_into_from_its_self_check");
 }
 
 // TNR9 (afb95 on ede5d241e N1) put aside while it is tested, its writer works on the next task

@@ -73,4 +73,12 @@ fn a_used_up_account_is_always_also_a_rate_limit() {
             );
         }
     }
+    // 同一段 API 原文的第一句(「regain access on」在第二句,可能印在下一行):單看這句還不能說
+    // 用量滿,換帳號那支仍要自己認得「usage limit」
+    let first = "API Error: You have reached your specified API usage limits.";
+    assert!(!is_usage_limit_text(first), "the end day is not said yet");
+    assert!(
+        is_rate_limit_line(first),
+        "used up but not a rate limit: {first}"
+    );
 }

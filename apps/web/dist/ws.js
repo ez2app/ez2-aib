@@ -3860,7 +3860,7 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? arHeld(r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts))) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {}, seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner) ? r.seat_relay_owner : [] }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), relay_unavailable: r && typeof r.relay_unavailable === 'string' ? r.relay_unavailable : '', providers: r && Array.isArray(r.providers) ? arHeld(r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts))) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {}, seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner) ? r.seat_relay_owner : [] }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
     if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
@@ -3885,7 +3885,7 @@
   // ebab8 09:13 派工(Andy 09:1x「保留外框、只去重複」):用量條與重綁只在上面那組(使用中);框內每組一行 順序 · 名稱 · 方式 · 狀態 · 瀏覽器 · ⋯;說明收進 ⓘ
   // Andy 09:1x「每一個子帳號也應該要能選定自己獨立的瀏覽器」:每組存自己的瀏覽器(頁面 localStorage + 6770f acct_browser),重綁 / 加帳號開網址用這組的
   const arOn = (pv) => !!(arHas('acct_list') && S.ar && S.ar.d && S.ar.d.plugin_on && arAccts(pv).L.length); // 這家有帳號接力的清單
-  function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
+  function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok' && !a.not_auto) || null; } // not_auto = 沒上限的 Key,aibd 不會自動換過去
   // 9ad07 12-15(Andy:順序是唯一規則):limited_until 還沒到的那組就是到上限(含 18992 讀到 regain 到 2027-01-01 的),aibd 的 state 還寫 ok 也一樣
   //   ⇒ 讀進來就改成 limit:不寫「待命」、不當「下一個」、不當使用中(arInUse / 接力卡 / 點點都照 state)
   function arHeld(L) { const nowS = Date.now() / 1000; for (const P of L) for (const a of P.accounts) if (a && a.state === 'ok' && Number(a.limited_until) > nowS) a.state = 'limit'; return L; }
@@ -3894,6 +3894,7 @@
     // 18992 7f9ee9eb7c:limited_until = 這組什麼時候放出來(unix 秒);沒給才退用用量的重置時間。跨日寫 M/D HH:MM
     // 18992 42e4ee1177:停用的帳號 aibd 也報 state limit(挑選全當它滿了),先看 disabled_at
     if (Number(a.disabled_at) > 0) { const d = Number(a.disabled_at); return { w: '已停用 · ' + (new Date(d * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(d) : acMdHm(d * 1000)), dot: 'hr' }; }
+    if (a.trouble) return { w: a.trouble === 'payment' ? '付款有問題' : '登入失效', dot: 'hr' };
     if (a.state === 'limit') { const lu = Number(a.limited_until), r = lu > nowS ? lu : arReset(a, nowS); return { w: '到上限' + (r ? ' · ' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''), dot: 'hr' }; }
     if (a.state === 'relogin') return { w: '要重綁', dot: 'hr' };
     if (a.state === 'ok') return inUse && inUse.id === a.id ? { w: '使用中', dot: 'hg' } : { w: '待命', dot: '' };
@@ -6855,9 +6856,12 @@
       || low.includes('resource_exhausted') || low.includes('usage limit') || low.includes('limit reached')
       || low.includes('credit balance is too low') || low.includes('insufficient_quota') || low.includes('insufficient credits')
       || low.includes('invalid x-api-key') || low.includes('invalid_api_key') || low.includes('authentication_failed')
-      || low.includes('status 402') || low.includes('http 402')
+      || low.includes('status 402') || low.includes('http 402') || low.includes('payment is past due') || low.includes('use your claude subscription')
       || low.includes('too many requests') || low.includes('http 429') || low.includes('status 429');
   }
+  function isPayText(s) { const low = String(s || '').toLowerCase(); return low.includes('payment is past due') || low.includes('use your claude subscription'); } // 訂閱的付款問題:不是用完，也不是 API Key
+  // 現在不接力時，到上限的席會停著(aibd acct_list.relay_unavailable;Andy 12-22)
+  const LC_OFF = { zh: { off: '目前沒有開「多帳號接力」，這一席會停在這裡，不會自動換帳號。到左下「功能」裡的「外掛」打開後，才會接下一組。', any: '目前沒有多帳號接力，這一席會停在這裡，不會自動換帳號。', pay: '帳號的付款或訂閱有問題，先不能用' }, en: { off: 'Multi-account relay is off right now, so this seat stays here and does not switch accounts. Turn it on under Plugins (bottom left) and it goes on with the next one.', any: 'Multi-account relay is not available right now, so this seat stays here and does not switch accounts.', pay: 'account has a payment or subscription problem and can’t be used for now' }, ja: { off: '今は「アカウントリレー」がオフなので、この席はここで止まり、自動では切り替わりません。左下の「プラグイン」でオンにすると、次のアカウントで続けます。', any: '今は「アカウントリレー」を使えないため、この席はここで止まり、自動では切り替わりません。', pay: 'アカウントは支払いかサブスクリプションに問題があり、今は使えません' }, ko: { off: '지금은 「계정 릴레이」가 꺼져 있어 이 자리는 여기서 멈추고 자동으로 바뀌지 않습니다. 왼쪽 아래 「플러그인」에서 켜면 다음 계정으로 이어갑니다.', any: '지금은 「계정 릴레이」를 쓸 수 없어 이 자리는 여기서 멈추고 자동으로 바뀌지 않습니다.', pay: '계정은 결제 또는 구독에 문제가 있어 지금은 쓸 수 없습니다' } };
   function isBillingOrKeyError(tx) {
     const low = String(tx || '').toLowerCase();
     return low.includes('credit balance is too low') || low.includes('insufficient_quota') || low.includes('insufficient credits')
@@ -6924,7 +6928,9 @@
     const bars = typeof achMini === 'function' ? achMini(mine) : '';
     const resetM = /resets\s+([^·\n]+)/i.exec(String(rawText || ''));
     const resetBit = resetM ? `（${esc(resetM[0].trim())}）` : '';
-    const limitBox = `<div class="qlcard" role="status"><div class="qlt">⚠️ ${esc(L.title)}${resetBit}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(m.account || '—')}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(m.plan || (isKeyErr ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(m.renews || '—')}</b></span></div><div class="qlbars">${bars}</div></div>`;
+    const LO = LC_OFF[lang] || LC_OFF.zh, offWhy = (S.ar && S.ar.d && S.ar.d.relay_unavailable) || '';
+    const limitBox = `<div class="qlcard" role="status"><div class="qlt">⚠️ ${esc(isPayText(rawText) ? bn + ' ' + LO.pay : L.title)}${resetBit}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(m.account || '—')}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(m.plan || (isKeyErr ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(m.renews || '—')}</b></span></div><div class="qlbars">${bars}</div></div>`;
+    if (offWhy) return limitBox + `<div class="qlcard relay" role="status"><div class="qlfoot">${esc(offWhy === 'plugin_off' ? LO.off : LO.any)}</div></div>`;
     const nextAcct = typeof arOn === 'function' && arOn(pk) ? arInUse(pk) : null;
     if (!nextAcct || (seatAcctId && nextAcct.id === seatAcctId)) return limitBox;
     const nextKey = nextAcct.first ? pk : nextAcct.id;
@@ -7652,14 +7658,21 @@
     S.autoStopped = S.autoStopped || {};
     if (S.autoStopped[sid]) return;
     const strm = runStream(seatId, P.base);
-    if (!strm.fatal) return;
+    S.fatalAt = S.fatalAt || {};
+    if (!strm.fatal) { delete S.fatalAt[sid]; return; }
+    // 帳號到上限 / 登入失效:開著「多帳號接力」時由 aibd 換帳號接手，頁面停掉它反而接不下去;沒開時也先等那一輪自己結束，20 秒還沒結束(卡住)才停
+    const ar = S.ar && S.ar.d;
+    if (ar && ar.plugin_on === true && !ar.relay_unavailable) return;
+    if (!S.fatalAt[sid]) { S.fatalAt[sid] = Date.now(); return; }
+    if (Date.now() - S.fatalAt[sid] < 20000) return;
+    S.fatalAt[sid] = Infinity; // 只試一次;aibd 說接力開著(relay_goes_on)就不停
+    try { await act('session_stop', { session_id: sid, auto: true }); } catch (e) { return; } // auto = 頁面停的，不是本人停的
     S.autoStopped[sid] = strm.fatal;
     delete S.wait[seatId];
     const s = seatById(seatId) || { seat_id: seatId, provider: 'claude' };
     S.autoNotes = S.autoNotes || [];
     S.autoNotes.push({ t: new Date().toISOString(), seat: seatId, msg: strm.fatal });
     if (S.autoNotes.length > 20) S.autoNotes.shift();
-    try { await act('session_stop', { session_id: sid }); } catch (e) {}
   }
   function waitRow(id, shared) {
     if (isBotSeat(seatById(id))) { const r = botWaitRow(id, (S.itemTalk || []).filter((p) => p._shared), shared, 0, S.wait[id] && S.wait[id].at); if (!r) delete S.wait[id]; return r; } // §6.14 bot 席:等候卡照它那封信走,不看回合

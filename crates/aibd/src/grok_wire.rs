@@ -306,6 +306,10 @@ pub fn translate_line(raw: &str, buf: &mut String) -> Option<String> {
                 "result": text,
                 "usage": usage,
             });
+            if is_err {
+                // the answer so far, not words of an error: nothing is read from it
+                out["result_is_answer"] = json!(true);
+            }
             if let Some(sid) = v.get("sessionId").and_then(Value::as_str) {
                 out["session_id"] = json!(sid);
             }

@@ -56,7 +56,7 @@ k 'S.ar.info = S.ar.info === b.dataset.arinfo ? '\'''\'' : b.dataset.arinfo;' 'S
 # AR46 狀態:使用中認錯(不看是不是第一個可用)
 k 'inUse && inUse.id === a.id ? { w: '\''使用中'\'', dot: '\''hg'\'' }' 'true ? { w: '\''使用中'\'', dot: '\''hg'\'' }'
 # AR47 使用中不跳過到上限的
-k 'return L.find((a) => a.state === '\''ok'\'') || null;' 'return L[0] || null;'
+k 'return L.find((a) => a.state === '\''ok'\'' && !a.not_auto) || null;' 'return L[0] || null;'
 # AR48 到上限沒寫幾點恢復(001c4 12-15 重錨:5fc2e8915b 改成 · 與跨日 M/D HH:MM)
 k 'return { w: '\''到上限'\'' + (r ? '\'' · '\'' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + '\'' 恢復'\'' : '\'''\''), dot: '\''hr'\'' };' 'return { w: '\''到上限'\'', dot: '\''hr'\'' };'
 # AR49 恢復時間取最早(兩格都滿要等最晚那格)

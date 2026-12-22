@@ -130,6 +130,8 @@ pub fn translate_line(raw: &str, conv: &mut Option<String>) -> Vec<String> {
             });
             if late {
                 res["why"] = json!(crate::turn_wire::WHY_TIME);
+                // the model's own words so far, not agy's: nothing is read from them
+                res["result_is_answer"] = json!(true);
             } else if is_err {
                 res["error_kind"] = json!(error_kind(error));
                 if error_kind(error) == "quota" {
@@ -911,6 +913,10 @@ mod tests {
         );
         assert_eq!(last["is_error"], true);
         assert!(out[0].contains("half"), "reason: what_it_had_lost");
+        assert_eq!(
+            last["result_is_answer"], true,
+            "reason: answer_read_as_an_account_error"
+        );
     }
 
     #[test]

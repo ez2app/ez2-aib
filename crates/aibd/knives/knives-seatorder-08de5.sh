@@ -29,12 +29,12 @@ so '    if with_book(home, |b| b.seat_order.remove(seat)).is_err() {' \
    an_archived_seat_s_order_is_cleared
 # SO6 a relay goes to an account at its limit (now stays used: dropping it is an unused-variable
 # error under -D warnings, a compile-error bite; 90856 n=60 9a07)
-so '            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))' \
-   '            .find(|id| id != from && (!self.full(id, now) || true) && usable(id.as_str())) // knife' \
+so $'                    && !self.full(id, now)\n                    && usable(id.as_str())' \
+   $'                    && (!self.full(id, now) || true)\n                    && usable(id.as_str()) // knife' \
    a_relay_takes_the_first_free_account_in_the_seat_s_order
 # SO9 a relay goes to an account that is not logged in (agy-style usable ignored)
-so '            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))' \
-   '            .find(|id| id != from && !self.full(id, now) && (usable(id.as_str()) || true)) // knife' \
+so $'                    && !self.full(id, now)\n                    && usable(id.as_str())' \
+   $'                    && !self.full(id, now)\n                    && (usable(id.as_str()) || true) // knife' \
    a_relay_takes_the_first_free_account_in_the_seat_s_order
 # SO10 archiving a seat keeps its order
 si '                tokio::task::spawn_blocking(move || crate::account_relay::forget_seat_order(&sid))' \

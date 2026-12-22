@@ -307,6 +307,10 @@
     const f = document.createElement('script');
     f.src = 'r40-fold.js';
     document.body.append(f);
+    // 帳號列共用:拖曳、用量格子、品牌 LOGO(r40-sort.js,Andy 12-22;AI 登入與選算力的窗都用)
+    const so = document.createElement('script');
+    so.src = 'r40-sort.js';
+    document.body.append(so);
     // 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
     const ac = document.createElement('script');
     ac.src = 'r40-acct.js';

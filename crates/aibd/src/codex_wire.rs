@@ -215,6 +215,38 @@ impl Shown {
     }
 }
 
+/// How a codex turn ended, for the relay ([`crate::usage::apply`]): `None` when `v` is no
+/// `turn/completed`; `Some(None)` when it went well; else its error's words. The kind codex
+/// names (`codexErrorInfo`) is said in words the relay reads when the message has none of them
+/// (`usageLimitExceeded`, `unauthorized`: codex app-server's own names). A turn that was
+/// interrupted did not fail on anything, and did not go well either.
+pub fn turn_end(v: &Value) -> Option<Option<String>> {
+    if v.get("id").is_some() || v.get("method").and_then(Value::as_str) != Some("turn/completed") {
+        return None;
+    }
+    let turn = |k: &str| v.pointer(&format!("/params/turn/{k}"));
+    let status = turn("status").and_then(Value::as_str);
+    let error = turn("error").filter(|e| !e.is_null());
+    if status == Some("interrupted") {
+        return Some(Some(String::new()));
+    }
+    if status != Some("failed") && error.is_none() {
+        return Some(None);
+    }
+    let of = |k: &str| error.and_then(|e| e.get(k)).and_then(Value::as_str);
+    let said = of("message").unwrap_or_default();
+    let kind = match of("codexErrorInfo") {
+        Some("usageLimitExceeded") if !crate::account_relay::is_usage_limit_text(said) => {
+            "You've hit your usage limit. "
+        }
+        Some("unauthorized") if crate::account_relay::trouble_of(said).is_none() => {
+            "authentication_failed: "
+        }
+        _ => "",
+    };
+    Some(Some(format!("{kind}{said}")))
+}
+
 /// Whether `argv0` (the resolved program) is codex.
 pub fn is_codex(argv0: &str) -> bool {
     // both separators: a Windows path read on any machine (memory: rust-path-both-separators)
@@ -313,6 +345,48 @@ pub fn without_ours(flags: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turns_end_says_how_it_ended() {
+        let end =
+            |turn: Value| turn_end(&json!({"method": "turn/completed", "params": {"turn": turn}}));
+        assert_eq!(
+            end(json!({"status": "completed", "error": null})),
+            Some(None)
+        );
+        assert_eq!(
+            turn_end(&json!({"method": "turn/completed", "params": {}})),
+            Some(None)
+        );
+        assert_eq!(
+            turn_end(&json!({"method": "turn/started", "params": {}})),
+            None
+        );
+        assert_eq!(
+            turn_end(&json!({"id": 1, "method": "turn/completed"})),
+            None
+        );
+        // neither well nor failed: no login or limit is over by it
+        assert_eq!(
+            end(json!({"status": "interrupted"})),
+            Some(Some(String::new())),
+            "reason: interrupted_taken_for_well"
+        );
+        let failed = |message: &str, kind: Value| {
+            end(json!({"status": "failed", "error": {"message": message, "codexErrorInfo": kind}}))
+                .flatten()
+                .unwrap()
+        };
+        let login = failed("401", json!("unauthorized"));
+        assert_eq!(
+            crate::account_relay::trouble_of(&login),
+            Some(crate::account_relay::LOGIN),
+            "reason: lost_login_not_told"
+        );
+        // a kind with details of its own is no name
+        let http = json!({"httpConnectionFailed": {"httpStatusCode": 500}});
+        assert_eq!(failed("down", http), "down");
+    }
 
     /// MEASURE-codex-folder-config r2: a `.codex` in the seat's folder or above it inside the
     /// repo is found (any kind); the user's own settings folder and folders outside the repo

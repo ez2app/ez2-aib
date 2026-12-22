@@ -69,14 +69,34 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .rmb{position:relative}
 .rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
-.r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
+.r40srco{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}
-.r40srco small{grid-column:1;color:var(--dim)}
+.r40srco small{color:var(--dim)}
 .r40srco small.warn{color:var(--gold)}:root[data-theme=light] .r40srco small.warn{color:var(--gold-tx,#8a6300)}
 .r40srco small.lim{color:var(--red)}
-.r40srco em{grid-row:1/span 2;grid-column:2;font-style:normal;font-size:12px;color:var(--dim)}
+.r40srco em{font-style:normal;font-size:12px;color:var(--dim)}
 .r40srco.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);background:var(--goldbg)}
 .r40srco:disabled{opacity:.6;cursor:default}
+/* 用哪一組算力的窗(Andy 12-22):每列 = 把手 + 第幾組、名字與用量格子(點 = 先用這組)、右邊標記與往前 / 往後 */
+.r40srcdf{grid-template-columns:1fr}
+.r40srcb{display:grid;gap:2px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.r40srcb:disabled{opacity:.6;cursor:default}
+.r40srct{display:grid;justify-items:end;gap:4px}.r40srco .r40srct em{grid-row:auto;grid-column:auto}
+.r40srcm2{display:flex;gap:8px}.r40srcm2 button{padding:0;border:0;background:none;color:var(--gold-tx,var(--gold));font-size:12px;text-decoration:underline;cursor:pointer}:root:not([data-theme=light]) .r40srcm2 button{color:var(--gold)}.r40srcm2 button:disabled{color:var(--dim);opacity:.6;cursor:default;text-decoration:none}
+/* 帳號列共用(r40-sort.js):品牌 LOGO(官方檔,brands.css)、把手、用量格子(同 ws.css .acmb 的三段顏色) */
+.sbm.r40lg{position:relative;display:inline-block;right:auto;bottom:auto;width:18px;height:18px;vertical-align:-4px;box-shadow:none;border-radius:5px;background:#0c0d10}.sbm.r40lg.k-grok{background:#fff}
+.r40tip{position:fixed;z-index:2147483000;padding:4px 9px;border:1px solid var(--gold);border-radius:8px;background:var(--panel);color:var(--text);font-size:12px;font-weight:600;line-height:16px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.35)}.r40tip[hidden]{display:none}
+.r40on{display:inline-flex;align-items:center;gap:4px}.r40srco .order{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--line);font-size:12px}
+.r40hd{display:grid;place-items:center;width:22px;height:28px;padding:0;border:0;border-radius:6px;background:none;color:var(--dim);cursor:grab;touch-action:none}.r40hd:hover,.r40hd:focus-visible{color:var(--gold);background:var(--goldbg)}.r40hd svg{width:10px;height:16px;fill:currentColor}
+[data-r40drag],[data-r40srcd]{cursor:grab}.r40dgon,.r40dgon *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+.r40dg{opacity:.5}.r40up{box-shadow:0 -3px 0 0 var(--gold)!important}.r40dn{box-shadow:0 3px 0 0 var(--gold)!important}
+.r40qs{grid-column:1/-1;display:grid;gap:4px;margin-top:3px}
+.r40q{display:grid;grid-template-columns:78px minmax(60px,1fr) 44px;align-items:center;gap:2px 8px;font-size:12px;line-height:16px;color:var(--dim);font-variant-numeric:tabular-nums}
+.r40q>i{font-style:normal;white-space:nowrap}.r40q>i.r40no{grid-column:1/-1;white-space:normal}.lb9 .it .r40q>b,.r40srco .r40q>b{font-weight:600;text-align:right;font-size:12px}
+.lb9 .it .r40q>small,.r40srco .r40q>small{grid-column:2/-1;font-size:11px;line-height:14px;color:var(--dim)}
+.r40c{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;min-width:0}.r40c u{height:8px;border-radius:2px;background:var(--line2);text-decoration:none}
+.r40q.lo .r40c u.on{background:var(--green)}.r40q.hi .r40c u.on{background:var(--gold)}.r40q.full .r40c u.on{background:var(--red)}.r40q.st .r40c u.on{background:var(--dim)}
+.r40q.lo>b{color:var(--green)}.r40q.hi>b{color:var(--gold)}:root[data-theme=light] .r40q.hi>b{color:var(--gold-tx,#8a6300)}.lb9 .it .r40q.full>b,.r40srco .r40q.full>b,.lb9 .it .r40q.full>small,.r40srco .r40q.full>small{color:var(--red)}
+@media (max-width:480px){.r40q{grid-template-columns:70px minmax(50px,1fr) 40px}}
 .r40srcm .bad{color:#b3362d}
 /* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
 .cd .pjt{display:block;margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--gold)}
@@ -303,7 +323,6 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* AI 登入帳號接力(r42;b58db 12-17):額度行與設額度框佔整列(不要擠進名字那一欄);可拖的列顯示抓手游標 */
 .lb9 .it .capl{grid-column:1/-1;color:var(--dim);font-size:12px;line-height:18px}.lb9 .it .capl.bad b{color:var(--red)}
 .lb9 .it .capin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.lb9 .it .capin label{display:flex;align-items:center;gap:6px;flex:1 1 100%}.lb9 .it .capin .field{width:110px;flex:0 0 auto}.lb9 .it .capin .field.nm{width:auto;flex:1 1 160px;min-width:0}.lb9 .it .capin .pick{flex:1 1 160px;min-width:0}.lb9 .it .capin .edwhy{flex:1 1 100%;color:var(--red);font-size:12.5px;line-height:18px}.lb9 .it .capin .edhint{flex:1 1 100%;color:var(--dim);font-size:12px;line-height:18px}
-.lb9 .it.ord[draggable=true]{cursor:grab}
 /* 席位「數據與設定」的 Token 消耗曲線動畫(b58db 12-17,Andy「我要很豐富的超炫動畫、但要能節能」;r40-split S35f 加的元素)
    豐富:畫線、面積升起、沿線流光、尖峰光環、最新一小時的點呼吸。節能:只在 .tkc.go(這次開窗曲線第一次出現)跑一次,
    流光 3 輪、光環 3 圈、呼吸 4 次就停;滑過曲線才再跑;只動 opacity / transform / stroke-dashoffset;不開計時器;減少動態全關 */

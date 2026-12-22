@@ -5,6 +5,17 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd (0.2.0-preview.27): with account relay on, a running seat whose account is used up, unpaid or signed out goes
+  on on the next account of the same brand; a payment past due is recognised; a stopped seat is never started by it.
+- aibd: an API key with no cap, or whose spend is not counted (`not_auto`), is never taken automatically; only the one
+  seat its owner put it first for uses it, and that owner check says the spending has no cap.
+- aibd: `seat_acct_pin` takes a seat's whole order (`ids`) and `now` (switch at once, only what the owner was shown is
+  stopped); `acct_list` gives `relay_unavailable`, `seat_orders`, `trouble`. While relay is off (`plugin_off`) a seat
+  starts on the first account, choosing and ordering are refused with that reason, and saved choices are kept.
+- aibd: a claude seat back on the first account has its newest conversation written into the user's own Claude folder,
+  the older copy kept beside it (`.old-…`); a conversation that went on in both keeps both, and the seat is told.
+- pages: the account list and a seat's compute source are ordered by dragging, show usage cells, and show brands as
+  logos with the name on hover or focus.
 - aibd (0.2.0-preview.26): the bot loop guard counts every post that is not a person's (`sender_kind` other than
   `human`: AI seats, bots, aibd's own) as one turn of a run, so a Claude seat and a bot answering each other are
   paused too; 「全不設限」 and a seat's 「長時間不限制」 never lift it.
