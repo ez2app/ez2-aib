@@ -4232,6 +4232,13 @@ pub(crate) fn book_in(snap: &Snapshot, item: &str) -> (String, Vec<String>) {
     (book, crate::dev_flow_api::task_rules_of(snap, item))
 }
 
+/// The latest cells of the rulebook the task follows in `snap`.
+pub(crate) fn cells_in(snap: &Snapshot, item: &str) -> Vec<Cell> {
+    let (book, _) = book_in(snap, item);
+    let of = rb::latest_cells(snap, &book).map(|(_, cells)| cells);
+    of.unwrap_or_else(|| builtin_cells(BUILTIN_GENERAL))
+}
+
 /// Where a task is ([`Where`]): the rulebook it follows in `snap` and that rulebook's latest
 /// cells, the cells of the version its last step was taken under, its cell's key and kind.
 fn where_in(db: &FlowDb, snap: &Snapshot, item: &str) -> aib_store::Result<Where> {

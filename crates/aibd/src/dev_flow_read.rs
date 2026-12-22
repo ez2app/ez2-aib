@@ -473,6 +473,11 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         "tickets_before": from,
         "cut": false,
     });
+    // the numbers a ticket names, with what each asks: the seat has no other way to know them
+    let claims = all.iter().rev().find(|t| is(t.row, TicketKind::Claim));
+    let named = claims.and_then(|t| crate::dev_flow_tickets::rules_of_claim(&t.row.body));
+    let cells = crate::dev_flow_steps::cells_in(&snap, &item.id);
+    v["rules"] = crate::dev_flow_rules::rules_json(&cells, named.as_deref());
     // 2.4.6 §6: what each own cell came to; one left out or failed is no pass for a reviewer
     let (book, _) = crate::dev_flow_steps::book_in(&snap, &item.id);
     let mut own = crate::dev_flow_not_run::came_of(&db, &item.id, &book).map_err(read_failed)?;

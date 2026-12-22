@@ -461,7 +461,8 @@ fn described() -> String {
         "AI Dev Flow (開發流程): read your task and hand in its tickets. do picks one; each takes \
          the keys listed and no other. task_read first: it gives your task's words, where it \
          stands and its tickets with their ids (ticket: one of them in full). claim, done and \
-         review hand in a form; review's about is the id of the claim or done you read. A \
+         review hand in a form; review's about is the id of the claim or done you read; the \
+         numbers of a form's rules are in task_read's rules, each with what it asks. A \
          reviewer reads the work with diff: first the list, then a file of it by its number; \
          of=tree is every file at the done's head, changed or not. fetch \
          brings one head of task_read's bring into your copy; then git merge that same sha. A \
