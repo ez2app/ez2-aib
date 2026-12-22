@@ -21,8 +21,9 @@
 use crate::api::AppState;
 use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::Said;
-use crate::dev_flow_board::{said, waiting_answer};
+use crate::dev_flow_board::{said, waiting_answer_at};
 use crate::dev_flow_brand::no_review;
+use crate::dev_flow_seats::Places;
 use crate::dev_flow_split::view_json;
 use crate::dev_flow_steps::{spot_of, REVIEWS_NEEDED};
 use aib_store::flow::Role;
@@ -214,6 +215,7 @@ pub(crate) struct Around {
     pub(crate) live: Vec<String>,
     pub(crate) busy: Vec<String>,
     pub(crate) limit: usize,
+    pub(crate) places: Places,
 }
 
 impl Around {
@@ -243,7 +245,7 @@ pub(crate) fn next_answer(
     id: &str,
 ) -> Said {
     // the gate first, and the project: the same answers `…/waiting` gives
-    let (_, wait) = waiting_answer(on, opened(), store, id)?;
+    let (_, wait) = waiting_answer_at(on, opened(), store, &around.places, id)?;
     let db = gate(on, opened())?;
     let Some(view) = db.split_view(id).map_err(read_failed)? else {
         return Err(Refused::new(
@@ -478,6 +480,7 @@ fn no_open(
 pub async fn next(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
     let (store, policy) = (st.store.clone(), st.policy());
     let (queued, limit) = (st.sessions.queued_seats(), st.sessions.max_running());
+    let places = Places::now(&st.sessions);
     let live = st.sessions.live_seats();
     let turns = live.iter().filter(|s| st.sessions.in_turn(s));
     let busy: Vec<String> = turns.cloned().collect();
@@ -498,6 +501,7 @@ pub async fn next(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> R
             live,
             busy,
             limit,
+            places,
         };
         next_answer(on, opened, &store, &around, &id)
     };

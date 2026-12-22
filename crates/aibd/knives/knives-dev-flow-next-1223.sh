@@ -9,8 +9,8 @@ kn() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_next.rs "$1" "$2" --
 kx() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_next.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::next::; }
 # NX1 外掛關著還會動:不管開關照樣答
-kn '    let (_, wait) = waiting_answer(on, opened(), store, id)?;' \
-   '    let (_, wait) = waiting_answer(true, opened(), store, id)?;' \
+kn '    let (_, wait) = waiting_answer_at(on, opened(), store, &around.places, id)?;' \
+   '    let (_, wait) = waiting_answer_at(true, opened(), store, &around.places, id)?;' \
    nothing_is_said_with_the_plugin_off
 # NX2 只有一位審查也往下走
 kn '    if f.short > 0 {' '    if f.short > 9 {' the_next_thing_goes_from_nothing_to_done
