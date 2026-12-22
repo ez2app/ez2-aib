@@ -5,9 +5,8 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
-OWNER=a_merge_cut_midway_is_said_so_after_a_restart_and_can_be_undone_whole
-mo() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$OWNER" \
-        -- cargo test -p aibd --locked --test merge_cut_owner "$OWNER"; }
+mo() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_merge_cut_midway_is_said_so_after_a_restart_and_can_be_undone_whole \
+        -- cargo test -p aibd --locked --test merge_cut_owner a_merge_cut_midway_is_said_so_after_a_restart_and_can_be_undone_whole; }
 mu() { python3 -I scripts/knife.py crates/aibd/src/merge_cut.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "$3"; }
 # MC0 the control: a comment changed, nothing may turn red
@@ -45,9 +44,8 @@ python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs \
   '    if !piece_ok(hidden) {' \
   --expect-fail merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed \
   -- cargo test -p aibd --locked --lib merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed
-CUT=merge_cut::tests::a_copy_cut_between_its_manifest_and_its_rename_is_taken_back
-mn() { python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs "$1" "$2" --expect-fail "$CUT" \
-        -- cargo test -p aibd --locked --lib "$CUT"; }
+mn() { python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs "$1" "$2" --expect-fail merge_cut::tests::a_copy_cut_between_its_manifest_and_its_rename_is_taken_back \
+        -- cargo test -p aibd --locked --lib merge_cut::tests::a_copy_cut_between_its_manifest_and_its_rename_is_taken_back; }
 # MC8 the rename comes before the manifest
 mn '        let put = named(&name)' \
    '        let _ = std::fs::rename(staging, &at); let put = named(&name)'

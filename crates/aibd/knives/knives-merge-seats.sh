@@ -6,9 +6,8 @@
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
-OWNER=seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_undo
-mo() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$OWNER" \
-        -- cargo test -p aibd --locked --test merge_seats_owner "$OWNER"; }
+mo() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_undo \
+        -- cargo test -p aibd --locked --test merge_seats_owner seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_undo; }
 mu() { python3 -I scripts/knife.py crates/aibd/src/merge_seats.rs "$1" "$2" --expect-fail "merge_seats::tests::$3" \
         -- cargo test -p aibd --locked --lib "merge_seats::tests::$3"; }
 # MS0 the control: a comment changed, nothing may turn red

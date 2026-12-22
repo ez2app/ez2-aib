@@ -8,26 +8,24 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 cd "$(git rev-parse --show-toplevel)"
 nf() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
         -- cargo test -p aibd --locked --lib "$4"; }
-E2E=work_seats_notes_are_1x_notes_each_with_a_uid_of_its_own
-ne() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$E2E" \
-        -- cargo test -p aibd --locked --test brain_note_new_form "$E2E"; }
-BACK=brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
+ne() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail work_seats_notes_are_1x_notes_each_with_a_uid_of_its_own \
+        -- cargo test -p aibd --locked --test brain_note_new_form work_seats_notes_are_1x_notes_each_with_a_uid_of_its_own; }
 # NF0 the control: a comment changed, nothing may turn red
 cargo run -q --locked -p aib-xtask -- knife-control --name NF0 \
   --mark crates/aibd/src/note_file.rs '/// What a note with no words to name it by is called.' \
   --run 'test brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id=1' --tail aibd \
   -- cargo test -p aibd --locked --lib brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
 # NF1 a file someone changed is taken back
-nf crates/aibd/src/brain_note.rs '    if sha_hex(bytes) != own.sha {' '    if own.sha.is_empty() {' $BACK
+nf crates/aibd/src/brain_note.rs '    if sha_hex(bytes) != own.sha {' '    if own.sha.is_empty() {' brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
 # NF2 what the file says it is is not asked: a person's own note goes with a forged row
 nf crates/aibd/src/brain_note.rs '    if !crate::note_file::is_note(rel, bytes, own.note_id, own.code) {' \
-   '    if bytes.is_empty() {' $BACK
+   '    if bytes.is_empty() {' brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
 # NF3 any note aibd wrote goes with the row of another
 nf crates/aibd/src/note_file.rs '    named && r.note_id() == Some(note_id) && r.seat() == Some(code)' \
-   '    named && !note_id.is_empty() && r.seat() == Some(code)' $BACK
+   '    named && !note_id.is_empty() && r.seat() == Some(code)' brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
 # NF4 a note of another seat is moved
 nf crates/aibd/src/note_file.rs '    named && r.note_id() == Some(note_id) && r.seat() == Some(code)' \
-   '    named && r.note_id() == Some(note_id) && r.seat().is_some()' $BACK
+   '    named && r.note_id() == Some(note_id) && r.seat().is_some()' brain_note::tests::a_take_back_needs_the_record_the_sha_and_the_note_id
 # NF5 a note put under another name is moved
 nf crates/aibd/src/note_file.rs '        Form::Aib2 => r.uid().is_some_and(|u| name.strip_suffix(".md") == Some(u)),' \
    '        Form::Aib2 => r.uid().is_some_and(|_| name.ends_with(".md")),' \
