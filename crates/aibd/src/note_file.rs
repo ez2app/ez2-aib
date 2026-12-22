@@ -281,6 +281,15 @@ mod tests {
             !is_note("f/core/3aaaa1.md", &f.bytes, id, code),
             "reason: other_name"
         );
+        // one of the earlier form, only where aibd kept those
+        let old = "---\naib_note: 1\nnote_id: bn_0000000000000001\nby_seat: ab12c\n---\n";
+        for (rel, is) in [
+            ("f/AIB-notes/2026-11/20261125-121500-ab12c-a1b2c3.md", true),
+            ("f/core/3aaaa1.md", false),
+        ] {
+            let it = is_note(rel, old.as_bytes(), id, code);
+            assert_eq!(it, is, "reason: earlier_form {rel}");
+        }
         for (why, own) in [
             ("no_head", "mine"),
             ("a_1x_note", "---\nuid: 3aaaa1\ntitle: \"我的\"\n---\nmine"),

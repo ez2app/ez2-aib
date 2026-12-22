@@ -32,9 +32,10 @@ nf crates/aibd/src/note_file.rs '    named && r.note_id() == Some(note_id) && r.
 nf crates/aibd/src/note_file.rs '        Form::Aib2 => r.uid().is_some_and(|u| name.strip_suffix(".md") == Some(u)),' \
    '        Form::Aib2 => r.uid().is_some_and(|_| name.ends_with(".md")),' \
    note_file::tests::a_file_is_a_seats_note_only_by_its_name_its_note_id_and_its_seat
-# NF6 a path of any name is looked at
-nf crates/aibd/src/brain_note.rs '    if !(note_rel_ok(rel, own.code) || crate::note_file::rel_ok(rel)) {' \
-   '    if rel.is_empty() {' brain_note::tests::a_take_back_moves_only_a_path_aibd_writes
+# NF6 a note of the earlier form is moved from a place aibd never wrote it to
+nf crates/aibd/src/note_file.rs '        Form::BrainNote => crate::brain_note::note_rel_ok(rel, code),' \
+   '        Form::BrainNote => !rel.is_empty(),' \
+   note_file::tests::a_file_is_a_seats_note_only_by_its_name_its_note_id_and_its_seat
 # NF7 the longest note is read short and can never be taken back
 nf crates/aibd/src/brain_note.rs 'const FILE_MAX: u64 = TEXT_MAX as u64 * 4;' \
    'const FILE_MAX: u64 = TEXT_MAX as u64 * 2;' \
