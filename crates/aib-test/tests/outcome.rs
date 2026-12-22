@@ -1094,6 +1094,9 @@ fn copies_live_on_and_the_biggest_oldest_go() {
         "MY WORK",
         "met again"
     );
+    let met = std::fs::metadata(old(20)).unwrap().modified().unwrap();
+    let day = std::time::Duration::from_secs(86_400);
+    assert!(met.elapsed().unwrap() < day, "its two weeks began again");
     aged(&old(20), 15);
     drop(Project::open(&b.root(), &b.state()).unwrap());
     assert!(!old(20).exists(), "over two weeks");

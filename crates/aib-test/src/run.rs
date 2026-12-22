@@ -1180,11 +1180,7 @@ impl Project {
         let wrote = &t.wrote;
         let programs = t.cannot.iter().any(|c| c.starts_with("program:"));
         let mut out = Vec::new();
-        // by the name git knows, when a folder above it is a link
-        let names: Vec<String> = wrote
-            .iter()
-            .map(|w| self.inside(&self.tree.at(&w.file).to_string_lossy()))
-            .collect();
+        let names: Vec<String> = wrote.iter().map(|w| w.file.clone()).collect();
         let followed = self.followed(&names);
         let mut kept_before = self.kept_before();
         for (w, file) in wrote.iter().zip(names) {

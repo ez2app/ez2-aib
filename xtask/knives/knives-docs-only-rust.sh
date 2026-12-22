@@ -12,6 +12,10 @@ cu() { python3 -I scripts/knife.py xtask/src/ci_catchup.rs "$1" "$2" --expect-fa
        -- cargo test -p aib-xtask --locked --bin aib-xtask "ci_catchup::tests::$3"; }
 iv() { python3 -I scripts/knife.py xtask/src/invisible.rs "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --bin aib-xtask "invisible::tests::$3"; }
+pp() { python3 -I scripts/knife.py xtask/src/prepr.rs "$1" "$2" --expect-fail "$3" \
+       -- cargo test -p aib-xtask --locked --bin aib-xtask "prepr::tests::$3"; }
+wc_() { python3 -I scripts/knife.py scripts/dev/wincheck.sh "$1" "$2" --expect-fail "$3" \
+       -- cargo test -p aib-xtask --locked --test wincheck "$3"; }
 ci() { python3 -I scripts/knife.py .github/workflows/ci.yml "$1" "$2" --expect-fail "$3" \
        -- cargo test -p aib-xtask --locked --test ci_cells "$3"; }
 # DO1 a push to main can be light
@@ -66,3 +70,21 @@ iv 'scan(&String::from_utf8_lossy(&raw))' 'scan(std::str::from_utf8(&raw).unwrap
 iv '    if files.is_empty() {' '    if files.is_empty() && false {' nothing_looked_at_is_not_clean
 # IC4 hits are counted and the exit says ok
 iv 'u8::from(hits > 0)' 'u8::from(hits > 9)' a_hidden_one_is_named_by_file_and_line
+# PP1 no answer is a pass
+pp '            None => ("not_run", out.clone()),' '            None => ("pass", out.clone()),' a_red_check_fails_with_its_own_exit_code_and_no_answer_is_not_run
+# PP2 tests that ran nothing are green
+pp 'Some(0) if out.contains("Nothing was run")' 'Some(99) if out.contains("Nothing was run")' aib_test_that_ran_nothing_is_not_green
+# PP3 a skipped suite is a failure of the change
+pp '        Some(ALL_SKIPPED) =>' '        Some(99) =>' aib_test_that_ran_nothing_is_not_green
+# PP4 members that build C go to the real compiler and nobody hears it
+pp '                Some((name, true)) if id != member => {' '                Some((name, true)) if id == "none" => {' windows_clippy_says_which_members_it_leaves_to_the_fake_compiler
+# PP5 what is not committed yet is not looked at
+pp '        all.extend(names.map(' '        if args[0] == "ls-files" || args[args.len() - 1] == "HEAD" { continue; } all.extend(names.map(' which_checks_apply
+# PP6 new Python that is not committed yet passes
+pp '                if no_new_python::is_python(&f) && repo.join(&f).exists() {' '                if false {' python_may_only_go_away
+# PP7 a command over its limit is one that ended
+pp '            if r.timed_out {' '            if false {' a_command_over_its_limit_or_not_there_has_no_exit
+# WC1 no target and it goes on
+wc_ 'if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then' 'if false; then' without_the_target_it_is_not_checked_and_never_green
+# WC2 a change to shared code is skipped
+wc_ '^crates/(aibd|aib-sys|' '^crates/(aibx|aib-sys|' a_change_is_skipped_only_outside_what_aibd_builds

@@ -42,6 +42,7 @@ mod knife_shards;
 mod knife_spec;
 mod knife_testname;
 mod no_new_python;
+mod prepr;
 mod release_wf;
 // a test module (clippy reads `#[cfg(test)]` literally for allow-unwrap-in-tests);
 // the file itself is Unix only
@@ -399,7 +400,7 @@ fn usage() -> ExitCode {
          | ci-scope [--json] [--root R] EVENT BASE HEAD \
          | no-new-python --base <ref> [--head <ref>] [--exceptions-from <ref>] \
          | aibd-spawn [--root DIR] (--base REF [--bootstrap] | --counts) \
-         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | ci-catchup --repo OWNER/NAME [--branch B] [--workflow-path P] [--max-reruns N] | docs-only decide|rust-ci|check|md-tests|rust-tests … | docs-only-ci [--rust] [ROOT] | invisible-chars [ROOT] | release-wf [--no-skip] [ROOT]"
+         | ui-words --base <ref> [--head <ref>] [--list-from <ref>] [--all] | ci-catchup --repo OWNER/NAME [--branch B] [--workflow-path P] [--max-reruns N] | docs-only decide|rust-ci|check|md-tests|rust-tests … | docs-only-ci [--rust] [ROOT] | invisible-chars [ROOT] | prepr [--repo DIR] [--base REF] [--run-tests] [--json] | release-wf [--no-skip] [ROOT]"
     );
     eprintln!("       {KNIFE_AFFECTED_USAGE}");
     eprintln!("       aib-xtask knife-shards plan --shards N --secs FILE --list FILE | knife-shards secs LOG...");
@@ -460,6 +461,7 @@ fn main() -> ExitCode {
         [cmd, rest @ ..] if cmd == "docs-only-ci" => ExitCode::from(docs_only_ci::run(rest)),
         [cmd, rest @ ..] if cmd == "ip-literals" => ExitCode::from(ip_literals::run(rest)),
         [cmd, rest @ ..] if cmd == "invisible-chars" => ExitCode::from(invisible::run(rest)),
+        [cmd, rest @ ..] if cmd == "prepr" => ExitCode::from(prepr::run(rest)),
         [cmd, rest @ ..] if cmd == "release-wf" => ExitCode::from(release_wf::run(rest)),
         [cmd, rest @ ..] if cmd == "no-new-python" => {
             ExitCode::from(no_new_python::run(Path::new("."), rest))

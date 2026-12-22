@@ -147,8 +147,6 @@ ko crates/aib-test/hook/record.cjs "else byFlag(a[0], a[1] && a[1].flag); });" "
 ko crates/aib-test/src/run.rs '        if !needed {' '        if true {' what_cannot_be_put_aside_stays_where_it_was_kept
 # AT69 a file git does not follow is lost and nobody hears it
 ko crates/aib-test/src/run.rs '            if !followed {' '            if !followed { if true { continue; }' a_file_git_does_not_follow_is_kept_and_said
-# AT70 a file behind a linked folder is not known to git
-ko crates/aib-test/src/run.rs '            .map(|w| self.inside(&self.tree.at(&w.file).to_string_lossy()))' '            .map(|w| w.file.clone())' a_file_reached_through_a_linked_folder_is_kept
 # AT71 a folder is made in the project before it is refused
 ko crates/aib-test/src/run.rs '            outside(&near)?;' '            let _ = near;' a_state_folder_in_the_project_is_refused_before_it_is_made
 # AT72 the record alone is enough
@@ -219,6 +217,8 @@ ko crates/aib-test/src/run.rs '        while sum > MOST && all.len() > 1 {' '   
 ko crates/aib-test/src/run.rs 'if s.state == State::Miss.code() => {' 'if s.state == "" => {' a_suite_that_needs_its_order_stays_green
 # AT105 what is moved into a folder of its own is its own
 ko crates/aib-test/src/trace.rs 'vec![(to.to_path_buf(), its_own(&whose, from))]' 'vec![(to.to_path_buf(), true)]' work_that_gets_into_its_own_folder_is_kept
+# AT70 a file behind a linked folder is not known to git
+ko crates/aib-test/hook/record.cjs "    if (at !== a && inRoot(at)) return write(at, itself);" "" a_file_reached_through_a_linked_folder_is_kept
 # AT106 what is reached by a link in a folder of its own is its own
 ko crates/aib-test/hook/record.cjs "    if (at !== a && inRoot(at)) return write(at, itself);" "" work_that_gets_into_its_own_folder_is_kept
 # AT107 a folder that is moved out of the project is not kept
