@@ -824,7 +824,9 @@ pub fn turn_ended(seat: &str, well: bool) {
     });
     let mut all = seen();
     if let Some(s) = all.get_mut(seat) {
-        if let Some(h) = s.handed.as_mut().filter(|h| !h.began.is_empty()) {
+        // (a sentence is marked only when the seat is in no turn: the next end is its own, also
+        // one that comes before the typing is written down)
+        if let Some(h) = s.handed.as_mut() {
             h.ended.get_or_insert(well);
             // said here too: the relay takes its own record away when it moves the seat
             h.limited |= limited;
@@ -1557,7 +1559,9 @@ fn settle(st: &AppState, t: &Tick, at: Clock) {
             h.limited = true;
             waits(st, t, when::LIMIT);
         }
-        when::step(&h, &l, at.now, tries)
+        let next = when::step(&h, &l, at.now, tries);
+        h.idle = !l.in_turn;
+        next
     };
     let mut all = seen();
     let Some(s) = all.get_mut(&t.seat_id) else {
@@ -1565,7 +1569,8 @@ fn settle(st: &AppState, t: &Tick, at: Clock) {
     };
     // (how its turn ended may have come in meanwhile: the rest of the mark is left as it is)
     if let Some(x) = s.handed.as_mut() {
-        x.limited = h.limited;
+        x.limited |= h.limited;
+        x.idle = h.idle;
     }
     match next {
         Step::Wait(why) => {

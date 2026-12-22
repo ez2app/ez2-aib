@@ -58,7 +58,7 @@
   function nextOf(t, now) {
     if (LIMITS.includes(t.waits)) return t.free_at > now ? tr('恢復後就送，大約再 {x}', { x: howLong(t.free_at - now) }) : tr('恢復後就送');
     if (t.waits && !t.handed_at) return tr('可以收了就送');
-    if (t.handed_at && !t.daily && t.next_at && t.next_at <= now) return tr('這一輪做完再數');
+    if (t.handed_at && !t.daily && !(t.next_at > now)) return tr('這一輪做完再數');
     if (t.daily) { const d = t.next_in_days; if (d == null) return tr('讀不到這台主機的時間'); return d === 0 ? tr('今天 {t}', { t: t.daily }) : d === 1 ? tr('明天 {t}', { t: t.daily }) : tr('{n} 天後 {t}', { n: d, t: t.daily }); }
     if (!t.next_at) return tr('馬上會排好');
     const s = t.next_at - now; return s <= 60 ? tr('馬上') : tr('再 {x}', { x: howLong(s) });
@@ -158,7 +158,7 @@
     const one = seats.find((s) => s.id === f.seat) || {}, opt = (s) => `<option value="${esc(s.id)}"${s.id === f.seat ? ' selected' : ''}>${esc(s.n)}${s.bot ? ' · BOT' : ''}${s.say ? ' · ' + esc(s.say) : ''}</option>`, grp = (n, L) => (L.length ? `<optgroup label="${esc(tr(n))}">${L.map(opt).join('')}</optgroup>` : '');
     return `<form class="fm" data-r40sform><div class="top"><h2>${esc(tr(f.old ? '改這個排程' : '新增排程'))}</h2>${btn('fx', tr('不改了，回清單'))}</div>`
       + `<h3><label for="r40sw">${esc(tr('交給誰'))}</label></h3><select id="r40sw" class="in" data-r40sf="seat"${f.old ? ' disabled' : ''}><option value="">${esc(tr('選一位 AI'))}</option>${grp('開著的 AI', seats.filter((s) => !s.off))}${grp('停著的 AI，要先打開才會送', seats.filter((s) => s.off))}</select>`
-      + `<p class="dim sm">${esc(has ? tr('它已經有一個排程，存了會換成這一個。一位 AI 只能有一個。') : f.seat && st.bot(f.seat) ? tr('會放一封信到它的對話，再叫醒它。') : tr('會直接打字給它，跟你自己打字一樣。它在忙就等它忙完。'))}</p>`
+      + `<p class="dim sm">${esc(has || !one.off ? has ? tr('它已經有一個排程，存了會換成這一個。一位 AI 只能有一個。') : f.seat && st.bot(f.seat) ? tr('會放一封信到它的對話，再叫醒它。') : tr('會直接打字給它，跟你自己打字一樣。它在忙就等它忙完。') : '')}</p>`
       + `${one.off ? `<div class="nb y"><p>${esc(tr('這位現在停著，時間到會等它打開才送。排程不會替你開 AI。'))}</p>${btn('stopped', tr('去打開它'))}</div>` : f.seat && !st.bot(f.seat) ? `<p class="dim sm">${one.busy ? esc(tr('它現在在做事。時間到了會等它忙完才送，不會打斷。')) + ' ' : ''}${esc(tr('這句話會出現在它的對話裡，最前面會寫是排程送的。如果你正在跟它談別的事，選另一位比較好。'))}</p>` : ''}`
       + `<h3><label for="r40st">${esc(tr('要它做什麼'))}</label></h3>${f.file ? `<p>${esc(tr('檔案 {f} 的內容', { f: f.file }))}</p>` : `<textarea id="r40st" rows="3" data-r40sf="text" placeholder="${esc(tr('例:看一次大家的進度，有卡住的列出來。'))}">${esc(f.text)}</textarea>`}`
       + `<h3>${esc(tr('多久一次'))}</h3><div class="tl" role="group" aria-label="${esc(tr('多久一次'))}">${K.map((k) => `<button type="button" data-r40s="kind" data-v="${k[0]}" aria-pressed="${f.kind === k[0]}"><b>${esc(tr(k[1]))}</b></button>`).join('')}</div>`
@@ -219,12 +219,12 @@
   const seatOf = (id) => opens().find((o) => (window.R40_FULL || {})[o.code] === id);
   const st = {
     mode: 'load', L: { ticks: [], paused: false }, kept: 0, why: '', form: null, see: '', ask: '', at: '', say: '', bad: false, busy: false, rem: null, wake: null,
-    name: (id) => { const a = seatOf(id) || (window.r40stop && window.r40stop.list ? window.r40stop.list().find((x) => x.id === id) : null); return a ? (a.n || a.name) + ' ' + code5(id) : tr('關著的 AI {c}', { c: code5(id) }); },
+    name: (id) => { const a = seatOf(id) || (window.r40stopped ? window.r40stopped().find((x) => x.id === id) : null); return a ? (a.n || a.name) + ' ' + code5(id) : tr('關著的 AI {c}', { c: code5(id) }); },
     bot: (id) => isBot(seatOf(id)),
     // 開著的寫它現在在做什麼，停著的另外一組(左欄「停著的 AI」同一份):不替他先選一位
     seats: () => {
       const A = opens().map((o) => { const q = typeof sst === 'function' ? sst(o) : ['', '']; return { id: (window.R40_FULL || {})[o.code], n: o.n + ' ' + o.code, bot: isBot(o), say: q[1], busy: !['idle', 'bad', 'warn', 'wait', 'you', ''].includes(q[0]), off: o.stop === 'ed' }; }).filter((x) => x.id); // eslint-disable-line no-undef
-      for (const x of (window.r40stop && window.r40stop.list ? window.r40stop.list() : [])) if (!A.some((a) => a.id === x.id)) A.push({ id: x.id, n: x.name + ' ' + x.code, bot: false, say: '', busy: false, off: true });
+      for (const x of (window.r40stopped ? window.r40stopped() : [])) if (!A.some((a) => a.id === x.id)) A.push({ id: x.id, n: x.name + ' ' + x.code, bot: false, say: '', busy: false, off: true });
       return A;
     },
   };
@@ -257,7 +257,7 @@
   let clock = 0;
   const tick = () => { clearTimeout(clock); if (box() && !document.hidden) clock = setTimeout(() => { if (!st.form) paint(); tick(); }, 60000 - (Date.now() % 60000) + 200); };
   const show = () => { sideDraw(); paint(); badge(); tick(); };
-  function take(r) { st.mode = 'ok'; st.stale = 0; st.read = nowS(); st.L = { ticks: Array.isArray(r.ticks) ? r.ticks : [], paused: r.paused === true, unreadable: r.unreadable === true, can_sign: 'can_sign' in r ? r.can_sign !== false : st.L.can_sign }; if (st.see && !st.L.ticks.some((t) => t.seat_id === st.see)) st.see = ''; }
+  function take(r) { st.mode = 'ok'; if (r.unreadable === true) st.say = ''; st.stale = 0; st.read = nowS(); st.L = { ticks: Array.isArray(r.ticks) ? r.ticks : [], paused: r.paused === true, unreadable: r.unreadable === true, can_sign: 'can_sign' in r ? r.can_sign !== false : st.L.can_sign }; if (st.see && !st.L.ticks.some((t) => t.seat_id === st.see)) st.see = ''; }
   let loading = null;
   let last = 0; // 外框每畫一次就會叫 page():十秒內讀過就不再讀
   function load(soft) {
@@ -287,7 +287,7 @@
     if (ear || document.hidden || typeof window.r40sse !== 'function') return;
     const me = ear = new AbortController(); let no = false;
     try {
-      const r = await window.r40sse('/api/v1/events/stream?cursor=9007199254740991&types=' + EV.join(','), me.signal);
+      const r = await window.r40sse('/api/v1/events/stream?from=now&types=' + EV.join(','), me.signal);
       if ([401, 403, 404].includes(r.status)) no = true;
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';

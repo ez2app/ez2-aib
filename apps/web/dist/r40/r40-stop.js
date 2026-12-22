@@ -82,6 +82,7 @@
     return r.json();
   }
   let L = [], open = false, busy = '';
+  window.r40stopped = () => L.slice(); // 停著的席(「排程」選 AI 時另外列一組)
   const note = {}; // 席 → {kind, say}
   let drawn = null; // 上次畫在畫面上的停著名單:一樣就不重畫(R15)
   const redraw = (force) => {
@@ -219,6 +220,6 @@
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, seats, go, show, shFold, load: () => load().then((ss) => { redraw(); return ss; }, () => null), list: () => L.slice(), _t: api, _f: () => ({ F, FOLD_OLD }) };
+  window.r40stop = { row, big, seats, go, show, shFold, load: () => load().then((ss) => { redraw(); return ss; }, () => null), _t: api, _f: () => ({ F, FOLD_OLD }) };
   Promise.all([load(), fLoad()]).then(() => redraw(true), () => {});
 })();

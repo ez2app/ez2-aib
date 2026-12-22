@@ -103,6 +103,12 @@ wh '        None => UNSEEN,' '        None => DONE, // knife' \
 # TW46 made up for a day it does not run on
 wh '    let day = (last - 7..=last).rev().find(|d| runs_on(t, *d))?;' '    let day = (last - 7..=last).next_back()?; // knife' \
    a_round_made_up_says_when_it_was_meant
+# TW60 a turn over before the typing is written down is never seen to end
+wh '                ended: h.ended.or(ended),' '                ended: h.ended.or(ended.filter(|_| h.at < 0)), // knife' \
+   a_turn_over_before_the_typing_is_written_down_keeps_its_end
+# TW61 an end that comes a moment after the turn is over is not waited for
+wh '    if h.ended.is_none() && !h.idle {' '    if h.ended.is_none() && !h.idle && now < 0 { // knife' \
+   typed_is_not_done_until_its_turn_is
 # TW47 another account's good turn lets it go at the limit
 tk '    if went != Some(on) || ' '    if went.is_none() || ' \
    a_limit_of_the_books_gives_way_to_a_turn_that_went_well_and_never_to_a_paid_key
@@ -134,9 +140,7 @@ k crates/aibd/src/seat_tick.rs '    } else if bot || missed == 0 {' '    } else 
 k crates/aibd/src/seat_tick.rs '            s.went = on.clone().filter(|_| full);' '            s.went = on.clone().filter(|_| full && !well); // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
 # TW57 one stopped by itself is let go with no owner
-k crates/aibd/src/seat_tick.rs '    let again = t.off && !on;
-    if again {' '    let again = t.off && !on;
-    if again && by.is_empty() { // knife' \
+k crates/aibd/src/seat_tick.rs '    let again = t.off && !on;' '    let again = t.off && !on && by.is_empty(); // knife' \
    a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
 # TW58 nothing can be taken off the list while the plugin is off
 k crates/aibd/src/seat_tick.rs '    if off && kind != CLEAR {' '    if off { // knife' \

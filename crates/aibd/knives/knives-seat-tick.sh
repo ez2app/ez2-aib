@@ -60,7 +60,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            if !crate:
    --expect-fail the_page_sets_lists_and_clears_a_seats_timed_sentence \
    -- cargo test -p aibd --locked --test seat_tick the_page_sets_lists_and_clears_a_seats_timed_sentence
 # KT20 letting a paused list go again asks no one
-python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            let needs = resume_needs_owner(paused, on, list.len());' '            let needs = resume_needs_owner(paused, on, list.len() / 99); // knife' \
+python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '            let needs = resume_needs_owner(paused, on, going);' '            let needs = resume_needs_owner(paused, on, going / 99); // knife' \
    --expect-fail the_page_sets_lists_and_clears_a_seats_timed_sentence \
    -- cargo test -p aibd --locked --test seat_tick the_page_sets_lists_and_clears_a_seats_timed_sentence
 # KT21 a file's approval keeps no hash of its content (DESIGN-drive-in-aibd r2 §1)

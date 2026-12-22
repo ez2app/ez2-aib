@@ -127,6 +127,8 @@ pub struct Handed {
     pub limited: bool,
     /// How its turn ended by the program's own result line (none: no such line was seen).
     pub ended: Option<bool>,
+    /// The seat was seen in no turn with no such line yet: the next look says how it stands.
+    pub idle: bool,
     /// A bot's letter: its id.
     pub letter: Option<String>,
     /// Typed by this run of aibd (never read from the file: false).
@@ -319,7 +321,14 @@ pub fn after(
         Outcome::Handed(h) => {
             seen.waits = String::new();
             seen.late = 0;
-            seen.handed = Some(h.clone());
+            // a very short turn can be over before this is written down: how it ended stays
+            let was = seen.handed.take().filter(|w| w.at == h.at);
+            let (ended, limited) = was.map_or((None, false), |w| (w.ended, w.limited));
+            seen.handed = Some(Handed {
+                ended: h.ended.or(ended),
+                limited: h.limited || limited,
+                ..h.clone()
+            });
             None
         }
         Outcome::Planned => {
@@ -470,6 +479,10 @@ pub fn step(h: &Handed, l: &Look, now: i64, tries: u32) -> Step {
     }
     if !h.here || !l.live {
         return Step::Over(UNKNOWN);
+    }
+    // the line can come a moment after the turn is over: one more look before it is given up
+    if h.ended.is_none() && !h.idle {
+        return Step::Wait(WORKING);
     }
     Step::Over(match h.ended {
         Some(true) => DONE,
@@ -781,7 +794,16 @@ mod tests {
         assert_eq!(step(&h, &ok, far, 0), Step::Over(DONE));
         // its own error, or no word of how it ended: neither is called done
         for (ended, end) in [(Some(false), FAILED), (None, UNSEEN)] {
-            let h = Handed { ended, ..h.clone() };
+            let first = Handed { ended, ..h.clone() };
+            assert_eq!(
+                step(&first, &ok, far, 0) == Step::Wait(WORKING),
+                ended.is_none(),
+                "reason: given_up_at_the_first_look"
+            );
+            let h = Handed {
+                idle: true,
+                ..first
+            };
             assert_eq!(
                 step(&h, &ok, far, 0),
                 Step::Over(end),
@@ -904,6 +926,31 @@ mod tests {
         let of = |days: &str| meant_for(&daily("09:00", days), &s, l, &say);
         assert_eq!(of("").as_deref(), Some("12-22 09:00"));
         assert_eq!(of("7").as_deref(), Some("12-21 09:00"), "reason: other_day");
+    }
+
+    #[test]
+    fn a_turn_over_before_the_typing_is_written_down_keeps_its_end() {
+        let t = every("a", 20);
+        let of = |at, ended| Handed {
+            at,
+            ended,
+            here: true,
+            ..Handed::default()
+        };
+        let mut s = Seen {
+            handed: Some(of(5, Some(false))),
+            ..Seen::default()
+        };
+        after(&mut s, &Outcome::Handed(of(5, None)), &t, 5, None);
+        let h = s.handed.clone().unwrap();
+        assert_eq!(h.ended, Some(false), "reason: the_end_is_lost");
+        // another sentence's end is not this one's
+        after(&mut s, &Outcome::Handed(of(9, None)), &t, 9, None);
+        assert_eq!(
+            s.handed.unwrap().ended,
+            None,
+            "reason: an_older_end_is_taken"
+        );
     }
 
     #[test]

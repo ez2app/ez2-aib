@@ -1,5 +1,7 @@
 /* 「排程」分頁(r40-sched.js 載)。顏色照 shell.css 的變數;樣子照專案與排程樣稿。字的大小直接乘 --fz(r40-look.js 的字的大小),不進 r40-size-shell.css */
 .r40sched{display:block;overflow:auto;max-width:1000px;padding:20px 22px 28px;font-size:calc(15.5px*var(--fz,1));line-height:1.6}
+/* 外框底下那條「已勾選 0 個專案」是開 AI 用的，在這一頁沒有意思，會蓋住內容 */
+#app:has(.r40sched) .foot{display:none}
 .r40sched *{box-sizing:border-box;min-width:0}
 .r40sched h2{font-size:calc(20px*var(--fz,1));line-height:1.35;margin:0}.r40sched h3{font-size:calc(16px*var(--fz,1));margin:20px 0 8px}
 .r40sched .sm{font-size:calc(14px*var(--fz,1));margin:8px 0 0}.r40sched .dim{color:var(--dim)}.r40sched .ok{color:var(--green)}.r40sched .no{color:var(--red)}.r40sched .yo{color:var(--gold)}
