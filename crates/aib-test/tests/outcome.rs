@@ -1598,6 +1598,67 @@ fn what_is_written_through_a_link_is_kept() {
     }
 }
 
+/// Through a link in a folder outside, a copy ends in the project.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_comes_back_through_a_link_is_looked_after() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); fs.symlinkSync(j('app'), d + '/app'); fs.symlinkSync(j('one'), d + '/one'); fs.cpSync(j('from'), d, { recursive: true }); fs.rmSync(d, { recursive: true });");
+    b.put("from/app/a", "T");
+    b.put("from/one", "T");
+    b.put("app/a", "MY WORK");
+    b.put("one", "MORE WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    assert_eq!(b.text("app/a"), "T");
+    for work in ["MY WORK", "MORE WORK"] {
+        assert!(said.iter().any(|t| in_aside(t) == work), "{said:?}");
+    }
+}
+
+/// What a test puts in the place of a global is nothing the recorder stands on.
+#[test]
+fn a_global_that_is_gone_stops_nothing() {
+    for gone in [
+        "globalThis.URL = { createObjectURL: () => '' };",
+        "delete globalThis.URL;",
+        "delete globalThis.process;",
+        "delete globalThis.Buffer;",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("const at = j('f'); const was = globalThis.process; {gone} fs.writeFileSync(at, 'T'); globalThis.process = was;"));
+        b.put("f", "MY WORK");
+        let said = heard(&b, "t.test.mjs").1;
+        assert!(
+            said.iter().any(|t| in_aside(t) == "MY WORK"),
+            "{gone}: {said:?}"
+        );
+    }
+}
+
+/// Moved away to another disk and back: the next round, which ends red half way, tells whose it is.
+#[test]
+fn what_was_away_on_another_disk_is_still_theirs() {
+    let b = Bench::new();
+    let copy = "const over = (a, c) => { fs.cpSync(a, c); fs.rmSync(a); };";
+    b.case("t.test.mjs", &format!("{copy} const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); over(j('f'), d + '/f'); fs.writeFileSync(j('f'), 'T'); if (fs.existsSync(j('../second'))) throw Error('red'); fs.rmSync(j('f')); over(d + '/f', j('f'));"));
+    b.put("f", "MY WORK");
+    let [one, two] = twice(&b);
+    assert!(one.is_empty(), "{one:?}");
+    assert!(two.iter().any(|t| in_aside(t) == "MY WORK"), "{two:?}");
+}
+
+/// A Node that is started without the recorder is told, once.
+#[test]
+fn a_node_that_nobody_sees_is_told_once() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "cp.execFileSync(process.execPath, ['-e', ''], { env: { PATH: process.env.PATH } });",
+    );
+    let told: Vec<_> = (0..3).map(|_| heard(&b, "t.test.mjs").1.len()).collect();
+    assert_eq!(told, [1, 0, 0]);
+}
+
 /// A folder that cannot be read keeps nothing else from being kept.
 #[cfg(unix)]
 #[test]
@@ -1644,6 +1705,8 @@ fn a_flood_of_output_leaves_the_small_ones() {
 #[test]
 fn output_of_what_a_test_starts_is_not_told_each_time() {
     for (body, most) in [
+        // an atomic write by a link: the name it was made under goes
+        ("fs.writeFileSync(j('tmp'), NOW); fs.rmSync(j('out'), { force: true }); fs.linkSync(j('tmp'), j('out')); fs.unlinkSync(j('tmp'));", 0),
         // a log that a server writes to by a number it was given
         ("const h = fs.openSync(j('out'), 'w'); const c = cp.spawn(process.execPath, ['-e', `console.log('${NOW}')`], { stdio: ['ignore', h, h] }); fs.closeSync(h); await new Promise((r) => c.once('exit', r));", 1),
         // one that is killed says no last word
@@ -1666,8 +1729,14 @@ fn the_end_of_a_round_is_asked_until_nothing_comes_back() {
     let b = Bench::new();
     let far = b.dir.path().join("far.txt");
     std::fs::write(&far, "1").unwrap();
-    b.put("a.test.mjs", "import test from 'node:test'; import fs from 'node:fs';\ntest('a', () => { if (fs.readFileSync('../far.txt', 'utf8') === '2') fs.writeFileSync('data.txt', 'other'); });\n");
-    b.put("b.test.mjs", "import test from 'node:test'; import fs from 'node:fs';\ntest('b', () => { if (fs.readFileSync('data.txt', 'utf8') === 'other') throw Error('red'); });\n");
+    let head = "import test from 'node:test'; import fs from 'node:fs';";
+    let reads = "const far = fs.readFileSync('../far.txt', 'utf8');";
+    b.put("a.test.mjs", &format!("{head}\ntest('a', () => {{ {reads} if (far === '2') fs.writeFileSync('data.txt', 'other'); }});\n"));
+    b.put("b.test.mjs", &format!("{head}\ntest('b', () => {{ if (fs.readFileSync('data.txt', 'utf8') === 'other') throw Error('red'); }});\n"));
+    b.put(
+        "c.test.mjs",
+        &format!("{head}\ntest('c', () => {{ {reads} }});\n"),
+    );
     let mut p = Project::open(&b.root(), &b.state()).unwrap();
     let all = p.list(&[]).unwrap();
     let opts = Opts::new(Level::Dev);
@@ -1684,19 +1753,15 @@ fn the_end_of_a_round_is_asked_until_nothing_comes_back() {
         loop {
             let again = r.end();
             assert_eq!(r.end(), again, "asked twice, and none was run");
-            if again.is_empty() {
-                break;
-            }
-            for i in &again {
-                names.push(format!(
-                    "{} {}",
-                    i.file,
-                    r.one(i, &opts, &mut |_| {}).unwrap().state
-                ));
-            }
+            let Some(i) = again.first() else { break };
+            let state = r.one(i, &opts, &mut |_| {}).unwrap().state;
+            names.push(format!("{} {state}", i.file));
         }
     }
-    assert_eq!(names, ["a.test.mjs bit", "b.test.mjs miss"]);
+    assert_eq!(
+        names,
+        ["a.test.mjs bit", "c.test.mjs bit", "b.test.mjs miss"]
+    );
 }
 
 /// Nobody knows which project a test had that ran while it was changed.

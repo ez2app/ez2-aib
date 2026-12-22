@@ -1112,6 +1112,17 @@ impl Project {
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
         self.said.extend(told(&beside));
         self.said.extend(went);
+        if t.cannot.contains("recorder") {
+            let text = "the recorder could not see all of what this test did: what it wrote over since may not have been kept";
+            self.said.push(format!("{}: {text}", item.file));
+        }
+        // once for a project: a test of a command does it each time
+        let apart = self.state.join("told-node-apart");
+        if t.cannot.contains("node-apart") && !apart.exists() {
+            let text = "a Node that this test starts gets settings without NODE_OPTIONS, so what it writes over is not kept";
+            self.said.push(format!("{}: {text} (said once)", item.file));
+            let _ = std::fs::write(&apart, "");
+        }
         row.seen = t.seen;
         let (mut state, why) = outcome(&run, cells, !row.fails.is_empty());
         row.why = why.into();
@@ -1273,7 +1284,7 @@ impl Project {
             had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))
         };
         // whose the bytes were that stood there, and which had a name of their own before the test
-        let mut before = BTreeSet::new();
+        let (mut theirs, mut before) = (BTreeSet::new(), BTreeSet::new());
         let mut had_of = Vec::new();
         for w in wrote {
             let had = marks.get(w.file.as_str()).cloned().unwrap_or_default();
@@ -1284,6 +1295,7 @@ impl Project {
                 || (!followed.contains(&w.file)
                     && was.as_ref().is_some_and(|w| names.any(|f| output(f, w))));
             if !ours {
+                theirs.extend(was.clone());
                 before.extend(was.clone().filter(|_| !w.born));
             }
             had_of.push((had, was, ours, once));
@@ -1317,7 +1329,7 @@ impl Project {
             if let (true, false, Some(now)) = (ended, followed, &is) {
                 // only what the test itself wrote last: a person may have saved it since
                 let left = its.as_ref().is_some_and(|i| w.left.contains(i));
-                let now = if read(&file, now) && !output(&file, now) {
+                let now = if theirs.contains(now) || (read(&file, now) && !output(&file, now)) {
                     None
                 } else if (left && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
                     Some(now.clone())

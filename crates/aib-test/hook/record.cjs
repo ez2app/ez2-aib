@@ -32,6 +32,7 @@ function record() {
   const mod = require('node:module');
   const crypto = require('node:crypto');
   const url = require('node:url');
+  const { URL } = url; // a test can put another in its place
   const KEEP = process.env.AIB_TEST_KEEP;
   // settings that differ from window to window: given empty, and here gone, so all tests see the same
   for (const n of (process.env.AIB_TEST_BLANK || '').split(',')) if (n && process.env[n] === '') delete process.env[n];
@@ -265,12 +266,12 @@ function record() {
       if (was === 'file' && same(last.get(at), is)) was = 'none'; // its own, under another name before
       if (was === 'file' && s.nlink > 1) two = itself ? 'off' : 'over';
       if (was === 'file' && KEEP && inRoot(a) && s.size <= MOST) {
-        k = path.join(KEEP, process.pid + '-' + kept++);
+        k = path.join(KEEP, pid + '-' + kept++);
         const copy = (to) => R.copyFileSync(real, to, fs.constants.COPYFILE_FICLONE);
         try { copy(k); } catch (e) {
           if (exists(KEEP)) throw e;
           // the round is long over, and nobody reads what we say: beside its other copies, under such a name
-          const id = [a, String(process.pid)].map((x) => sum(x).slice(0, 16));
+          const id = [a, String(pid)].map((x) => sum(x).slice(0, 16));
           copy(path.join(KEEP, '..', '..', 'output-before', time().toString(16) + '-' + id[0].slice(0, 8) + '-' + id[1] + '-' + path.basename(a).slice(0, 45)));
         }
       }
@@ -288,7 +289,8 @@ function record() {
     let top = abs(p);
     if (top === null) return;
     top = from ? realOf(top) : placed(top); // what is put over it goes through a link, and what goes is the link
-    if (!(inRoot(top) || top === ROOT) || !exists(top)) return;
+    // a copy can go through a link in it, back into the project
+    if (!(from || inRoot(top) || top === ROOT) || !exists(top)) return;
     const all = [[top, from ? abs(from) : null]];
     const not = (a, was) => { // said, not kept
       const is = like(a);
@@ -305,6 +307,7 @@ function record() {
       let s;
       try { s = from ? R.statSync(a) : R.lstatSync(a); } catch { continue; } // what is put there goes through links
       if (!s.isDirectory()) {
+        if (!inRoot(realOf(a))) continue;
         if (size + s.size > MOST) not(a, 'file');
         else { size += s.size; write(a, !from); }
         continue;
@@ -314,10 +317,12 @@ function record() {
       for (const e of names) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
     }
   }
-  function wrote(w) {
+  /// `n`: by this number, which can lead to another file than has the name by now.
+  function wrote(w, n) {
     if (!w) return;
     ends(w);
     const is = like(w.at);
+    try { if (is && n !== undefined && String(R.fstatSync(n, { bigint: true }).ino) !== is[3]) return; } catch { return; }
     if (is && time() - w.t <= SLOW) return last.set(w.at, is);
     last.delete(w.at);
     if (is) emit({ e: 'left', p: w.at, z: is[0], t: is[1] });
@@ -329,15 +334,15 @@ function record() {
   // it came with its folder, and nothing was there that would have been kept
   const isNew = (a) => { if (inRoot(a) && !keptOf.has(a)) emit({ e: 'write', p: a, k: null, was: 'none' }); };
   const wroteAll = (a, from, t, left = [5000]) => { // what was put over it, file by file
-    if (!(inRoot(a) || a === ROOT) || left[0]-- <= 0) return;
+    if (left[0]-- <= 0) return;
     let names;
     try { names = R.statSync(from).isDirectory() ? R.readdirSync(from) : null; } catch { return; }
     if (!names) {
       if (same(keptOf.get(a), like(a))) return; // it was left as it is
       isNew(a);
       const w = where(a);
-      w.t = t;
-      return wrote(w);
+      if (inRoot(w.a)) { w.t = t; wrote(w); }
+      return;
     }
     for (const n of names) wroteAll(path.join(a, n), path.join(from, n), t, left);
   };
@@ -474,7 +479,7 @@ function record() {
   const ON_FD = ['read', 'readv', 'write', 'writev', 'close', 'fsync', 'fdatasync', 'ftruncate'];
   const PLAIN = ['Stats', 'Dirent', 'Dir', 'constants', 'promises', '_toUnixTimestamp', 'F_OK', 'R_OK', 'W_OK', 'X_OK',
     'createReadStream', 'createWriteStream', 'ReadStream', 'WriteStream', 'FileReadStream', 'FileWriteStream'];
-  const known = new Set([...ON_FD, ...PLAIN]);
+  const known = new Set([...ON_FD, ...PLAIN, 'link']);
   function each(o, base, before, after, failed) {
     known.add(base);
     for (const n of [base, base + 'Sync']) wrap(o, n, before, after, failed);
@@ -488,12 +493,12 @@ function record() {
     for (const n of ['close', 'closeSync']) wrap(o, n, (a) => { opened.delete(a[0]); });
     // each time, since somebody may have saved the file between two
     for (const base of ['write', 'writev', 'ftruncate']) for (const n of [base, base + 'Sync'])
-      wrap(o, n, (a) => { fromOutside(a[0]); return onto(opened.get(a[0])); }, (a, r, w) => wrote(w), (a, w) => ends(w));
+      wrap(o, n, (a) => { fromOutside(a[0]); return onto(opened.get(a[0])); }, (a, r, w) => wrote(w, a[0]), (a, w) => ends(w));
     for (const n of ['futimes', 'futimesSync']) // a time alone makes nothing its own
       wrap(o, n, (a) => { const w = opened.get(a[0]); if (w && itsOwn(w)) { begins(w); return w; } return null; }, (a, r, w) => wrote(w), (a, w) => ends(w));
     each(o, 'readFile', (a) => { if (isFd(a[0])) fromOutside(a[0]); else notBy(byFlag(a[0], a[1] && a[1].flag)); });
     each(o, 'open', (a) => byFlag(a[0], a[1]), (a, r, by) => {
-      if (by && by.own) wrote(by.w); else notBy(by);
+      if (by && by.own) wrote(by.w, isFd(r) ? (typeof r === 'number' ? r : r.fd) : undefined); else notBy(by);
       if (typeof r === 'number') return opened.set(r, by && by.w);
       overHandle(r);
       if (r && typeof r === 'object' && by) toWrite(r, by.w);
@@ -525,6 +530,9 @@ function record() {
       if (kind(from) === 'dir' && !inRoot(to)) writeAll(from); // out of the project
       return [from, to];
     }, (a, r, f) => { if (f) moved(...f); });
+    for (const n of ['link', 'linkSync']) // it has one more name, and the system another time for it
+      wrap(o, n, (a) => { cannot('fs.' + n); const w = where(a[0]); if (!itsOwn(w)) return null; begins(w); return w; },
+        (a, r, w) => { if (w) for (const x of [w, where(a[1])]) { isNew(x.a); wrote(x); } }, (a, w) => ends(w));
     each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); return onto(a[1]); }, (a, r, w) => wrote(w), (a, w) => ends(w));
     // what was there before is asked first: a folder left by an earlier run is not its own
     each(o, 'cp', (a) => { const [from, to] = [abs(a[0]), abs(a[1])]; if (to !== null) { writeAll(to, from); emit({ e: 'gone', p: to }); } under(a[0], 'fs.cp', true); return to &&  [from, to, time()]; },
@@ -583,7 +591,7 @@ function record() {
         let own = true; // a time alone makes nothing its own
         look(() => { if (n === 'utimes') own = itsOwn(w); onto(w); });
         const deep = Error.stackTraceLimit;
-        return call(f, h, a).then((x) => { look(() => (own ? wrote(w) : ends(w))); return x; }, (e) => { look(() => ends(w)); throw clean(e, deep); });
+        return call(f, h, a).then((x) => { look(() => (own ? wrote(w, h.fd) : ends(w))); return x; }, (e) => { look(() => ends(w)); throw clean(e, deep); });
       } }[n];
       copyProps(f, g);
       Object.defineProperty(h, n, { value: g, configurable: true, writable: true, enumerable: false });
@@ -883,8 +891,10 @@ function record() {
   function named(a) { if (typeof a[0] === 'string') write(a[0]); } // it writes what is named
   const nameOf = (f) => path.basename(String(f)).slice(0, 60);
   function child(f, args, o, pid) { // one line for each program started; Rust wants a begin and an end from it
-    if (sameNode(f, o) && follows(o) && plainArgs(args)) emit({ e: 'child', of: pid || 0 });
-    else cannot('program:' + nameOf(f));
+    const node = sameNode(f, o);
+    if (node && follows(o) && plainArgs(args)) return emit({ e: 'child', of: pid || 0 });
+    cannot('program:' + nameOf(f));
+    if (node && !o.shell && !follows(o)) cannot('node-apart');
   }
   const spawn = cp.ChildProcess.prototype.spawn;
   cp.ChildProcess.prototype.spawn = function (o) {

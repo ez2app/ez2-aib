@@ -150,7 +150,9 @@ Not looked after:
   of files git does not follow.
 - **Outside the project:** also where a link in the project leads out.
 - **What runs without the recorder:** Python, vitest, jest, mocha and any other command.
-- **What another program, a `Worker` or `node:sqlite` writes:** it is not seen. A copy made after that holds what the program left.
+- **What another program, a `Worker` or `node:sqlite` writes:** it is not seen. That goes for a Node too,
+  when the test starts it with settings that leave out the `NODE_OPTIONS` it got itself (`env: { PATH }`,
+  as tests of a command often do); this is told once for a project. A copy made after that holds what the program left.
   A file that programs, workers or native code in a test leave changed twice running is output from the
   third time on, so a save during such a round goes untold.
 - **A save in the very moment of a write:** within the call of the test that writes the same file.
