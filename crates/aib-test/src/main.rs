@@ -172,6 +172,7 @@ fn words(e: &Event) {
                 _ => {}
             }
         }
+        Event::Note { text } => put(&format!("  note: {text}")),
         Event::Summary(s) => {
             put(&format!(
                 "{} tests: {} passed, {} still green, {} red, {} not run, {} left",
@@ -182,6 +183,12 @@ fn words(e: &Event) {
                 s.norun,
                 s.wait + s.base + s.run
             ));
+            if s.forecast_held + s.forecast_wrong > 0 {
+                put(&format!(
+                    "{} of them had read nothing that changed; that would have been right {} times, wrong {} times",
+                    s.forecast_held + s.forecast_wrong, s.forecast_held, s.forecast_wrong
+                ));
+            }
             if !s.release_ok {
                 put("An everyday check, not one to release on (that is --level release, all green).");
             }
@@ -223,13 +230,12 @@ fn go(c: &Cli) -> Result<u8, Error> {
             Ok(0)
         }
         "why" => {
-            for i in &items {
-                let a = p.why(i, c.opts.level)?;
+            for (i, a) in items.iter().zip(p.why_all(&items, c.opts.level)?) {
                 let state = if a.reuse { State::Reused } else { State::Wait };
                 if c.json {
                     json(
                         serde_json::json!({"kind": "state", "at": now(), "id": i.id, "file": i.file,
-                        "state": state.code(), "why": a.why, "detail": a.detail}),
+                        "state": state.code(), "why": a.why, "detail": a.detail, "by_record": a.by_record}),
                     );
                 } else {
                     let about = if a.detail.is_empty() {

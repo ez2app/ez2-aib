@@ -12,7 +12,7 @@ pub const HOOK: &str = include_str!("../hook/record.cjs");
 
 /// What a Node says about itself: its version, and the zone and offsets it works with.
 pub const PROBE: &str = "const o=m=>-new Date(2026,m,1).getTimezoneOffset();console.log(JSON.stringify(\
-     {node:process.version,zone:String(Intl.DateTimeFormat().resolvedOptions().timeZone),jan:o(0),jul:o(6),\
+     {node:process.version,parts:Object.values(process.versions).join(),zone:String(Intl.DateTimeFormat().resolvedOptions().timeZone),jan:o(0),jul:o(6),\
      cores:require('os').cpus().length,umask:process.umask(),uid:process.getuid?[process.getuid(),process.getgid(),...process.getgroups()].join():0,host:require('os').hostname(),\
      os:process.platform+' '+process.arch+' '+require('os').release(),\
      hooks:typeof require('module').registerHooks==='function'}))";

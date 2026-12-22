@@ -72,7 +72,7 @@ kr crates/aib-test/hook/record.cjs "      if (!FLAG.test(x)) return false;" "   
 # AT30 the person's own setup file is loaded before the recorder
 kr crates/aib-test/src/run.rs '                Ok(own) if !own.is_empty() => format!("{flag} {own}"),' '                Ok(own) if !own.is_empty() => format!("{own} {flag}"),' a_person_s_own_setup_file_is_an_input
 # AT31 the first bytes of a file the test changed are not kept
-ko crates/aib-test/src/run.rs '            let a = self.aside(file, &was)?;' '            let a = self.aside(file, &[])?;' a_file_the_test_changed_is_left_and_its_first_bytes_are_kept
+ko crates/aib-test/src/run.rs '        std::fs::rename(kept, &to).ok().map(|()| to)' '        std::fs::write(&to, "").ok().map(|()| to)' a_file_the_test_changed_is_left_and_its_first_bytes_are_kept
 # AT32 what an unseen program did to the project is not looked at
 ko crates/aib-test/src/run.rs '            if after != before {' '            if after != before && false {' a_change_nobody_saw_made_is_no_green
 # AT33 a secret of the settings is written down
@@ -130,6 +130,54 @@ kr crates/aib-test/hook/record.cjs "links(path.resolve(realOf(path.dirname(a)), 
 # AT60 any setting of Node is let through
 kr crates/aib-test/hook/record.cjs "cannot('node-options');" "void 0;" settings_that_make_node_read_more
 # AT61 a pipe is a file
-kr crates/aib-test/src/print.rs '            Ok(_) => return "other".into(),' '            Ok(_) => return "file".into(),' neither_file_nor_folder
+kr crates/aib-test/src/print.rs '            Ok(m) => return other(m.file_type()).into(),' '            Ok(_) => return "file".into(),' neither_file_nor_folder
 # AT62 any of Node's own files may ask for the time
 kr crates/aib-test/hook/record.cjs "function byTest(but = (f) => INSIDE.has(frame(f))) {" "function byTest(but = () => true) {" the_clock_by_a_third_door
+# AT63 one that stays open answers with what it saw before
+ko crates/aib-test/src/run.rs '    fn look_again(&mut self) {' '    fn look_again(&mut self) { if true { return; }' asked_twice_it_looks_twice
+# AT64 a release that was red leaves the green
+ko crates/aib-test/src/run.rs '            if !r.passed() && r.at_ms() >= here.at_ms() {' '            if !r.passed() && false {' a_red_release_takes_the_green_away
+# AT65 a run in which nothing ran leaves the green
+ko crates/aib-test/src/ledger.rs '"not-started" | "stopped" | "not-here")' '"not-started" | "stopped" | "not-here" | "nothing-ran")' a_run_that_was_no_green_takes_the_green_away
+# AT66 only the ways to write somebody thought of are looked at
+ko crates/aib-test/src/run.rs '            .any(|c| !["clock", "random", "machine", "fixed-port"].contains(&c.as_str()));' '            .any(|c| c == "no-recorder" || c == "writes-outside" || c.starts_with("program:"));' a_file_changed_by_another_door_is_no_green
+# AT67 a read that empties the file is a read
+ko crates/aib-test/hook/record.cjs "else byFlag(a[0], a[1] && a[1].flag); });" "else file(a[0]); });" a_file_changed_by_another_door_is_no_green
+# AT68 the only copy goes with the round
+ko crates/aib-test/src/run.rs '        if !needed {' '        if true {' what_cannot_be_put_aside_stays_where_it_was_kept
+# AT69 a file git does not follow is lost and nobody hears it
+ko crates/aib-test/src/run.rs '            if !followed {' '            if !followed { if true { continue; }' a_file_git_does_not_follow_is_kept_and_said
+# AT70 a file behind a linked folder is not known to git
+ko crates/aib-test/src/run.rs '            let file = self.inside(&at.to_string_lossy());' '            let file = file.clone();' a_file_reached_through_a_linked_folder_is_kept
+# AT71 a folder is made in the project before it is refused
+ko crates/aib-test/src/run.rs '            outside(&near)?;' '            let _ = near;' a_state_folder_in_the_project_is_refused_before_it_is_made
+# AT72 the record alone is enough
+kl crates/aib-test/src/decide.rs '    if !same {' '    if !same && false {' the_record_alone_is_not_enough
+# AT73 what is in a file is no part of the project
+kl crates/aib-test/src/whole.rs '            Ok(n) => h.update(&room[..n]),' '            Ok(n) => h.update(&room[..n / 4096]),' anything_that_is_another_thing_is_another_sum
+# AT74 rights are no part of the project
+kl crates/aib-test/src/whole.rs '    format!("{:o} {}:{}", m.mode() & 0o7777, m.uid(), m.gid())' '    format!("{}:{}", m.uid(), m.gid())' links_and_rights
+# AT75 a folder behind a link that leads out is not said
+kl crates/aib-test/src/whole.rs '                    Ok(_) => return Err(format!("link-out:{}", name_in(root, &at))),' '                    Ok(_) => {}' links_and_rights
+# AT76 the project is looked at when the test has already run
+ko crates/aib-test/src/run.rs '            let _ = self.whole(); // before it runs: what it stands on' '' what_the_project_was_is_asked_before_the_test_runs
+# AT77 a wrong forecast is not counted
+ko crates/aib-test/src/run.rs '                State::Miss => "wrong",' '                State::Miss => "held",' a_record_that_would_have_been_wrong_is_counted
+# AT78 where `#name` leads is not looked at
+kr crates/aib-test/hook/record.cjs "all = got !== null && inPackage(from, got);" "all = got !== null;" a_name_of_its_own_for_another_package
+# AT79 a function used as a text is Node's own again
+kr crates/aib-test/hook/record.cjs "    if (typeof f[Symbol.toPrimitive] === 'function')" "    if (false)" the_clock_chance_and_the_machine_by_a_fourth_door
+# AT80 only the last thing given can be the callback
+kr crates/aib-test/hook/record.cjs "a.findLastIndex((x) => typeof x === 'function');" "(typeof a.at(-1) === 'function' ? a.length - 1 : -1);" a_callback_that_is_not_the_last
+# AT81 a number from outside is a file of its own
+kr crates/aib-test/hook/record.cjs "if (typeof n === 'number' && !opened.has(n)) cannot('fd');" "" the_clock_chance_and_the_machine_by_a_fourth_door
+# AT82 the order of a folder is not said
+kr crates/aib-test/hook/record.cjs "dir(a[0]); cannot('fs.opendir');" "dir(a[0]);" the_clock_chance_and_the_machine_by_a_fourth_door
+# AT83 a socket is a pipe
+kr crates/aib-test/src/print.rs '        "socket"' '        "pipe"' a_pipe_that_became_a_socket
+# AT84 a file that OpenSSL's own names is not said
+kr crates/aib-test/hook/record.cjs "cannot('openssl-include');" "void 0;" files_node_reads_by_itself
+# AT85 a child is given other libraries
+kr crates/aib-test/hook/record.cjs "cannot('setting:' + n);" "void 0;" settings_that_make_node_read_more
+# AT86 a file made now has no time
+kr crates/aib-test/hook/record.cjs "if (!(a[2] && a[2].lastModified !== undefined)) cannot('clock');" "" the_clock_chance_and_the_machine_by_a_fourth_door

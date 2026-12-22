@@ -110,6 +110,13 @@ pub struct Row {
     /// The names of the settings and a salted sum of each value.
     pub env: BTreeMap<String, String>,
     pub tool: BTreeMap<String, String>,
+    /// What the whole project was when the round of this run began ([`crate::whole`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
+    /// The record alone would have used the last green again, and it was run: `held` = green again,
+    /// `wrong` = not.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub forecast: String,
     /// Used again: the `go` it stands on.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub of: String,
@@ -130,6 +137,14 @@ impl Row {
     /// A run that says something about the test: it passed, did not, or never came to an end.
     pub fn answers(&self) -> bool {
         self.passed() || self.state == State::Miss.code() || self.why == "timed-out"
+    }
+
+    /// It did not run, so what stood before stands: used again, not here, or stopped by somebody.
+    /// Every other end, also one without an answer, takes the last green away.
+    fn leaves_it(&self) -> bool {
+        self.state == State::Reused.code()
+            || (self.state == State::NoRun.code()
+                && matches!(self.why.as_str(), "not-started" | "stopped" | "not-here"))
     }
 
     /// Everything the result stands on, summed: the same twice must give the same answer.
@@ -371,7 +386,7 @@ fn take(by: &mut By, row: Row) {
     {
         h.rows.remove(at);
     }
-    if row.answers() {
+    if !row.leaves_it() {
         // a start that is still open is older than this answer
         (h.interrupted, h.damaged) = (false, false);
         h.rows.push(row);

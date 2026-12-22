@@ -170,9 +170,10 @@ fn all_ways(kind: &str, must: &[&str]) {
     }
     let stand = || -> BTreeSet<usize> {
         let mut p = Project::open(&root, &state).unwrap();
-        let mut ok = |it| p.why(it, Level::Dev).unwrap().reuse;
-        let all = items.iter().filter(|(_, it)| ok(it));
-        all.map(|(i, _)| *i).collect()
+        let all: Vec<_> = items.values().cloned().collect();
+        let said = p.why_all(&all, Level::Dev).unwrap();
+        let of = items.keys().zip(said).filter(|(_, a)| a.by_record);
+        of.map(|(i, _)| *i).collect()
     };
     let again = stand();
     let (mut asked, mut lies) = (0, Vec::new());
@@ -230,7 +231,6 @@ fn a_folder() {
             "readdir sync str",
             "readdirKinds prom str",
             "readdirDeep sync str",
-            "opendir back str",
             "cp more str",
             "require more str",
         ],

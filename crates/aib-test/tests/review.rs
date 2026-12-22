@@ -6,7 +6,7 @@
 
 use aib_test::{Level, Opts, Project, Runner};
 use std::path::Path;
-use Op::{Dir, Gone, Link, Mode, Pipe, Put};
+use Op::{Dir, Gone, Link, Mode, Pipe, Put, Socket};
 
 const HEAD: &str = "import { test, mock } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 import path from 'node:path'; import os from 'node:os'; import cp from 'node:child_process'; import { createRequire } from 'node:module';
@@ -27,6 +27,9 @@ enum Op {
     /// A pipe here (Unix). Whatever was there goes.
     #[cfg_attr(windows, allow(dead_code))]
     Pipe(&'static str),
+    /// A socket here (Unix).
+    #[cfg_attr(windows, allow(dead_code))]
+    Socket(&'static str),
 }
 
 fn put(root: &Path, f: &str, text: &str) {
@@ -96,6 +99,10 @@ fn act(root: &Path, ops: &[Op]) {
                 let made = std::process::Command::new("mkfifo").arg(at).status();
                 assert!(made.unwrap().success());
             }
+            #[cfg(unix)]
+            Socket(f) => drop(std::os::unix::net::UnixListener::bind(root.join(f)).unwrap()),
+            #[cfg(not(unix))]
+            Socket(_) => unreachable!(),
         }
     }
 }
@@ -128,7 +135,7 @@ fn ask(cases: &[Case]) {
             .unwrap()
             .why(&i, Level::Dev)
             .unwrap();
-        if a.reuse {
+        if a.by_record {
             wrong.push(format!("{name}: used again"));
         }
     }
@@ -177,10 +184,10 @@ fn rights() {
         let i = p.item("tests/t.test.mjs", Runner::Node).unwrap();
         let r = p.run_one(&i, &Opts::new(Level::Dev), &mut |_| {}).unwrap();
         assert_eq!(r.state, "bit", "{r:#?}");
-        assert!(p.why(&i, Level::Dev).unwrap().reuse, "{body}");
+        assert!(p.why(&i, Level::Dev).unwrap().by_record, "{body}");
         let f = root.join("data.txt");
         std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(!p.why(&i, Level::Dev).unwrap().reuse, "{body}");
+        assert!(!p.why(&i, Level::Dev).unwrap().by_record, "{body}");
     }
 }
 
@@ -564,6 +571,7 @@ fn files_node_reads_by_itself() {
         ("source maps by flag", M, "const r = cp.spawnSync(process.execPath, ['--enable-source-maps', 'a.cjs'], { cwd: R, encoding: 'utf8' }); assert.match(r.stderr, /one\\.ts/);", N),
         ("source maps by call", M, "process.setSourceMapsEnabled(true); try { require('../a.cjs'); } catch (e) { assert.match(e.stack, /one\\.ts/); }", N),
         ("OPENSSL_CONF", &[Put("o.cnf", "")], "child(['-p', '1'], { env: { ...process.env, OPENSSL_CONF: 'o.cnf' } });", &[Put("o.cnf", "zz")]),
+        ("a file OPENSSL_CONF's file names", &[Put("o.cnf", ".include b.cnf\n"), Put("b.cnf", "")], "child(['-p', '1'], { env: { ...process.env, OPENSSL_CONF: 'o.cnf' } });", &[Put("b.cnf", "zz")]),
         ("NODE_EXTRA_CA_CERTS", &[Put("ca.pem", "")], "child(['-p', '1'], { env: { ...process.env, NODE_EXTRA_CA_CERTS: 'ca.pem' } });", &[Put("ca.pem", "zz")]),
         ("a snapshot", &[Put("tests/t.test.mjs.snapshot", "exports[`t 1`] = `\n1\n`;\n")], "t.assert.snapshot(1);", &[Put("tests/t.test.mjs.snapshot", "exports[`t 1`] = `\n2\n`;\n")]),
     ]);
@@ -617,7 +625,7 @@ fn another_node_nearer_on_the_path() {
     let mode = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(root.join("bin/node"), mode).unwrap();
     let mut p = Project::open(&root, &d.path().join("s")).unwrap();
-    assert!(!p.why(&i, Level::Dev).unwrap().reuse);
+    assert!(!p.why(&i, Level::Dev).unwrap().by_record);
 }
 
 /// What the shorter ways to "used again" must not let by.
@@ -722,6 +730,7 @@ fn settings_that_make_node_read_more() {
             &[Put("l.mjs", "export async function load(u, c, n) { return u.endsWith('v.mjs') ? { format: 'module', source: 'export default 2', shortCircuit: true } : n(u, c); }")]),
         ("a store", &[], "child(['-p', '1'], { env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --experimental-webstorage --localstorage-file=./ls.db' } });", &[]),
         ("a flag nobody knows", &[], "child(['-p', '1'], { env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --icu-data-dir=./icu' } });", &[]),
+        ("other libraries", &[], "child(['-p', '1'], { env: { ...process.env, ICU_DATA: R } });", &[]),
         ("the folder itself on the PATH", &[], "const r = cp.spawnSync('node', ['-p', '1'], { cwd: R, encoding: 'utf8', env: { ...process.env, PATH: path.delimiter + process.env.PATH } }); assert.equal(r.status, 0);", &[Put("node", "")]),
         ("_readPackage", &[Put("q/package.json", r#"{"name":"one"}"#)], "const M = require('module'); assert.ok(M._readPackage(j('q')));", &[Put("q/package.json", r#"{"name":"two"}"#)]),
         ("_stat", &[], "assert.ok(require('module')._stat(j('zz')) < 0);", &[Put("zz", "")]),
@@ -800,4 +809,71 @@ fn a_recorder_the_test_breaks() {
         ("Buffer.from", &[], "const m = t.mock.method(Buffer, 'from', () => Buffer.alloc(0)); const v = fs.readFileSync(R + '/data.txt', 'utf8'); m.mock.restore(); assert.equal(v, 'one');", &[Put("data.txt", "2")]),
         ("toJSON", &[], "Object.prototype.toJSON = function () { return { pid: this.pid, e: 'x' }; }; const v = fs.readFileSync(R + '/data.txt', 'utf8'); delete Object.prototype.toJSON; assert.equal(v, 'one');", &[Put("data.txt", "2")]),
     ]);
+}
+
+// ── a fourth look (2026-12-22) ──
+
+#[test]
+fn a_name_of_its_own_for_another_package() {
+    const MADE: &[Op] = &[
+        Put(
+            "pk/a/package.json",
+            r##"{"imports":{"#x":"dep","#own":"./own.js"}}"##,
+        ),
+        Put("pk/a/m.js", "module.exports = require('#x');"),
+        Put("pk/a/r.js", "module.exports = require.resolve('#x');"),
+        Put("node_modules/dep/index.js", "module.exports = 1;"),
+        Put("node_modules/dep/package.json", "{}"),
+    ];
+    const NEARER: &[Op] = &[Put("pk/node_modules/dep/index.js", "module.exports = 2;")];
+    ask(&[
+        (
+            "require",
+            MADE,
+            "assert.equal(require(j('pk/a/m.js')), 1);",
+            NEARER,
+        ),
+        (
+            "resolve",
+            MADE,
+            "assert.equal(require(j('pk/a/r.js')), j('node_modules/dep/index.js'));",
+            NEARER,
+        ),
+    ]);
+}
+
+#[test]
+fn the_clock_chance_and_the_machine_by_a_fourth_door() {
+    ask(&[
+        ("os.uptime as a text", &[], "`${os.uptime}`;", &[]),
+        ("os.freemem as a number", &[], "+os.freemem;", &[]),
+        ("a file that is printed", &[], "(await import('node:util')).inspect(new File([], 'x'));", &[]),
+        ("a file in a form", &[], "const f = new FormData(); f.append('a', new Blob([])); (await import('node:util')).inspect(f.get('a'));", &[]),
+        ("an address for a blob", &[], "URL.revokeObjectURL(URL.createObjectURL(new Blob([])));", &[]),
+        ("the order of a folder", &[], "const d = fs.opendirSync(j('d')); d.readSync(); d.closeSync();", &[]),
+        ("the order, by a promise", &[], "for await (const x of await fs.promises.opendir(j('d'))) x.name;", &[]),
+        ("a number that was handed on", &[], "try { fs.readFileSync(0); } catch { /* closed */ }", &[]),
+        ("a number that was handed on, read in parts", &[], "try { fs.readSync(0, Buffer.alloc(1)); } catch { /* closed */ }", &[]),
+        ("a home nobody set", &[], "const h = process.env.HOME; delete process.env.HOME; delete process.env.USERPROFILE; os.homedir(); process.env.HOME = h;", &[]),
+        ("keys of a server", &[], "const s = require('tls').createServer(); s.getTicketKeys(); s.close();", &[]),
+    ]);
+}
+
+#[test]
+fn a_callback_that_is_not_the_last() {
+    ask(&[
+        ("stat", &[], "const s = await new Promise((r, x) => fs.stat(j('data.txt'), (e, s) => (e ? x(e) : r(s)), undefined)); assert.equal(s.size, 3);", &[Put("data.txt", "longer")]),
+        ("mkdir that failed", &[], "await new Promise((r) => fs.mkdir(j('d'), r, undefined)); fs.readFileSync(j('d/x'));", &[Put("d/x", "other")]),
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_that_became_a_socket() {
+    ask(&[(
+        "isFIFO",
+        &[Pipe("s")],
+        "assert.ok(fs.statSync(j('s')).isFIFO());",
+        &[Gone("s"), Socket("s")],
+    )]);
 }

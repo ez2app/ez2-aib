@@ -17,6 +17,7 @@ pub mod node;
 pub mod print;
 pub mod run;
 pub mod trace;
+mod whole;
 
 pub use decide::{decide, Answer, Now};
 pub use item::{Item, Runner};

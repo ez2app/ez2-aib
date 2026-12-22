@@ -111,7 +111,7 @@ impl Bench {
 
     fn same(&self) {
         let a = self.why();
-        assert!(a.reuse, "{} {:?}", a.why, a.detail);
+        assert!(a.by_record, "{} {:?}", a.why, a.detail);
     }
 
     /// It has to run again, for this reason, about this.
@@ -447,7 +447,7 @@ fn every_way_a_module_is_found_can_change() {
         b.first();
         b.same();
         b.put(f, text);
-        assert!(!b.why().reuse, "{load} then {f}");
+        assert!(!b.why().by_record, "{load} then {f}");
     }
 }
 
@@ -467,7 +467,7 @@ fn a_typescript_test_and_what_it_imports() {
     let i = p.item("tests/cart.test.ts", Runner::Node).unwrap();
     let r = p.run_one(&i, &Opts::new(Level::Dev), &mut |_| {}).unwrap();
     assert_eq!(r.state, "bit", "{r:#?}");
-    assert!(p.why(&i, Level::Dev).unwrap().reuse);
+    assert!(p.why(&i, Level::Dev).unwrap().by_record);
     b.put(
         "src/cart.ts",
         "export const total = (n: number): number => n * 3;\n",
@@ -539,7 +539,7 @@ fn what_reads_nothing_new_is_used_again() {
         b.case(body);
         b.first();
         let a = b.why();
-        assert!(a.reuse, "{body}: {} {:?}", a.why, a.detail);
+        assert!(a.by_record, "{body}: {} {:?}", a.why, a.detail);
     }
 }
 
@@ -674,12 +674,12 @@ fn a_green_that_stopped_standing_during_the_round_is_run_after_all() {
         "tests/a.test.mjs",
         &format!("{HEAD}test('x', () => {{ {read} }});\n"),
     );
-    states(&b, &Opts::new(Level::Dev), &["a"]);
     // c changes what a read
     b.put(
         "tests/c.test.mjs",
         &format!("{HEAD}test('x', () => {{ fs.writeFileSync(path.join(R, 'note'), 'no'); }});\n"),
     );
+    states(&b, &Opts::new(Level::Dev), &["a"]);
     let (said, sum) = states(&b, &Opts::new(Level::Dev), &["a", "c"]);
     assert_eq!(
         said,
@@ -758,7 +758,7 @@ fn ordinary_tests_are_used_again() {
         b.case(body);
         b.first();
         let a = b.why();
-        assert!(a.reuse, "{body}: {} {:?}", a.why, a.detail);
+        assert!(a.by_record, "{body}: {} {:?}", a.why, a.detail);
     }
     // what a thing is, asked without its size or time, does not change with what is in it
     let b = Bench::new();

@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used)] // a bench that cannot be set up is a failed test
 
-use aib_test::{Level, Opts, Project, Row, Runner};
+use aib_test::{Event, Level, Opts, Project, Row, Runner};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -69,7 +69,11 @@ impl Bench {
     }
 
     fn go(&self, f: &str, how: Runner) -> Row {
-        let mut p = Project::open(&self.root(), &self.state()).unwrap();
+        self.go_in(f, how, &self.state())
+    }
+
+    fn go_in(&self, f: &str, how: Runner, state: &Path) -> Row {
+        let mut p = Project::open(&self.root(), state).unwrap();
         let i = p.item(f, how).unwrap();
         p.run_one(&i, &Opts::new(Level::Dev), &mut |_| {}).unwrap()
     }
@@ -494,4 +498,281 @@ fn a_test_does_not_see_the_recorder() {
             assert_eq!(r.state, "bit", "{level:?} {body}: {:?}", r.fails);
         }
     }
+}
+
+// ── a fourth look (2026-12-22): what is said, and what is kept ──
+
+/// One that stays open sees what somebody at work changed since it last looked.
+#[test]
+fn asked_twice_it_looks_twice() {
+    let b = Bench::new();
+    b.case(
+        "a.test.mjs",
+        "assert.equal(fs.readFileSync(j('data.txt'), 'utf8'), 'one\\n');",
+    );
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item("a.test.mjs", Runner::Node).unwrap();
+    let opts = Opts::new(Level::Dev);
+    assert_eq!(p.run_one(&i, &opts, &mut |_| {}).unwrap().state, "bit");
+    assert!(p.why(&i, Level::Dev).unwrap().reuse);
+    b.put("data.txt", "two\n");
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "file-changed");
+    b.put("data.txt", "one\n");
+    assert!(p.why(&i, Level::Dev).unwrap().reuse);
+    b.put("data.txt", "two\n");
+    assert_eq!(p.run_one(&i, &opts, &mut |_| {}).unwrap().state, "miss");
+}
+
+#[test]
+fn a_red_release_takes_the_green_away() {
+    let b = Bench::new();
+    // red only where no recorder is in it
+    b.case("a.test.mjs", "assert.ok(process.env.AIB_TEST_TRACE);");
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item("a.test.mjs", Runner::Node).unwrap();
+    let dev = Opts::new(Level::Dev);
+    p.run_one(&i, &dev, &mut |_| {}).unwrap();
+    assert!(p.why(&i, Level::Dev).unwrap().reuse);
+    let r = p
+        .run_one(&i, &Opts::new(Level::Release), &mut |_| {})
+        .unwrap();
+    assert_eq!(r.state, "miss");
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "last-not-green");
+    assert_eq!(p.run_one(&i, &dev, &mut |_| {}).unwrap().state, "bit");
+    assert!(p.why(&i, Level::Dev).unwrap().reuse, "green after it");
+}
+
+/// It ran, and it was no green: what stood before does not stand any more.
+#[test]
+fn a_run_that_was_no_green_takes_the_green_away() {
+    let b = Bench::new();
+    b.put(
+        "a.test.mjs",
+        &format!("{HEAD}if (!fs.existsSync(j('../stop'))) test('x', () => {{}});\n"),
+    );
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item("a.test.mjs", Runner::Node).unwrap();
+    let mut opts = Opts::new(Level::Dev);
+    assert_eq!(p.run_one(&i, &opts, &mut |_| {}).unwrap().state, "bit");
+    let stop = b.dir.path().join("stop");
+    std::fs::write(&stop, "").unwrap();
+    opts.fresh = true;
+    let r = p.run_one(&i, &opts, &mut |_| {}).unwrap();
+    assert_eq!((r.state.as_str(), r.why.as_str()), ("norun", "nothing-ran"));
+    std::fs::remove_file(&stop).unwrap();
+    assert_eq!(p.why(&i, Level::Dev).unwrap().why, "last-not-green");
+}
+
+#[test]
+fn a_file_changed_by_another_door_is_no_green() {
+    for (body, why) in [
+        ("const { Worker } = await import('node:worker_threads'); await new Promise((r) => new Worker(`require('fs').writeFileSync(${JSON.stringify(j('data.txt'))}, 'LOST')`, { eval: true }).on('exit', r));", "tree-changed"),
+        ("(await import('node:v8')).writeHeapSnapshot(j('data.txt'));", "tree-changed"),
+        ("process.report.writeReport(path.relative(process.cwd(), j('data.txt')));", "tree-changed"),
+        ("await fs.promises.readFile(j('data.txt'), { flag: 'w+' });", "changed-project"),
+        ("fs.readFileSync(j('data.txt'), { flag: 'w+' });", "changed-project"),
+        ("await new Promise((r) => fs.createReadStream(j('data.txt'), { flags: 'w+' }).on('close', r).resume());", "changed-project"),
+        ("fs.readFileSync(j('data.txt'), { flag: fs.constants.O_RDWR | fs.constants.O_TRUNC });", "changed-project"),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", body);
+        b.git(&["add", "-A"]);
+        b.git(&["commit", "-q", "-m", "c"]);
+        b.put("data.txt", "MY WORK");
+        let r = b.go("t.test.mjs", Runner::Node);
+        assert_eq!(r.why, why, "{body}: {:?}", r.cannot);
+        assert_ne!(r.state, "bit", "{body}");
+    }
+}
+
+/// Everything said beside the states of a run, and the row.
+fn heard(b: &Bench, f: &str) -> (Row, Vec<String>) {
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item(f, Runner::Node).unwrap();
+    let mut said = Vec::new();
+    let r = p
+        .run_one(&i, &Opts::new(Level::Dev), &mut |e| {
+            if let Event::Note { text } = e {
+                said.push(text.clone());
+            }
+        })
+        .unwrap();
+    (r, said)
+}
+
+fn in_aside(said: &str) -> String {
+    std::fs::read_to_string(said.rsplit(" is in ").next().unwrap()).unwrap()
+}
+
+/// Git does not have it either, so it is kept and said; the test stays what it was.
+#[test]
+fn a_file_git_does_not_follow_is_kept_and_said() {
+    for git in [true, false] {
+        let b = Bench::new();
+        b.case("t.test.mjs", "fs.writeFileSync(j('new.js'), 'LOST');");
+        if git {
+            b.git(&["add", "-A"]);
+            b.git(&["commit", "-q", "-m", "c"]);
+        } else {
+            std::fs::remove_dir_all(b.root().join(".git")).unwrap();
+        }
+        b.put("new.js", "MY WORK");
+        let (r, said) = heard(&b, "t.test.mjs");
+        assert_eq!(r.state, "bit", "{r:#?}");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with("new.js: "), "{said:?}");
+        assert_eq!(in_aside(&said[0]), "MY WORK");
+        assert_eq!(b.text("new.js"), "LOST");
+        // what a test itself left there is nobody's work: nothing is said again and again
+        let mut p = Project::open(&b.root(), &b.state()).unwrap();
+        let i = p.item("t.test.mjs", Runner::Node).unwrap();
+        b.case(
+            "u.test.mjs",
+            "fs.writeFileSync(j('new.js'), String(process.pid));",
+        );
+        drop((p.why(&i, Level::Dev), p));
+        assert!(heard(&b, "u.test.mjs").1.is_empty());
+        assert!(heard(&b, "u.test.mjs").1.is_empty());
+        b.put("new.js", "MORE WORK");
+        let said = heard(&b, "u.test.mjs").1;
+        assert_eq!(in_aside(&said[0]), "MORE WORK");
+    }
+}
+
+/// A name too long to be put beside the record costs nobody the only copy.
+#[test]
+fn a_very_long_name_is_kept_too() {
+    let b = Bench::new();
+    let name = "n".repeat(245);
+    b.case(
+        "t.test.mjs",
+        "fs.writeFileSync(j('n'.repeat(245)), 'LOST');",
+    );
+    b.put(&name, "one");
+    b.git(&["add", "-A"]);
+    b.git(&["commit", "-q", "-m", "c"]);
+    b.put(&name, "MY WORK");
+    let r = b.go("t.test.mjs", Runner::Node);
+    assert_eq!(r.why, "changed-project");
+    assert_eq!(in_aside(first_said(&r)), "MY WORK");
+}
+
+/// Where nothing can be put aside, the copy the recorder made is not thrown away.
+#[test]
+fn what_cannot_be_put_aside_stays_where_it_was_kept() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('data.txt'), 'LOST');");
+    b.git(&["add", "-A"]);
+    b.git(&["commit", "-q", "-m", "c"]);
+    b.put("data.txt", "MY WORK");
+    drop(Project::open(&b.root(), &b.state()).unwrap());
+    let own = walk_dirs(&b.state()).remove(0);
+    std::fs::write(own.join("aside"), "in the way").unwrap();
+    let r = b.go("t.test.mjs", Runner::Node);
+    assert_eq!(r.why, "changed-project");
+    assert_eq!(in_aside(first_said(&r)), "MY WORK");
+    drop(Project::open(&b.root(), &b.state()).unwrap());
+    assert_eq!(in_aside(first_said(&r)), "MY WORK", "nor by the next round");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_reached_through_a_linked_folder_is_kept() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('lk/a.txt'), 'LOST');");
+    std::os::unix::fs::symlink("src", b.root().join("lk")).unwrap();
+    b.git(&["add", "-A"]);
+    b.git(&["commit", "-q", "-m", "c"]);
+    b.put("src/a.txt", "MY WORK");
+    let r = b.go("t.test.mjs", Runner::Node);
+    assert_eq!(r.why, "changed-project");
+    assert_eq!(in_aside(first_said(&r)), "MY WORK");
+}
+
+#[test]
+fn a_state_folder_in_the_project_is_refused_before_it_is_made() {
+    let b = Bench::new();
+    let at = b.root().join("deep/er");
+    assert!(Project::open(&b.root(), &at).is_err());
+    assert!(!b.root().join("deep").exists());
+}
+
+// ── narrowed (2026-12-22): only when the whole project is what it was ──
+
+#[test]
+fn a_change_the_test_did_not_read_makes_it_run_and_the_record_is_checked() {
+    let b = Bench::new();
+    b.case(
+        "a.test.mjs",
+        "assert.equal(fs.readFileSync(j('data.txt'), 'utf8'), 'one\\n');",
+    );
+    for (f, git) in [("src/a.txt", true), ("node_modules/x/index.js", false)] {
+        b.put(".gitignore", "node_modules\n");
+        b.put(f, "before\n");
+        assert_eq!(b.json(&["run"]).0, 0);
+        let (_, said) = b.json(&["run"]);
+        assert_eq!(said[0]["state"], "reused", "{f}: {said:?}");
+        b.put(f, "after!\n");
+        let why = &b.json(&["why"]).1[0];
+        assert_eq!(why["why"], "project-changed", "{f}, git {git}");
+        assert_eq!(why["by_record"], true);
+        let (exit, said) = b.json(&["run"]);
+        assert_eq!(exit, 0);
+        assert_eq!(said[0]["by_record"], true);
+        assert_eq!(said[2]["forecast"], "held");
+        let sum = said.last().unwrap();
+        assert_eq!(
+            (&sum["forecast_held"], &sum["forecast_wrong"]),
+            (&1.into(), &0.into())
+        );
+        assert_eq!(b.json(&["run"]).1[0]["state"], "reused");
+    }
+}
+
+/// What the record did not see is found out by running, and said.
+#[test]
+fn a_record_that_would_have_been_wrong_is_counted() {
+    let b = Bench::new();
+    b.case("a.test.mjs", "assert.ok(!process.env.AIB_TEST_NEVER);");
+    b.json(&["run"]);
+    let state = b.state();
+    let ledger = walk(&state).into_iter().find(|p| p.ends_with("dev.jsonl"));
+    let ledger = ledger.unwrap();
+    let text = std::fs::read_to_string(&ledger).unwrap();
+    // as if it had been this very file, green, that is red now
+    b.case("a.test.mjs", "assert.ok(process.env.AIB_TEST_NEVER);");
+    let p = Project::open(&b.root(), &state.join("aib2-test")).unwrap();
+    let id = p.list(&[]).unwrap()[0].id.clone();
+    let was: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let text = text.replace(was["id"].as_str().unwrap(), &id);
+    let own = |v: &Value| {
+        v["seen"]["files"]["a.test.mjs"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let new = b.go_in("a.test.mjs", Runner::Node, &b.dir.path().join("other"));
+    let text = text.replace(&own(&was), new.seen.files["a.test.mjs"].as_deref().unwrap());
+    std::fs::write(&ledger, text).unwrap();
+    let (exit, said) = b.json(&["run"]);
+    assert_eq!(exit, 1);
+    assert_eq!(said[0]["why"], "project-changed", "{said:?}");
+    assert_eq!(said[2]["forecast"], "wrong");
+    assert_eq!(said.last().unwrap()["forecast_wrong"], 1);
+}
+
+/// A green stands on what was there before it ran, not on what it left.
+#[test]
+fn what_the_project_was_is_asked_before_the_test_runs() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "fs.appendFileSync(j('new'), 'x'); fs.writeFileSync(j('new'), 'y');",
+    );
+    b.put("new", "before");
+    let one = b.go("t.test.mjs", Runner::Node).whole.unwrap();
+    let two = b.go("t.test.mjs", Runner::Node).whole.unwrap();
+    let three = b.go("t.test.mjs", Runner::Node).whole.unwrap();
+    assert_ne!(one, two, "it left something else");
+    assert_eq!(two, three, "and then the same again");
 }

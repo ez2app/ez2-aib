@@ -19,7 +19,7 @@ const MOST_MS: i64 = 14 * 24 * HOUR;
 const DATES_MAX: u64 = 4 * 1024 * 1024;
 
 /// The tree and the machine as they are now.
-#[derive(Debug)]
+#[allow(missing_debug_implementations)] // it holds a question
 pub struct Now<'a> {
     pub at_ms: i64,
     pub tree: &'a Tree,
@@ -28,6 +28,8 @@ pub struct Now<'a> {
     pub tool: &'a BTreeMap<String, String>,
     /// Minutes east of UTC here.
     pub offset_min: i64,
+    /// What the whole project is now, or why that cannot be told.
+    pub whole: &'a dyn Fn() -> Result<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +39,8 @@ pub struct Answer {
     pub why: &'static str,
     /// What it is about: names of files, folders, settings; never a value.
     pub detail: Vec<String>,
+    /// Everything the test read is as it was. Shown, and not enough: the whole project has to be.
+    pub by_record: bool,
     /// The run it stands on, when it may be used again.
     pub from: Option<Row>,
 }
@@ -51,6 +55,7 @@ impl Answer {
             reuse: false,
             why,
             detail,
+            by_record: false,
             from: None,
         }
     }
@@ -83,6 +88,7 @@ pub fn decide(history: &History, item: &Item, now: &Now<'_>) -> Answer {
     // green now, and red before with nothing it had read then changed since
     let twice = history.rows.iter().any(|r| {
         !r.passed()
+            && r.answers()
             && (&r.id, &r.tool, &r.env) == (&last.id, &last.tool, &last.env)
             && first_change(&r.seen, now.tree).is_none()
     });
@@ -120,10 +126,25 @@ pub fn decide(history: &History, item: &Item, now: &Now<'_>) -> Answer {
             return Answer::about("date-passed", vec![p.clone()]);
         }
     }
+    // Both have to say so. What the record has missed so far were mostly files of the project; what
+    // is outside it (the clock, chance, the machine) only the record can tell.
+    let whole = (now.whole)();
+    let same = matches!((&last.whole, &whole), (Some(was), Ok(is)) if was == is);
+    if !same {
+        let answer = match whole {
+            Ok(_) => Answer::run("project-changed"),
+            Err(e) => Answer::about("cannot-tell", vec![e]),
+        };
+        return Answer {
+            by_record: true,
+            ..answer
+        };
+    }
     Answer {
         reuse: true,
         why: "same",
         detail: Vec::new(),
+        by_record: true,
         from: Some(last.clone()),
     }
 }
@@ -247,6 +268,7 @@ mod tests {
             r.env = self.env.clone();
             r.tool = self.tool.clone();
             r.seen.files.insert("data".into(), Some(sum(b"one")));
+            r.whole = Some("w".into());
             r.key = r.sum();
             r
         }
@@ -270,6 +292,7 @@ mod tests {
                     env: &self.env,
                     tool: &self.tool,
                     offset_min: 480,
+                    whole: &|| Ok("w".into()),
                 },
             )
         }
@@ -281,6 +304,38 @@ mod tests {
         let a = b.ask(vec![b.green("1", T0)], T0 + HOUR);
         assert!(a.reuse, "{a:?}");
         assert_eq!(a.from.unwrap().go, "1");
+    }
+
+    /// The record says "same", and it is run unless the whole project is known to be what it was.
+    #[test]
+    fn the_record_alone_is_not_enough() {
+        type Whole = Result<String, String>;
+        let b = Bench::new();
+        let ask = |was: Option<&str>, is: Whole| {
+            let mut g = b.green("1", T0);
+            g.whole = was.map(str::to_owned);
+            let h = History {
+                rows: vec![g],
+                ..History::default()
+            };
+            let now = Now {
+                at_ms: T0 + HOUR,
+                tree: &Tree::new(b.dir.path()),
+                env: &b.env,
+                tool: &b.tool,
+                offset_min: 0,
+                whole: &|| is.clone(),
+            };
+            let a = decide(&h, &b.item(), &now);
+            assert!(a.by_record);
+            assert_eq!(a.reuse, a.from.is_some());
+            (a.reuse, a.why)
+        };
+        assert_eq!(ask(Some("w"), Ok("w".into())), (true, "same"));
+        assert_eq!(ask(Some("w"), Ok("x".into())), (false, "project-changed"));
+        assert_eq!(ask(None, Ok("w".into())), (false, "project-changed"));
+        assert_eq!(ask(Some("w"), Err("e".into())), (false, "cannot-tell"));
+        assert_eq!(ask(None, Err("e".into())), (false, "cannot-tell"));
     }
 
     #[test]

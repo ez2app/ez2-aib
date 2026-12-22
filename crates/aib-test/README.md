@@ -1,11 +1,30 @@
 # aib-test
 
 `aib test` in Rust: runs a project's tests, says at every moment where each one stands, and uses the
-last green again only when nothing the test read has changed. Anything it cannot tell is run.
+last green again only when nothing at all has changed. Anything it cannot tell is run.
 
-**State (2026-12-22): show the answer, do not act on it.** The fourth review of `a1f0bcbb` found cases
-still to be fixed, so until this line is gone callers may display "can be used again" but run the test
-all the same. Built and tested on Linux only.
+**State (2026-12-22): show the answer, do not act on it.** A new review has to pass first; until this
+line is gone callers may display "can be used again" but run the test all the same. Built and tested
+on Linux only.
+
+## When a green is used again
+
+Two things have to say so, and it is decided in one place (`decide`):
+
+1. **The whole project is what it was** when the round of that green began (`src/whole.rs`): every name,
+   kind, right and byte in it, `node_modules`, `.env` and built files too, all but `.git`; also the
+   settings, the command, the Node and what it is built with. One other letter anywhere, and
+   everything runs (`project-changed`).
+2. **The record of what the test read** holds nothing that has changed outside the project and nothing it
+   could not tell: the clock, chance, the network, other programs.
+
+The record alone could save far more, since it knows which tests a change touches. Four reviews each
+found ways past it, so for now (decided 12-22) it is only shown: `"by_record":true` on a `wait` = it
+would have used the green again. That test is run, and `forecast` says whether that would have been
+right (`held`, `wrong`); the summary counts both. When that has been right for long enough, the first
+condition can go.
+
+So what is saved now is a round run again with nothing changed, and one taken up after it was stopped.
 
 One library (`aib_test`) and one command (`aib-test`), the same thing twice: call the library, never
 read the command's text for people.
@@ -16,7 +35,8 @@ read the command's text for people.
 let mut p = aib_test::Project::open(root, state_dir)?;    // the ledger lives outside the project
 let items: Vec<Item> = p.list(&[])?;                      // what there is to run; runs nothing
 let it = p.item("tests/a.test.mjs", Runner::Node)?;       // or one the caller names itself
-let a: Answer = p.why(&it, Level::Dev)?;                  // runs no test (asks Node its version once)
+let a: Answer = p.why(&it, Level::Dev)?;                  // runs no test (looks at everything anew)
+let all: Vec<Answer> = p.why_all(&items, Level::Dev)?;    // the same for many, looking once
 let row: Row = p.run_one(&it, &opts, &mut on_event)?;     // one item
 let sum: Summary = p.run(&items, &opts, &mut on_event)?;  // in the order given, never re-ordered
 
@@ -29,6 +49,8 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
   `Node` (files that use `node:test`) is ever used again. Python, vitest, jest, mocha and any other
   command run every time: nothing here sees what they read. The same file with two commands is two
   items, each with its own history.
+- `why`, `why_all`, `run_one` and `run` each look at the project anew when they begin, so one `Project`
+  may stay open. Many items: `run` and `why_all`, which read the project once, not once an item.
 - `Opts { level, fresh, stop: Stop::{Never, FirstRed}, timeout }`.
 - `Level::{Dev, Release}`; `Level::parse` turns every word it does not know into `Release`. On
   `Release`, `decide` is not called, nothing is used again and no recorder is put in the tests.
@@ -60,7 +82,7 @@ No `--root` = the nearest folder up from here with a `package.json`, `.git`, `py
 {"v":1,"kind":"state","at":"…","id":"…","file":"…","state":"run","usual_s":1.2}
 {"v":1,"kind":"state","at":"…","id":"…","file":"…","state":"miss","why":"failed","seconds":0.8,"cells":{"ran":5,"failed":1,"skipped":0},"fails":[{"name":"minimum counts the exact amount","file":"tests/coupon.test.ts","line":5,"expected":"900","actual":"1000","message":"…"}]}
 {"v":1,"kind":"state","at":"…","id":"…","file":"…","state":"reused","why":"same","read":23,"from":"2026-12-22T06:03:00.000Z"}
-{"v":1,"kind":"summary","at":"…","level":"dev","total":3,"wait":0,"reused":1,"base":0,"run":0,"bit":1,"miss":1,"wrong":0,"norun":0,"skipped_cells":0,"uncounted":0,"release_ok":false,"exit":1}
+{"v":1,"kind":"summary","at":"…","level":"dev","total":3,"wait":0,"reused":1,"base":0,"run":0,"bit":1,"miss":1,"wrong":0,"norun":0,"skipped_cells":0,"uncounted":0,"forecast_held":0,"forecast_wrong":0,"release_ok":false,"exit":1}
 ```
 
 The eight states are the ones of the per-knife design, so one page can show both: `wait` `reused`
@@ -73,11 +95,14 @@ Items left over after `--stop-at-red` get no event of their own; they are the `w
 `release_ok` = every item really ran at release level and passed; look at `skipped_cells` (cases left
 out inside them) and `uncounted` (items known by their exit alone) beside it.
 
+`{"v":1,"kind":"note","text":"…"}` can come at any time: something a person should hear that is no state of
+a test, as below.
+
 `why`:
 
 | with | codes |
 |---|---|
-| `wait` | `release` `fresh` `marked` `never-ran` `record-bad` `interrupted` `last-not-green` `nothing-ran` `had-skips` `unstable` `test-changed` `tool-changed` `env-changed` `cannot-tell` `expired` `file-changed` `folder-changed` `new-file` `date-passed` |
+| `wait` | `release` `fresh` `marked` `never-ran` `record-bad` `interrupted` `last-not-green` `nothing-ran` `had-skips` `unstable` `test-changed` `tool-changed` `env-changed` `cannot-tell` `expired` `file-changed` `folder-changed` `new-file` `date-passed` `project-changed` |
 | `reused` | `same` |
 | `miss` | `failed` `changed-project` `timed-out` (a case had already failed) |
 | `norun` | `timed-out` `not-started` `nothing-ran` `stopped` `tree-changed` `not-here` (the file says `aib: needs darwin`, `linux`, `windows` or `tool:<program>`) |
@@ -92,11 +117,19 @@ they are.
 aib-test never writes to the project. A test that changes a file git follows did not pass
 (`changed-project`); the file stays as the test left it, because nothing here can prove that no person
 wrote to it since. What it held before is kept for two weeks in `aside/` beside the ledger, and the
-message says where. A change made in a way that is not seen (another program, a whole folder at once)
-is `tree-changed`: no green, and nothing was kept.
+message says where.
 
-After a round that was killed, the next one keeps those first bytes too and says so once (`"kind":"note"`,
-or a line on stderr), as soon as nothing of the old round still runs.
+A file that was there and that git does not follow (not added yet, ignored, or no git at all) is kept in
+the same way and told as a `note`, and the test stays what it was. A file that is still just what a test
+had left there is not told again: that is output, not somebody's work.
+
+A change to a followed file that was not seen being made (another program, a worker, a database) is
+`tree-changed`: no green, and nothing could be kept. Of an unseen change to a file git does not follow
+nothing is said.
+
+After a round that was killed, the next one keeps those first bytes too and says so once, as soon as
+nothing of the old round still runs. Where they cannot be put aside they stay in the round's own folder,
+and the message names that.
 
 ## What a test can notice
 
@@ -107,21 +140,24 @@ Node's own report flags are in `process.execArgv` of what the test forks.
 
 ## How it is known that nothing is missed
 
-Not by thinking of every case. Three lists are checked by a machine, in Node 22 and 24:
+For the record (2 above), not by thinking of every case. Three lists are checked by a machine, in Node
+22 and 24:
 
 - `tests/matrix.rs`: about 1,070 ways to read a file (every reading function of `fs`, by return value,
   by callback, by promise, as a stream; six kinds of thing; four ways to write the path), and then 25
   changes to each. Wherever a plain Node says something else than before, the last green must not stand.
 - `tests/surface.rs`: every name a test can call in Node (`src/known-names.txt`, about 3,300) is either
-  watched (`tests/watched-names.txt`, 278) or was read and takes nothing from outside. A name that is
+  watched (`tests/watched-names.txt`, 287) or was read and takes nothing from outside. A name that is
   not on the list, in a later Node, is `cannot-tell` by itself (`new:<name>`). Not yet covered: statics
   of classes, symbol keys and objects inside objects.
-- `tests/review.rs`: each wrong reuse three reviews found, kept as a question.
+- `tests/review.rs`: each wrong reuse four reviews found, kept as a question.
 
 ## What it does not see
 
 The hour an http server of the test's own puts in its `date` header; the numbers the system deals out
-(`process.pid`, a free port); when a file was last read; how many files may be open; which login this is
+(`process.pid`, a free port, whether there is IPv6); how long something took, asked by
+`setTimeout()._idleStart` or `Atomics.wait`; what memory held before (`Buffer.allocUnsafe`); when something is
+collected (`WeakRef`); a file changed and changed back while its test ran, by a way the recorder missed; when a file was last read; how many files may be open; which login this is
 (`XDG_SESSION_ID`, `SSH_AUTH_SOCK` and four like it count only as there or not; `SHLVL`, `TMUX` and others
 of one window are taken away). A test whose result hangs on one of these can be used
 again although it would now be red; it stands at most 14 days, and a release runs it.
@@ -140,6 +176,9 @@ messages and output before they are written or said: `[MY_TOKEN]`.
 
 The recorder adds about 40 ms to every Node that starts, so a first round takes longer than without,
 and tests of a few milliseconds gain little. What is saved is the whole time of each test used again.
+
+Reading the whole project, twice a round: a `why` takes 0.07 s in all for 840 files (7 MB), about 1 s for 64,000 files
+(1.8 GB), on 4 cores with the files already in memory; a first look at a slow disk takes longer (not measured).
 
 ## Next: PHP
 

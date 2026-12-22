@@ -52,6 +52,7 @@ fn list(dir: &Path) -> Names {
             Ok(k) if k.is_dir() => 'd',
             Ok(k) if k.is_symlink() => 'l',
             Ok(k) if k.is_file() => 'f',
+            Ok(k) => other(k).chars().next().unwrap_or('o'),
             _ => 'o',
         };
         out.push((e.file_name().to_string_lossy().into_owned(), kind));
@@ -156,7 +157,7 @@ impl Tree {
         names_sum(hit.map(|(n, _)| n.clone()).collect())
     }
 
-    /// `file`, `dir` or `other` (a pipe, a device), through links; `link` for one that leads
+    /// `file`, `dir`, `pipe`, `socket` or `other` (a device), through links; `link` for one that leads
     /// nowhere; `none`; the last two with the system's number when the reason is another than that
     /// it is not there: a test can tell these apart.
     pub fn there(&self, p: &str) -> String {
@@ -164,7 +165,7 @@ impl Tree {
         let e = match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => return "dir".into(),
             Ok(m) if m.is_file() => return "file".into(),
-            Ok(_) => return "other".into(),
+            Ok(m) => return other(m.file_type()).into(),
             Err(e) => e,
         };
         let what = match std::fs::symlink_metadata(&at) {
@@ -229,6 +230,24 @@ impl Tree {
         self.links.borrow_mut().insert(at, l.clone());
         l
     }
+}
+
+/// `pipe`, `socket`, or `other`: a test can ask which it is.
+#[cfg(unix)]
+fn other(t: std::fs::FileType) -> &'static str {
+    use std::os::unix::fs::FileTypeExt as _;
+    if t.is_fifo() {
+        "pipe"
+    } else if t.is_socket() {
+        "socket"
+    } else {
+        "other"
+    }
+}
+
+#[cfg(not(unix))]
+fn other(_: std::fs::FileType) -> &'static str {
+    "other"
 }
 
 #[cfg(unix)]

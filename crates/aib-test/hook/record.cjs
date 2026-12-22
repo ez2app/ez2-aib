@@ -9,7 +9,7 @@
 //   child of       a Node it started, by its number; 0 = the number is not known here
 //   file h|null    read, with its sum at that moment (null: could not be read)
 //   dir h          listed, with the sum of its names
-//   there s        asked whether it is there: 'file' | 'dir' | 'other' (a pipe, a device) | 'link' (one
+//   there s        asked whether it is there: 'file' | 'dir' | 'pipe' | 'socket' | 'other' (a device) | 'link' (one
 //                  that leads nowhere) | 'none'; ':<number>' after these two: another reason than that
 //                  it is not there
 //   mode m         its rights were copied or asked for alone
@@ -156,7 +156,7 @@ function record() {
   }
   const asked = new Set();
   function kind(a) { // the same words as `Tree::there`: a test can ask why it could not have it
-    try { const t = R.statSync(a); return t.isDirectory() ? 'dir' : t.isFile() ? 'file' : 'other'; } catch (e) {
+    try { const t = R.statSync(a); return t.isDirectory() ? 'dir' : t.isFile() ? 'file' : t.isFIFO() ? 'pipe' : t.isSocket() ? 'socket' : 'other'; } catch (e) {
       const why = e.code === 'ENOENT' ? '' : ':' + (isWin ? 0 : -e.errno);
       try { R.lstatSync(a); return 'link' + why; } catch { return 'none' + why; }
     }
@@ -292,9 +292,10 @@ function record() {
       look(() => { found = before(a); });
       if (!after) return call(f, this, a);
       const done = (r) => look(() => after(a, r, found));
-      const cb = a.at(-1);
-      const calls = typeof cb === 'function' && !name.endsWith('Sync');
-      const b = calls ? [...a.slice(0, -1), function (e, r) { if (!e) done(r); return Reflect.apply(cb, this, arguments); }] : a;
+      const nth = name.endsWith('Sync') ? -1 : a.findLastIndex((x) => typeof x === 'function'); // more may stand after it
+      const cb = a[nth];
+      const calls = nth >= 0;
+      const b = calls ? a.with(nth, function (e, r) { if (!e) done(r); return Reflect.apply(cb, this, arguments); }) : a;
       const r = call(f, this, b);
       if (r && typeof r.then === 'function') return r.then((x) => { done(x); return x; });
       if (!calls) done(r);
@@ -311,6 +312,11 @@ function record() {
   }
   const reads = (f) => f === undefined || f === null || typeof f === 'function' || f === 'r' || f === 'rs' || f === 'sr' ||
     (typeof f === 'number' && (f & (fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_APPEND)) === 0);
+  function byFlag(p, f) { // opened so: read, written, or both
+    if (reads(f)) return file(p);
+    if (typeof f !== 'string' || f.includes('r') || f.includes('+')) file(p);
+    write(p);
+  }
   const isFd = (x) => typeof x === 'number' || (x && typeof x === 'object' && typeof x.fd === 'number');
   const deep = (a) => { // the options of a listing or a removal
     for (const x of a) if (x && typeof x === 'object' && x.recursive) return true;
@@ -324,14 +330,19 @@ function record() {
     known.add(base);
     for (const n of [base, base + 'Sync']) wrap(o, n, before, after);
   }
+  // Numbers this process opened itself; any other came from whoever started it.
+  const opened = new Set();
+  const fromOutside = (n) => { if (typeof n === 'number' && !opened.has(n)) cannot('fd'); };
   function overFs(o) {
-    each(o, 'readFile', (a) => { if (!isFd(a[0])) file(a[0]); });
+    for (const n of ['read', 'readv']) wrap(o, n, (a) => fromOutside(a[0])), wrap(o, n + 'Sync', (a) => fromOutside(a[0]));
+    for (const n of ['close', 'closeSync']) wrap(o, n, (a) => opened.delete(a[0]));
+    each(o, 'readFile', (a) => { if (isFd(a[0])) fromOutside(a[0]); else byFlag(a[0], a[1] && a[1].flag); });
     each(o, 'open', (a) => {
-      if (reads(a[1])) return file(a[0]);
-      if (typeof a[1] === 'number' || a[1].includes('r') || a[1].includes('+')) file(a[0]);
-      write(a[0]);
-    }, (a, r) => overHandle(r));
-    for (const n of ['readdir', 'opendir']) each(o, n, (a) => { if (deep(a)) under(a[0], 'fs.' + n, false); else dir(a[0]); });
+      byFlag(a[0], a[1]);
+    }, (a, r) => { if (typeof r === 'number') opened.add(r); else overHandle(r); });
+    // in the order the disk has them, which is not looked at: `readdir` alone is sorted by Node
+    each(o, 'opendir', (a) => { dir(a[0]); cannot('fs.opendir'); });
+    each(o, 'readdir', (a) => { if (deep(a)) under(a[0], 'fs.readdir', false); else dir(a[0]); });
     // what it is at once; its size, times and rights when the test looks at them
     for (const n of ['stat', 'lstat']) each(o, n, (a) => { there(a[0]); return stat(a[0]); }, (a, r, line) => lazy(r, line));
     each(o, 'fstat', () => cannot('fstat'));
@@ -393,7 +404,7 @@ function record() {
     reader(Object.getPrototypeOf(h), 'stat', 'fstat');
   }
   const onFd = (a) => a[1] && typeof a[1] === 'object' && a[1].fd != null;
-  const inStream = (a) => { if (!onFd(a)) file(a[0]); };
+  const inStream = (a) => { if (onFd(a)) fromOutside(a[1].fd); else byFlag(a[0], a[1] && a[1].flags); };
   const outStream = (a) => { if (onFd(a)) return; if (a[1] && typeof a[1] === 'object' && a[1].start) file(a[0]); write(a[0]); };
   // `createReadStream` makes a `fs.ReadStream`, so this is the one door
   const doors = new Map();
@@ -463,6 +474,8 @@ function record() {
       return new.target ? Reflect.construct(f, a, new.target === g ? f : new.target) : call(f, this, a);
     };
     copyProps(f, g);
+    // `os.uptime` in a text or a sum calls itself
+    if (typeof f[Symbol.toPrimitive] === 'function') Object.defineProperty(g, Symbol.toPrimitive, { value: () => g(), configurable: true });
     if (f.prototype) g.prototype = f.prototype; // some are classes too
     try { o[n] = g; } catch { /* below */ }
     if (o[n] !== g) try { Object.defineProperty(o, n, { value: g, configurable: true, writable: true }); } catch { cannot('unwatched:' + n); }
@@ -488,7 +501,19 @@ function record() {
   if (globalThis.Event) getter(globalThis.Event.prototype, 'timeStamp', 'clock');
   getter(hooks.PerformanceEntry.prototype, 'startTime', 'clock');
   reader(hooks, 'createHistogram', 'clock');
-  getter(require('node:buffer').File.prototype, 'lastModified', 'clock');
+  const buffer = require('node:buffer');
+  getter(buffer.File.prototype, 'lastModified', 'clock');
+  // one made without a time has the time it was made, also when it is only printed
+  const RealFile = buffer.File;
+  const File = new Proxy(RealFile, { construct(t, a, nt) { if (!(a[2] && a[2].lastModified !== undefined)) cannot('clock'); return Reflect.construct(t, a, nt === File ? t : nt); } });
+  RealFile.prototype.constructor = File;
+  buffer.File = File;
+  Object.defineProperty(globalThis, 'File', { value: File, configurable: true, writable: true });
+  if (globalThis.FormData) for (const n of ['append', 'set']) {
+    const put = globalThis.FormData.prototype[n];
+    globalThis.FormData.prototype[n] = { [n](...a) { if (a[1] instanceof buffer.Blob && !(a[1] instanceof RealFile && a.length < 3)) cannot('clock'); return Reflect.apply(put, this, a); } }[n];
+  }
+  reader(URL, 'createObjectURL', 'random');
   if (globalThis.Navigator) getter(globalThis.Navigator.prototype, 'hardwareConcurrency', 'machine');
   if (globalThis.Temporal && globalThis.Temporal.Now) for (const n of Object.getOwnPropertyNames(globalThis.Temporal.Now)) reader(globalThis.Temporal.Now, n, 'clock');
   const DTF = Intl.DateTimeFormat.prototype;
@@ -516,16 +541,19 @@ function record() {
   const mine = new Set([process.pid]); // the programs this one started
   const signal = process.kill;
   process.kill = function kill(pid, ...a) { if (!mine.has(Math.abs(Number(pid)))) cannot('machine'); return Reflect.apply(signal, this, [pid, ...a]); };
-  if (process.report) for (const n of ['getReport', 'writeReport']) reader(process.report, n, 'machine');
+  if (process.report) { reader(process.report, 'getReport', 'machine'); reader(process.report, 'writeReport', 'writes-outside'); }
   const os = require('node:os');
   for (const n of ['freemem', 'loadavg', 'uptime', 'networkInterfaces', 'getPriority', 'setPriority', 'cpus', 'hostname', 'userInfo', 'release', 'version', 'totalmem', 'availableParallelism']) reader(os, n, 'machine');
+  const homedir = os.homedir;
+  os.homedir = function (...a) { if (!process.env[isWin ? 'USERPROFILE' : 'HOME']) cannot('machine'); return call(homedir, this, a); }; // else the account's own
+  copyProps(homedir, os.homedir);
   for (const n of ['randomBytes', 'pseudoRandomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'randomUUIDv7',
     'generateKey', 'generateKeySync', 'generateKeyPair', 'generateKeyPairSync', 'generatePrime', 'generatePrimeSync', 'createECDH', 'createDiffieHellman', 'getDiffieHellman', 'sign', 'publicEncrypt', 'encapsulate', 'createDiffieHellmanGroup', 'DiffieHellman', 'DiffieHellmanGroup', 'ECDH', 'prng', 'rng', 'secureHeapUsed', 'getFips', 'setFips', 'setEngine'])
     reader(crypto, n, 'random');
   reader(crypto.Sign.prototype, 'sign', 'random'); // most kinds put chance in it
   for (const n of ['getRandomValues', 'randomUUID']) reader(Object.getPrototypeOf(crypto.webcrypto), n, 'random');
   reader(Object.getPrototypeOf(crypto.webcrypto.subtle), 'generateKey', 'random');
-  for (const n of ['sign', 'encrypt', 'encapsulateKey', 'encapsulateBits']) reader(Object.getPrototypeOf(crypto.webcrypto.subtle), n, 'random');
+  for (const n of ['sign', 'encrypt', 'wrapKey', 'encapsulateKey', 'encapsulateBits']) reader(Object.getPrototypeOf(crypto.webcrypto.subtle), n, 'random');
 
   // ── what this Node has and nobody has looked at (Rust says which) ──
   const NEW = new Map();
@@ -570,8 +598,9 @@ function record() {
   wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
   wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');
-  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'writeHeapSnapshot', 'setFlagsFromString', 'takeCoverage', 'getHeapCodeStatistics',
+  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'setFlagsFromString', 'takeCoverage', 'getHeapCodeStatistics',
     'getCppHeapStatistics', 'queryObjects', 'startCpuProfile', 'setHeapSnapshotNearHeapLimit']) reader(v8, n, 'machine');
+  reader(v8, 'writeHeapSnapshot', 'writes-outside');
   if (v8.GCProfiler) reader(v8.GCProfiler.prototype, 'start', 'machine');
   reader(vm, 'measureMemory', 'machine');
 
@@ -602,6 +631,7 @@ function record() {
   const tls = require('node:tls');
   reader(tls, 'connect', 'clock'); // a certificate has a last day
   reader(tls, 'getCACertificates', 'machine'); // this computer's own
+  reader(tls.Server.prototype, 'getTicketKeys', 'random');
   tls.TLSSocket = new Proxy(tls.TLSSocket, {
     construct(t, a, nt) { if (!(a[1] && a[1].isServer)) cannot('clock'); return Reflect.construct(t, a, nt === tls.TLSSocket ? t : nt); },
     apply(t, self, a) { cannot('clock'); return Reflect.apply(t, self, a); },
@@ -726,7 +756,7 @@ function record() {
       at(path.resolve(from, s));
       if (/[%?#]/.test(s)) inUrl(s);
     } else if (s.startsWith('file:')) inUrl(s);
-    else if (s.startsWith('#')) { scopes(from); all = got !== null; } else {
+    else if (s.startsWith('#')) { scopes(from); all = got !== null && inPackage(from, got); } else {
       const seg = s.split('/');
       const name = seg.slice(0, s.startsWith('@') ? 2 : 1).join('/');
       const rest = seg.slice(s.startsWith('@') ? 2 : 1).join('/');
@@ -754,6 +784,14 @@ function record() {
     }
     if (got !== null) asked2.set(key, all);
     return all;
+  }
+  /// `#name` can stand for a file of the package itself or for another package, which could also be
+  /// found nearer; only the first is seen through.
+  function inPackage(from, got) {
+    for (let d = from; ; d = path.dirname(d)) {
+      if (kind(path.join(d, 'package.json')) === 'file') { const r = path.relative(realOf(d), got); return !path.isAbsolute(r) && !r.split(path.sep).some((x) => x === '..' || x === 'node_modules'); }
+      if (path.dirname(d) === d) return false;
+    }
   }
   function ownName(from) {
     for (let d = from; ; d = path.dirname(d)) {
@@ -810,8 +848,10 @@ function record() {
   const find = mod._findPath;
   mod._findPath = function (...a) { if (byTest(MODULES)) cannot('module._findPath'); return Reflect.apply(find, this, a); };
   reader(mod, 'findPackageJSON', 'module.findPackageJSON');
-  const readPackage = mod._readPackage;
-  if (readPackage) mod._readPackage = function (...a) { if (byTest(MODULES)) cannot('module._readPackage'); return Reflect.apply(readPackage, this, a); };
+  const packageOf = Object.getOwnPropertyDescriptor(mod, '_readPackage'); // reading it says a warning in some Nodes
+  const readPackage = packageOf && packageOf.value;
+  if (packageOf && packageOf.get) Object.defineProperty(mod, '_readPackage', { ...packageOf, get() { cannot('module._readPackage'); return Reflect.apply(packageOf.get, mod, []); } });
+  if (typeof readPackage === 'function') mod._readPackage = function (...a) { if (byTest(MODULES)) cannot('module._readPackage'); return Reflect.apply(readPackage, this, a); };
   const statOf = Object.getOwnPropertyDescriptor(mod, '_stat');
   if (statOf && statOf.get) Object.defineProperty(mod, '_stat', { ...statOf, get() { cannot('module._stat'); return Reflect.apply(statOf.get, mod, []); } });
   else reader(mod, '_stat', 'module._stat');
@@ -821,6 +861,12 @@ function record() {
   // what Node reads before any of this: its main file by name, and what its settings name
   look(() => { if (process.argv[1] && path.isAbsolute(process.argv[1])) { there(process.argv[1]); wanted(process.argv[1], null, null); } });
   for (const n of ['NODE_EXTRA_CA_CERTS', 'OPENSSL_CONF', 'SSL_CERT_FILE']) if (process.env[n]) look(() => file(process.env[n]));
+  // files that name more files, or are read by what is no JavaScript
+  if (process.env.OPENSSL_CONF) look(() => { if (/^\s*\.include/m.test(R.readFileSync(process.env.OPENSSL_CONF, 'latin1'))) cannot('openssl-include'); });
+  // (Rust has looked at the ones it was itself given; a child can be given others)
+  let given = {};
+  try { given = JSON.parse(process.env.AIB_TEST_GIVEN); } catch { /* none */ }
+  for (const n of Object.keys(given)) if ((process.env[n] || '') !== given[n]) cannot('setting:' + n);
   if (!known1(process.env.NODE_OPTIONS || '')) cannot('node-options');
   if (process.sourceMapsEnabled) cannot('source-maps');
   reader(process, 'setSourceMapsEnabled', 'source-maps');
