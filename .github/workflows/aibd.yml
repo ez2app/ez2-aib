@@ -4329,6 +4329,16 @@ jobs:
         continue-on-error: true
         shell: bash
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
+      # GitHub's computers are on UTC, where a page that shows UTC for the local time looks right: CK607, CK608 and
+      # CK609 (knives-r40-chat-b58db.sh) cannot bite there. The computer's own zone and not TZ: with TZ set, CK609
+      # is not looked at. No daylight saving in this one, so the time of year changes nothing
+      - name: a time zone that is not UTC
+        if: env.RUN == 'true'
+        shell: bash
+        run: |
+          sudo ln -sf /usr/share/zoneinfo/Asia/Taipei /etc/localtime
+          echo Asia/Taipei | sudo tee /etc/timezone
+          [ "$(date +%z)" = +0800 ] || { echo "::error::the computer is still on $(date +%z)"; exit 1; }
       - name: crate knives
         if: env.RUN == 'true'
         timeout-minutes: 300
