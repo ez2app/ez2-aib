@@ -63,7 +63,9 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
     match said {
         Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),
         Some(Ran::Part) => return (State::Unsure, Some("one-found-none")),
-        None if speaks_of_errors(e.output) => return (State::Unsure, Some("says-errors")),
+        _ if speaks_of_errors(e.output, e.test) => {
+            return (State::Unsure, Some("says-errors"));
+        }
         _ => {}
     }
     (State::Bit, None)
@@ -156,6 +158,8 @@ mod tests {
         };
         not(hidden(well), State::Unsure, "end-hidden");
         not(hidden("ℹ fail 1"), State::Miss, "said-failed");
+        let types = "a.ts(1,1): error TS2322: no\nℹ pass 3\nℹ fail 0";
+        not(end(types), State::Unsure, "says-errors");
         let late = End {
             timed_out: true,
             ..end(well)

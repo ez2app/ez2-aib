@@ -10,7 +10,7 @@ use crate::ask::{Area, Heard, Opinions};
 use crate::decide::without_command;
 use crate::item::{twice, Item, State, What, STATES};
 use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
-use crate::said::is_sum;
+use crate::said::{is_sum, own_line};
 use crate::saved::{sooner, tell, usual, Day, Job, Red, Saved, Told};
 use crate::tree::{look, look_again, Mark};
 use crate::wrong::{spots, Spot};
@@ -300,7 +300,10 @@ fn goes_on(
     here: &Here,
     now: Option<&Mark>,
 ) -> Result<(), &'static str> {
-    let r = r.filter(|r| !r.closed).ok_or("no-open-round")?;
+    let r = r.ok_or("no-round-yet")?;
+    if r.closed {
+        return Err("no-open-round");
+    }
     if (r.head.release, &r.head.items, r.head.count) != (head.release, &head.items, head.count) {
         return Err("other-checks");
     }
@@ -790,7 +793,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
             ) = (&item.what, now.why.as_deref())
             {
                 // which one it is, not what the tool said
-                last_lines.push(aib_ledger::events::clean_text(l));
+                last_lines.push(no_password(&aib_ledger::events::clean_text(l)));
             } else if own && now.state != State::Bit {
                 last_lines = end_of(text);
             }
@@ -833,7 +836,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
 
 /// `postgres://name:secret@host`: a line for a screen does not carry the secret, nor a lone key in
 /// its place. The whole output in its file is as the tool said it.
-fn no_password(l: &str) -> String {
+pub fn no_password(l: &str) -> String {
     let word = |w: &str| -> String {
         let mut parts = w.split("://");
         let mut out = parts.next().unwrap_or("").to_owned();
@@ -858,17 +861,33 @@ fn end_of(text: &str) -> Vec<String> {
     let lines: Vec<String> = text
         .lines()
         .map(aib_ledger::events::clean_text)
-        .map(|l| no_password(l.trim()).chars().take(200).collect::<String>())
+        .map(|l| {
+            no_password(own_line(&l).trim())
+                .chars()
+                .take(200)
+                .collect::<String>()
+        })
         .filter(|l| l.chars().any(char::is_alphanumeric) && !l.starts_with("> "))
         .collect();
     let has = |l: &str, words: &[&str]| {
         let l = l.to_lowercase();
         words.iter().any(|w| l.contains(w))
     };
-    let told: Vec<&String> = lines.iter().filter(|l| !is_sum(l)).collect();
+    let mut told: Vec<&String> = Vec::new();
+    for l in lines.iter().filter(|l| !is_sum(l)) {
+        // jest says the two values in words of its own below it
+        let call = l.starts_with("expect(") && l.contains("// ");
+        if !call && !told.contains(&l) {
+            told.push(l);
+        }
+    }
+    // node's own form: what the test itself said comes before the two values
+    let first = |l: &&&String| l.starts_with("error: '");
+    let own = told.iter().find(first).map(|l| (**l).clone());
     let names = [
         "expected",
         "received",
+        "actual:",
         "assert",
         ", want",
         "left:",
@@ -881,6 +900,9 @@ fn end_of(text: &str) -> Vec<String> {
         "undefined is not",
         "of undefined",
         "error[",
+        "is not exported by",
+        "could not resolve",
+        "failed to resolve",
         "failed asserting",
         "parse error",
         "syntaxerror",
@@ -898,7 +920,7 @@ fn end_of(text: &str) -> Vec<String> {
     let pick = |words: &[&str], first: bool| -> Vec<String> {
         let mut all = told.iter().filter(|l| has(l, words)).map(|l| (**l).clone());
         if first {
-            return all.take(2).collect();
+            return own.clone().into_iter().chain(all).take(2).collect();
         }
         let mut v = Vec::new();
         while let Some(l) = all.next_back() {
@@ -1126,6 +1148,17 @@ mod tests {
             "# Error [X]: Cannot find package 'a'\nnot ok 1 - a\n  name: 'undefined is not'\n\
                     # tests 1\n# fail 1";
         assert_eq!(end_of(node), ["# Error [X]: Cannot find package 'a'"]);
+        assert_eq!(
+            end_of("# x/cart [x/cart.test]\na.go:2:3: invalid operation: a"),
+            ["a.go:2:3: invalid operation: a"]
+        );
+        // what the test says itself first, then the two values; each once, without the part's name
+        let own = "packages/a test:   error: 'it must be 3'\npackages/a test:   expected: 3\n\
+                   packages/a test:   actual: 2\n    at f (a.js:1:2)";
+        assert_eq!(end_of(own), ["error: 'it must be 3'", "expected: 3"]);
+        let jest =
+            "expect(received).toBe(expected) // Object.is\nExpected: 3\nExpected: 3\nReceived: 4";
+        assert_eq!(end_of(jest), ["Expected: 3", "Received: 4"]);
         assert_eq!(end_of("a\nwhy\n\n1 !== 2\nx is undefined\nb"), ["1 !== 2"]);
         assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
         // the sums at the end are no reason

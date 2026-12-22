@@ -1207,17 +1207,13 @@ fn node(d: &Dir, mut f: Found) -> Found {
         "npm"
     };
     let mut of = Scripts::new(d, &rel, "package.json");
-    let (left_out, mut shell) = npm_settings(&of.up(""));
+    let (left_out, shell) = npm_settings(&of.up(""), tool == "pnpm");
     of.left_out = left_out;
-    if d.text("pnpm-workspace.yaml")
-        .is_some_and(|t| t.contains("scriptShell"))
-    {
-        shell = Some("scriptShell".into());
-    }
     // yarn 2 and later do not run them either
     let berry = tool == "yarn"
         && (d.has(".yarnrc.yml") || named.starts_with("yarn@") && !named.starts_with("yarn@1"));
     of.around = !berry;
+    of.berry = berry;
     let mut used: Vec<String> = Vec::new();
     let mut run = |job, n: &str, s: String| Check {
         job,
@@ -1295,6 +1291,14 @@ fn node(d: &Dir, mut f: Found) -> Found {
         let parts = |w: &Vec<&str>| !over_all(&w.join(" ")).is_empty();
         if commands(&line).all(|w| parts(&w)) {
             f.unreached = files();
+            // a part of nx may have its `project.json` and nothing else that says so
+            if commands(&line).any(|w| w[0] == "nx") {
+                let part = |n: &String| {
+                    let mut up = Path::new(n).ancestors().skip(1);
+                    up.any(|p| p != Path::new("") && Dir::has_file(&d.path.join(p), "project.json"))
+                };
+                f.unreached.retain(|n| !part(n));
+            }
             if !f.unreached.is_empty() {
                 f.lacks.push(Lack::Unreached);
             }
@@ -1575,6 +1579,8 @@ struct Scripts<'a> {
     left_out: Option<String>,
     /// The tool runs what stands before and after a script at all.
     around: bool,
+    /// Yarn 2 or later: it does not.
+    berry: bool,
     /// Those that were read already, by their folder.
     read: RefCell<BTreeMap<PathBuf, Held>>,
     /// The folders named as parts, found already.
@@ -1589,6 +1595,7 @@ impl<'a> Scripts<'a> {
             file,
             left_out: None,
             around: file == "package.json",
+            berry: false,
             read: RefCell::default(),
             parts: RefCell::default(),
         }
@@ -1708,7 +1715,7 @@ impl Project for Scripts<'_> {
             Some(all.into_iter().map(|l| (n.to_owned(), l)).collect())
         };
         let mut all = of(name)?;
-        if self.around {
+        if self.around || self.berry && !dir.is_empty() {
             for n in [format!("pre{name}"), format!("post{name}")] {
                 all.extend(of(&n).into_iter().flatten());
             }
@@ -1812,8 +1819,10 @@ impl Project for Scripts<'_> {
     fn composer(&self) -> bool {
         self.file == "composer.json"
     }
-    fn leaves_out(&self) -> Option<String> {
-        self.left_out.clone()
+    fn leaves_out(&self, dir: &str) -> Option<String> {
+        // of the project itself it is said beside its checks
+        let berry = (self.berry && !dir.is_empty()).then(|| "yarn 2+".to_owned());
+        self.left_out.clone().or(berry)
     }
 }
 
@@ -1838,27 +1847,58 @@ fn starts_file(t: &str) -> Vec<String> {
     out
 }
 
-/// The setting that has npm leave out what stands before and after a script, and the one that has
-/// another shell read them; from the project's folders (`up`) and the user's own.
-fn npm_settings(up: &[PathBuf]) -> (Option<String>, Option<String>) {
-    let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
-    let own = var("NPM_CONFIG_USERCONFIG").or(var("npm_config_userconfig"));
-    let own = own.map(PathBuf::from).or_else(|| {
-        let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+/// The setting that has npm or pnpm leave out what stands before and after a script, and the one
+/// that has another shell read them; from the project's folders (`up`), the user's own and the
+/// environment.
+fn npm_settings(up: &[PathBuf], pnpm: bool) -> (Option<String>, Option<String>) {
+    // `NPM_CONFIG_IGNORE_SCRIPTS` is the same as `npm_config_ignore_scripts`
+    let var = |n: &str| {
+        let n = format!("npm_config_{}", n.replace('-', "_"));
+        let mut all = std::env::vars_os();
+        let own = all.find(|(k, v)| k.to_string_lossy().to_lowercase() == n && !v.is_empty());
+        own.map(|(_, v)| v.to_string_lossy().into_owned())
+    };
+    let own = var("userconfig").map(PathBuf::from).or_else(|| {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
         Some(Path::new(&home).join(".npmrc"))
     });
     let files = up.iter().map(|p| p.join(".npmrc")).chain(own);
-    let files = files.filter_map(|p| std::fs::read_to_string(p).ok());
-    let text: String = files.flat_map(|t| [t, "\n".into()]).collect();
+    let mut text: String = files
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .flat_map(|t| [t, "\n".into()])
+        .collect();
+    if pnpm {
+        // the same in its own file: `enablePrePostScripts: false`
+        let yaml = up.iter().map(|p| p.join("pnpm-workspace.yaml"));
+        for t in yaml.filter_map(|p| std::fs::read_to_string(p).ok()) {
+            for (word, name) in [
+                ("ignoreScripts", "ignore-scripts"),
+                ("enablePrePostScripts", "enable-pre-post-scripts"),
+                ("scriptShell", "script-shell"),
+            ] {
+                let v = t
+                    .lines()
+                    .find_map(|l| l.strip_prefix(word)?.strip_prefix(':'));
+                text.extend(v.map(|v| format!("{name}={}\n", v.trim())));
+            }
+        }
+    }
     let find = |name: &str| {
-        let mut lines = text.lines().filter_map(|l| l.split_once('='));
-        let own = lines.find(|(n, v)| n.trim() == name && v.trim() != "false");
-        let own = own.map(|(_, v)| v.trim().to_owned());
-        let set = var(&format!("npm_config_{}", name.replace('-', "_")));
-        own.or(set.filter(|v| v != "false"))
+        // one with no `=` is on
+        let mut lines = text
+            .lines()
+            .map(|l| l.split_once('=').unwrap_or((l, "true")));
+        let own = lines.find(|(n, _)| n.trim() == name);
+        own.map(|(_, v)| v.trim().to_owned()).or_else(|| var(name))
     };
-    let ignore = find("ignore-scripts").map(|v| format!("ignore-scripts={v}"));
-    (ignore, find("script-shell").map(|_| "script-shell".into()))
+    let ignore = find("ignore-scripts").filter(|v| v != "false");
+    let ignore = ignore.map(|v| format!("ignore-scripts={v}"));
+    let before = find("enable-pre-post-scripts").filter(|v| pnpm && v == "false");
+    let before = before.map(|v| format!("enable-pre-post-scripts={v}"));
+    (
+        ignore.or(before),
+        find("script-shell").map(|_| "script-shell".into()),
+    )
 }
 
 /// The folders a `package.json` or `pnpm-workspace.yaml` names as parts, and those it leaves out.

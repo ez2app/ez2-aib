@@ -19,7 +19,13 @@ const LINES_MAX: usize = 20_000;
 pub fn spots(output: &str, root: &Path, dir: &str) -> Vec<Spot> {
     let croot = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut out: Vec<Spot> = Vec::new();
+    let mut elsewhere: Vec<(String, Option<String>)> = Vec::new();
     for l in output.lines().take(LINES_MAX) {
+        // one that passed says where it stands too
+        let well = ["✓", "✔", "√", "ok "];
+        if well.iter().any(|w| l.trim_start().starts_with(w)) {
+            continue;
+        }
         let mut found = Vec::new();
         // `File "tests/x.py", line 12`
         if let Some((f, rest)) = l
@@ -35,7 +41,18 @@ pub fn spots(output: &str, root: &Path, dir: &str) -> Vec<Spot> {
         }
         for (f, line) in found {
             let at = root.join(dir);
-            let Some(file) = ours(&f, &at, &croot).or_else(|| ours(&f, root, &croot)) else {
+            let here = ours(&f, &at, &croot).or_else(|| ours(&f, root, &croot));
+            // said in a part of the project, seen from there
+            let part = || match elsewhere.iter().find(|(n, _)| *n == f) {
+                Some((_, p)) => p.clone(),
+                None if elsewhere.len() == ELSEWHERE_MAX => None,
+                None => {
+                    let p = in_a_part(&f, root, &croot);
+                    elsewhere.push((f.clone(), p.clone()));
+                    p
+                }
+            };
+            let Some(file) = here.or_else(part) else {
                 continue;
             };
             let s = Spot { file, line };
@@ -44,6 +61,39 @@ pub fn spots(output: &str, root: &Path, dir: &str) -> Vec<Spot> {
             }
             if out.len() == SPOTS_MAX {
                 return out;
+            }
+        }
+    }
+    out
+}
+
+/// How many names are looked for in the parts, and how many folders are gone through for each.
+const ELSEWHERE_MAX: usize = 20;
+const FOLDERS_MAX: usize = 1_000;
+
+/// `src/a.ts` when only one part of the project has it, not deeper than `apps/web/src/a.ts` and
+/// one more; none when two do.
+fn in_a_part(f: &str, root: &Path, croot: &Path) -> Option<String> {
+    let odd = Path::new(f).is_absolute() || f.contains("..") || !f.contains('.');
+    let (mut at, mut seen, mut out) = (vec![(root.to_path_buf(), 0)], 0, None);
+    while let Some((dir, deep)) = at.pop().filter(|_| !odd) {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let own = !name.starts_with('.') && !crate::tree::not_source(&name);
+            if !own || !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            seen += 1;
+            if seen > FOLDERS_MAX {
+                return None;
+            }
+            let one = ours(f, &e.path(), croot);
+            if one.is_some() && out.is_some() {
+                return None;
+            }
+            out = out.or(one);
+            if deep < 2 {
+                at.push((e.path(), deep + 1));
             }
         }
     }
@@ -136,6 +186,23 @@ mod tests {
         let of = |dir: &str| spots("    a_test.go:3: no", d.path(), dir)[0].file.clone();
         assert_eq!(of("api"), "api/a_test.go", "reason: other_file_said");
         assert_eq!(of(""), "a_test.go");
+    }
+
+    #[test]
+    fn a_name_said_in_a_part_is_found_there_and_one_in_two_parts_is_not() {
+        let d = tempfile::tempdir().unwrap();
+        for f in ["apps/ui/src/a.ts", "apps/ui/src/b.ts", "apps/web/src/b.ts"] {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let said = "✓ [chromium] › src/a.ts:9:1\napps/ui test: at src/a.ts:3:1\nsrc/b.ts:4";
+        let got = spots(said, d.path(), "");
+        let a = Spot {
+            file: "apps/ui/src/a.ts".into(),
+            line: 3,
+        };
+        assert_eq!(got, [a], "reason: wrong_place_said");
     }
 
     #[test]

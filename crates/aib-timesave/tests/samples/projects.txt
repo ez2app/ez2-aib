@@ -2326,8 +2326,8 @@ ignore-scripts=true
 {"scripts":{"precompile":"tsc","compile":"vite build","pretest":"tsc","test":"node --test"}}
 
 === d18-pnpm-told-to-use-another-shell
-pnpm run build ~ .npmrc: scriptShell
-pnpm run test ~ .npmrc: scriptShell
+pnpm run build ~ .npmrc: script-shell
+pnpm run test ~ .npmrc: script-shell
 --- package.json
 {"scripts":{"build":"tsc","test":"node --test"}}
 --- pnpm-lock.yaml
@@ -2335,3 +2335,92 @@ x
 --- pnpm-workspace.yaml
 scriptShell: ./s.sh
 
+=== d19-nx-wants-by-what-does-the-work
+npm run build ~ apps/a/project.json: tsc || true  ← ||
+npm run test
+--- package.json
+{"scripts":{"build":"nx run-many -t build","test":"node --test"}}
+--- nx.json
+{"targetDefaults":{"@nx/js:tsc":{"dependsOn":["gen"]}}}
+--- apps/a/project.json
+{"targets":{"build":{"executor":"@nx/js:tsc"},"gen":{"command":"tsc || true"}}}
+
+=== d20-nx-reaches-the-tests-of-its-parts
+npm run build
+npm run test
+--- package.json
+{"scripts":{"build":"nx build a","test":"nx run-many -t test"}}
+--- nx.json
+{"plugins":["@nx/vite"]}
+--- apps/a/project.json
+{}
+--- apps/a/src/a.spec.ts
+x
+--- apps/a/src/b.test.ts
+x
+
+=== d21-nx-and-tests-beside-its-parts
+npm run build
+npm run test
+Node.js (JavaScript / TypeScript) ! tests-not-reached
+--- package.json
+{"scripts":{"build":"nx build a","test":"nx run-many -t test"}}
+--- nx.json
+{"plugins":["@nx/vite"]}
+--- apps/a/project.json
+{}
+--- tools/b.test.ts
+x
+
+=== d22-yarn-4-in-the-parts
+yarn run build ~ packages/a: precompile: eslint .  ← yarn 2+
+yarn run test
+--- package.json
+{"scripts":{"build":"yarn workspaces foreach -A run compile","test":"node --test"},"packageManager":"yarn@4.5.0","workspaces":["packages/*"]}
+--- yarn.lock
+x
+--- packages/a/package.json
+{"scripts":{"precompile":"eslint .","compile":"tsc"}}
+
+=== d23-pnpm-told-to-leave-out-what-comes-before
+pnpm run build ~ prebuild: tsc  ← enable-pre-post-scripts=false
+pnpm run test
+--- package.json
+{"scripts":{"prebuild":"tsc","build":"vite build","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- pnpm-workspace.yaml
+enablePrePostScripts: false
+
+=== d24-the-same-in-the-other-file
+pnpm run build ~ prebuild: tsc  ← enable-pre-post-scripts=false
+pnpm run test
+--- package.json
+{"scripts":{"prebuild":"tsc","build":"vite build","test":"node --test"}}
+--- pnpm-lock.yaml
+x
+--- .npmrc
+enable-pre-post-scripts=false
+
+=== d25-what-starts-others-is-one-file-away
+npm run build ~ build: node scripts/build.js  ← scripts/util/run.js (child_process)
+npm run test ~ test: python run.py  ← util.py (subprocess)
+--- package.json
+{"scripts":{"build":"node scripts/build.js","test":"python run.py"}}
+--- scripts/build.js
+const run = require("./util/run"); run("tsc");
+--- scripts/util/run.js
+module.exports = c => require("child_process").spawnSync(c);
+--- run.py
+from util import run
+run("x")
+--- util.py
+import subprocess
+
+=== d26-npm-told-in-one-word
+npm run build ~ prebuild: tsc  ← ignore-scripts=true
+npm run test
+--- package.json
+{"scripts":{"prebuild":"tsc","build":"vite build","test":"node --test"}}
+--- .npmrc
+ignore-scripts

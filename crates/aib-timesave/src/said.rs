@@ -103,6 +103,11 @@ fn plain(out: &str) -> String {
     s
 }
 
+/// The line itself, where a tool runs others and puts their name in front of each line.
+pub fn own_line(l: &str) -> &str {
+    without_name(l).unwrap_or(l)
+}
+
 /// What stands before a line where a tool runs others: turbo `web:test: …`, pnpm
 /// `packages/a test: …`.
 fn without_name(l: &str) -> Option<&str> {
@@ -425,6 +430,11 @@ pub fn is_sum(l: &str) -> bool {
         "npm ERR!",
         "ELIFECYCLE",
         "Plugins have been disabled",
+        "error during build",
+        "error: 'test failed'",
+        "subtest failed",
+        // where, not why
+        "at ",
         "Script ",
         "code: ",
         "name: ",
@@ -447,7 +457,8 @@ pub fn is_sum(l: &str) -> bool {
         "Subtest:",
     ];
     if let Some(l) = l.strip_prefix("# ").or(l.strip_prefix("ℹ ")) {
-        return counts.contains(&l.split(' ').next().unwrap_or(""));
+        // go names a package so: `# x/cart [x/cart.test]`
+        return counts.contains(&l.split(' ').next().unwrap_or("")) || !l.contains(": ");
     }
     closing.iter().any(|c| l.starts_with(c)) || line(l, &mut Sum::default())
 }
@@ -455,46 +466,89 @@ pub fn is_sum(l: &str) -> bool {
 /// The names of the tests that failed, as their tool says them; at most five, each once.
 pub fn failed(out: &str) -> Vec<String> {
     let out = plain(out);
-    let one = |l: &str| -> Option<String> {
-        let l = l.trim();
-        let until = |l: &str, end: &str| l.split(end).next().unwrap_or(l).trim().to_owned();
+    let lines: Vec<&str> = out.lines().map(|l| without_name(l).unwrap_or(l)).collect();
+    let deep = |l: &str| l.len() - l.trim_start().len();
+    // `1) name` is said in the tree and once more below, there with all it stands in
+    let mut short: Vec<String> = Vec::new();
+    let one = |at: usize| -> Option<(String, bool)> {
+        let raw = lines[at];
+        let l = raw.trim();
+        let long = |s: &str| Some((s.trim().to_owned(), true));
+        let until = |l: &str, end: &str| l.split(end).next().unwrap_or(l).to_owned();
         // node, in both its forms; one that is only planned is not wrong
         if let Some(r) = l.strip_prefix("not ok ") {
             let (n, name) = r.split_once(" - ")?;
             let left = name.contains(" # TODO") || name.contains(" # SKIP");
-            return (n.parse::<u32>().is_ok() && !left).then(|| name.trim().to_owned());
+            return long(name).filter(|_| n.parse::<u32>().is_ok() && !left);
         }
         if let Some(r) = l.strip_prefix("✖ ") {
             let (name, ms) = r.rsplit_once(" (")?;
-            return ms.ends_with("ms)").then(|| name.to_owned());
+            return long(name).filter(|_| ms.ends_with("ms)"));
         }
         // jest, vitest
         if let Some(r) = l.strip_prefix("● ") {
-            return r.contains(" › ").then(|| r.to_owned());
+            let other = [
+                "Console",
+                "Test suite",
+                "Validation",
+                "Deprecation",
+                "Cannot log",
+            ];
+            return long(r).filter(|_| !other.iter().any(|o| r.starts_with(o)));
         }
         if let Some(r) = l.strip_prefix("FAIL ") {
-            return r.contains(" > ").then(|| r.trim().to_owned());
+            return long(r).filter(|_| r.contains(" > "));
         }
-        // pytest, go, cargo
+        // pytest; pest
         if let Some(r) = l.strip_prefix("FAILED ") {
-            return r.contains("::").then(|| until(r, " - "));
+            let own = r.contains("::") || r.contains(" > ");
+            return long(&until(r, " - ")).filter(|_| own);
         }
+        // go, cargo
         if let Some(r) = l.strip_prefix("--- FAIL: ") {
-            return Some(until(r, " ("));
+            return long(&until(r, " ("));
         }
         if let Some(r) = l.strip_suffix(" ... FAILED") {
-            return r.strip_prefix("test ").map(str::to_owned);
+            return long(r.strip_prefix("test ")?);
         }
-        // PHPUnit: `1) Tests\CartTest::testSum`
+        // Python's own: `FAIL: test_a (cart.tests.CartTest.test_a)`
+        if let Some(r) = l.strip_prefix("FAIL: ").or(l.strip_prefix("ERROR: ")) {
+            return long(r).filter(|_| r.starts_with("test") && r.contains(" ("));
+        }
+        // karma: `Chrome Headless 120.0 (Linux) Cart sums FAILED`
+        if let Some(r) = l.strip_suffix(" FAILED") {
+            return long(r.split_once(") ")?.1);
+        }
+        // PHPUnit, mocha, playwright: `1) …`
         let (n, r) = l.split_once(") ")?;
-        let own = n.parse::<u32>().is_ok() && r.contains("::") && !r.contains(' ');
-        own.then(|| r.to_owned())
+        n.parse::<u32>().ok()?;
+        if r.contains("::") && !r.contains(' ') || r.contains(" › ") {
+            return long(r.trim_end_matches(['─', ' ']));
+        }
+        // `1) cart` and below it, deeper each time, `sums two:`
+        let (mut name, mut had) = (r.trim_end_matches(':').to_owned(), r.ends_with(':'));
+        for next in lines.iter().skip(at + 1).take(8) {
+            if had || deep(next) <= deep(raw) {
+                break;
+            }
+            had = next.ends_with(':');
+            name = format!("{name} {}", next.trim().trim_end_matches(':'));
+        }
+        Some(if had {
+            (name, true)
+        } else {
+            (r.to_owned(), false)
+        })
     };
     let mut all: Vec<String> = Vec::new();
-    for n in out.lines().filter_map(one) {
-        if !all.contains(&n) {
-            all.push(n);
+    for (n, whole) in (0..lines.len()).filter_map(one) {
+        let to = if whole { &mut all } else { &mut short };
+        if !to.contains(&n) {
+            to.push(n);
         }
+    }
+    if all.is_empty() {
+        all = short;
     }
     // node names the file too
     if all.iter().any(|n| !is_file(n)) {
@@ -504,25 +558,40 @@ pub fn failed(out: &str) -> Vec<String> {
     all
 }
 
-/// A type check or a build that ended with 0, and in what it said a tool speaks of an error of its
-/// own: something in it did not go well, and its end does not say so.
-pub fn speaks_of_errors(out: &str) -> bool {
+/// A command that ended with 0, and in what it said a tool speaks of an error of its own: something
+/// in it did not go well, and its end does not say so. `test`: it runs tests, and what those say
+/// themselves (`npm ERR!` in the test of a command) is left out.
+pub fn speaks_of_errors(out: &str, test: bool) -> bool {
     let out = plain(out);
-    let digit = |l: &str, word: &str| {
-        let r = l.split_once(word).map(|(_, r)| r);
-        let n: Option<String> = r.map(|r| r.chars().take_while(char::is_ascii_digit).collect());
-        n.and_then(|n| n.parse::<u32>().ok())
+    let some = |n: Option<u64>| n.is_some_and(|n| n > 0);
+    let errors = |l: &str| {
+        let l = l.trim_end_matches(['.', ':']);
+        some(before(l, "errors").or(before(l, "error")))
+    };
+    // ` TS2322:`
+    let types = |l: &str| {
+        l.split(" TS").skip(1).any(|r| {
+            let n = r.bytes().take_while(u8::is_ascii_digit).count();
+            matches!(n, 4 | 5) && r[n..].starts_with(':')
+        })
     };
     out.lines().map(str::trim).any(|l| {
-        digit(l, "error TS").is_some()
-            || digit(l, "Found ").is_some_and(|n| n > 0 && l.contains(" error"))
-            || digit(l, "exited with code ").is_some_and(|n| n > 0)
-            || digit(l, "exit code ").is_some_and(|n| n > 0)
-            || l.starts_with("✖ ") && digit(l, "problems (").is_some_and(|n| n > 0)
-            || l.starts_with("✖ ") && digit(l, "problem (").is_some_and(|n| n > 0)
-            || l.starts_with("npm ERR!")
-            || l.starts_with("npm error ")
-            || l.starts_with("Failed to compile")
+        // eslint; tsc, biome, oxlint; webpack; esbuild, rollup
+        l.starts_with("✖ ") && l.contains(" problem") && errors(l)
+            || l.starts_with("Found ") && errors(l)
+            || l.contains("compiled with ") && errors(l)
+            || l.contains("Build failed with ") && errors(l)
+            // a runner of the project's own, whose end does not say it
+            || some(before(l, "failed")) && before(l, "passed").is_some()
+            || l.starts_with("✘ [ERROR]")
+            || l.starts_with("ERROR in ")
+            || types(l)
+            || !test
+                && (some(after(l, "exited with code"))
+                    || some(after(l, "exit code"))
+                    || l.starts_with("npm ERR!")
+                    || l.starts_with("npm error ")
+                    || l.starts_with("Failed to compile"))
     })
 }
 
@@ -587,9 +656,38 @@ mod tests {
             ("--- FAIL: TestSum (0.00s)", "TestSum"),
             ("test cart::sums ... FAILED", "cart::sums"),
             ("1) Tests\\CartTest::testSum", "Tests\\CartTest::testSum"),
-            ("1) call A::b first", ""),
+            ("1) call A::b first", "call A::b first"),
             ("not ok 1 - a.test.js\nnot ok 1 - x\nnot ok 1 - x", "x"),
             ("not ok 1 - a.test.js", "a.test.js"),
+            ("packages/ui test: not ok 1 - sums", "sums"),
+            ("@a/ui:test:   ● sums two", "sums two"),
+            ("  ● Test suite failed to run", ""),
+            (
+                "  1) sums two\n\n  1) cart\n       sums two:\n     Error",
+                "cart sums two",
+            ),
+            (
+                "  1) cart\n       with tax\n         sums two:\n     Error",
+                "cart with tax sums two",
+            ),
+            ("    1) sums two\n    ✓ b", "sums two"),
+            (
+                "  1) [chromium] › a.spec.ts:3:5 › sums ───",
+                "[chromium] › a.spec.ts:3:5 › sums",
+            ),
+            (
+                "   FAILED  Tests\\Unit\\CartTest > it sums",
+                "Tests\\Unit\\CartTest > it sums",
+            ),
+            (
+                "FAIL: test_a (cart.tests.T.test_a)",
+                "test_a (cart.tests.T.test_a)",
+            ),
+            ("ERROR: no such file (x)", ""),
+            (
+                "Chrome Headless 120.0 (Linux) Cart sums FAILED",
+                "Cart sums",
+            ),
         ] {
             assert_eq!(one(l), name, "reason: failed_name {l}");
         }
@@ -599,19 +697,30 @@ mod tests {
 
     #[test]
     fn a_build_that_speaks_of_an_error_is_heard() {
-        let yes =
-            "a.ts(1,1): error TS2322: no\nFound 2 errors in 1 file.\nweb exited with code 1\n\
-                   Process exited (exit code 1), completed\n✖ 3 problems (2 errors, 1 warning)\n\
-                   ✖ 1 problem (1 error, 0 warnings)\nnpm ERR! code 1\nnpm error Lifecycle\n\
-                   Failed to compile.";
-        for l in yes.lines() {
-            assert!(speaks_of_errors(l), "reason: error_not_heard {l}");
+        let both = "a.ts(1,1): error TS2322: no\nFound 2 errors in 1 file.\n\
+                    ✖ 3 problems (2 errors, 1 warning)\n✖ 1 problem (1 error, 0 warnings)\n\
+                    Found 2 warnings and 1 error.\n✘ [ERROR] No loader\nBuild failed with 1 error:\n\
+                    1 passed, 1 failed\n\
+                    ERROR in ./src/a.js\nwebpack 5.9 compiled with 1 error in 9 ms\n\
+                    (!) [plugin typescript] a.ts (1:7): @rollup/plugin-typescript TS2322: no";
+        for l in both.lines() {
+            assert!(speaks_of_errors(l, false), "reason: error_not_heard {l}");
+            assert!(speaks_of_errors(l, true), "reason: error_not_heard {l}");
         }
-        let no =
-            "Found 0 errors. Watching\nexited with code 0\n✖ 3 problems (0 errors, 3 warnings)\n\
-                  dist/error-page.js 3 kB\n0 errors\nerror TS\nFound 3 pages\nexit code 0";
+        let build = "web exited with code 1\nProcess exited (exit code 1), completed\n\
+                     npm ERR! code 1\nnpm error Lifecycle\nFailed to compile.";
+        for l in build.lines() {
+            assert!(speaks_of_errors(l, false), "reason: error_not_heard {l}");
+            assert!(
+                !speaks_of_errors(l, true),
+                "reason: words_of_a_test_taken {l}"
+            );
+        }
+        let no = "1 passed, 0 failed\nFound 0 errors. Watching\nexited with code 0\n✖ 3 problems (0 errors, 3 warnings)\n\
+                  dist/error-page.js 3 kB\n0 errors\nerror TS\nFound 3 pages\nexit code 0\n\
+                  Found 2 warnings and 0 errors.\nwebpack 5.9 compiled with 2 warnings\nMade in TS5: x";
         for l in no.lines() {
-            assert!(!speaks_of_errors(l), "reason: error_made_up {l}");
+            assert!(!speaks_of_errors(l, false), "reason: error_made_up {l}");
         }
     }
 

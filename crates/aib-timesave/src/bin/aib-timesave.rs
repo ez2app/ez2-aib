@@ -21,7 +21,7 @@ use aib_timesave::engines::{Commands, Knives};
 use aib_timesave::item::{Item, State, What};
 use aib_timesave::ledger::{history, now_ms, running, Past, BUSY};
 use aib_timesave::round::{
-    changed, commit, output_file, run, Engine, Event, Here, Opts, Row, Summary,
+    changed, commit, no_password, output_file, run, Engine, Event, Here, Opts, Row, Summary,
 };
 use aib_timesave::words::{say, say_with, Lang};
 use aib_timesave::{aib_home, pack, project_dir, tree};
@@ -228,8 +228,9 @@ fn show_seen(a: &Args, seen: &Seen) {
                 .iter()
                 .map(|c| {
                     json!({
-                        "job": c.job.word(), "argv": c.argv, "script": c.script,
-                        "around": c.around,
+                        "job": c.job.word(), "argv": c.argv,
+                        "script": c.script.as_deref().map(no_password),
+                        "around": c.around.iter().map(|x| no_password(x)).collect::<Vec<_>>(),
                     })
                 })
                 .collect();
@@ -267,11 +268,13 @@ fn show_seen(a: &Args, seen: &Seen) {
         line(&format!("{}{dir}  ({marks})", whole(&f.name())));
         for c in &f.checks {
             let behind = c.script.as_ref();
-            let behind = behind.map_or(String::new(), |s| format!("   → {}", whole(s)));
+            let behind = behind.map_or(String::new(), |s| {
+                format!("   → {}", whole(&no_password(s)))
+            });
             let argv = whole(&c.argv.join(" "));
             line(&format!("  {}: {argv}{behind}", say(l, c.job.word())));
             for x in &c.around {
-                line(&format!("      + {}", whole(x)));
+                line(&format!("      + {}", whole(&no_password(x))));
             }
         }
         if let Some(p) = &f.preview {

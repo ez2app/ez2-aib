@@ -28,7 +28,7 @@ pub trait Project {
         false
     }
     /// The setting that has what stands before and after a script left out, when there is one.
-    fn leaves_out(&self) -> Option<String> {
+    fn leaves_out(&self, _dir: &str) -> Option<String> {
         None
     }
 }
@@ -182,7 +182,7 @@ impl Look<'_> {
         }
         self.deep.set(self.deep.get() + 1);
         let bad = lines.iter().find_map(|(n, l)| {
-            let left = self.project.leaves_out().filter(|_| n != name);
+            let left = self.project.leaves_out(dir).filter(|_| n != name);
             let e = left.or_else(|| self.line(l, dir).err())?;
             let at = if dir.is_empty() {
                 String::new()
@@ -212,11 +212,11 @@ impl Look<'_> {
                 Step::Run(w) => {
                     let w: Vec<&str> = w.iter().map(String::as_str).collect();
                     let w = starts(&w)?;
-                    if let ["cd", to] = w {
+                    if let ["cd", to] = w[..] {
                         at.pop();
                         at.push(join(&here, to)?);
                     } else {
-                        self.tells(w, &here)?;
+                        self.tells(&w, &here)?;
                     }
                 }
             }
@@ -230,7 +230,7 @@ impl Look<'_> {
             return no(w.first().unwrap_or(&""));
         }
         self.deep.set(self.deep.get() + 1);
-        let r = starts(w).and_then(|w| self.tells(w, dir));
+        let r = starts(w).and_then(|w| self.tells(&w, dir));
         self.deep.set(self.deep.get() - 1);
         r
     }
@@ -255,7 +255,7 @@ impl Look<'_> {
             "@putenv" | "ComposerConfig::disableProcessTimeout" if composer => Ok(()),
             n if composer && n.starts_with('@') => self.script(dir, &n[1..]),
             "concurrently" | "conc" => self.beside(rest, dir),
-            "npm-run-all" | "run-s" | "run-p" => {
+            "npm-run-all" | "npm-run-all2" | "run-s" | "run-p" => {
                 let quiet = [
                     "-s",
                     "--silent",
@@ -329,9 +329,8 @@ impl Look<'_> {
                 if let Some(x) = flags.clone().find(then) {
                     return no(x);
                 }
-                let bins = ["node_modules/.bin/", "vendor/bin/"];
                 let path = n.strip_prefix("./").unwrap_or(n);
-                let bin = bins.iter().find_map(|b| path.strip_prefix(b));
+                let bin = path.strip_prefix("vendor/bin/");
                 let word = n.starts_with(|c: char| c.is_ascii_alphanumeric()) && !n.contains('/');
                 // `npx @scope/tool`
                 let scoped = n.starts_with('@') && n.matches('/').count() == 1;
@@ -741,7 +740,10 @@ impl Look<'_> {
             None => Ok(()),
         };
         let text = |x: &str| match text(x, dir, self.project) {
-            Some(t) => alone(&t, x),
+            Some((file, t)) => {
+                alone(&t, x)?;
+                self.loads(name, &file, t)
+            }
             None => no(x),
         };
         let w = match w {
@@ -820,11 +822,17 @@ impl Look<'_> {
                     let package = ["node_modules/", "vendor/"]
                         .iter()
                         .any(|p| x.starts_with(p));
-                    let last = x.rsplit('/').next().unwrap_or(x);
                     let more: Vec<&str> = w.copied().collect();
                     return if package {
-                        when(!STARTERS.contains(&last), last)?;
-                        hands_on(&more).map_or(Ok(()), no)
+                        // as if it had been called by its name
+                        let own = whose(x);
+                        if let Some(n) = own.iter().find(|n| SEEN_THROUGH.contains(n)) {
+                            let all: Vec<&str> = [*n].into_iter().chain(more).collect();
+                            return self.inner(&all, dir);
+                        }
+                        when(!own.iter().any(|n| STARTERS.contains(n)), own[1])?;
+                        let known = own.iter().any(|n| KNOWN.contains(n));
+                        hands_on(&more).filter(|_| !known).map_or(Ok(()), no)
                     } else if known.contains(&x) {
                         Ok(())
                     } else {
@@ -835,6 +843,74 @@ impl Look<'_> {
         }
         no(name)
     }
+}
+
+impl Look<'_> {
+    /// The project's own files that this one loads, and those that they load: one of them may be
+    /// what starts others. One that is not there is not asked about: the program would say so.
+    fn loads(&self, with: &str, file: &str, t: String) -> Plain {
+        let mut seen = BTreeSet::from([file.to_owned()]);
+        let mut way = vec![(file.to_owned(), t)];
+        while let Some((file, t)) = way.pop() {
+            let dir = file.rsplit_once('/').map_or("", |(d, _)| d);
+            for n in loaded(with, &t) {
+                let Some((file, t)) = text(&n, dir, self.project) else {
+                    continue;
+                };
+                if !seen.insert(file.clone()) {
+                    continue;
+                }
+                if let Some(way) = starts_others(with, &t) {
+                    return no(&format!("{file} ({way})"));
+                }
+                if seen.len() > LOADS_MAX {
+                    return no(&file);
+                }
+                way.push((file, t));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// How many files a program may load that are looked at.
+const LOADS_MAX: usize = 300;
+
+/// The files a program names to load, seen from its own folder: `require("./a")`,
+/// `from "../a.js"`, `from util import x`, `require __DIR__ . '/a.php'`.
+fn loaded(with: &str, t: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if with.starts_with("py") {
+        for l in t.lines().map(str::trim) {
+            let mut w = l.split_whitespace();
+            let all = match w.next() {
+                Some("from") => w.next().unwrap_or(""),
+                Some("import") => l["import".len()..].trim(),
+                _ => continue,
+            };
+            for m in all.split(',') {
+                let m = m.split_whitespace().next().unwrap_or("");
+                let path = m.trim_start_matches('.').replace('.', "/");
+                if !path.is_empty() {
+                    out.push(format!("{path}.py"));
+                    out.push(format!("{path}/__init__.py"));
+                }
+            }
+        }
+        return out;
+    }
+    for q in ['"', '\'', '`'] {
+        for (n, s) in t.split(q).enumerate() {
+            let js = s.starts_with("./") || s.starts_with("../");
+            let php = with == "php" && s.ends_with(".php");
+            // what stands in quotes, whichever half of them it is: a file of that name is there
+            // or not
+            if n > 0 && s.len() < 200 && !s.contains('\n') && (js || php) {
+                out.push(format!("./{}", s.trim_start_matches('/')));
+            }
+        }
+    }
+    out
 }
 
 /// The words of a tool that are no flags and no values of one.
@@ -894,9 +970,12 @@ fn wanted(names: Vec<&str>, tasks: &[Option<&Value>]) -> BTreeSet<String> {
             .filter_map(|t| t.and_then(Value::as_object))
             .flatten()
             .filter(|(k, _)| all.contains(&own(k)))
-            .flat_map(|(_, t)| [t.get("dependsOn"), t.get("with")])
-            .filter_map(|l| l?.as_array())
-            .flatten()
+            .flat_map(|(_, t)| {
+                let lists = [t.get("dependsOn"), t.get("with")];
+                let lists = lists.into_iter().filter_map(|l| l?.as_array()).flatten();
+                // nx has defaults by what does the work too: `"@nx/js:tsc": { … }`
+                lists.chain(t.get("executor"))
+            })
             .filter_map(|d| d.as_str().or(d.get("target").and_then(Value::as_str)))
             .filter(|d| !d.starts_with('$'))
             .map(|d| own(d.trim_start_matches('^')))
@@ -1166,30 +1245,64 @@ fn turns(name: &str) -> bool {
 
 /// The command itself, without what only sets something for it or fetches it (`CI=1`,
 /// `cross-env A=b`, `npx`, `pnpm exec`, `dotenv -e .env --`).
-fn starts<'a, 'b>(mut w: &'a [&'b str]) -> Result<&'a [&'b str], String> {
+fn starts<'b>(w: &[&'b str]) -> Result<Vec<&'b str>, String> {
+    let mut w = w.to_vec();
     loop {
-        w = match w {
-            [x, rest @ ..] if x.contains('=') && is_setting(x) => {
+        if let Some(x) = w.first_mut() {
+            *x = bare(x);
+        }
+        let n = match &w[..] {
+            [x, ..] if x.contains('=') && is_setting(x) => {
                 if x.split_once('=').is_some_and(|(n, _)| turns(n)) {
                     return no(x);
                 }
-                rest
+                1
             }
-            ["cross-env" | "env" | "time", rest @ ..] => rest,
+            ["cross-env" | "env" | "time", ..] => 1,
             ["npx" | "bunx", rest @ ..]
             | ["npm" | "pnpm" | "yarn" | "bun", "exec" | "dlx" | "x", rest @ ..] => {
                 let quiet = ["-y", "--yes", "--no", "--no-install", "--bun", "-q", "--"];
                 let n = rest.iter().take_while(|x| quiet.contains(x)).count();
-                &rest[n..]
+                w.len() - rest.len() + n
             }
-            ["dotenv" | "env-cmd", rest @ ..] | ["dotenvx", "run", rest @ ..] => past(
-                rest,
-                &["-e", "-f", "-v", "-c", "--file", "--environments", "-r"],
-            )?,
+            ["dotenv" | "env-cmd", rest @ ..] | ["dotenvx", "run", rest @ ..] => {
+                let valued = ["-e", "-f", "-v", "-c", "--file", "--environments", "-r"];
+                w.len() - past(rest, &valued)?.len()
+            }
             [] => return no("="),
             _ => return Ok(w),
-        }
+        };
+        w.drain(..n);
     }
+}
+
+/// `./node_modules/.bin/jest` is `jest`, from whatever folder.
+fn bare(x: &str) -> &str {
+    let mut p = x.strip_prefix("./").unwrap_or(x);
+    while let Some(up) = p.strip_prefix("../") {
+        p = up;
+    }
+    let p = p.strip_prefix("$INIT_CWD/").unwrap_or(p);
+    p.strip_prefix("node_modules/.bin/").unwrap_or(x)
+}
+
+/// Whose program a file among the packages is: `gulp` for `node_modules/gulp/bin/gulp.js`, with the
+/// name of the file itself without its ending.
+fn whose(path: &str) -> [&str; 2] {
+    let rest = path.split_once('/').map_or("", |(_, r)| r);
+    let rest = rest
+        .strip_prefix(".bin/")
+        .or(rest.strip_prefix("bin/"))
+        .unwrap_or(rest);
+    let mut w = rest.split('/');
+    let first = w.next().unwrap_or("");
+    // `@scope/tool`
+    let first = match w.next().filter(|_| first.starts_with('@')) {
+        Some(second) => &rest[..first.len() + 1 + second.len()],
+        None => first,
+    };
+    let last = path.rsplit('/').next().unwrap_or(path);
+    [first, last.split('.').next().unwrap_or(last)]
 }
 
 /// `to` seen from the folder `dir` of the project; else it leads out of it, or cannot be known.
@@ -1288,6 +1401,30 @@ const KNOWN: &[&str] = &[
     "parallel-lint",
     "infection",
 ];
+/// Those that [`Look::tells`] looks through, and that may be started by their file.
+const SEEN_THROUGH: &[&str] = &[
+    "concurrently",
+    "npm-run-all",
+    "npm-run-all2",
+    "run-s",
+    "run-p",
+    "turbo",
+    "nx",
+    "lerna",
+    "c8",
+    "nyc",
+    "cross-env",
+    "env-cmd",
+    "dotenv",
+    "dotenv-cli",
+    "npm",
+    "pnpm",
+    "yarn",
+    "tsx",
+    "ts-node",
+    "vite-node",
+    "babel-node",
+];
 /// Words of a shell, programs and packages that start what stands after them or in a file of
 /// their own form: a package of the same name does not make one plain.
 const STARTERS: &[&str] = &[
@@ -1357,7 +1494,6 @@ const STARTERS: &[&str] = &[
     "wait-on",
     "env-shell",
     "dotenv-run-script",
-    "npm-run-all2",
     "run-func",
     "preconstruct-run",
     "script",
@@ -1367,19 +1503,46 @@ const STARTERS: &[&str] = &[
     "moon",
     "ultra",
     "lage",
+    "ts-node-esm",
+    "ts-node-dev",
+    "tsnd",
+    "esr",
+    "tsm",
+    "scripty",
+    "robo",
     "with-server",
 ];
 
-/// A file as node names it: with or without its ending.
-fn text(name: &str, dir: &str, project: &dyn Project) -> Option<String> {
+/// A file as node names it: with or without its ending, or `.js` for one in TypeScript; and its way
+/// in the project.
+fn text(name: &str, dir: &str, project: &dyn Project) -> Option<(String, String)> {
     let name = join(dir, name).ok()?;
-    ["", ".js", ".mjs", ".cjs", ".ts", "/index.js", "/index.ts"]
+    let ends = [
+        "",
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".mts",
+        "/index.js",
+        "/index.mjs",
+        "/index.ts",
+    ];
+    let other = [(".js", ".ts"), (".mjs", ".mts")];
+    let other = other
         .iter()
-        .find_map(|e| project.text(&format!("{name}{e}")))
+        .filter_map(|(a, b)| Some(format!("{}{b}", name.strip_suffix(a)?)));
+    let all: Vec<String> = ends
+        .iter()
+        .map(|e| format!("{name}{e}"))
+        .chain(other)
+        .collect();
+    all.into_iter()
+        .find_map(|n| project.text(&n).map(|t| (n, t)))
 }
 
 /// How this program could start others, when it names a way. Whether it looks at how they end is not
-/// asked: nobody can tell that from outside. What it loads in turn is not looked at.
+/// asked: nobody can tell that from outside.
 fn starts_others(with: &str, text: &str) -> Option<&'static str> {
     let ways: &[&str] = match with {
         "php" => &[
@@ -1449,6 +1612,11 @@ mod tests {
         fn text(&self, name: &str) -> Option<String> {
             let t = match name {
                 "well.js" | "web/well.js" | "tools/run.mjs" => "console.log(1)",
+                "loads.js" => "const a = require('./deep/a')",
+                "deep/a.js" => "import x from \"../loads.js\"; import y from \"./b.js\"",
+                "deep/b.ts" => "import { spawn } from 'node:child_process'",
+                "loads.py" => "import os, sys\nfrom .t import run",
+                "loads.php" => "<?php require __DIR__ . '/l.php';",
                 "starts.js" | "web/index.js" => "process.exit(require('child_process').x)",
                 "dollar.ts" => "import { $ } from \"bun\"",
                 "t.py" => "import subprocess",
@@ -1730,6 +1898,19 @@ nx run-many -t gone
 nx exec -- npm run here
 nx affected:cmd
 lerna run gone
+./node_modules/.bin/run-s hides
+node_modules/.bin/cross-env A=1 run-s hides
+../node_modules/.bin/nyc npm-run-all hides
+node_modules/.bin/babel-node starts.js
+node --max_old_space_size=9 ./node_modules/.bin/concurrently npm:hides
+node node_modules/npm-run-all/bin/npm-run-all/index.js hides
+node node_modules/gulp/bin/gulp.js build
+node node_modules/@x/y/bin/gulp.js build
+npm-run-all2 hides
+node loads.js
+python loads.py
+php loads.php
+esr well.js
 BASH_ENV=t.sh npm run here
 ENV=t.sh npm run here
 SHELL=t.sh npm run here
@@ -1879,6 +2060,11 @@ npm run round
 jest || exit 1 && (tsc)
 dotenv -c test -- npm run here
 dotenv -c -- npm run here
+./node_modules/.bin/run-s here
+node ./node_modules/.bin/cross-env A=1 run-s here
+node node_modules/npm-run-all/bin/npm-run-all/index.js here
+node node_modules/.bin/jest -t "a b"
+node --inspect-brk=9 node_modules/typescript/bin/tsc -p .
 npx @a/b --x
 node_modules/.bin/asked --x
 eslint src/ignore-errors.test.ts

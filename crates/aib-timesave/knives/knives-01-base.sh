@@ -160,7 +160,7 @@ le ' && ms.len() == 15 && digits(pid))' ' && digits(pid))' a_long_list_is_kept_w
 tr_ '            if out.len() > FILES_MAX {' '            if out.last().is_some_and(|f| f.place == In::Packages) { out.pop(); } else if out.len() > FILES_MAX { // knife' \
    every_file_that_can_change_a_result_counts
 # TB41 a name is looked for in the wrong folder first
-wr '            let Some(file) = ours(&f, &at, &croot)' '            let Some(file) = ours(&f, root, &croot)' \
+wr '            let here = ours(&f, &at, &croot)' '            let here = ours(&f, root, &croot)' \
    a_name_is_looked_for_where_the_command_ran
 # TB42 what is missing is not in the list
 de '        for l in f.lacks.iter().filter(|l| **l != Lack::Tests || !quiet) {' '        for l in f.lacks.iter().filter(|l| **l == Lack::Tests && !quiet) { // knife' \
@@ -294,7 +294,8 @@ sm $'                    // a part with no script of that name is gone past\n   
 # TB98 a test that says "not found" is a tool that is not there
 dd '        (shell && l.ends_with("not found")' '        (l.ends_with("not found")' it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB99 a red one shows the sums, not what went wrong
-ru '    let told: Vec<&String> = lines.iter().filter(|l| !is_sum(l)).collect();' '    let told: Vec<&String> = lines.iter().filter(|l| !l.is_empty()).collect(); // knife' \
+ru 'for l in lines.iter().filter(|l| !is_sum(l)) {' \
+   'for l in lines.iter() {' \
    the_end_of_what_it_said_speaks_of_what_went_wrong
 # TB100 what did not pass the last time is first only when ① is on
 ro '        out[at..].sort_by_key(|n| !items[*n].red_before());' \
@@ -415,8 +416,8 @@ sl '                w => self.inner(w, dir),' \
    '                w => when(!w.is_empty(), dir), // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB151 a program that starts others is plain
-sl '            Some(t) => alone(&t, x),' \
-   '            Some(_) => Ok(()), // knife' \
+sl '                alone(&t, x)?;' \
+   '                // knife' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB152 what `node -e` holds is not looked at
 sl $'                    return alone(value()?, flag)\n' \
@@ -465,10 +466,6 @@ sl 'when(asked && self.project.package(dir, name), n)' \
 # TB167 a package that starts others is one like another
 sl 'if STARTERS.contains(&bin.unwrap_or(n)) {' \
    'if n.is_empty() {' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB168 one that is in the folder of the programs starts others
-sl 'if STARTERS.contains(&bin.unwrap_or(n)) {' \
-   'if STARTERS.contains(&n) {' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB169 the lines of a target of nx are not looked at
 sl '                ("command", Value::String(l)) => line(l)?,' \
@@ -550,10 +547,6 @@ sl 'when(known || x.contains('"'"'='"'"'), x)?;' \
 sl $'                let n = rest.iter().find(|x| !x.starts_with(\'+\')).unwrap_or(name);\n                when(own.contains(n), n)' \
    $'                let n = rest.iter().find(|x| !x.starts_with(\'+\')).unwrap_or(name);\n                when(own.contains(n) || n != name, n)' \
    a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
-# TB189 a name that yarn may take for its own is the script
-sl 'if tool != "npm" && !run && TAKEN.contains(&n) {' \
-   'if tool == "npm" && !run && TAKEN.contains(&n) {' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB190 pnpm told after the name is not heard
 sl 'if let Some(x) = near.find(ours).filter(|_| tool == "pnpm") {' \
    'if let Some(x) = near.find(ours).filter(|_| tool == "npm") {' \
@@ -590,14 +583,6 @@ de $'                    if d.cut {\n                        return None;\n     
 de $'                            if d.path.join(n).is_dir() {\n                                return None;\n                            }' \
    '                            // knife' \
    parts_that_are_not_all_seen_are_not_known
-# TB199 a build that speaks of an error is well
-dd 'None if speaks_of_errors(e.output) =>' \
-   'None if e.output.is_empty() && speaks_of_errors(e.output) =>' \
-   it_passed_only_when_everything_a_pass_stands_on_is_there
-# TB200 an error in the sum of a linter is not heard
-sa 'digit(l, "problems (").is_some_and(|n| n > 0)' \
-   'digit(l, "problems (").is_some_and(|n| n > 99)' \
-   a_build_that_speaks_of_an_error_is_heard
 # TB201 a tool that is not there is a failure of the project
 dd '    let lost = |l: &str| lost(l) || first(l);' \
    '    let lost = |l: &str| lost(l) || first(l) && l.is_empty();' \
@@ -617,4 +602,72 @@ cl 'for t in &p.last_lines {' \
 # TB205 a line of node that says why is one of its sums
 ru $'        " !== ",\n' \
    '' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong
+# TB206 a name that yarn may take for its own is the script
+ss 'if tool != "npm" && !run && TAKEN.contains(&n) {' \
+   'if tool == "npm" && !run && TAKEN.contains(&n) {' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB207 a tool called by its way is another tool
+sl '    p.strip_prefix("node_modules/.bin/").unwrap_or(x)' \
+   '    p.strip_prefix("node_modules/.bin/ ").unwrap_or(x)' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB208 one started by its file is not looked through
+sl 'if let Some(n) = own.iter().find(|n| SEEN_THROUGH.contains(n)) {' \
+   'if let Some(n) = own.iter().find(|n| n.is_empty() && SEEN_THROUGH.contains(n)) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB209 a starter started by its file is plain
+sl 'when(!own.iter().any(|n| STARTERS.contains(n)), own[1])?;' \
+   '// knife' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB210 what a program loads is not looked at
+sl '                self.loads(name, &file, t)' \
+   $'                let _ = (file, t); // knife\n                Ok(())' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB211 nx has no defaults by what does the work
+ss '                lists.chain(t.get("executor"))' \
+   '                lists.chain(None)' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB212 yarn 4 is said to run what stands before in a part
+sm 'let berry = (self.berry && !dir.is_empty())' \
+   'let berry = (self.berry && dir.is_empty())' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB213 pnpm told to leave out what stands before
+sm 'filter(|v| pnpm && v == "false");' \
+   'filter(|v| !pnpm && v == "false");' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB214 the tests of a part of nx are said to be lost
+sm '                f.unreached.retain(|n| !part(n));' \
+   '                f.unreached.retain(|n| !part(n) || !n.is_empty());' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB215 a build that speaks of an error is well
+dd '        _ if speaks_of_errors(e.output, e.test) => {' \
+   '        _ if e.hidden && speaks_of_errors(e.output, e.test) => {' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB216 an error in a sum is not heard
+sa 'l.starts_with("Found ") && errors(l)' \
+   'l.starts_with("Found ") && !errors(l)' \
+   a_build_that_speaks_of_an_error_is_heard
+# TB217 the words of a test are taken for those of the build
+sa $'            || !test\n                && (some' \
+   $'            || (test || !test)\n                && (some' \
+   a_build_that_speaks_of_an_error_is_heard
+# TB218 a name on several lines is only its first
+sa '            name = format!("{name} {}", next.trim().trim_end_matches('"'"':'"'"'));' \
+   '            // knife' \
+   the_tests_that_failed_are_named_as_their_tool_names_them
+# TB219 a place that a test that passed names is where it went wrong
+wr 'if well.iter().any(|w| l.trim_start().starts_with(w)) {' \
+   'if well.iter().all(|w| l.trim_start().starts_with(w)) {' \
+   a_name_said_in_a_part_is_found_there_and_one_in_two_parts_is_not
+# TB220 a name that two parts have is the first of them
+wr '            if one.is_some() && out.is_some() {' \
+   '            if one.is_some() && out.is_some() && f.is_empty() {' \
+   a_name_said_in_a_part_is_found_there_and_one_in_two_parts_is_not
+# TB221 what jest says twice is said twice
+ru 'if !call && !told.contains(&l) {' \
+   'if !call {' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong
+# TB222 what the test says itself is not said
+ru 'return own.clone().into_iter().chain(all).take(2).collect();' \
+   'return all.take(2).collect();' \
    the_end_of_what_it_said_speaks_of_what_went_wrong
