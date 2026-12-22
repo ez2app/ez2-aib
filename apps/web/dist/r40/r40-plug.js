@@ -143,6 +143,7 @@
     }
     catch (e) { ST.msg = why(e); }
     ST.busy = ''; sync(); repaint();
+    if (name === 'aib-schedule' && window.r40sched) window.r40sched.load(); // 分頁、上方的數字、這一列的「還留著 n 個」
   }
   async function mktLoad() {
     if (!ST.act || (ST.mkt && ST.mkt.loading)) return;
@@ -209,6 +210,7 @@
     const note = [say, pick(p, 'summary')].filter(Boolean).join(' · ');
     const canSet = p.on !== null && ST.d.switches_readable !== false;
     return it(n + (p.builtin === true ? '(內建)' : ''), ST.busy === nm ? '改動中…' : st, c, note, canSet ? tg(on, n, nm, !!ST.busy) : '')
+      + (nm === 'aib-schedule' && !on && window.r40sched && window.r40sched.kept ? window.r40sched.kept() : '')
       + (CARD.has(nm) && cardOn(nm) ? `<div data-r40cardslot="${esc(nm)}"></div>` : ''); // 外掛自己的一格(上面 slot card)
   }
   function mktHtml() {

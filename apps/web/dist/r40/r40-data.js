@@ -683,6 +683,7 @@
       const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
       return fetch(u, { headers: tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit', signal });
     };
+    window.r40sse = sse; // 「排程」分頁也聽事件(r40-sched.js)
     const csHook = () => { if (!window.r40consent) return; window.r40consent.init({ get, sse }); };
     if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
