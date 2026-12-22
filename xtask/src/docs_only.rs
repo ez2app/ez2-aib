@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_push_is_never_light() {
-        let md = ["README.md".to_owned()];
+        let md = ["docs/a.md".to_owned()];
         assert!(docs_only("pull_request", Some(&md)).0);
         assert!(!docs_only("push", Some(&md)).0);
         assert!(rust_ci("push", Some(&md)).0);
