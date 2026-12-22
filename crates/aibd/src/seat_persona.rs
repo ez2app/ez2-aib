@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 pub struct Began {
     /// aibd's own id of it (what `--resume` takes, for claude).
     pub conv: String,
+    /// Empty: not known (a conversation from before the versions were kept, [`left`]).
     pub sha: String,
     pub at: String,
 }
@@ -59,7 +60,19 @@ fn file(dir: &Path, seat_id: &str) -> Option<PathBuf> {
 
 /// The seat's record; `None`: none, or not one aibd can read.
 pub fn read(dir: &Path, seat_id: &str) -> Option<Record> {
-    serde_json::from_slice(&std::fs::read(file(dir, seat_id)?).ok()?).ok()
+    read_checked(dir, seat_id).ok().flatten()
+}
+
+/// The seat's record, one that is there and cannot be read said apart (`Err`) from none.
+pub fn read_checked(dir: &Path, seat_id: &str) -> std::io::Result<Option<Record>> {
+    let Some(p) = file(dir, seat_id) else {
+        return Ok(None);
+    };
+    match std::fs::read(p) {
+        Ok(b) => Ok(serde_json::from_slice(&b)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// How a start went, for [`after`].
@@ -78,7 +91,10 @@ pub fn after(before: Option<Record>, s: &Start<'_>) -> Record {
     let (was, mut past) = before.map_or((None, Vec::new()), |r| (r.began, r.past));
     let began = if s.resumed {
         // the one it ran, or one it left and went back to
-        was.iter().chain(&past).find(|b| b.conv == s.conv).cloned()
+        was.iter()
+            .chain(&past)
+            .find(|b| b.conv == s.conv && !b.sha.is_empty())
+            .cloned()
     } else {
         Some(Began {
             conv: s.conv.to_owned(),
@@ -111,6 +127,30 @@ pub fn started(dir: &Path, seat_id: &str, s: &Start<'_>) {
         .map(|(p, b)| crate::platform::write_private_file(&p, &b));
     if !matches!(kept, Some(Ok(()))) {
         tracing::warn!(seat = %seat_id, "which persona version the seat was given was not kept");
+    }
+}
+
+/// Remember `conv` as left at `at` when the start after it did not (a conversation from before
+/// the versions were kept): it can be gone back to, and which version it began with is not known.
+pub fn left(dir: &Path, seat_id: &str, conv: &str, at: &str) {
+    let Some(mut r) = read(dir, seat_id) else {
+        return;
+    };
+    if r.past.iter().chain(&r.began).any(|b| b.conv == conv) {
+        return;
+    }
+    let old = Began {
+        conv: conv.to_owned(),
+        sha: String::new(),
+        at: at.to_owned(),
+    };
+    r.past.insert(0, old);
+    r.past.truncate(PAST_MAX);
+    let kept = file(dir, seat_id)
+        .zip(serde_json::to_vec(&r).ok())
+        .map(|(p, b)| crate::platform::write_private_file(&p, &b));
+    if !matches!(kept, Some(Ok(()))) {
+        tracing::warn!(seat = %seat_id, "the conversation the seat left was not kept");
     }
 }
 
@@ -289,6 +329,29 @@ mod tests {
         let own = d.path().join("sessions");
         crate::platform::create_private_dir(&own).unwrap();
         (d, own)
+    }
+
+    /// A seat from before: the conversation it left is remembered once, its version not guessed,
+    /// neither when it is gone back to.
+    #[test]
+    fn a_conversation_from_before_is_remembered_with_no_version() {
+        let (d, own) = own();
+        let c = card(d.path(), "一版");
+        left(&own, SEAT, "old", "t");
+        assert_eq!(read_checked(&own, SEAT).unwrap(), None);
+        started(&own, SEAT, &start(&c, "new", false));
+        left(&own, SEAT, "old", "t");
+        left(&own, SEAT, "old", "t");
+        left(&own, SEAT, "new", "t");
+        let r = read(&own, SEAT).unwrap();
+        let past: Vec<&str> = r.past.iter().map(|b| b.conv.as_str()).collect();
+        assert_eq!(past, ["old"], "reason: not_once");
+        started(&own, SEAT, &start(&c, "old", true));
+        let r = read(&own, SEAT).unwrap();
+        assert_eq!(r.began, None, "reason: a_guessed_version");
+        assert_eq!(r.past.len(), 1);
+        std::fs::write(file(&own, SEAT).unwrap(), "{").unwrap();
+        assert!(read_checked(&own, SEAT).is_err(), "reason: unread_is_none");
     }
 
     #[test]

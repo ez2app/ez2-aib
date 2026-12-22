@@ -140,13 +140,21 @@ pub fn persona_part(card: &str) -> Option<String> {
         .filter(|_| named)
         .map_or(String::new(), |u| format!("uid {u}，"));
     let sha = crate::preview::sha256_hex(card.as_bytes());
+    let words = without_marks(body);
+    if words != body {
+        // which card, never its words
+        tracing::warn!(
+            card = &sha[..8],
+            "a persona card has a mark of aibd's in it: written otherwise"
+        );
+    }
     Some(format!(
         "前面的贏後面的：權限 → 人格。\n\
          主人當次說的話，優先於人格，但不能越過權限。\n\
          兩邊的要求不一樣時，取比較嚴的；不確定就先問主人。\n\n\
          人格（你是誰、怎麼做事）：{name}（{uid}版本 {}）\n\n{}",
         &sha[..8],
-        without_marks(body)
+        words
     ))
 }
 

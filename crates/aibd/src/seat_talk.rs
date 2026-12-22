@@ -6,8 +6,8 @@
 //!   said before is not brought along and not deleted: the conversation left is remembered
 //!   ([`crate::seat_persona::Record::past`]).
 //! - **Back** ([`back`]): claude only (the other brands' starts are new conversations anyway), and
-//!   only while claude still has it: gone, it is refused and nothing changes, never a new one in
-//!   its place.
+//!   only while claude still has it: gone, or not known which it was, it is refused with which of
+//!   the two and nothing changes, never a new one in its place.
 //!
 //! Asked only through `seat_restart` ([`crate::seat_input`]), behind the same gates as a plain one:
 //! the built-in page, no carried pairing, the owner's window for a dgrs seat. Unlike 清對話 there is
@@ -60,6 +60,18 @@ async fn swap(st: &AppState, seat_id: &str, old: Option<String>, new: String) ->
     .unwrap_or(false)
 }
 
+/// The conversation just left can be gone back to, also one from before they were remembered.
+async fn remember(st: &AppState, seat_id: &str, left: Option<String>) {
+    let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Some(conv) = left {
+            let at = crate::sessions::now_rfc3339();
+            crate::seat_persona::left(&dir, &id, &conv, &at);
+        }
+    })
+    .await;
+}
+
 async fn meta_of(st: &AppState, seat_id: &str) -> Result<aib_store::SeatMeta, NotRestarted> {
     let (store, id) = (st.store.clone(), seat_id.to_owned());
     match tokio::task::spawn_blocking(move || store.seat_meta(&id)).await {
@@ -77,7 +89,8 @@ pub async fn anew(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> 
     // refused here: nothing was changed, and the seat still keeps the one it had
     let session = start_fresh(st, seat_id, conv.clone()).await?;
     // not swapped: it runs, and its next start picks the old one up again
-    let kept = swap(st, seat_id, old, conv).await;
+    let kept = swap(st, seat_id, old.clone(), conv).await;
+    remember(st, seat_id, old).await;
     // the person called it back, as with a plain restart
     crate::dev_flow_resume::called_back(st, seat_id).await;
     crate::seats::side_event(
@@ -92,7 +105,8 @@ pub async fn anew(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> 
 
 /// The conversation left last that claude still has, in any folder a seat may use.
 fn left_last(dir: &std::path::Path, seat_id: &str, cwd: &str) -> Result<String, &'static str> {
-    let conv = crate::seat_persona::read(dir, seat_id)
+    let conv = crate::seat_persona::read_checked(dir, seat_id)
+        .map_err(|_| "conversations_unreadable")?
         .and_then(|r| r.past.into_iter().next())
         .map(|b| b.conv)
         .filter(|c| aib_seatopen::uuid_shape(c))
@@ -130,7 +144,10 @@ pub async fn back(st: &AppState, seat_id: &str, by: Value) -> Result<String, Not
         return Err(refused("conversation_not_kept"));
     }
     match restart_held(st, seat_id, by).await {
-        Ok(session) => Ok(session),
+        Ok(session) => {
+            remember(st, seat_id, was).await;
+            Ok(session)
+        }
         Err(e) => {
             // not started: the seat keeps the conversation it had
             if let Some(was) = was {
