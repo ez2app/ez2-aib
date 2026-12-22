@@ -3,6 +3,10 @@
 `aib test` in Rust: runs a project's tests, says at every moment where each one stands, and uses the
 last green again only when nothing the test read has changed. Anything it cannot tell is run.
 
+**State (2026-12-22): show the answer, do not act on it.** The fourth review of `a1f0bcbb` found cases
+still to be fixed, so until this line is gone callers may display "can be used again" but run the test
+all the same. Built and tested on Linux only.
+
 One library (`aib_test`) and one command (`aib-test`), the same thing twice: call the library, never
 read the command's text for people.
 
@@ -110,7 +114,8 @@ Not by thinking of every case. Three lists are checked by a machine, in Node 22 
   changes to each. Wherever a plain Node says something else than before, the last green must not stand.
 - `tests/surface.rs`: every name a test can call in Node (`src/known-names.txt`, about 3,300) is either
   watched (`tests/watched-names.txt`, 278) or was read and takes nothing from outside. A name that is
-  not on the list, in a later Node, is `cannot-tell` by itself (`new:<name>`).
+  not on the list, in a later Node, is `cannot-tell` by itself (`new:<name>`). Not yet covered: statics
+  of classes, symbol keys and objects inside objects.
 - `tests/review.rs`: each wrong reuse three reviews found, kept as a question.
 
 ## What it does not see

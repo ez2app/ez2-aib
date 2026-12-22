@@ -146,9 +146,19 @@ impl Cli {
 }
 
 fn cli(tool: &Path, args: &[&str]) -> Result<Cli, String> {
-    let o = git_env(Command::new("python3").arg("-I").arg(tool).args(args))
+    // docs_only.py while it is still there, or `aib-xtask docs-only` that takes its place
+    let mut cmd = if tool.extension().is_some_and(|e| e == "py") {
+        let mut c = Command::new("python3");
+        c.arg("-I").arg(tool);
+        c
+    } else {
+        let mut c = Command::new(tool);
+        c.arg("docs-only");
+        c
+    };
+    let o = git_env(cmd.args(args))
         .output()
-        .map_err(|e| format!("python3 -I {} {args:?}: {e}", tool.display()))?;
+        .map_err(|e| format!("{} {args:?}: {e}", tool.display()))?;
     Ok(Cli {
         rc: o.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -240,7 +250,14 @@ impl Ctx {
     fn py(&self) -> Result<String, String> {
         self.read(TOOL)
     }
+    /// The tool asked is `aib-xtask docs-only`, not docs_only.py.
+    fn is_rust(&self) -> bool {
+        self.tool.extension().is_none_or(|e| e != "py")
+    }
     fn list(&self, name: &str) -> Result<Vec<String>, String> {
+        if self.is_rust() {
+            return crate::docs_only::list(name).ok_or_else(|| format!("no list {name}"));
+        }
         py_tuple(&self.py()?, name).ok_or_else(|| format!("{name} = (...) not found in {TOOL}"))
     }
 }
@@ -1548,6 +1565,23 @@ fn rust_only_rules(cx: &Ctx) -> Res {
 /// Even with the Rust range widened to .github/ (docs_only.py's RUST_PREFIXES patched in a copy),
 /// .github/** is never light.
 fn github_never_light(cx: &Ctx) -> Res {
+    if cx.is_rust() {
+        // asked with everything counted as Rust, which no copy of a file is needed for
+        let files = |l: &[&str]| -> Vec<String> { l.iter().map(|s| (*s).to_owned()).collect() };
+        let light = |l: &[&str]| {
+            crate::docs_only::rust_only_as("pull_request", Some(&files(l)), |_| true).0
+        };
+        ensure!(
+            light(&["crates/a.rs"]),
+            "the widened rule says nothing is Rust"
+        );
+        ensure!(
+            !light(&["crates/a.rs", ".github/workflows/aibd.yml"])
+                && !light(&[".github/workflows/ci.yml"]),
+            ".github/** is never light, even with a widened Rust range"
+        );
+        return Ok(());
+    }
     let py = cx.py()?;
     let line = "\nRUST_PREFIXES = (\"crates/\",)\n";
     ensure!(
@@ -1928,17 +1962,30 @@ pub fn failures(root: &Path) -> Vec<String> {
         .collect()
 }
 
+/// `--rust` asks `aib-xtask docs-only` itself in place of docs_only.py, which ci.yml still runs.
 pub fn run(args: &[String]) -> u8 {
-    let root = match args {
+    let (rust, rest) = match args {
+        [f, rest @ ..] if f == "--rust" => (true, rest),
+        _ => (false, args),
+    };
+    let root = match rest {
         [] => ".",
         [r] if !r.starts_with('-') => r.as_str(),
         _ => {
-            eprintln!("usage: aib-xtask docs-only-ci [ROOT]");
+            eprintln!("usage: aib-xtask docs-only-ci [--rust] [ROOT]");
             return 2;
         }
     };
-    let root = Path::new(root);
-    let cx = Ctx::new(root);
+    let mut cx = Ctx::new(Path::new(root));
+    if rust {
+        match std::env::current_exe() {
+            Ok(me) => cx.tool = me,
+            Err(e) => {
+                eprintln!("docs-only-ci: where this program is: {e}");
+                return 2;
+            }
+        }
+    }
     let mut bad = 0usize;
     let all = checks();
     for (name, f) in &all {

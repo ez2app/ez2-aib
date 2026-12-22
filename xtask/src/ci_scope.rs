@@ -112,6 +112,17 @@ impl Verdict {
     }
 }
 
+/// One of the lists above by the name docs_only.py has for it (`docs-only-ci` asks for them so).
+pub fn list(name: &str) -> Option<Vec<String>> {
+    let own = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect();
+    Some(match name {
+        "DOC_EXCLUDE" => own(&DOC_EXCLUDE),
+        "RUST_FILES" => own(&RUST_FILES),
+        "RUST_PREFIXES" => own(&RUST_PREFIXES),
+        _ => return None,
+    })
+}
+
 fn clean(path: &str) -> Option<&str> {
     let p = path.trim();
     if p.is_empty() || p.starts_with('/') || p.split('/').any(|s| s == "..") {
