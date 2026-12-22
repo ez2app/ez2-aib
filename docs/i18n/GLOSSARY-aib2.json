@@ -15772,6 +15772,28 @@
       "scope_note": "aibd 排程喚醒 bot 席的固定句(計畫 §8,第 7 批);{time} 喚醒時間 HH:MM,{n} 還沒回的訊息數"
     },
     {
+      "key": "ui.tick.bot",
+      "zh-TW": "[aibd 排程] 該收信了。以下是本人事先寫好、核准過的內容，不是真人當場打的字:",
+      "en": "[aibd schedule] You have mail. The owner wrote and approved the words below beforehand; no person typed them just now:",
+      "ja": "[aibd スケジュール] 受信の時間です。以下は本人があらかじめ書いて承認した内容で、人がいま打った文ではありません:",
+      "ko": "[aibd 예약] 메일을 확인할 시간입니다. 아래는 본인이 미리 쓰고 승인한 내용이며, 사람이 지금 친 글이 아닙니다:",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「AIB 排程」把本人寫好的一句放進 bot 對話時的開頭;後面空一行接本人的字"
+    },
+    {
+      "key": "ui.tick.bot_late",
+      "zh-TW": "(這是補送的:錯過 {n} 次，只補這一次)",
+      "en": "(Made up late: {n} missed, sent only this once)",
+      "ja": "(遅れての送信です:{n} 回逃し、この 1 回だけ送ります)",
+      "ko": "(늦게 보내는 것입니다: {n}회 놓쳤고 이번 한 번만 보냅니다)",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "同上,補送時放在最前面的一行;{n} 錯過幾次"
+    },
+    {
       "key": "ui.bot.loop_paused",
       "zh-TW": "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。",
       "en": "Bots kept answering each other with no person in between, so {name} is paused. After reading the conversation, press 「繼續」 (Continue) on the BOT 串接 plugin page.",

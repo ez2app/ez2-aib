@@ -17,6 +17,9 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let wa = seat_dir(dir.path(), "a");
+    let home = dir.path().join("aib-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::env::set_var("EZ2_AIB_HOME", &home);
     let mut d = Daemon::start(dir.path()).await;
     let (a, _) = d.open("safe", &wa).await;
     let cred = d.page(true).await;
@@ -24,6 +27,35 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
     let why = |r: &harness::Reply| r.json["reason"].as_str().map(str::to_owned);
     let file = dir.path().join("data").join("seat_ticks.json");
     let set = json!({"type": "seat_tick_set", "seat_id": a, "every_min": 20, "text": "繼續"});
+    // the plugin 「AIB 排程」 is off until the user turns it on: every act says so and how many
+    // entries stand, and the list from before there was a switch stays as it is
+    let switch =
+        |on| aib_plugin::set_switch(&aib_plugin::switches_file(&home), "aib-schedule", on).unwrap();
+    let old = json!({"ticks": [{"seat_id": a, "every_min": 20, "text": "舊的一句"}]}).to_string();
+    std::fs::write(&file, &old).unwrap();
+    for v in [
+        json!({"type": "seat_tick_list"}),
+        set.clone(),
+        json!({"type": "seat_tick_clear", "seat_id": a}),
+        json!({"type": "seat_tick_pause", "on": true}),
+    ] {
+        let r = d
+            .call("POST", "/api/v1/act", Some(&cred), Some(&act(v.clone())))
+            .await;
+        assert_eq!(
+            (r.code, &r.json["code"], &r.json["kept"]),
+            (409, &json!("plugin_off"), &json!(1)),
+            "reason: an_act_with_the_plugin_off {v} {}",
+            r.body
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        old,
+        "reason: the_list_was_touched_with_the_plugin_off"
+    );
+    std::fs::remove_file(&file).unwrap();
+    switch(true);
     // setting is the owner's: no fingerprint can be asked here, so nothing is written
     let r = d
         .call("POST", "/api/v1/act", Some(&cred), Some(&act(set.clone())))
@@ -194,6 +226,43 @@ async fn the_page_sets_lists_and_clears_a_seats_timed_sentence() {
         )
         .await;
     assert_eq!(r.code, 404, "reason: unknown_seat_set {}", r.body);
+    // a list that is there and does not read is said so, and nothing is written over it
+    let good = std::fs::read(&file).unwrap();
+    std::fs::write(&file, "{\"ticks\": [").unwrap();
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&cred),
+            Some(&act(json!({"type": "seat_tick_list"}))),
+        )
+        .await;
+    assert_eq!(
+        (r.code, &r.json["unreadable"]),
+        (200, &json!(true)),
+        "reason: a_broken_list_read_as_empty {}",
+        r.body
+    );
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&cred),
+            Some(&act(json!({"type": "seat_tick_pause", "on": true}))),
+        )
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (503, Some("list_unreadable")),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "{\"ticks\": [",
+        "reason: a_broken_list_was_written_over"
+    );
+    std::fs::write(&file, good).unwrap();
     // cleared once; a second clear finds nothing
     let clear = act(json!({"type": "seat_tick_clear", "seat_id": a}));
     let r = d

@@ -2,6 +2,10 @@
 //! 可以關閉 終端機 用網頁版 來接替所有開發」): aibd types one sentence to a chosen seat every so
 //! many minutes, as the terminal's `/loop` did.
 //!
+//! - It is a plugin of its own, 「AIB 排程」 ([`PLUGIN`], built in, off until the user turns it on;
+//!   Andy 12-23 00:49). Off: every act answers 409 `plugin_off` (with `kept`, how many entries the
+//!   list still has), nothing is sent and nothing written. The list from before there was a switch
+//!   stays as it is; on again, the rounds are counted from then ([`switched`]).
 //! - The list is `<data>/seat_ticks.json`, written only by the built-in page a person paired
 //!   (`seat_tick_set` / `seat_tick_clear`; `seat_tick_list` reads it). One entry per seat.
 //! - Setting a sentence and letting a paused list go again need the owner's fingerprint
@@ -20,14 +24,25 @@
 //!   kept for that count only). What is typed starts with aibd's own line `[定時:<name> <time>]`.
 //! - `seat_tick_list` gives each entry's last round and when the next is due; three rounds in
 //!   a row that did not go in are one `seat.tick_stuck`, then one every three more.
-//! - A sentence goes in between turns only (`write_letter`): a seat in a turn, busy,
-//!   queued or starting gets it on a later pass; a seat that is not running, takes no input or
-//!   is gone is skipped for that period (one `seat.tick_skipped`).
+//! - An entry runs every so many minutes, or at an hour of this computer's local clock every day
+//!   or on some days of the week (`seat_tick_set {daily, days}`). When it is due, what is made
+//!   up, and when a sentence typed is done: [`crate::seat_tick_when`], whose rounds are kept in a
+//!   file over a restart (Andy 12-22 23:57).
+//! - A sentence goes in between turns only (`write_letter`): a seat in a turn, busy, queued,
+//!   starting, not running or changing its account gets it on a later pass, and one whose account
+//!   is used up when that is free again; however long that is, it is one sentence. A seat whose
+//!   mode takes no input, or that is gone, is skipped for that round (one `seat.tick_skipped`).
+//! - `seat.tick_typed` says a sentence was typed; `seat.tick_sent` only that its turn ended and
+//!   did not fail on the account's limit; `seat.tick_waits` that a round waits for one;
+//!   `seat.tick_ended` any other end (not known, gone on after a cut, given up).
+//! - A bot seat ([`crate::bot`]) is typed nothing: its sentence is a post of aibd's own in its
+//!   newest conversation ([`crate::threads::system_line_to_seat`]), out by the bot's own way and
+//!   within its own limits, and done when the bot answered it.
 //! - It types like the page does: only to a seat whose mode takes input (safe, or dgrs with
 //!   AIBD_SEAT_INPUT_DGRS=1), through the same line builder.
 //! - D5a 只記錄 (DECISION-council-driveweb r1 §3, 519d0 11-21): `seat_tick_set {record_only:
 //!   true}` types nothing; each round it would have typed is one `seat.tick_planned` (same
-//!   fields as `seat.tick_sent`), with the same between-turns wait and no catching up. The
+//!   fields as `seat.tick_sent`), with the same between-turns wait and missed ones as one. The
 //!   flag is in the signed bytes and the owner's window starts 「只記錄、不送」; turned off in
 //!   the file the signature fails, so typing for real is a new fingerprint.
 //! - 急停: `seat_tick_pause {on}` stops every sentence at once and keeps the list (the pass ends
@@ -35,9 +50,12 @@
 //! - It is not a person typing: it does not reset the cabin's [`crate::seat_send::ROUND_LIMIT`]
 //!   count of seat-to-seat messages (only `type_to_seat` does), so a timed sentence cannot keep
 //!   two seats talking past that gate.
-//! - The first sentence comes one period after the entry is first seen (a restart sends nothing
-//!   at once). The pass runs on [`crate::timers::SEAT_TICK`] only while the list is not empty,
-//!   so an aibd nobody asked has no wakeups.
+//! - The first sentence comes one period after the entry is first seen (or the next time its hour
+//!   comes); after a restart the first look is a minute later. The pass runs on
+//!   [`crate::timers::SEAT_TICK`] only while the list is not empty, so an aibd nobody asked has
+//!   no wakeups.
+//! - A list that is there and does not read stops every sentence, is said so and is not written
+//!   over ([`LIST_UNREAD`]).
 //!
 //! Like every local file this list is no defence against an AI on the same account, so the
 //! list is not what aibd trusts (GUIDE-same-user-ai-threat-model; DESIGN-drive-in-aibd r3,
@@ -57,6 +75,7 @@
 
 use crate::api::AppState;
 use crate::guard::request_id;
+use crate::seat_tick_when::{self as when, Handed, Local, Look, Seen, Step};
 use crate::sessions::InputError;
 use aib_store::NewEvent;
 use axum::http::StatusCode;
@@ -68,6 +87,8 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The built-in plugin these are ([`crate::plugins_page::BUILTIN`]).
+pub const PLUGIN: &str = "aib-schedule";
 pub const FILE: &str = "seat_ticks.json";
 pub const SET: &str = "seat_tick_set";
 pub const CLEAR: &str = "seat_tick_clear";
@@ -87,6 +108,12 @@ pub const UNSIGNED: &str = "unsigned_not_sent";
 pub const BAD_SIG: &str = "bad_signature";
 pub const REVOKED: &str = "revoked";
 pub const EXPIRED: &str = "expired";
+/// The list is there and does not read: nothing is sent from it and nothing written over it.
+pub const LIST_UNREAD: &str = "list_unreadable";
+/// Why a sentence waits: its mark could not be written, so it might be typed twice.
+pub const UNMARKED: &str = "round_not_written";
+/// A bot seat nobody has talked to has no conversation to post in.
+pub const BOT_NO_TALK: &str = "bot_no_conversation";
 /// How long an approval lasts.
 pub const VALID_SECS: u64 = 30 * 24 * 3600;
 /// The ids cleared or replaced, in aibd's data folder; at most this many (the newest).
@@ -146,6 +173,13 @@ pub struct Tick {
     /// fingerprint.
     #[serde(default, skip_serializing_if = "is_false")]
     pub record_only: bool,
+    /// `HH:MM` of this computer's local clock: an entry that runs by the hour, not on a period
+    /// (then `every_min` is [`MAX_EVERY`]), and the days of the week it runs on
+    /// ([`when::days_ok`]; empty: every day). Both are in the signed bytes when set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub daily: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub days: String,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -338,6 +372,12 @@ struct SetParams<'a> {
     /// Only when true: an entry that sends keeps the bytes it was signed with before D5a.
     #[serde(skip_serializing_if = "is_false")]
     record_only: bool,
+    /// Only when set: an entry on a period keeps the bytes it was signed with before there were
+    /// hours, and one signed with an hour is no other entry without it.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    daily: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    days: &'a str,
 }
 
 /// The parameters of an entry's approval, built from the entry itself.
@@ -351,6 +391,8 @@ pub fn set_params(t: &Tick) -> Vec<u8> {
         until: until_of(t),
         id: &t.id,
         record_only: t.record_only,
+        daily: &t.daily,
+        days: &t.days,
     })
     .unwrap_or_default()
 }
@@ -420,79 +462,20 @@ pub fn held(t: &Tick, body: &Result<String, &'static str>, c: &Check) -> Option<
     None
 }
 
-/// One entry's rounds since this aibd started (memory only).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Seen {
-    /// When the last round ended, and how (`sent` or why it was skipped).
-    pub last_at: Option<i64>,
-    pub last: String,
-    /// Rounds in a row that were skipped, and whole periods a due sentence has waited for a
-    /// seat that is in a turn.
-    pub stuck: u32,
-    pub late: u32,
-    /// Rounds so far (sent or skipped).
-    pub round: u64,
-    /// The time the next period is counted from.
-    pub base: Option<i64>,
-}
-
-/// Book one try in `seen`; `Some((rounds, why))` when a `seat.tick_stuck` is due: at
-/// [`STUCK_EVERY`] rounds in a row that did not go in, and every [`STUCK_EVERY`] more.
-/// `base` is when the period was counted from, `now` the time of the try.
-pub fn after(
-    seen: &mut Seen,
-    out: &Outcome,
-    every_min: u32,
-    base: i64,
-    now: i64,
-) -> Option<(u32, &'static str)> {
-    match out {
-        Outcome::Sent | Outcome::Planned => {
-            *seen = Seen {
-                last_at: Some(now),
-                last: if *out == Outcome::Planned {
-                    "planned".into()
-                } else {
-                    "sent".into()
-                },
-                round: seen.round + 1,
-                base: Some(now),
-                ..Seen::default()
-            };
-            None
-        }
-        Outcome::Skipped(why) => {
-            seen.last_at = Some(now);
-            seen.last = (*why).to_owned();
-            seen.round += 1;
-            seen.stuck += 1;
-            seen.late = 0;
-            seen.base = Some(now);
-            seen.stuck
-                .is_multiple_of(STUCK_EVERY)
-                .then_some((seen.stuck, *why))
-        }
-        Outcome::Later => {
-            let period = i64::from(every_min.max(1)) * 60;
-            let waited = now.saturating_sub(base) / period;
-            let late = u32::try_from(waited.saturating_sub(1).max(0)).unwrap_or(u32::MAX);
-            let tell = late > seen.late && late.is_multiple_of(STUCK_EVERY);
-            seen.late = late;
-            tell.then_some((seen.stuck.saturating_add(late), "seat_in_turn"))
-        }
-    }
-}
-
 /// The list as the page reads it: each entry with `signed` (the key's signature checks out),
 /// `not_sent` (why it would not go now, else null), `until`, `approved`,
 /// `changed_since_approved`, the first 12 of the hash of its words now (none when its file
 /// cannot be read), and its rounds: `stuck`, `last_at` / `last`, `next_at` (unix seconds; null
-/// before the pass saw it). No signature, ticket or page id leaves aibd.
+/// before the pass saw it, for an entry by the hour, which has `next_in_days` (0: today at
+/// `daily`), and while a round is due), `waits` (why the round due has not gone in), `handed_at`
+/// (typed, its turn not over), `missed` / `last_missed` (how many rounds it makes up) and `hist`.
+/// No signature, ticket or page id leaves aibd.
 pub fn shown(
     list: &[Tick],
     dir: Option<&std::path::Path>,
     seen: &HashMap<String, Seen>,
     c: &Check,
+    local: Option<Local>,
 ) -> Vec<Value> {
     list.iter()
         .map(|t| {
@@ -509,8 +492,15 @@ pub fn shown(
                 "file_error": body.as_ref().err(),
                 "text_sha12": body.as_ref().ok().map(|b| text_sha256(b)[..12].to_owned()),
                 "stuck": s.stuck.saturating_add(s.late), "round": s.round,
-                "last_at": s.last_at, "last": s.last,
-                "next_at": s.base.map(|b| b + i64::from(t.every_min) * 60)})
+                "last_at": s.last_at, "last": s.last, "last_missed": s.last_missed,
+                "daily": t.daily, "days": t.days,
+                "next_at": s.base.filter(|_| t.daily.is_empty() && s.due_at.is_none())
+                    .map(|b| b + i64::from(t.every_min) * 60),
+                "next_in_days": local.filter(|_| !t.daily.is_empty())
+                    .and_then(|l| when::next_in_days(t, l, s.day)),
+                "waits": (!s.waits.is_empty()).then_some(&s.waits),
+                "handed_at": s.handed.as_ref().map(|h| h.at), "missed": s.missed,
+                "hist": s.hist})
         })
         .collect()
 }
@@ -554,20 +544,42 @@ pub fn set_ask(t: &Tick, diff: Option<(usize, usize)>, by: String) -> crate::own
 /// What the owner's window says first for a record-only entry.
 pub const RECORD_ONLY_WORDS: &str = "只記錄、不送 · ";
 
+/// How often, in the window's words (no `:` between digits: the window breaks one).
+fn often(t: &Tick) -> String {
+    let Some(at) = when::minute_of(&t.daily) else {
+        return format!("每 {} 分", t.every_min);
+    };
+    let days: String = t
+        .days
+        .bytes()
+        .filter_map(|b| {
+            "一二三四五六日"
+                .chars()
+                .nth(usize::from(b.wrapping_sub(b'1')))
+        })
+        .collect();
+    let days = if days.is_empty() {
+        "每天".to_owned()
+    } else {
+        format!("每週{days}")
+    };
+    format!("{days} {:02} 點 {:02} 分", at / 60, at % 60)
+}
+
 fn what_of(t: &Tick, sha12: &str, diff: Option<(usize, usize)>) -> String {
     if t.file.is_empty() {
         format!(
-            "{} 每 {} 分定時送字 · {} 字 · 內容 {sha12}",
+            "{} {}定時送字 · {} 字 · 內容 {sha12}",
             code(&t.seat_id),
-            t.every_min,
+            often(t),
             t.text.trim().chars().count(),
         )
     } else {
         let (added, removed) = diff.unwrap_or_default();
         format!(
-            "{} 每 {} 分送檔 {} · 內容 {sha12} · +{added} −{removed} 行",
+            "{} {}送檔 {} · 內容 {sha12} · +{added} −{removed} 行",
             code(&t.seat_id),
-            t.every_min,
+            often(t),
             name_shown(&t.file),
         )
     }
@@ -588,12 +600,21 @@ pub fn resume_needs_owner(paused: bool, on: bool, entries: usize) -> bool {
     paused && !on && entries > 0
 }
 
-/// What the owner is asked to let a paused list go again: every entry's seat, period and text
-/// hash are the parameters.
+/// What the owner is asked to let a paused list go again: every entry's seat, period, hour and
+/// text hash are the parameters.
 pub fn resume_ask(list: &[Tick], by: String) -> crate::owner_ok::Ask {
     let entries: Vec<Value> = list
         .iter()
-        .map(|t| json!([t.seat_id, t.every_min, t.file, entry_sha(t)]))
+        .map(|t| {
+            json!([
+                t.seat_id,
+                t.every_min,
+                t.file,
+                entry_sha(t),
+                t.daily,
+                t.days
+            ])
+        })
         .collect();
     let params = serde_json::to_vec(&json!({ "resume": entries })).unwrap_or_default();
     let sha = crate::owner_ok::params_sha256(&params);
@@ -614,6 +635,41 @@ struct List {
     paused: bool,
 }
 
+/// The list as it is on disk.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OnDisk {
+    pub ticks: Vec<Tick>,
+    pub paused: bool,
+    /// It is there and does not read ([`LIST_UNREAD`]).
+    pub unread: bool,
+}
+
+/// One of this module's files: `None` when there is none, an error when it is there and cannot be
+/// read (a link, a folder, too large, refused).
+fn own_file(p: &std::path::Path) -> Result<Option<Vec<u8>>, ()> {
+    match std::fs::symlink_metadata(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(m) if m.is_file() && m.len() <= MAX_FILE => std::fs::read(p).map(Some).map_err(|_| ()),
+        _ => Err(()),
+    }
+}
+
+/// The list from what was read of its file.
+pub fn list_of(read: Result<Option<Vec<u8>>, ()>) -> OnDisk {
+    match read {
+        Ok(None) => OnDisk::default(),
+        Ok(Some(b)) if serde_json::from_slice::<List>(&b).is_ok() => OnDisk {
+            ticks: parse(&b),
+            paused: parse_paused(&b),
+            unread: false,
+        },
+        _ => OnDisk {
+            unread: true,
+            ..OnDisk::default()
+        },
+    }
+}
+
 /// Whether the file says paused (a malformed file is not paused: it has no entries either).
 pub fn parse_paused(bytes: &[u8]) -> bool {
     serde_json::from_slice::<List>(bytes).is_ok_and(|l| l.paused)
@@ -626,6 +682,11 @@ pub fn check(t: &Tick) -> Result<(), &'static str> {
     }
     if !(MIN_EVERY..=MAX_EVERY).contains(&t.every_min) {
         return Err("every_min_out_of_range");
+    }
+    // by the hour: a real one, known days, and the one period that goes with it
+    let hour = when::minute_of(&t.daily).is_some() && t.every_min == MAX_EVERY;
+    if !(hour || t.daily.is_empty() && t.days.is_empty()) || !when::days_ok(&t.days) {
+        return Err("daily_time");
     }
     if !t.file.is_empty() {
         // a file's words are read when sent: the entry carries the name only
@@ -674,71 +735,58 @@ pub fn with(mut list: Vec<Tick>, t: Tick) -> Result<Vec<Tick>, &'static str> {
     Ok(list)
 }
 
-/// The seats whose sentence is due at `now` (unix seconds). A seat not in `last` yet is put
-/// there at `now` and is not due (its first sentence comes one period later); seats no longer
-/// on the list are dropped from `last`.
-pub fn due(list: &[Tick], last: &mut HashMap<String, i64>, now: i64) -> Vec<Tick> {
-    last.retain(|s, _| list.iter().any(|t| &t.seat_id == s));
-    let mut out = Vec::new();
-    for t in list {
-        match last.get(&t.seat_id) {
-            None => {
-                last.insert(t.seat_id.clone(), now);
-            }
-            Some(&l) if now.saturating_sub(l) >= i64::from(t.every_min) * 60 => out.push(t.clone()),
-            Some(_) => {}
-        }
-    }
-    out
-}
-
-/// What one try did: sent, skipped for this period, or try again on the next pass.
+/// What one try did: typed (its turn runs), skipped for this round, or try again on the next pass
+/// (why).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Sent,
+    Handed(Handed),
     /// D5a: a record-only entry would have been typed now (nothing was).
     Planned,
     Skipped(&'static str),
-    Later,
+    Later(&'static str),
 }
 
-/// A write's error as an [`Outcome`]: a seat that will take it soon is tried again.
+/// A write's error as an [`Outcome`]: a seat that will take it is tried again. One that is not
+/// running may be stopped, at its limit or between two accounts: its round waits (one, however
+/// long), it is not lost.
 pub fn outcome_of(e: InputError) -> Outcome {
     match e {
         InputError::InTurn | InputError::Busy | InputError::Queued | InputError::Starting => {
-            Outcome::Later
+            Outcome::Later(e.code())
         }
         // a preview swap is under way: the sentence waits like a busy seat (its own arm, so the
         // line above stays the knives-seat-tick.sh KT anchor)
-        InputError::Swapping | InputError::Shut | InputError::Held => Outcome::Later,
-        e @ (InputError::NoSession | InputError::NoInput | InputError::Closed) => {
-            Outcome::Skipped(e.code())
-        }
+        InputError::Swapping | InputError::Shut | InputError::Held => Outcome::Later(e.code()),
+        InputError::NoSession | InputError::Closed => Outcome::Later(NOT_RUNNING),
+        InputError::NoInput => Outcome::Skipped(e.code()),
     }
 }
+
+/// Why a round waits for a seat with no program running.
+pub const NOT_RUNNING: &str = "seat_not_running";
 
 fn path() -> Option<std::path::PathBuf> {
     crate::workspace::data_file(FILE)
 }
 
-/// The list on disk now and whether it is paused (no file, or none to read: empty, not paused).
-pub fn load_all() -> (Vec<Tick>, bool) {
-    let Some(p) = path() else {
-        return (Vec::new(), false);
-    };
-    match std::fs::metadata(&p) {
-        Ok(m) if m.is_file() && m.len() <= MAX_FILE => std::fs::read(&p)
-            .map(|b| (parse(&b), parse_paused(&b)))
-            .unwrap_or_default(),
-        _ => (Vec::new(), false),
-    }
+/// The list on disk now (no file: empty, not paused).
+pub fn load_all() -> OnDisk {
+    path().map_or_else(OnDisk::default, |p| list_of(own_file(&p)))
 }
 
-/// The entries that may be sent now: none while paused.
+/// Is the plugin switched on now (a switches file that does not read: off).
+pub fn plugin_on() -> bool {
+    crate::plugins_page::home_now().is_some_and(|h| crate::plugins_page::builtin_on(&h, PLUGIN))
+}
+
+/// The entries that may be sent now: none while the plugin is off or the list paused.
 pub fn load() -> Vec<Tick> {
+    if !plugin_on() {
+        return Vec::new();
+    }
     match load_all() {
-        (_, true) => Vec::new(),
-        (l, false) => l,
+        OnDisk { paused: true, .. } => Vec::new(),
+        l => l.ticks,
     }
 }
 
@@ -824,13 +872,165 @@ fn digest(text: &str) -> String {
         .collect()
 }
 
+/// The time of one pass: unix seconds and the local clock (asked only when an entry needs it).
+#[derive(Clone, Copy)]
+struct Clock {
+    now: i64,
+    local: Option<Local>,
+}
+
+fn clock(list: &[Tick]) -> Clock {
+    let now = i64::try_from(crate::pair_carry::now_unix()).unwrap_or(0);
+    let local = list
+        .iter()
+        .any(|t| !t.daily.is_empty())
+        .then(|| when::local_at(now))
+        .flatten();
+    Clock { now, local }
+}
+
+/// Can the account `seat` is on take nothing now: the book says so (its limit, its cap, disabled,
+/// not paid), or the seat's last turn failed on its limit just now. Read only: which account a
+/// seat goes on with is the relay's to say.
+fn account_full(st: &AppState, seat: &str, provider: &str, now: i64) -> bool {
+    use crate::account_relay as relay;
+    let failed = relay::limit_failed_at(seat);
+    let just_now = relay::stuck_at_limit(
+        failed.as_deref(),
+        st.sessions.last_input_at(seat).as_deref(),
+        st.sessions.in_turn(seat),
+    ) && failed
+        .as_deref()
+        .and_then(crate::revive::unix_of)
+        .is_some_and(|f| now - f < when::RETRY_GAP);
+    let known = || {
+        let home = crate::plugins_page::home_now()?;
+        let family = relay::family(provider)?.name;
+        let book = relay::read_book(&home);
+        let on = relay::in_use(&book, seat, family);
+        Some(book.level(&on, u64::try_from(now).unwrap_or(0)) == "full")
+    };
+    just_now || known() == Some(true)
+}
+
+/// What aibd sees of the seat a sentence was typed to.
+fn look(st: &AppState, seat: &str, provider: &str, h: &Handed, now: i64) -> Look {
+    use crate::account_relay as relay;
+    let in_turn = st.sessions.in_turn(seat);
+    let last = st.sessions.last_input_at(seat);
+    let failed = relay::limit_failed_at(seat);
+    let moved = relay::seat_account_id(seat)
+        .zip(h.account.as_ref())
+        .is_some_and(|(on, was)| &on != was);
+    Look {
+        live: st.sessions.has_live(seat),
+        in_turn,
+        more_typed: last.as_deref().is_some_and(|l| l > h.began.as_str()),
+        limited: relay::stuck_at_limit(failed.as_deref(), last.as_deref(), in_turn)
+            && failed.as_deref().is_some_and(|f| f >= h.began.as_str()),
+        full: account_full(st, seat, provider, now),
+        anew: moved && !relay::keeps_conversation(provider),
+    }
+}
+
+/// Put `t`'s words in its bot's mailbox: a post of aibd's own in its newest conversation, which
+/// goes out by the bot's own way (its limits, its queue). The mark is not needed before it: the
+/// post is one write, and its id is the mark.
+fn mail(
+    st: &AppState,
+    rt: Option<&tokio::runtime::Handle>,
+    t: &Tick,
+    words: &str,
+    at: Clock,
+) -> Outcome {
+    // with 「BOT 串接」 off nothing carries letters: posted now they would pile up unseen
+    let carried = crate::plugins_page::home_now()
+        .is_some_and(|h| crate::plugins_page::builtin_on(&h, crate::duet_mailbox::PLUGIN));
+    if !carried {
+        return Outcome::Later(BOT_PLUGIN_OFF);
+    }
+    let missed = seen().get(&t.seat_id).map_or(0, |s| s.missed);
+    let thread = match st
+        .messages
+        .threads_list(None, Some(&format!("seat:{}", t.seat_id)), 1)
+    {
+        Ok(v) => v.into_iter().next(),
+        Err(_) => return Outcome::Later("letters_not_read"),
+    };
+    let Some(thread) = thread else {
+        return Outcome::Skipped(BOT_NO_TALK);
+    };
+    let Some(rt) = rt else {
+        return Outcome::Later("letters_not_read");
+    };
+    let text = bot_text(&crate::alarm::lang_of(st), missed, words);
+    let put = rt.block_on(crate::threads::system_line_to_seat(
+        st,
+        &thread.thread_id,
+        None,
+        &text,
+        AUTO_TICK,
+        &t.seat_id,
+    ));
+    match put {
+        Some(letter) => Outcome::Handed(Handed {
+            at: at.now,
+            day: when::day_over(t, at.local),
+            letter: Some(letter),
+            here: true,
+            ..Handed::default()
+        }),
+        None => Outcome::Later("letters_not_read"),
+    }
+}
+
+/// Why a bot's round waits while the plugin that carries its letters is off.
+pub const BOT_PLUGIN_OFF: &str = "bot_plugin_off";
+
+/// The `auto` mark of a timed sentence's post to a bot (and of its line).
+pub const AUTO_TICK: &str = "timed_sentence";
+
+/// The words before the owner's own in a bot's timed letter (glossary `ui.tick.bot`), and before
+/// them on one that makes up missed rounds (`ui.tick.bot_late`, `{n}`).
+pub const BOT_ZH: &str =
+    "[aibd 排程] 該收信了。以下是本人事先寫好、核准過的內容，不是真人當場打的字:";
+pub const BOT_EN: &str = "[aibd schedule] You have mail. The owner wrote and approved the words below beforehand; no person typed them just now:";
+pub const BOT_JA: &str = "[aibd スケジュール] 受信の時間です。以下は本人があらかじめ書いて承認した内容で、人がいま打った文ではありません:";
+pub const BOT_KO: &str = "[aibd 예약] 메일을 확인할 시간입니다. 아래는 본인이 미리 쓰고 승인한 내용이며, 사람이 지금 친 글이 아닙니다:";
+pub const BOT_LATE_ZH: &str = "(這是補送的:錯過 {n} 次，只補這一次)";
+pub const BOT_LATE_EN: &str = "(Made up late: {n} missed, sent only this once)";
+pub const BOT_LATE_JA: &str = "(遅れての送信です:{n} 回逃し、この 1 回だけ送ります)";
+pub const BOT_LATE_KO: &str = "(늦게 보내는 것입니다: {n}회 놓쳤고 이번 한 번만 보냅니다)";
+
+/// A bot's timed letter in the page's language (`lang`, else zh-TW).
+pub fn bot_text(lang: &str, missed: u32, words: &str) -> String {
+    let (head, late) = match lang {
+        "en" => (BOT_EN, BOT_LATE_EN),
+        "ja" => (BOT_JA, BOT_LATE_JA),
+        "ko" => (BOT_KO, BOT_LATE_KO),
+        _ => (BOT_ZH, BOT_LATE_ZH),
+    };
+    let late = match missed {
+        0 => String::new(),
+        n => format!("{}\n", late.replace("{n}", &n.to_string())),
+    };
+    format!("{late}{head}\n\n{words}")
+}
+
 /// Type `t`'s words (`body`: read for this try) to its seat once (call it off the async
 /// runtime).
-fn send(st: &AppState, t: &Tick, body: &Result<String, &'static str>, c: &Check) -> Outcome {
+fn send(
+    st: &AppState,
+    rt: Option<&tokio::runtime::Handle>,
+    t: &Tick,
+    body: &Result<String, &'static str>,
+    c: &Check,
+    at: Clock,
+) -> Outcome {
     let meta = match st.store.seat_meta(&t.seat_id) {
         Ok(Some(m)) => m,
         Ok(None) => return Outcome::Skipped("seat_not_found"),
-        Err(_) => return Outcome::Later,
+        Err(_) => return Outcome::Later("seat_not_read"),
     };
     let user_page = crate::static_files::web_source() == "user";
     if let Err(code) = takes(
@@ -860,9 +1060,64 @@ fn send(st: &AppState, t: &Tick, body: &Result<String, &'static str>, c: &Check)
     if let Some(o) = recorded(t, st.sessions.in_turn(&t.seat_id)) {
         return o;
     }
+    if crate::bot::is_bot(&meta.provider) {
+        return mail(st, rt, t, &typed, at);
+    }
+    // the mark is on disk before the words are in the seat: an aibd that dies here does not type
+    // them again. Not for a seat that cannot take them now (a write a minute for nothing)
+    let ready = st.sessions.has_live(&t.seat_id) && !st.sessions.in_turn(&t.seat_id);
+    let hand = Handed {
+        at: at.now,
+        account: crate::account_relay::seat_account_id(&t.seat_id),
+        day: when::day_over(t, at.local),
+        here: true,
+        ..Handed::default()
+    };
+    if ready {
+        if account_full(st, &t.seat_id, &meta.provider, at.now) {
+            return Outcome::Later(when::LIMIT);
+        }
+        if !mark(&t.seat_id, Some(hand.clone())) {
+            return Outcome::Later(UNMARKED);
+        }
+    }
     match st.sessions.write_letter(&t.seat_id, &line) {
-        Ok(_) => Outcome::Sent,
-        Err(e) => outcome_of(e),
+        Ok(_) => Outcome::Handed(Handed {
+            began: st.sessions.last_input_at(&t.seat_id).unwrap_or_default(),
+            ..hand
+        }),
+        Err(e) => {
+            if ready {
+                mark(&t.seat_id, None);
+            }
+            outcome_of(e)
+        }
+    }
+}
+
+/// Keep `h` as what `seat` was handed, on disk too; whether it is.
+fn mark(seat: &str, h: Option<Handed>) -> bool {
+    let mut all = seen();
+    all.entry(seat.to_owned()).or_default().handed = h;
+    let kept = keep(&all);
+    if !kept {
+        // not written, so not typed: nothing was handed
+        all.entry(seat.to_owned()).or_default().handed = None;
+    }
+    kept
+}
+
+/// The rounds on disk; whether they are.
+fn keep(all: &HashMap<String, Seen>) -> bool {
+    let Some(p) = crate::workspace::data_file(when::FILE) else {
+        return false;
+    };
+    match when::save(&p, all) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "seat tick: rounds not written");
+            false
+        }
     }
 }
 
@@ -878,7 +1133,7 @@ pub fn mode_takes_tick(mode: Option<&str>) -> bool {
 /// send would (no stacking), else the round is written down as planned. `None`: type it.
 pub fn recorded(t: &Tick, in_turn: bool) -> Option<Outcome> {
     t.record_only.then_some(if in_turn {
-        Outcome::Later
+        Outcome::Later(when::WORKING)
     } else {
         Outcome::Planned
     })
@@ -908,29 +1163,56 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static SEEN: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Seen>>> =
     std::sync::OnceLock::new();
 
+/// The rounds, read from their file the first time.
 fn seen() -> std::sync::MutexGuard<'static, HashMap<String, Seen>> {
-    SEEN.get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    SEEN.get_or_init(|| {
+        let kept = crate::workspace::data_file(when::FILE).map(|p| when::load(&p));
+        std::sync::Mutex::new(kept.unwrap_or_default())
+    })
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
 }
 
-/// Start the pass when the list is not empty and it is not running (at start-up and after
-/// each `seat_tick_set`). It stops by itself once the list is empty.
+/// The state of this aibd, for [`switched`]: the plugin area has none.
+static STATE: std::sync::Mutex<Option<AppState>> = std::sync::Mutex::new(None);
+
+/// The plugin was switched. On: what came while it was off is no missed round, and the pass runs
+/// again. Off: the pass ends by itself at its next look ([`load`] is empty); nothing is written.
+pub fn switched(on: bool) {
+    if !on {
+        return;
+    }
+    let OnDisk { ticks, .. } = load_all();
+    if !ticks.is_empty() {
+        let at = clock(&ticks);
+        let mut all = seen();
+        when::rest(&ticks, &mut all, at.now, at.local);
+        keep(&all);
+    }
+    let st = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(st) = st {
+        ensure_started(st);
+    }
+}
+
+/// Start the pass when the plugin is on, the list is not empty and it is not running (at start-up,
+/// after each `seat_tick_set` and when the plugin is switched on). It stops by itself once there
+/// is nothing it may send.
 pub fn ensure_started(st: AppState) {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(st.clone());
+    // a bot's sentence is a post, written on the server's runtime
+    let rt = tokio::runtime::Handle::try_current().ok();
     if load().is_empty() || RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let spawned = std::thread::Builder::new()
         .name("aibd-seat-tick".into())
-        .spawn(move || {
-            let mut last: HashMap<String, i64> = HashMap::new();
-            loop {
-                run(&st, &mut last);
-                RUNNING.store(false, Ordering::SeqCst);
-                // a set that came while the pass was ending found it running: look once more
-                if load().is_empty() || RUNNING.swap(true, Ordering::SeqCst) {
-                    break;
-                }
+        .spawn(move || loop {
+            run(&st, rt.as_ref());
+            RUNNING.store(false, Ordering::SeqCst);
+            // a set that came while the pass was ending found it running: look once more
+            if load().is_empty() || RUNNING.swap(true, Ordering::SeqCst) {
+                break;
             }
         });
     if spawned.is_err() {
@@ -939,82 +1221,186 @@ pub fn ensure_started(st: AppState) {
     }
 }
 
-fn run(st: &AppState, last: &mut HashMap<String, i64>) {
+fn run(st: &AppState, rt: Option<&tokio::runtime::Handle>) {
     let op = crate::timers::SEAT_TICK.begin(None);
-    let now = || crate::revive::unix_of(&crate::sessions::now_rfc3339()).unwrap_or(0);
-    // the entries there now are seen at start: their first sentence is one period away
-    let _ = due(&load(), last, now());
+    // the entries there now are seen at start: one that is new has its first round a period away
+    let list = load();
+    let at = clock(&list);
+    let _ = when::due(&list, &mut seen(), at.now, at.local);
+    let mut kept = Vec::new();
     while op.tick() {
         let list = load();
         if list.is_empty() {
             return;
         }
-        let t_now = now();
-        let dir = ticks_dir();
-        let revoked = load_revoked();
-        let c = Check {
-            now: crate::pair_carry::now_unix(),
-            verify: &owner_verify,
-            revoked: &revoked,
+        pass(st, rt, &list, clock(&list));
+        // written when something changed
+        let all = seen();
+        let now = when::bytes_of(&all);
+        if now != kept && keep(&all) {
+            kept = now;
+        }
+    }
+}
+
+/// For tests: one look now, with the clock `ahead` seconds on (call it off the async runtime).
+#[doc(hidden)]
+pub fn test_look(rt: &tokio::runtime::Handle, ahead: i64) {
+    let st = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let list = load();
+    if let (Some(st), false) = (st, list.is_empty()) {
+        let now = clock(&list).now + ahead;
+        let local = when::local_at(now);
+        pass(&st, Some(rt), &list, Clock { now, local });
+    }
+}
+
+/// One look at the list: what became of the sentences typed, then the rounds due.
+fn pass(st: &AppState, rt: Option<&tokio::runtime::Handle>, list: &[Tick], at: Clock) {
+    let dir = ticks_dir();
+    let revoked = load_revoked();
+    let c = Check {
+        now: u64::try_from(at.now).unwrap_or(u64::MAX),
+        verify: &owner_verify,
+        revoked: &revoked,
+    };
+    for t in list {
+        settle(st, t, at);
+    }
+    let ready = when::due(list, &mut seen(), at.now, at.local);
+    for t in ready {
+        // switched off or stopped since this look began: nothing more goes
+        if load().is_empty() {
+            return;
+        }
+        let body = body_of(&t, dir.as_deref());
+        let sha12 = body.as_ref().ok().map(|b| text_sha256(b)[..12].to_owned());
+        let out = send(st, rt, &t, &body, &c, at);
+        let (told, round, missed, waited) = {
+            let mut all = seen();
+            let s = all.entry(t.seat_id.clone()).or_default();
+            let (missed, waited) = (s.missed, s.waits.clone());
+            (
+                when::after(s, &out, &t, at.now, at.local),
+                s.round,
+                missed,
+                waited,
+            )
         };
-        for t in due(&list, last, t_now) {
-            let body = body_of(&t, dir.as_deref());
-            let sha12 = body.as_ref().ok().map(|b| text_sha256(b)[..12].to_owned());
-            let out = send(st, &t, &body, &c);
-            let base = last.get(&t.seat_id).copied().unwrap_or(t_now);
-            let (told, round) = {
-                let mut all = seen();
-                let s = all.entry(t.seat_id.clone()).or_default();
-                (after(s, &out, t.every_min, base, t_now), s.round)
-            };
-            match out {
-                Outcome::Sent => {
-                    last.insert(t.seat_id.clone(), t_now);
-                    record(
-                        st,
-                        "seat.tick_sent",
-                        json!({"seat_id": t.seat_id, "every_min": t.every_min,
-                               "len": body.as_ref().map_or(0, String::len),
-                               "digest": body.as_deref().map(digest).unwrap_or_default(),
-                               "approved": t.approved, "file": t.file,
-                               "text_sha12": sha12, "round": round}),
-                    );
+        let typed = |kind| {
+            record(
+                st,
+                kind,
+                json!({"seat_id": t.seat_id, "every_min": t.every_min, "daily": t.daily,
+                       "len": body.as_ref().map_or(0, String::len),
+                       "digest": body.as_deref().map(digest).unwrap_or_default(),
+                       "file": t.file, "text_sha12": sha12, "round": round, "missed": missed}),
+            );
+        };
+        match &out {
+            Outcome::Handed(_) => typed("seat.tick_typed"),
+            Outcome::Planned => typed("seat.tick_planned"),
+            Outcome::Skipped(why) => record(
+                st,
+                "seat.tick_skipped",
+                json!({"seat_id": t.seat_id, "reason": why, "file": t.file,
+                       "text_sha12": sha12, "round": round}),
+            ),
+            // said once when a round begins to wait for something that may take long
+            Outcome::Later(why) => {
+                if [when::LIMIT, NOT_RUNNING, BOT_PLUGIN_OFF].contains(why) && waited != *why {
+                    waits(st, &t, why);
                 }
-                Outcome::Planned => {
-                    last.insert(t.seat_id.clone(), t_now);
-                    record(
-                        st,
-                        "seat.tick_planned",
-                        json!({"seat_id": t.seat_id, "every_min": t.every_min,
-                               "len": body.as_ref().map_or(0, String::len),
-                               "digest": body.as_deref().map(digest).unwrap_or_default(),
-                               "file": t.file, "text_sha12": sha12, "round": round}),
-                    );
-                }
-                Outcome::Skipped(why) => {
-                    last.insert(t.seat_id.clone(), t_now);
-                    record(
-                        st,
-                        "seat.tick_skipped",
-                        json!({"seat_id": t.seat_id, "reason": why, "file": t.file,
-                               "text_sha12": sha12, "round": round}),
-                    );
-                }
-                Outcome::Later => {}
-            }
-            if let Some((rounds, why)) = told {
-                record(
-                    st,
-                    "seat.tick_stuck",
-                    json!({"seat": t.seat_id, "rounds": rounds, "why": why}),
-                );
             }
         }
-        // what the page reads: only the seats on the list, each with where its period starts
-        let mut all = seen();
-        all.retain(|seat, _| list.iter().any(|t| &t.seat_id == seat));
-        for t in &list {
-            all.entry(t.seat_id.clone()).or_default().base = last.get(&t.seat_id).copied();
+        stuck(st, &t, told);
+    }
+}
+
+fn waits(st: &AppState, t: &Tick, why: &str) {
+    record(
+        st,
+        "seat.tick_waits",
+        json!({"seat_id": t.seat_id, "reason": why}),
+    );
+}
+
+fn stuck(st: &AppState, t: &Tick, told: Option<(u32, &'static str)>) {
+    if let Some((rounds, why)) = told {
+        record(
+            st,
+            "seat.tick_stuck",
+            json!({"seat": t.seat_id, "rounds": rounds, "why": why}),
+        );
+    }
+}
+
+/// What became of the sentence `t` typed last, if its end is not known yet.
+fn settle(st: &AppState, t: &Tick, at: Clock) {
+    let last = seen()
+        .get(&t.seat_id)
+        .filter(|s| s.id == t.id)
+        .and_then(|s| s.handed.clone().map(|h| (h, s.tries)));
+    let Some((mut h, tries)) = last else {
+        return;
+    };
+    let next = if let Some(id) = &h.letter {
+        let Ok(row) = st.messages.get(id) else {
+            return;
+        };
+        let field = |k: &str| row.as_ref().and_then(|r| r.item.get(k));
+        when::letter_step(
+            field("status").and_then(Value::as_str),
+            field("failed").is_some_and(|f| f.as_bool() == Some(true) || f.as_i64() == Some(1)),
+            h.at,
+            at.now,
+            i64::from(t.every_min) * 60,
+        )
+    } else {
+        let provider = match st.store.seat_meta(&t.seat_id) {
+            Ok(m) => m.map(|m| m.provider).unwrap_or_default(),
+            Err(_) => return,
+        };
+        let l = look(st, &t.seat_id, &provider, &h, at.now);
+        if l.limited && !h.limited {
+            h.limited = true;
+            waits(st, t, when::LIMIT);
+        }
+        when::step(&h, &l, at.now, tries)
+    };
+    let mut all = seen();
+    let Some(s) = all.get_mut(&t.seat_id) else {
+        return;
+    };
+    s.handed = Some(h.clone());
+    match next {
+        Step::Wait(why) => {
+            let told = when::after(s, &Outcome::Later(why), t, at.now, at.local);
+            drop(all);
+            stuck(st, t, told);
+        }
+        // the round is due again: it was not done
+        Step::Again => {
+            s.handed = None;
+            s.tries += 1;
+        }
+        Step::Over(end) => {
+            let (missed, round) = (s.missed, s.round + 1);
+            when::settled(s, t, end, at.now, at.local);
+            drop(all);
+            record(
+                st,
+                if end == when::DONE {
+                    "seat.tick_sent"
+                } else {
+                    "seat.tick_ended"
+                },
+                json!({"seat_id": t.seat_id, "every_min": t.every_min, "daily": t.daily,
+                       "end": end, "typed_at": h.at, "missed": missed,
+                       "digest": t.text_sha256.get(..16).unwrap_or_default(),
+                       "approved": t.approved, "file": t.file,
+                       "text_sha12": t.text_sha256.get(..12), "round": round}),
+            );
         }
     }
 }
@@ -1028,7 +1414,7 @@ fn listed(list: &[Tick]) -> Vec<Value> {
         verify: &owner_verify,
         revoked: &revoked,
     };
-    shown(list, ticks_dir().as_deref(), &all, &c)
+    shown(list, ticks_dir().as_deref(), &all, &c, clock(list).local)
 }
 
 /// The id and time of an approval being asked, by its ticket, until the page comes back with
@@ -1051,7 +1437,7 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-/// `seat_tick_set {seat_id, every_min, text, ticket?}`, `seat_tick_clear {seat_id}`,
+/// `seat_tick_set {seat_id, every_min | daily, days?, text, ticket?}`, `seat_tick_clear {seat_id}`,
 /// `seat_tick_list {}`, `seat_tick_pause {on, ticket?}`: the built-in page a person paired (not
 /// a user folder page, not a carried pairing: what it sets is typed to a seat later with no one
 /// watching). Setting, and letting a paused list go again, are the owner's: without a ticket
@@ -1072,7 +1458,37 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         .to_owned();
     let by = format!("page:{}", hex(&page.digest[..8]));
     let ticket = body.get("ticket").and_then(Value::as_str);
-    let (list, paused) = load_all();
+    let OnDisk {
+        ticks: list,
+        paused,
+        unread,
+    } = load_all();
+    let off = !plugin_on();
+    if off {
+        // the entries stay in the file; the page says that they are there and do not go
+        return (
+            StatusCode::CONFLICT,
+            Json(
+                json!({"code": "plugin_off", "message": "the AIB schedule plugin is switched off",
+                "kept": list.len(), "request_id": request_id()}),
+            ),
+        )
+            .into_response();
+    }
+    if unread {
+        // said as it is: not an empty list, and nothing is written over it
+        return if kind == LIST {
+            Json(json!({"ticks": [], "paused": paused, "unreadable": true,
+                "can_sign": crate::owner_ok::can_sign()}))
+            .into_response()
+        } else {
+            refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                LIST_UNREAD,
+                "the list is there and does not read; it was left as it is and nothing is sent",
+            )
+        };
+    }
     if kind == PAUSE {
         let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
         // stopping is the safe way and needs no one; going again is the owner's, unless the list
@@ -1103,13 +1519,26 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             "seat.tick_paused",
             json!({ "paused": on, "ticks": list.len() }),
         );
+        if paused && !on {
+            // what came while it stood is not a missed round
+            let at = clock(&list);
+            let mut all = seen();
+            when::rest(&list, &mut all, at.now, at.local);
+            keep(&all);
+        }
         if !on {
             ensure_started(st);
         }
         return Json(json!({ "ticks": listed(&list), "paused": on })).into_response();
     }
     let next = match kind {
-        LIST => return Json(json!({ "ticks": listed(&list), "paused": paused })).into_response(),
+        // `can_sign`: this computer has a key of the owner's that signs; without one an entry is
+        // neither set nor sent, and the page says so before anything is typed in
+        LIST => {
+            return Json(json!({"ticks": listed(&list), "paused": paused,
+                "can_sign": crate::owner_ok::can_sign()}))
+            .into_response()
+        }
         CLEAR => {
             let n = list.len();
             let gone: Vec<String> = list
@@ -1137,11 +1566,17 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             next
         }
         _ => {
-            let every = body
-                .get("every_min")
-                .and_then(Value::as_u64)
-                .and_then(|n| u32::try_from(n).ok())
-                .unwrap_or(0);
+            let said = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or_default();
+            let (daily, days) = (said("daily").to_owned(), said("days").to_owned());
+            // by the hour: its period is a day and no other is taken
+            let every = if daily.is_empty() {
+                body.get("every_min")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(0)
+            } else {
+                MAX_EVERY
+            };
             let text = body.get("text").and_then(Value::as_str).unwrap_or_default();
             let file = body.get("file").and_then(Value::as_str).unwrap_or_default();
             let record_only = body
@@ -1202,6 +1637,8 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             // the approval's own id and time: new for a first ask, the asked ones for a ticket
             let mut t = t;
             t.record_only = record_only;
+            t.daily = daily;
+            t.days = days;
             let asked = ticket.and_then(|k| asking().remove(k));
             let fresh = asked.is_none();
             (t.id, t.approved_at) = match asked {
@@ -1229,7 +1666,13 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             }
             // the entry is good and its seat is there: now it is the owner's to say
             let Some(ticket) = ticket else {
-                return match crate::owner_ok::ask(&ask) {
+                // a gesture alone leaves nothing to check at each send: said before any window
+                let asked = if crate::owner_ok::can_sign() {
+                    crate::owner_ok::ask(&ask)
+                } else {
+                    crate::owner_ok::Asked::Unavailable(crate::owner_ok::UNAVAILABLE)
+                };
+                return match asked {
                     crate::owner_ok::Asked::Ticket(k) => {
                         let mut a = asking();
                         if a.len() >= MAX_TICKS * 2 {
@@ -1296,6 +1739,11 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             "list not written",
         );
     }
+    if !paused {
+        // counted from now, not from the next look: an hour that comes before it is not missed
+        let at = clock(&next);
+        let _ = when::due(&next, &mut seen(), at.now, at.local);
+    }
     let one = next.iter().find(|t| t.seat_id == seat_id);
     record(
         &st,
@@ -1305,6 +1753,7 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             "seat.tick_set"
         },
         json!({"seat_id": seat_id, "every_min": one.map(|t| t.every_min),
+               "daily": one.map(|t| t.daily.clone()), "days": one.map(|t| t.days.clone()),
                "digest": one.map(|t| digest(&t.text)),
                "approved": one.map(|t| t.approved),
                "signed": one.map(|t| !t.sig.is_empty()),
@@ -1490,7 +1939,7 @@ mod tests {
             "reason: no_hash_sent"
         );
         let old = tick("seat_o", 20, "x");
-        let v = shown(&[t.clone(), edited, old], None, &HashMap::new(), &c);
+        let v = shown(&[t.clone(), edited, old], None, &HashMap::new(), &c, None);
         assert_eq!(
             (&v[0]["approved"], &v[0]["changed_since_approved"]),
             (&json!(true), &json!(false))
@@ -1561,11 +2010,11 @@ mod tests {
         assert_eq!(recorded(&t, false), Some(Outcome::Planned));
         assert_eq!(
             recorded(&t, true),
-            Some(Outcome::Later),
+            Some(Outcome::Later(when::WORKING)),
             "reason: stacked_on_turn"
         );
         let mut s = Seen::default();
-        assert_eq!(after(&mut s, &Outcome::Planned, 20, 0, 1200), None);
+        assert_eq!(when::after(&mut s, &Outcome::Planned, &t, 1200, None), None);
         assert_eq!(
             (s.last.as_str(), s.round, s.base),
             ("planned", 1, Some(1200))
@@ -1577,13 +2026,21 @@ mod tests {
     #[test]
     fn a_send_asks_whether_it_only_records_before_it_types() {
         let src = include_str!("seat_tick.rs").replace("\r\n", "\n");
-        let body = &src[src.find("\nfn send(st: &AppState").unwrap()..];
+        let body = &src[src.find("\nfn send(\n    st: &AppState").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let ask = body
             .find("if let Some(o) = recorded(t, st.sessions.in_turn(&t.seat_id)) {")
             .expect("reason: send_does_not_ask_recorded");
         let typed = body.find("write_letter").unwrap();
         assert!(ask < typed, "reason: typed_before_recorded");
+        let posted = body.find("return mail(st, rt, t, &typed, at);").unwrap();
+        assert!(ask < posted, "reason: posted_before_recorded");
+        // the mark is on disk before the words are in the seat, and a full account is asked first
+        let full = body.find("if account_full(").unwrap();
+        let mark = body
+            .find("if !mark(&t.seat_id, Some(hand.clone())) {")
+            .unwrap();
+        assert!(full < mark && mark < typed, "reason: typed_before_marked");
     }
 
     #[test]
@@ -1711,7 +2168,13 @@ mod tests {
             "reason: ended_approval_sent"
         );
         // what the page reads, and nothing of the signature
-        let l = shown(&[t.clone(), unsigned, other], None, &HashMap::new(), &c);
+        let l = shown(
+            &[t.clone(), unsigned, other],
+            None,
+            &HashMap::new(),
+            &c,
+            None,
+        );
         assert_eq!(
             (&l[0]["signed"], &l[0]["not_sent"], &l[0]["until"]),
             (&json!(true), &Value::Null, &json!(at + VALID_SECS))
@@ -1808,46 +2271,30 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_is_due_one_period_after_it_was_first_seen_or_last_sent() {
-        let list = vec![tick("a", 20, "x"), tick("b", 5, "y")];
-        let mut last = HashMap::new();
-        assert!(
-            due(&list, &mut last, 1000).is_empty(),
-            "reason: sent_at_once"
-        );
-        assert_eq!(last.get("a"), Some(&1000));
-        assert!(due(&list, &mut last, 1000 + 5 * 60 - 1).is_empty());
-        let d = due(&list, &mut last, 1000 + 5 * 60);
-        assert_eq!(
-            d.iter().map(|t| t.seat_id.as_str()).collect::<Vec<_>>(),
-            ["b"]
-        );
-        let d = due(&list, &mut last, 1000 + 20 * 60);
-        assert_eq!(d.len(), 2, "reason: a_not_due_at_its_period");
-        // a seat taken off the list is forgotten; put back, it waits a whole period again
-        let mut last = HashMap::from([("a".to_owned(), 0), ("gone".to_owned(), 0)]);
-        let _ = due(&list[..1], &mut last, 10);
-        assert!(!last.contains_key("gone"), "reason: removed_seat_kept");
-        assert!(!last.contains_key("b"));
-    }
-
-    #[test]
-    fn a_seat_that_will_take_it_soon_is_tried_again_and_the_rest_wait_a_period() {
+    fn a_seat_that_will_take_it_soon_is_tried_again_and_one_that_never_will_is_not() {
         for e in [
             InputError::InTurn,
             InputError::Busy,
             InputError::Queued,
             InputError::Starting,
         ] {
-            assert_eq!(outcome_of(e), Outcome::Later, "reason: retry_dropped {e:?}");
+            assert_eq!(
+                outcome_of(e),
+                Outcome::Later(e.code()),
+                "reason: retry_dropped {e:?}"
+            );
+        }
+        // stopped, or between two accounts: the round is kept until it runs again
+        for e in [InputError::NoSession, InputError::Closed] {
+            assert_eq!(
+                outcome_of(e),
+                Outcome::Later(NOT_RUNNING),
+                "reason: round_lost {e:?}"
+            );
         }
         assert_eq!(
-            outcome_of(InputError::NoSession),
-            Outcome::Skipped("seat_not_running")
-        );
-        assert_eq!(
-            outcome_of(InputError::Closed),
-            Outcome::Skipped("seat_input_closed")
+            outcome_of(InputError::NoInput),
+            Outcome::Skipped("seat_takes_no_input")
         );
         assert!(is_act(Some(SET)) && is_act(Some(CLEAR)) && is_act(Some(LIST)));
         assert!(is_act(Some(PAUSE)), "reason: pause_not_an_act");
@@ -2109,103 +2556,41 @@ mod tests {
         let dir = d.path().join(TICKS_DIR);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("drive.txt"), body).unwrap();
-        let v = shown(std::slice::from_ref(&t), Some(&dir), &HashMap::new(), &c);
+        let v = shown(
+            std::slice::from_ref(&t),
+            Some(&dir),
+            &HashMap::new(),
+            &c,
+            None,
+        );
         assert_eq!(
             (&v[0]["file"], &v[0]["changed_since_approved"]),
             (&json!("drive.txt"), &json!(false))
         );
         assert_eq!(v[0]["signed"], json!(false), "reason: listed_as_signed");
         std::fs::write(dir.join("drive.txt"), "改了\n").unwrap();
-        let v = shown(std::slice::from_ref(&t), Some(&dir), &HashMap::new(), &c);
+        let v = shown(
+            std::slice::from_ref(&t),
+            Some(&dir),
+            &HashMap::new(),
+            &c,
+            None,
+        );
         assert_eq!(
             v[0]["changed_since_approved"],
             json!(true),
             "reason: file_change_not_listed"
         );
         std::fs::remove_file(dir.join("drive.txt")).unwrap();
-        let v = shown(std::slice::from_ref(&t), Some(&dir), &HashMap::new(), &c);
+        let v = shown(
+            std::slice::from_ref(&t),
+            Some(&dir),
+            &HashMap::new(),
+            &c,
+            None,
+        );
         assert_eq!(v[0]["file_error"], json!("file_missing"));
         assert_eq!(v[0]["text_sha12"], Value::Null);
-    }
-
-    #[test]
-    fn three_rounds_in_a_row_that_do_not_go_in_are_told_and_then_every_three() {
-        let mut s = Seen::default();
-        let skip = Outcome::Skipped(CHANGED);
-        assert_eq!(after(&mut s, &skip, 20, 0, 1200), None);
-        assert_eq!(after(&mut s, &skip, 20, 1200, 2400), None);
-        assert_eq!(
-            after(&mut s, &skip, 20, 2400, 3600),
-            Some((3, CHANGED)),
-            "reason: stuck_not_told"
-        );
-        assert_eq!((s.stuck, s.round, s.last.as_str()), (3, 3, CHANGED));
-        assert_eq!((s.last_at, s.base), (Some(3600), Some(3600)));
-        assert_eq!(
-            after(&mut s, &skip, 20, 3600, 4800),
-            None,
-            "reason: told_every_round"
-        );
-        assert_eq!(after(&mut s, &skip, 20, 4800, 6000), None);
-        assert_eq!(after(&mut s, &skip, 20, 6000, 7200), Some((6, CHANGED)));
-        // one that goes in starts the count again
-        assert_eq!(after(&mut s, &Outcome::Sent, 20, 7200, 8400), None);
-        assert_eq!(
-            (s.stuck, s.late, s.round, s.last.as_str()),
-            (0, 0, 7, "sent"),
-            "reason: count_kept_after_sent"
-        );
-        assert_eq!(after(&mut s, &skip, 20, 8400, 9600), None);
-        // a seat that stays in a turn: the sentence waits, and three whole periods late is told once
-        let mut s = Seen::default();
-        let p = 20 * 60;
-        assert_eq!(after(&mut s, &Outcome::Later, 20, 0, p), None);
-        assert_eq!(after(&mut s, &Outcome::Later, 20, 0, 3 * p), None);
-        assert_eq!(
-            after(&mut s, &Outcome::Later, 20, 0, 4 * p),
-            Some((3, "seat_in_turn")),
-            "reason: seat_in_turn_not_told"
-        );
-        assert_eq!(
-            after(&mut s, &Outcome::Later, 20, 0, 4 * p + 60),
-            None,
-            "reason: told_every_pass"
-        );
-        assert_eq!(s.round, 0, "reason: waiting_counted_as_a_round");
-        assert_eq!(
-            after(&mut s, &Outcome::Later, 20, 0, 7 * p),
-            Some((6, "seat_in_turn"))
-        );
-        // the page reads the rounds and when the next is due
-        let t = tick("seat_a", 20, "x");
-        let seen = HashMap::from([(
-            "seat_a".to_owned(),
-            Seen {
-                last_at: Some(3600),
-                last: CHANGED.into(),
-                stuck: 3,
-                late: 0,
-                round: 3,
-                base: Some(3600),
-            },
-        )]);
-        let no = |_: &[u8], _: &[u8]| false;
-        let c = Check {
-            now: 0,
-            verify: &no,
-            revoked: &[],
-        };
-        let v = shown(std::slice::from_ref(&t), None, &seen, &c);
-        assert_eq!(
-            (&v[0]["stuck"], &v[0]["last_at"], &v[0]["last"]),
-            (&json!(3), &json!(3600), &json!(CHANGED))
-        );
-        assert_eq!(v[0]["next_at"], json!(3600 + p), "reason: next_round_wrong");
-        let v = shown(&[t], None, &HashMap::new(), &c);
-        assert_eq!(
-            (&v[0]["last_at"], &v[0]["next_at"]),
-            (&Value::Null, &Value::Null)
-        );
     }
 
     /// 建議 #8 #9 (f163c AUDIT-empty-finger): a paused list with nothing in it goes again with no
@@ -2239,5 +2624,153 @@ mod tests {
         );
         let signed_one = sign(approved_tick("seat_a", 20, "繼續", String::new()), &k, 1000);
         assert_eq!(held(&signed_one, &now_of(&signed_one), &c), None);
+    }
+
+    /// By the hour: in the signed bytes and the window; the entries signed before there were hours
+    /// keep their bytes, and taking an hour out, putting one in or moving it breaks the signature.
+    #[test]
+    fn an_hour_is_signed_and_old_signatures_stay_what_they_were() {
+        let k = key(4);
+        let v = |m: &[u8], s: &[u8]| k.verify(m, s);
+        let c = Check {
+            now: 2000,
+            verify: &v,
+            revoked: &[],
+        };
+        let mut t = approved_tick("seat_abcde12345", MAX_EVERY, "早安", String::new());
+        let plain = sign(t.clone(), &k, 1000);
+        t.daily = "09:05".into();
+        t.days = "135".into();
+        let t = sign(t, &k, 1000);
+        assert_eq!(held(&t, &now_of(&t), &c), None, "reason: hour_held");
+        assert!(
+            String::from_utf8(set_params(&t))
+                .unwrap()
+                .ends_with(r#","daily":"09:05","days":"135"}"#),
+            "reason: hour_not_in_signed_bytes"
+        );
+        assert!(
+            t.resource
+                .starts_with("abcde 每週一三五 09 點 05 分定時送字 · 2 字"),
+            "reason: hour_not_in_window {}",
+            t.resource
+        );
+        assert_eq!(
+            crate::owner_ok::object_shown(&t.resource),
+            t.resource,
+            "reason: window_breaks_the_hour"
+        );
+        type Edit = (&'static str, fn(&mut Tick));
+        let edits: [Edit; 4] = [
+            ("hour_moved", |t| t.daily = "03:00".into()),
+            ("days_widened", |t| t.days = String::new()),
+            ("days_moved", |t| t.days = "24".into()),
+            ("hour_taken_out", |t| {
+                t.daily = String::new();
+                t.days = String::new();
+            }),
+        ];
+        for (why, f) in edits {
+            let mut e = t.clone();
+            f(&mut e);
+            assert_eq!(
+                held(&e, &now_of(&e), &c),
+                Some(BAD_SIG),
+                "reason: {why}_sent"
+            );
+        }
+        // one signed for every day's worth of minutes is not one at an hour
+        assert_eq!(held(&plain, &now_of(&plain), &c), None);
+        let mut put = plain;
+        put.daily = "09:05".into();
+        assert_eq!(
+            held(&put, &now_of(&put), &c),
+            Some(BAD_SIG),
+            "reason: hour_put_in_sent"
+        );
+        // letting a paused list go again binds the hour too
+        let mut moved = t.clone();
+        moved.daily = "10:00".into();
+        assert_ne!(
+            resume_ask(std::slice::from_ref(&t), BY.into()).params,
+            resume_ask(&[moved], BY.into()).params,
+            "reason: resume_not_bound_to_the_hour"
+        );
+        // the list keeps it; an hour that is none, days alone or a period beside it are refused
+        let back = parse(&serde_json::to_vec(&json!({"ticks": [t.clone()]})).unwrap());
+        assert_eq!(back, vec![t.clone()]);
+        let odd: [Edit; 4] = [
+            ("bad_hour", |t| t.daily = "24:00".into()),
+            ("bad_days", |t| t.days = "31".into()),
+            ("days_alone", |t| t.daily = String::new()),
+            ("a_period_beside_it", |t| t.every_min = 20),
+        ];
+        for (why, f) in odd {
+            let mut e = t.clone();
+            f(&mut e);
+            assert_eq!(check(&e), Err("daily_time"), "reason: took_{why}");
+        }
+        let mut every = t.clone();
+        every.days = String::new();
+        assert!(set_ask(&every, None, BY.into())
+            .resource
+            .contains(" 每天 09 點 05 分定時送字 "));
+    }
+
+    /// A file that is there and does not read is not an empty one: nothing goes, and the page is
+    /// told.
+    #[test]
+    fn a_list_that_does_not_read_is_not_an_empty_one() {
+        let none = list_of(Ok(None));
+        assert!(!none.unread && none.ticks.is_empty() && !none.paused);
+        for bad in [Err(()), Ok(Some(b"{\"ticks\":[".to_vec()))] {
+            let l = list_of(bad);
+            assert!(l.unread && l.ticks.is_empty(), "reason: list_said_empty");
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(own_file(&d.path().join("no")), Ok(None));
+        assert_eq!(own_file(d.path()), Err(()), "reason: a_folder_read");
+    }
+
+    #[test]
+    fn a_bots_letter_says_it_is_aibds_and_when_it_makes_up_missed_rounds() {
+        let t = bot_text("zh-TW", 0, "整理待辦");
+        assert!(t.starts_with("[aibd 排程]") && t.ends_with("\n\n整理待辦"));
+        let l = bot_text("zh-TW", 3, "整理待辦");
+        assert!(
+            l.starts_with("(這是補送的:錯過 3 次") && l.contains("[aibd 排程]"),
+            "reason: not_said_made_up {l}"
+        );
+        for (lang, head) in [
+            ("en", BOT_EN),
+            ("ja", BOT_JA),
+            ("ko", BOT_KO),
+            ("xx", BOT_ZH),
+        ] {
+            assert!(bot_text(lang, 0, "x").starts_with(head), "reason: {lang}");
+        }
+    }
+
+    /// R22: the fixed words exist in the four languages, as the glossary has them.
+    #[test]
+    fn the_fixed_words_are_the_glossarys() {
+        let g: Value =
+            serde_json::from_str(include_str!("../../../docs/i18n/GLOSSARY-aib2.json")).unwrap();
+        let terms = g["terms"].as_array().unwrap();
+        for (key, words) in [
+            ("ui.tick.bot", [BOT_ZH, BOT_EN, BOT_JA, BOT_KO]),
+            (
+                "ui.tick.bot_late",
+                [BOT_LATE_ZH, BOT_LATE_EN, BOT_LATE_JA, BOT_LATE_KO],
+            ),
+        ] {
+            let t = terms
+                .iter()
+                .find(|t| t["key"] == key)
+                .unwrap_or_else(|| panic!("reason: not_in_glossary {key}"));
+            for (lang, w) in crate::alarm::LANGS.iter().zip(words) {
+                assert_eq!(t[*lang], w, "reason: differs {key} {lang}");
+            }
+        }
     }
 }
