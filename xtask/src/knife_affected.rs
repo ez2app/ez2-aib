@@ -97,6 +97,8 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-seatopen", "aib/src/cockpit/"),
     ("aib-seatops", "aib/src/cockpit/"),
     ("aib-store", "migrations/"),
+    // tests.rs quoted_in_selfcheck: each row and fact of aibd's self-check has been decided on
+    ("aib-support", "crates/aibd/src/selfcheck.rs"),
     // W-4 source guard (test_only_calls.rs) reads every crate's src for the test-only calls
     ("aib-sys", "crates/"),
     ("aib-title", "aib/src/cockpit/"),
