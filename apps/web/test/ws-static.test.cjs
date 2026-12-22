@@ -15562,7 +15562,7 @@ lateChecks.push((async () => {
     return { box, sent, panel, P: box.window.r40plug, drew: () => drew };
   };
   const card = (zh, sum) => ({ author: { title: { 'zh-TW': zh }, summary: { 'zh-TW': sum } } });
-  let list = [{ name: 'ai-dev-flow', on: true, runs: 'builtin', builtin: true, card: card('AI 開發流程', '拆成小項目') }, { name: 'disk-clean', on: false, runs: 'builtin', builtin: true, card: card('清理空間', '列舊檔') }, { name: 'x', on: true, runs: 'sum_differs', summary: 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.' }, { folder: 'bad', problem: 'not_understood' }];
+  let list = [{ name: 'ai-dev-flow', on: true, runs: 'builtin', builtin: true, card: card('AI 開發流程', '拆成小項目') }, { name: 'aib-schedule', on: true, runs: 'builtin', builtin: true, card: card('AIB 排程', '到時間說一句') }, { name: 'disk-clean', on: false, runs: 'builtin', builtin: true, card: card('清理空間', '列舊檔') }, { name: 'x', on: true, runs: 'sum_differs', summary: 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.' }, { folder: 'bad', problem: 'not_understood' }];
   const T = mk((b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: list, switches_readable: true } : b.type === 'plugin_set' ? (list = list.map((p) => (p.name === b.name ? Object.assign({}, p, { on: b.on }) : p)), { state: 'ok', plugins: list, switches_readable: true }) : b.type === 'marketplace_list' ? { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }] } : new Error('x')));
   await new Promise((r) => setImmediate(r));
   const h = T.P.body();
@@ -15571,6 +15571,10 @@ lateChecks.push((async () => {
   await T.P._st.act({ type: 'plugin_set', name: 'ai-dev-flow', on: false }).then((r) => { T.P._st.d = r; T.P._sync(); });
   ok(T.box.PLG[1].x === 1 && T.drew() === 1 && T.P.body().includes('data-r40plg="ai-dev-flow" data-r40plgon="1"'), 'reason: r40_plug_off_hides_proj ' + JSON.stringify(T.box.PLG));
   T.P._sync(); ok(T.drew() === 1, 'reason: r40_plug_no_redraw_when_same');
+  // 12-23:「排程」跟著外掛「AIB 排程」(aib-schedule)出現和收起
+  ok(!T.box.PLG[2].x && T.P.body().includes('帶來:左欄和上方的「排程」'), 'reason: r40_plug_schedule_kept_when_on');
+  await T.P._st.act({ type: 'plugin_set', name: 'aib-schedule', on: false }).then((r) => { T.P._st.d = r; T.P._sync(); });
+  ok(T.box.PLG[2].x === 1 && T.box.PLG[1].x === 1 && T.drew() === 2, 'reason: r40_plug_off_hides_schedule ' + JSON.stringify(T.box.PLG));
   T.P._st.mktOpen = true; T.P._st.mkt = { r: { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }, { name: 'disk-clean', version: '', supported: true }] } };
   const hm = T.P.body(); ok(hm.includes('data-r40mkt="aib-skipstop"') && hm.includes('可安裝 0.4.6') && hm.includes('已裝') && !hm.includes('data-r40mktopen'), 'reason: r40_plug_marketplace ' + hm.slice(-300));
   T.P._st.mkt = { none: true }; ok(T.P.body().includes('data-todo="plug.more"'), 'reason: r40_plug_more_todo_on_old_aibd');
@@ -20663,6 +20667,36 @@ lateChecks.push((async () => {
   vm.runInContext((W.match(/  const modelSeen = .*\n/) || [''])[0] + (W.match(/  const avcModel = \(s\) => \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.M = avcModel;', b);
   const g = [[null, 'claude-opus-5-5'], ['claude-sonnet-5-5', 'claude-opus-5-5'], [null, null], [null, '<i>x']].map(([model, model_seen]) => b.M({ provider: 'claude', model, model_seen }));
   ok(g.join('|') === 'Claude Opus 5.5|Claude Sonnet 5.5|Claude|Claude' && W.includes('${brandBox(s.provider)}<span>${esc(avcModel(s))}</span>'), 'reason: r46_send_row_model_seen ' + g.join('|')); }
+// 「排程」分頁(r40-sched.js,外掛「AIB 排程」;12-23):只顯示、只送;樣子照 aibd 給的狀態,四種語言,別人的字一律跳脫
+{ const SC = require(path.join(__dirname, '../dist/r40/r40-sched.js')), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-sched.js'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), now = 1800000000;
+  const T = (o) => Object.assign({ seat_id: 'seat_1c004', text: '看進度', file: '', every_min: 30, daily: '', days: '', not_sent: null, waits: null, handed_at: null, missed: 0, last: '', last_at: null, last_missed: 0, stuck: 0, next_at: now + 900, until: now + 86400 * 20, record_only: false, hist: [] }, o);
+  const st = (o) => Object.assign({ mode: 'ok', L: { ticks: [T({})], paused: false, can_sign: true }, name: () => '小明', bot: () => false, seats: () => [{ id: 'seat_1c004', n: '小明' }], rem: null, wake: null }, o);
+  const pg = (o) => SC.page(st(o), now), L = (t, o) => ({ L: Object.assign({ ticks: [T(t)], paused: false, can_sign: true }, o) });
+  // 打進去不等於做完;額度用完不寫做完了;錯過的說只補一次
+  const h1 = pg(L({ handed_at: now - 60, waits: 'seat_in_turn', last: 'sent' })), h2 = pg(L({ waits: 'account_limit', last: 'sent', last_at: now - 9000 })), h3 = pg(L({ last: 'sent', last_at: now - 60, last_missed: 12 })), h4 = pg(L({ last: 'end_unknown', last_at: now - 60 }));
+  ok(h1.includes('送到了，還在做') && !h1.includes('>做完了<') && h2.includes('等額度') && h2.includes('恢復後送一次') && !h2.includes('>做完了<') && h3.includes('補做了') && h3.includes('錯過 12 次，只補這一次') && h4.includes('沒看到它做完') && !h4.includes('>做完了<'), 'reason: r40_sched_typed_is_not_done ' + h1.slice(0, 400));
+  // 外掛關著:說還留著幾個、現在不送、不補;讀壞了不寫成沒有排程;沒有鑰匙的電腦先講,新增按不下去;全部停著
+  const off = pg({ mode: 'off', kept: 3, L: { ticks: [] } }), bad = pg({ L: { ticks: [], unreadable: true } }), nk = pg(L({}, { can_sign: false })), pa = pg(L({}, { paused: true }));
+  ok(off.includes('你以前設好的 3 個排程還留著，但現在不會送') && off.includes('不會補送') && bad.includes('AIB 讀不懂') && !bad.includes('data-r40s="new"') && nk.includes('這台電腦還不能新增排程') && /data-r40s="new" disabled/.test(nk) && /data-r40s="edit"[^>]* disabled/.test(nk) && !/data-r40s="stop"[^>]* disabled/.test(nk) && pa.includes('全部先停了') && pa.includes('data-r40s="allon"') && !pa.includes('data-r40s="alloff"'), 'reason: r40_sched_says_what_stands ' + off + nk.slice(0, 500));
+  ok(pg(L({ not_sent: 'expired' })).includes('data-r40s="again"') && !pg(L({ not_sent: 'file_missing', file: 'a.txt' })).includes('data-r40s="again"') && pg(L({ not_sent: 'a_new_reason' })).includes('原因:a_new_reason'), 'reason: r40_sched_held');
+  // 別人的字(句子、檔名、名字)跳脫
+  { const x = '<img src=x onerror=1>', h = SC.page(st({ L: { ticks: [T({ text: x }), T({ file: x, seat_id: 'seat_2' })], can_sign: true }, name: () => x, see: 'seat_1c004', form: null }), now) + SC.page(st({ form: Object.assign(SC.F0(), { text: x, seat: x, at: x, num: x }), name: () => x, seats: () => [{ id: x, n: x }] }), now);
+    ok(!h.includes('<img') && !/ style="/.test(h), 'reason: r40_sched_escapes'); }
+  // 送出的那一份:每天 / 每週 / 每隔;七天都選就是每天;範圍外不送
+  const B = (o) => SC.bodyOf(Object.assign(SC.F0(), { seat: 's', text: 'a' }, o)), J = (o) => JSON.stringify(B(o).b);
+  ok(J({}) === '{"seat_id":"s","text":"a","every_min":30}' && J({ num: '2', unit: 'h' }) === '{"seat_id":"s","text":"a","every_min":120}' && J({ kind: 'day', at: '09:05' }) === '{"seat_id":"s","text":"a","daily":"09:05"}' && J({ kind: 'week', days: '531' }) === '{"seat_id":"s","text":"a","daily":"09:00","days":"135"}' && J({ kind: 'week', days: '1234567' }) === '{"seat_id":"s","text":"a","daily":"09:00"}' && J({ rec: true }).endsWith('"record_only":true}')
+    && B({ num: '4' }).err && B({ num: '1441' }).err && B({ num: '1e2' }).err && B({ kind: 'day', at: '24:00' }).err && B({ kind: 'week', days: '' }).err && B({ text: ' ' }).err && B({ text: 'x'.repeat(2001) }).err && B({ seat: '' }).err, 'reason: r40_sched_body ' + J({ kind: 'week', days: '531' }));
+  { const t = T({ daily: '18:00', days: '15', every_min: 1440, record_only: true }); ok(JSON.stringify(SC.againOf(t).b) === '{"seat_id":"seat_1c004","text":"看進度","daily":"18:00","days":"15","record_only":true}' && JSON.stringify(SC.againOf(T({ file: 'a.txt', text: '' })).b) === '{"seat_id":"seat_1c004","file":"a.txt","every_min":30}', 'reason: r40_sched_again_is_the_same'); }
+  ok(SC.wakeOf('9:00、18:30, 09:00') === '09:00,18:30' && SC.wakeOf('') === '' && SC.wakeOf('25:00') === null && SC.wakeOf('1:00 2:00 3:00 4:00 5:00 6:00 7:00 8:00 9:00') === null, 'reason: r40_sched_wake_times');
+  ok(SC.nextOf(T({ daily: '09:00', next_in_days: 1 }), now) === '明天 09:00' && SC.nextOf(T({}), now) === '再 15 分鐘' && SC.nextOf(T({ daily: '09:00', next_in_days: null }), now).includes('讀不到'), 'reason: r40_sched_next');
+  // 卡住提醒的三格和 BOT 醒來時間:只是同一份設定的入口
+  { const h = pg({ rem: { v: { minutes: 20, auto_remind: false, remind_text: '還在嗎', remind_times: 1 } }, wake: { v: '09:00', on: false } }); ok(['minutes', 'remind_text', 'remind_times', 'auto_remind'].every((k) => h.includes(`data-r40sr="${k}"`)) && h.includes('data-r40sk') && h.includes('「BOT 串接」現在關著') && src.includes("setSave('rem', 'stuck-alert', p)") && src.includes("setSave('wake', 'duet-mailbox'"), 'reason: r40_sched_other_plugins_settings'); }
+  // 四語:每一句都有三種翻譯,代入的格子一樣;程式裡的中文都在表上
+  { const K = Object.keys(SC.TR.en), ph = (s) => (s.match(/\{\w+\}/g) || []).sort().join(), code = src.slice(src.indexOf('  const lg = ')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, ''), used = [...code.matchAll(/(?:tr\(|\[|: |, |\? )'([^'\n]*[\u3400-\u9fff][^'\n]*)'/g)].map((m) => m[1]).filter((k) => !['篩選', '排程', 'AIB 排程'].includes(k));
+    const miss = used.filter((k) => !K.includes(k)), odd = ['en', 'ja', 'ko'].flatMap((l) => K.filter((k) => !SC.TR[l][k] || ph(SC.TR[l][k]) !== ph(k)).map((k) => l + ':' + k));
+    ok(K.length > 150 && used.length > 150 && !miss.length && !odd.length, 'reason: r40_sched_four_languages ' + JSON.stringify([used.length, miss, odd])); }
+  ok(RD.includes("sd.src = 'r40-sched.js';") && RD.indexOf("sd.src = 'r40-sched.js'") > RD.indexOf("s.src = 'shell.js'") && !/setInterval|localStorage/.test(src.replace(/^\s*\/\/.*$/gm, '')), 'reason: r40_sched_wired');
+}
 // r46 整艙停發(r40-halt.js;b58db 12-19,9ad07 派):新畫面上方一條 + 「繼續」送 talk_resume {card_id};字照 aibd;沒成功鈕還在;四語
 { const HL = require(path.join(__dirname, '../dist/r40/r40-halt.js')), hsrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-halt.js'), 'utf8'), W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const rs = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/seat_send.rs'), 'utf8'), lim = (rs.match(/const CABIN_PER_HOUR: \w+ = (\d+)/) || [])[1] || '';
