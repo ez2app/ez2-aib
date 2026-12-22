@@ -250,5 +250,9 @@
   // 60 秒讀一次;看不到這一頁就不讀
   setInterval(() => { const c = chatDoc(); if (!document.hidden && (document.querySelector('[data-r40src]') || (c && c.querySelector('[data-r40src]')))) load(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  window.r40src = { _sort: sortOn, _m: () => M, tag, row, paint, open, load, onClick, _TR: TR, tr, _info: info, _pin: PIN, _set: (d) => { D = d; at = Date.now(); } };
+  window.r40src = {
+    acct: () => load(), // LOGO 小卡滑過才讀,一分鐘內用同一份
+    /** 這一席現在用的那個帳號的用量,一句話;沒在跑、沒讀到、沒量過 = '' */
+    quota(code, brand) { const k = seatKey(code), a = k ? acctOf(SR()[k]) : null, so = window.r40sort; if (brand === 'copilot' || brand === 'grok') return so && so.say ? so.say(brand, { usage: [] }) : ''; return a && so && so.say ? so.say(String(SR()[k]).split(':')[0], a) : ''; },
+    _sort: sortOn, _m: () => M, tag, row, paint, open, load, onClick, _TR: TR, tr, _info: info, _pin: PIN, _set: (d) => { D = d; at = Date.now(); } };
 })();

@@ -278,3 +278,7 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .who .rb.clm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .rmz2:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
 .rmm:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1))}
+.r40card .avc1 code:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:normal}
+.r40card .avc3:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.r40pl:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
+.r40pl>small:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:normal;line-height:calc(13px*var(--fz,1))}

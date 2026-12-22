@@ -123,6 +123,7 @@
       r.t = String(p.title || p.name || r.t || id);
       r.o = o; r.d = o ? fmt(new Date(o).toISOString()) : '';
       if (n && !(Number(r.k) >= n)) r.k = String(n); else if (r.k === DASH) r.k = '';
+      if (old.length) r.on = old.length; const cr = fmt(p.created_at); if (cr) r.cr = cr.slice(5, 10).replace('-', '/'); // 小卡列:舊席幾個;同名的專案寫哪一天建立
       if (old.length) r.oc = old.slice(0, 3).join(tr('、')) + (old.length > 3 ? tr(' 等 {n} 席', { n: old.length }) : '');
       out.push(r);
     }
@@ -311,6 +312,10 @@
     const so = document.createElement('script');
     so.src = 'r40-sort.js';
     document.body.append(so);
+    // LOGO 小卡、專案下面的 LOGO(r40-card.js,Andy 12-22 22:47)
+    const cd = document.createElement('script');
+    cd.src = 'r40-card.js';
+    document.body.append(cd);
     // 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
     const ac = document.createElement('script');
     ac.src = 'r40-acct.js';

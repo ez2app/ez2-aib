@@ -608,3 +608,17 @@ small[data-st][data-r=unk]:before{background:none;border:1.5px dotted var(--dim)
 .rmm{align-self:center;flex:none;min-height:32px;padding:0 9px;border:1px solid var(--line2);border-radius:9px;background:none;color:var(--dim);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .rmm:hover{color:var(--text);border-color:var(--gold)}
 .rmm:focus-visible,.who .clm:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+/* 2B LOGO 小卡(r40-card.js;外框和對話框同一份):名字、席位碼,下面一行一件。滑鼠點得穿,不蓋住 LOGO */
+.r40card{z-index:2147483000;width:max-content;max-width:min(320px,calc(100vw - 8px))}
+.r40card .avc1{white-space:normal}.r40card .avc1 b{overflow-wrap:anywhere}.r40card .avc1 code{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dim)}
+.r40card .avc3{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:4px 0 0;font-size:12.5px;line-height:18px}
+.r40card .avc3 dt{color:var(--dim)}.r40card .avc3 dd{margin:0;min-width:0;overflow-wrap:anywhere}.r40card .avc3 dd.un{color:var(--dim)}
+/* 2A 專案下面的 LOGO:一位一顆,點它 = 下一步只先選那一位 */
+.r40pls{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.r40pls:empty{display:none}
+.r40pl{display:grid;justify-items:center;align-content:center;gap:2px;min-width:36px;min-height:36px;padding:3px;border:1.5px solid var(--line2);border-radius:9px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.r40pl:hover{border-color:var(--gold)}.r40pl:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.r40pl.on{border-color:var(--gold);background:var(--goldbg)}
+.r40pl.no .sbm,.r40pl.na .sbm,.r40pl.no .r40plt,.r40pl.na .r40plt{opacity:.45}.r40pl.na{border-style:dashed;cursor:default}
+.r40pl .sbm{position:relative;display:block;right:auto;bottom:auto;width:24px;height:24px;box-shadow:none;border-radius:6px;background:#0c0d10}.r40pl .sbm.k-grok{background:#fff}
+.r40pl>small{display:none;font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:13px}
+.pj small.r40plo{display:block;margin-top:4px}
+@media (hover:none){.r40pl{min-width:44px;min-height:44px}.r40pl>small{display:block}}

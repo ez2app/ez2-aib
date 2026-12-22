@@ -162,9 +162,10 @@
   const oldNote = () => (FOLD_OLD ? '<small class="dim r40foldold">這版 AIB 還不能記住收合，重整後會展開</small>' : '');
   function row() {
     const look = stopLook(L, F);
+    const cn = L.filter((s) => !s.dirty).length || L.length; // 還沒停乾淨的在窗裡看得到,不算進「已關閉」的數
     if (look === 'none') return oldNote();
-    if (look === 'slim') return `<div class="r40slim r40stops"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="已關閉的 AI:按這裡看全部、一位一位再啟動"><b>已關閉</b><small>${L.length}</small></button><button type="button" class="r40fold" data-r40stopfold aria-expanded="false" title="展開已關閉的 AI">▸</button></div>${oldNote()}`;
-    return `<div class="r40stopw2"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="已關閉的 AI:按這裡看全部、一位一位再啟動"><span class="r40stop-n" aria-hidden="true">${L.length}</span><span class="an"><b>已關閉的 AI</b><small>${L.length} 位 · 按這裡再啟動</small></span></button>`
+    if (look === 'slim') return `<div class="r40slim r40stops"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="已關閉的 AI:按這裡看全部、一位一位再啟動"><b>已關閉</b><small>${cn}</small></button><button type="button" class="r40fold" data-r40stopfold aria-expanded="false" title="展開已關閉的 AI">▸</button></div>${oldNote()}`;
+    return `<div class="r40stopw2"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="已關閉的 AI:按這裡看全部、一位一位再啟動"><span class="r40stop-n" aria-hidden="true">${cn}</span><span class="an"><b>已關閉的 AI</b><small>${cn} 位 · 按這裡再啟動</small></span></button>`
       + '<button type="button" class="r40fold" data-r40stopfold aria-expanded="true" title="收合已關閉的 AI">▾</button><button type="button" class="r40quiet" data-r40stopquiet title="先不提醒:有新的一席關閉才再展開">✕</button></div>' + oldNote();
   }
   // S37:一位 AI 都沒開時(換版後就是這樣),「還沒有開 AI」那頁直接放這張卡
@@ -272,6 +273,6 @@
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, seats, go, show, withModel, shFold, run, gone, isOff, cnt, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
+  window.r40stop = { row, big, seats, go, show, withModel, shFold, run, gone, isOff, cnt, get, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
   Promise.all([load(), fLoad()]).then(() => redraw(true), () => {});
 })();

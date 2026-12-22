@@ -38,7 +38,7 @@ const PAGES: &[Page] = &[
     Page {
         file: "apps/web/dist/r40/shell.js",
         base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
-        result: "69a6b7acf15bbff201335a3a2d996d5b87080dd07456323dc0fd6ef856554dcd",
+        result: "6fadcc655010236270b35e167ce9eaa3619e221198f48c16c9387424e514bcb0",
         rules: SHELL,
     },
     Page {
@@ -143,7 +143,7 @@ const srt=(p,L,f)=>{"#,
     Rule {
         id: "Q3 its picture",
         old: r#"const sav=(o,s='')=>`<span class="sav ${s}""#,
-        new: r#"const sav=(o,s='')=>`<span class="sav ${s}${isOff(o)?' off':''}""#,
+        new: r#"const sav=(o,s='')=>`<span class="sav ${s}${isOff(o)?' off':''}"${o.code?` data-ac="${esc(o.code)}"`:''}"#,
     },
     Rule {
         id: "Q4 closed ones that are no longer in S.open",
@@ -196,6 +196,42 @@ const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p
         id: "Q13 the tick changes it too",
         old: r#"const o=S.open.find(x=>x.k===e.dataset.st);if(!o)continue;const[r,t]=sst(o);if(e.dataset.r!==r)e.dataset.r=r;"#,
         new: r#"const o=S.open.find(x=>x.k===e.dataset.st)||goneL().find(x=>x.k===e.dataset.st);if(!o)continue;const[r,t]=sst(o);if(e.dataset.r!==r){e.dataset.r=r;const w=e.closest('.wr');if(w){w.classList.toggle('off',r==='off');w.classList.toggle('unk',r==='unk');w.querySelector('.sav')?.classList.toggle('off',r==='off')}}"#,
+    },
+    Rule {
+        id: "A1 who worked on it, one function for the logos and for the next step",
+        old: r#"const pjAI=()=>{const R=[],seen=new Set();for(const pid of S.ps)S.A.map(a=>[a,a.h.find(h=>h[0]===pid)]).filter(x=>x[1]).sort((x,y)=>x[1][1]<y[1][1]?1:x[1][1]>y[1][1]?-1:0).forEach(([a,h])=>{if(seen.has(a.u))return;seen.add(a.u);R.push({a,pid,id:h[2],why:(a.w||{})[h[2]]||''})});return R};"#,
+        new: r#"const pjAI=()=>{const R=[],at=new Map(),hit=x=>!(S.only&&S.only[x.pid])||S.only[x.pid]===x.a.u;for(const pid of S.ps)pjOf(pid).forEach(x=>{const i=at.get(x.a.u);if(i==null)at.set(x.a.u,R.push(x)-1);else if(!hit(R[i])&&hit(x))R[i]=x});return R},pjOf=pid=>S.A.map(a=>[a,a.h.find(h=>h[0]===pid)]).filter(x=>x[1]).sort((x,y)=>x[1][1]<y[1][1]?1:x[1][1]>y[1][1]?-1:0).map(([a,h])=>({a,pid,id:h[2],why:(a.w||{})[h[2]]||''}));"#,
+    },
+    Rule {
+        id: "A2 only the one that was pressed",
+        old: r#"const k=[...S.ps].join('\n');if(S.pjKey===k)return;"#,
+        new: r#"const k=[...S.ps].join('\n')+(S.only?JSON.stringify(S.only):'');if(S.pjKey===k)return;"#,
+    },
+    Rule {
+        id: "A3 only the one that was pressed, the ticks",
+        old: r#"const a=x.a;if(x.why||S.as.has(a.u))continue;"#,
+        new: r#"const a=x.a;if(x.why||S.as.has(a.u)||(S.only&&S.only[x.pid]&&S.only[x.pid]!==a.u))continue;"#,
+    },
+    Rule {
+        id: "A7 cleared",
+        old: r#"clear(){S.ps.clear();S.as.clear();draw()}"#,
+        new: r#"clear(){S.ps.clear();S.as.clear();S.only=null;S.pjKey=null;draw()}"#,
+    },
+    Rule {
+        id: "A4 the logos",
+        old: r#"${p.k?` · ${p.id==='aiflow'"#,
+        new: r#"${pjL(p)?window.r40card.made(p):p.k?` · ${p.id==='aiflow'"#,
+    },
+    Rule {
+        id: "A5 the old codes",
+        old: r#"${p.oc?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?` · 在「${esc(catNm('p:'+p.id))}」`:''}</small></span>"#,
+        new: r#"${p.oc&&!pjL(p)?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?` · 在「${esc(catNm('p:'+p.id))}」`:''}</small>${pjL(p)?window.r40card.pj(p):''}</span>"#,
+    },
+    Rule {
+        id: "A6 which projects have logos",
+        old: r#"function proj(){"#,
+        new: r#"const pjL=p=>!!(window.r40card&&p.id!=='aiflow'&&p.k!=='—'&&!p.isNew);
+function proj(){"#,
     },
     Rule {
         id: "Q14 a drag keeps their own order",

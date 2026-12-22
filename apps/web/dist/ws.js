@@ -386,6 +386,7 @@
     window.__seatRun = (c) => { const r = stopApi(), v = r && typeof r.run === 'function' ? r.run(c) : null; const k = (v && v.k) || 'on'; return k === 'unk' && window.__act && window.__act[String(c || '')] ? 'on' : k; }; // 讀不到開關,但它剛有動作 ⇒ 開著
     // 已關閉、上面那排頭像(只列 6 席停著的)沒有的:給一份頭像。only = 這一框認得的席;其餘的是重新整理以前關的,只能從外框要名字
     const FACE = new Map(), face = (c) => { const s = (S.seats || []).find((x) => x && c5(x.seat_id) === c); if (!s || isLegacy(s)) return null; const h = logo(s, 'big'); let e = FACE.get(c); if (!e || e.h !== h) { const el = document.createElement('span'); el.className = 'ppw'; el.innerHTML = h; FACE.set(c, (e = { h, el })); } return e.el; };
+    window.__cardSeat = (c) => { const s = (S.seats || []).find((x) => x && c5(x.seat_id) === String(c || '')); return s ? { n: avcName(s), m: s.model || modelSeen(s) ? avcModel(s) : '', mode: s.mode || '', now: nowOf(s.seat_id) } : null; }; // LOGO 小卡(外框 r40-card.js)
     window.__seatFace = (c) => face(String(c || ''));
     window.__seatGone = (only) => { const r = stopApi(), on = new Set((only || []).map((x) => x.id)); return (r && typeof r.gone === 'function' ? r.gone() : []).filter((x) => x && x.st === 'ok' && !on.has(x.code) && face(x.code)).map((x) => ({ id: x.code, n: x.n, gone: true })); };
     // 關掉的那一位,頭像排上沒有它的鈕:直接換到它的對話(裡面有再啟動)。回 true = 換得過去;look = 只問不換
@@ -522,6 +523,8 @@
   const avcData = (s, code) => ({ n: avcName(s), m: avcModel(s), p: s.mode ? avcMode(s.mode) : '', c: code });
   const avcText = (d) => [d.n, d.m, d.p, d.c].filter(Boolean).join(' · ');
   let AVC = null;
+  // 外框有 r40-card.js ⇒ 這一框的 LOGO 也用它(同一份六行:狀態、正在做、模型、額度、權限);沒有(單獨開、舊外框)⇒ 下面兩行小卡照舊
+  const avcCard = () => { try { const p = window.parent; if (!p || p === window || !p.r40card) return false; p.r40card.bind(window); return true; } catch (e) { return false; } };
   function avcShow(el) {
     if (!el || !el.isConnected) return;
     let d = null; try { d = JSON.parse(el.dataset.avc || 'null'); } catch (e) { d = null; }
@@ -542,9 +545,9 @@
   if (typeof document !== 'undefined' && AVC_ON()) {
     const later = (el) => { clearTimeout(AVC_T); AVC_T = setTimeout(() => avcShow(el), 300); };
     const off = () => { clearTimeout(AVC_T); avcHide(); };
-    document.addEventListener('pointerover', (e) => { const el = avcAt(e.target); if (el) later(el); });
+    document.addEventListener('pointerover', (e) => { if (avcCard()) return; const el = avcAt(e.target); if (el) later(el); });
     document.addEventListener('pointerout', (e) => { const el = avcAt(e.target); if (el && !el.contains(e.relatedTarget)) off(); });
-    document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });
+    document.addEventListener('focusin', (e) => { if (avcCard()) return; const el = avcAt(e.target); if (el) later(el); else off(); });
     document.addEventListener('focusout', (e) => { if (avcAt(e.target)) off(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); } }, true);
     document.addEventListener('scroll', off, true);
