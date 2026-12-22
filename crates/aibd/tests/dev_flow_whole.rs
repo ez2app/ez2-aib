@@ -406,12 +406,13 @@ impl Person {
             if kind == "done" {
                 return (id, kinds);
             }
-            // pressing the same again and again is standing still too
+            // pressing the same again and again is standing still too, and so is going round: asked,
+            // answered with nothing, asked again (a project that gets there says under 20)
             if !self.follow(&id, &next, w).await {
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             assert!(
-                since.elapsed() < STILL,
+                since.elapsed() < STILL && kinds.len() < 60,
                 "stands still at {next} after {kinds:?}\n{}\n{}",
                 self.get(&format!("{at}/waiting")).await,
                 self.said()
