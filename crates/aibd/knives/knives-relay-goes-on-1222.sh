@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SGO1–SGO86 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO88 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -164,7 +164,7 @@ k a_move_to_a_new_conversation_is_counted_down_first '    !asked && !family(prov
 # SGO68 a chain goes back to an account that refused the seat (reason: went_back_to_one_that_refused_it)
 k a_move_to_a_new_conversation_is_counted_down_first '.filter(|id| !chain.as_ref().is_some_and(|c| c.tried.contains(id)))' '.filter(|_| true)'
 # SGO69 a seat whose move failed is off the list, never told that its account frees
-k a_move_to_a_new_conversation_is_counted_down_first 'if limit_failed_at(&seat).is_none() || goes_with_its_talk(&seat) {' 'if true {'
+k a_move_to_a_new_conversation_is_counted_down_first '(waited || limit_failed_at(seat).is_some())' '(limit_failed_at(seat).is_some())'
 # SGO70 a turn that went well leaves the countdown (reason: moved_after_a_turn_that_went_well)
 k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'if failed.is_none() && !keeps_going(' 'if failed.is_some() && !keeps_going('
 # SGO71 how long agy says is not read (reason: agys_time_not_read)
@@ -201,10 +201,14 @@ k an_idle_seat_waits_out_a_short_limit '                (true, listed) => !liste
 k an_idle_seat_waits_out_a_short_limit '                (false, listed) => listed && used_up_for_long(' '                (false, listed) => !listed && used_up_for_long('
 # SGO83 an idle seat stays on a disabled account (reason: seat_left_on_a_disabled_account)
 k an_idle_seat_waits_out_a_short_limit '                    && !b.disabled.contains_key(&cur)' '                    && true'
-# SGO84 a turn that went well leaves the hold (reason: held_after_it_went_well)
-k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guessed.is_some_and(|until| b.limits' 'if guessed.is_some_and(|until| until == 0 && b.limits'
-# SGO85 it drops an end that was named (reason: named_end_dropped)
-k a_used_up_account_with_no_time_is_not_tried_every_hour 'b.limits.get(&id).is_some_and(|l| l.until == until)' 'b.limits.get(&id).is_some_and(|l| l.until == until || true)'
+# SGO84 its owner signed in again, and the hold stays (reason: held_after_signing_in)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'if taken.is_some_and(|until| b.limits' 'if taken.is_some_and(|until| until == 0 && b.limits'
+# SGO85 an end that was named is taken for a guess and dropped (reason: named_end_dropped)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'if known <= t + GUESS_S || known == last {' 'if known <= t + GUESS_S || known >= last {'
 # SGO86 a bare 429 counts as used up before (reason: tried_every_hour by a 429's own end)
 k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guess && q["used_up"].as_bool() == Some(true) && !keeps_going(Some(id)) {' 'if guess && !keeps_going(Some(id)) {'
+# SGO87 a seat that goes already is counted down again and again (reason: counted_down_over_and_over)
+k an_idle_seat_waits_out_a_short_limit '!keeps_conversation(fam) && !goes(seat))' '!keeps_conversation(fam))'
+# SGO88 the brand's own words on stderr are lost when a limit stands (reason: own_words_on_stderr_lost)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'Some(l) if !is_usage_limit_text(line) => json!(' 'Some(l) if is_usage_limit_text(line) => json!('
 echo "knives-relay-goes-on: 全咬"

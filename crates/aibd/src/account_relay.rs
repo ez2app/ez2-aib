@@ -1037,6 +1037,7 @@ pub fn taken_book(own: Book, parent: &Book) -> Book {
         relayed: own.relayed,
         waiting: own.waiting,
         last_relay: own.last_relay,
+        said_used_up: own.said_used_up,
         seat_order: own.seat_order,
         ..snapshot_of(parent)
     }
@@ -2834,7 +2835,10 @@ pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) ->
                 } else {
                     until = until.max(last);
                 }
-                b.said_used_up.insert(id.to_owned(), until);
+                // (an end further off than a guess, and not ours, was named: it stands)
+                if known <= t + GUESS_S || known == last {
+                    b.said_used_up.insert(id.to_owned(), until);
+                }
             }
             let same =
                 b.limits.get(id).is_some_and(|l| l.until == until) && b.waiting.contains_key(seat);
@@ -3086,9 +3090,10 @@ fn stderr_said(b: &Book, by: &str, on: Option<&str>, line: &str, t: u64) -> Opti
         return None;
     }
     Some(match b.limits.get(by).filter(|l| l.until > t) {
-        Some(l) => json!({"status": "limited", "said": true,
+        Some(l) if !is_usage_limit_text(line) => json!({"status": "limited", "said": true,
             "windows": [{"status": "limited", "resets_at": l.until}]}),
-        None => limit_said(line, t),
+        // (the brand's own words: [`reading_in_book`] keeps a longer end by itself)
+        _ => limit_said(line, t),
     })
 }
 
@@ -3206,19 +3211,21 @@ fn family_of_record(seat_id: &str) -> Option<String> {
 /// `seat_id`'s turn went well: the account it runs is in no trouble ([`Book::trouble`]).
 fn trouble_over(home: &Path, seat_id: &str) {
     let book = read_book(home);
-    if book.trouble.is_empty() && book.said_used_up.is_empty() {
+    if book.trouble.is_empty() {
         return;
     }
-    let held = |b: &Book, id: &str| b.trouble.contains_key(id) || b.said_used_up.contains_key(id);
-    if let Some(id) = known_in_use(&book, seat_id).filter(|id| held(&book, id)) {
-        let _ = with_book(home, |b| {
-            b.trouble.remove(&id);
-            // (only a time guessed from its words: one that was named stands)
-            let guessed = b.said_used_up.remove(&id);
-            if guessed.is_some_and(|until| b.limits.get(&id).is_some_and(|l| l.until == until)) {
-                b.limits.remove(&id);
-            }
-        });
+    if let Some(id) = known_in_use(&book, seat_id).filter(|id| book.trouble.contains_key(id)) {
+        let _ = with_book(home, |b| b.trouble.remove(&id));
+    }
+}
+
+/// Account `id` is one to try again now: its trouble, and an end that was only taken from its
+/// words ([`Book::said_used_up`]); one that was named stands.
+fn tried_anew(b: &mut Book, id: &str) {
+    b.trouble.remove(id);
+    let taken = b.said_used_up.remove(id);
+    if taken.is_some_and(|until| b.limits.get(id).is_some_and(|l| l.until == until)) {
+        b.limits.remove(id);
     }
 }
 
@@ -3228,8 +3235,9 @@ pub fn signed_in_again(family_name: &str, id: Option<&str>) {
         return;
     };
     let id = id.map_or_else(|| first_id(family_name), str::to_owned);
-    if read_book(&home).trouble.contains_key(&id) {
-        let _ = with_book(&home, |b| b.trouble.remove(&id));
+    let b = read_book(&home);
+    if b.trouble.contains_key(&id) || b.said_used_up.contains_key(&id) {
+        let _ = with_book(&home, |b| tried_anew(b, &id));
     }
 }
 
@@ -3587,16 +3595,18 @@ pub fn seats_movable(
 /// begin anew elsewhere: one refused on its account while nothing was relayed (it is on no
 /// list), and one that waits out a short refusal while its account turned out to be full for
 /// hours. `failed`: its last turn failed on its account ([`limit_failed_at`]); on the list too,
-/// [`relay_one`] has it.
+/// [`relay_one`] has it. `goes`: its countdown is over already, or it waits for work of its own
+/// (the cap's, [`cap_look`]): shown no second one.
 fn counted_too(
     b: &Book,
     live: &[(String, String, bool)],
     t: u64,
     in_use_of_seat: &dyn Fn(&str, &str) -> String,
     failed: &dyn Fn(&str) -> bool,
+    goes: &dyn Fn(&str) -> bool,
 ) -> std::collections::BTreeSet<String> {
     live.iter()
-        .filter(|(_, fam, _)| !keeps_conversation(fam))
+        .filter(|(seat, fam, _)| !keeps_conversation(fam) && !goes(seat))
         .filter(
             |(seat, fam, _)| match (failed(seat), b.waiting.contains_key(seat)) {
                 (true, listed) => !listed,
@@ -3640,6 +3650,24 @@ fn failed_moves() -> &'static std::sync::Mutex<BTreeMap<String, u64>> {
     static F: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, u64>>> =
         std::sync::OnceLock::new();
     F.get_or_init(Default::default)
+}
+
+/// The seats of [`book_moves`] that waited on the list before: refused on their account, they
+/// are told to go on when it frees, so a move that fails leaves them there.
+fn refused_moves() -> &'static std::sync::Mutex<std::collections::BTreeSet<String>> {
+    static M: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    &M
+}
+
+/// Does `seat` stay on the waiting list though its move failed ([`refused_moves`])? Not one of a
+/// brand that takes its conversation along: a turn of its own moves it at once.
+fn stays_listed(seat: &str) -> bool {
+    let waited = refused_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
+    (waited || limit_failed_at(seat).is_some()) && !goes_with_its_talk(seat)
 }
 
 /// A book move of `seat` failed: whether it was one (then it is dropped and held back a while).
@@ -3973,7 +4001,9 @@ pub fn start_recompute(st: AppState) {
                     crate::relay_wait::carried().due(t, &|s| b.waiting.contains_key(s));
                 let runs_on = |s: &str, f: &str| in_use(&b, s, f);
                 let failed = |s: &str| limit_failed_at(s).is_some();
-                carried.extend(counted_too(&b, &live, t, &runs_on, &failed));
+                let goes = |s: &str| book_moved(s) || crate::relay_wait::waits().contains_key(s);
+                let too = counted_too(&b, &live, t, &runs_on, &failed, &goes);
+                carried.extend(too);
                 let look = |b: &Book, at: u64| {
                     let on = |s: &str, f: &str| in_use(b, s, f);
                     seats_movable(b, &carried, &live, at, &on, &|id| usable(&home, id))
@@ -4064,6 +4094,11 @@ pub fn start_recompute(st: AppState) {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .extend(given.clone());
+                let refused = |s: &String| b.waiting.contains_key(s);
+                refused_moves()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(given.keys().filter(|s| refused(s)).cloned());
                 book_moves()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -5978,7 +6013,7 @@ pub fn ensure_started(st: Option<AppState>) {
                         // for RELAY_EVERY_S (no card every look for a seat that cannot move)
                         if move_failed(&seat) {
                             // (one its account refused waits on: it is told when that frees)
-                            if limit_failed_at(&seat).is_none() || goes_with_its_talk(&seat) {
+                            if !stays_listed(&seat) {
                                 let _ = with_book(&home, |b| {
                                     b.waiting.remove(&seat);
                                 });
@@ -13924,10 +13959,14 @@ mod tests {
             "reason: moved_with_no_warning"
         );
         // its last move failed: it stays on the list, to be told when its account frees
-        assert!(src.contains(concat!(
-            "if limit_failed_at(&seat)",
-            ".is_none() || goes_with_its_talk(&seat) {"
-        )));
+        assert!(src.contains(concat!("if !stays_", "listed(&seat) {")));
+        for (seat, fam, stays) in [("s_lst_g", "grok", true), ("s_lst_c", "claude", false)] {
+            running().lock().unwrap().insert(seat.into(), first_id(fam));
+            assert!(!stays_listed(seat));
+            refused_moves().lock().unwrap().insert(seat.into());
+            assert_eq!(stays_listed(seat), stays, "reason: refused_seat_forgotten");
+            assert!(!stays_listed(seat), "reason: an_old_move_counts");
+        }
 
         let t = tempfile::tempdir().unwrap();
         with_book(t.path(), |b| {
@@ -13983,7 +14022,8 @@ mod tests {
             let failed = |s: &str| s == "failed";
             let too = |b: &Book, seat: &str| {
                 let live = [(seat.to_owned(), fam.to_owned(), false)];
-                !counted_too(b, &live, t, &on, &failed).is_empty()
+                let goes = |s: &str| s == "goes";
+                !counted_too(b, &live, t, &on, &failed, &goes).is_empty()
             };
             assert!(!too(&b, "idle") && !too(&b, "refused"));
             // refused while the plugin was off: on no list, and nothing else tells it to go on
@@ -14005,6 +14045,8 @@ mod tests {
             assert!(moves(&b, &[]), "reason: idle_seat_left {fam}");
             // it waited out a 429, and then the account was found to be full for a day
             assert_eq!(too(&b, "refused"), waits, "reason: waits_for_a_day {fam}");
+            b.waiting.insert("goes".into(), t);
+            assert!(!too(&b, "goes"), "reason: counted_down_over_and_over");
             b.waiting.insert("failed".into(), t);
             assert!(!too(&b, "failed"), "reason: counted_twice");
         }
@@ -14043,31 +14085,23 @@ mod tests {
         let t = t + 9 * GUESS_S;
         assert_eq!(refused(&mut b, "HTTP 429", t), GUESS_S);
         assert_eq!(refused(&mut b, line, t + GUESS_S + 60), GUESS_S);
-        // a turn that goes well there frees it; an end that was named stands
-        let d = tempfile::tempdir().unwrap();
-        let id = "copilot:first".to_owned();
-        with_book(d.path(), |x| *x = b.clone()).unwrap();
-        trouble_over(d.path(), "seat_of_copilot_that_went_well");
-        assert!(read_book(d.path()).limits.contains_key(&id));
-        running()
-            .lock()
-            .unwrap()
-            .insert("seat_of_copilot_that_went_well".into(), id.clone());
-        trouble_over(d.path(), "seat_of_copilot_that_went_well");
-        assert!(
-            !read_book(d.path()).limits.contains_key(&id),
-            "reason: held_after_it_went_well"
-        );
-        with_book(d.path(), |x| {
-            x.limits.insert(id.clone(), Limit { until: 9 });
-            x.said_used_up.insert(id.clone(), 5);
-        })
-        .unwrap();
-        trouble_over(d.path(), "seat_of_copilot_that_went_well");
-        assert!(
-            read_book(d.path()).limits.contains_key(&id),
+        // its owner signs in again: tried at once; an end that was named stands
+        let id = "copilot:first";
+        tried_anew(&mut b, id);
+        assert!(!b.limits.contains_key(id), "reason: held_after_signing_in");
+        let named = t + 400_000;
+        b.limits.insert(id.into(), Limit { until: named });
+        refused(&mut b, line, t);
+        tried_anew(&mut b, id);
+        assert_eq!(
+            b.limits.get(id).map(|l| l.until),
+            Some(named),
             "reason: named_end_dropped"
         );
+        // own words on stderr count though a limit stands already
+        b.limits.insert(id.into(), Limit { until: t + 9 });
+        let q = stderr_said(&b, id, Some(id), line, t).unwrap();
+        assert!(q["used_up"] == true, "reason: own_words_on_stderr_lost");
     }
 
     /// On stderr a tool prints too: only the brand's own words let the seat go on at once.
