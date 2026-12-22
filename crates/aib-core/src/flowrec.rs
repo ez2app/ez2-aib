@@ -255,6 +255,9 @@ pub mod event {
     /// A hand-in not taken for what AIB checks by itself (FLOW 2.1.5 §6): ids, the reason's code
     /// and how many files only, never a file's name (R32).
     pub const HAND_IN_REFUSED: &str = "dev_flow.hand_in.refused";
+    /// A letter that calls a seat to a task did not go, or went after all (FLOW 2.4.5 B): the item
+    /// and its project only, never the seat nor why.
+    pub const CALL_CHANGED: &str = "dev_flow.call.changed";
     /// The person wrote a note on an item (記一筆, FLOW 3.3.3): ids only, never its words (R32).
     pub const NOTE_PUT: &str = "dev_flow.note.put";
     /// A note went with an answer to a seat (3.3.3): ids only.
@@ -267,7 +270,7 @@ pub mod event {
     pub const RUN_SKIPPED: &str = "schedule.run.skipped";
     pub const RUN_WAITING: &str = "schedule.run.waiting";
     /// Every name above.
-    pub const ALL: [&str; 49] = [
+    pub const ALL: [&str; 50] = [
         PROJECT_CREATED,
         STEP_MOVED,
         TICKET_FILED,
@@ -310,6 +313,7 @@ pub mod event {
         RUN_ASIDE,
         RECEIPT_CHANGED,
         HAND_IN_REFUSED,
+        CALL_CHANGED,
         NOTE_PUT,
         NOTE_SENT,
         ROUND_ENDED,

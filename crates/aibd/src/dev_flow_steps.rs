@@ -224,6 +224,8 @@ pub trait Call: Send + Sync {
     /// The seat's copy came off another folder than the project's, `kept`
     /// ([`crate::dev_flow_folder::off_another`]).
     fn off_another(&self, seat: &str, kept: &FolderRow) -> bool;
+    /// Whether a letter that calls a seat to `item` went is news: the pages read again.
+    fn untold(&self, _item: &str) {}
     /// `job` run off this thread; a stand-in runs it here.
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
@@ -302,6 +304,17 @@ impl Call for AibdCall {
 
     fn off_another(&self, seat: &str, kept: &FolderRow) -> bool {
         crate::dev_flow_folder::off_another(&self.st.store, seat, kept)
+    }
+
+    fn untold(&self, item: &str) {
+        let project = crate::dev_flow::opened().ok().and_then(|db| {
+            let i = db.item(item).ok().flatten()?;
+            Some(i.project)
+        });
+        if let Some(p) = project {
+            let at = crate::sessions::now_rfc3339();
+            crate::dev_flow_custom::tell_call(&self.st.store, item, &p, &at);
+        }
     }
 
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
@@ -1100,6 +1113,15 @@ impl Steps {
     /// What each seat is called to do.
     pub fn desk(&self) -> &Arc<Desk> {
         &self.desk
+    }
+
+    /// Why each letter `seat` has still to get did not go, oldest first.
+    pub(crate) fn untold_of(&self, seat: &str) -> aib_store::Result<Vec<&'static str>> {
+        let all = self.db.calls_untold()?.into_iter();
+        Ok(all
+            .filter(|(c, _)| c.seat == seat)
+            .map(|(_, w)| w)
+            .collect())
     }
 
     /// Tells `seat` of the notes that wait for it, when it is idle (3.3.3 補 r5 L3).

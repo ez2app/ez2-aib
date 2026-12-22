@@ -22,6 +22,7 @@ This file is a contract: a route, an act and an act's field listed here must exi
 | `act dev_flow_item_move` | yes | 403 `page_only` |
 | `act dev_flow_item_skip` | yes | 403 `page_only` |
 | `act dev_flow_item_recheck` | yes | 403 `page_only` |
+| `act dev_flow_call_again` | yes | 403 `page_only` |
 | `act dev_flow_merge_back` | yes | 403 `page_only` (an AI never merges its own work) |
 | `act dev_flow_rulebook_edit` | yes | 403 `page_only` (the rules are the person's, R24) |
 | `act dev_flow_ai_lang_set` | yes | 403 `page_only` |
@@ -182,7 +183,7 @@ git runs only in the author's repository after `repo_safe`, with hooks off; the 
 
 ### `GET /api/v1/dev-flow/projects/{id}/items`
 
-`{"project": id, "tree_rev": number, "rulebook": text, "items": [item, ...]}`: every item of the project with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
+`{"project": id, "name": text, "tree_rev": number, "rulebook": text, "items": [item, ...]}`: the project's name and every item of it with its `tests`, by level, then parent, then `ord`, read at the same moment as `tree_rev` (send that `tree_rev` with a move). 404 `not_found` for no such project.
 
 2.2 (the page's 拆解頁): `rulebook` is the rulebook the project names (its latest `rulebook_assigns` row, else `projects.ruleset`, else `builtin:general`). Each item here and in `GET /api/v1/dev-flow/items/{id}` also has `assigned` (the rulebook it names itself, its latest `rulebook_assigns` row; null: it follows the level above), `follows` (the rulebook `rulebook_of` finds for it; the page says 「跟上層:X」 from the level above's) and `task_rules` (a task's own added rules now, `[{"text"}, ...]` in order; `[]`: none). Writes still answer the item without these three.
 
@@ -264,6 +265,7 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 | `put_aside`, `take_off_writer` | bring back, or take the seat off, a task that holds that seat's next claim |
 | `needs_round`, `needs_empty` | take one 要先有 off; put something to do under what is needed |
 | `small_grown`, `usage_limit`, `usage_80`, `rollback_stopped`, `council_waiting` | answer the question of `…/waits` |
+| `not_told` | look at it, and press 「再叫一次」 (`act dev_flow_call_again`): a letter that calls a seat to its task did not go. `item` the task, `id` the call, with `seat` (which) and `why` (a code: `not_a_letter`, what it would carry is of no shape a letter takes, or why the send was refused). Sent again by itself at every look at the seats and at the next start |
 | `space` | look again: a task waited a day for the disk, in the cell it is still in |
 | `custom_proposal` | take or turn down a cell a seat proposed; in one project alone, of the trees as they are now: that of the seat's item still running that moved last (none moved: the one it was named on last, to write or to review); with none running of one accepted, then of one put aside; a cell of a seat named in no project now is in no list: it is in the project's rules |
 | `draft`, `summary` | confirm the last draft (one made before the first step was taken is gone with it); begin with the last summary (no step taken) |
@@ -446,6 +448,13 @@ Fields: `field dev_flow_note_add.type`, `field dev_flow_note_add.item`, `field d
 Needs git 2.38 or later on the computer (Ubuntu 22.04 comes with 2.34): with an older one nothing is merged and the page says to update it.
 
 Fields: `field dev_flow_merge_back.type`, `field dev_flow_merge_back.item`, `field dev_flow_merge_back.idem_key`. The page only (規格 8): the person's 合回 of an item whose `review.lit` is true, read again when it is pressed (3.1 §5; a done the person said 不對 to is never lit, 2.3.5: it is handed in again first, and passed anew, on the same head too): (a) on the head of the item's latest done, passes from different seats, at least `need` (2 in this build); (b) each of those seats in the item's review list now and not its writer; (c) a seat's last review on that head is its only one. A pass on an older head never counts. Not lit: 409 `merge_not_ready` with `review`. Lit: the writer seat's 合回 (`seat_merge_back`'s), with the head the passes are on expected: aibd gives it, never the page; that head is what is merged (2.4.5 B), so the seat's turn does not matter, what it committed since stays in its copy, and the merge names the done and its head. 409, and nothing merged: `head_moved` the seat rewrote its work, its copy no longer stands on that head (the page has its own words for it, 7.1.2 6.3); `merge_not_ready`, `rollback_running` or `author_busy` something was said, or the author seat began a turn, since it was pressed (asked again just before git merges); `done_ref_moved` the head kept for the done is another; `another_folder` the writer's copy came off another folder than the one kept for the project, by how aibd opened that seat and by the folder git would merge into, `folder_not_read` one of the two was not read (2.4.5 B r12b: asked again while the folder is held; no path is said; a project with no folder kept is merged as before); `brings_unreviewed` with `brings` `{items, nobody, rewritten, unmarked}`: under that head are commits of a task that are not under the head it is passed on (`items`, each `{item, n, commits}`), of a seat with no task in hand or left of one given to another seat (`nobody`, `{seat, n, commits}`; merged once the next task it claimed is passed on that seat's own done and the done lists them in `before_commits`; that next task given to another seat before this one handed it in, the one after it lists them; listed on a done not passed yet, they are under that task in `items`) or of a seat that rewrote what it had handed in (`rewritten`, with `own`: the seat is the one whose work is merged; merged once every task it ever claimed is passed and one of them took them in). `unmarked` `{n, commits}` stops nothing and is in the 200 too: no claim or done holds them and no passed done lists them, so they were there before the flow or are of a seat that has not handed them in. At most 20 `commits` are named of each, 10 characters. A known limit: a seat that held two tasks and gave one away keeps that task's commits in its copy; they stay in `items` under that task although it has passed, when the head it passed on does not have them. The page then says so in place of waiting: the AI of that task brings them in and hands in again. The local branch only: not pushed, no PR (R4-R8). 200 carries `recorded` (2.4.5 B): whether the item's mark of being merged is kept; every task of that writer that passed and whose head the base holds gets one, a task nobody reviewed none. Nothing left to merge, the work there already: 200 `{"merged": 0, "recorded": true}`; the mark still not kept: 409 `nothing_to_merge` with `recorded` false.
+
+### `act dev_flow_call_again`
+
+Fields: `field dev_flow_call_again.type`, `field dev_flow_call_again.seat`, `field dev_flow_call_again.idem_key`. The page only: the person's 「再叫一次」 on a seat that was not told of its task (`not_told` of `…/waiting`).
+
+- What the seat is called to is judged now and every letter it has still to get is sent, each under its own key: one that went before is not sent again. 200 `{"seat": id, "sent": number, "left": number, "why": text or null}`: `left` how many did not go, `why` of the oldest. Nothing is kept under the request's key.
+- 409 `seat_not_open` (no such seat, or it was put away); 409 `plugin_off`: nobody is told while the plugin is off.
 
 ### `act dev_flow_item_recheck`
 

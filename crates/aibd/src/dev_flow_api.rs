@@ -170,6 +170,8 @@ pub const OP_ACCEPT: &str = "dev_flow.accept";
 pub const ITEM_MOVE: &str = "dev_flow_item_move";
 /// The person's 「再看一次」 on a task waiting for disk space (page only; 甲段其餘 §C).
 pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
+/// The letters a seat was not told, sent now (the person's 再叫一次).
+pub const CALL_AGAIN: &str = "dev_flow_call_again";
 /// The person's 合回 of an item whose reviews light it (page only; 3.1 §5): aibd merges the
 /// head the passes are on, through `seats::merge_back` with that head expected.
 pub const MERGE_BACK: &str = "dev_flow_merge_back";
@@ -248,7 +250,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_ITEM_TESTERS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 69] = [
+pub const ACTS: [&str; 70] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -258,6 +260,7 @@ pub const ACTS: [&str; 69] = [
     ITEM_MOVE,
     crate::dev_flow_split::ITEM_SKIP,
     ITEM_RECHECK,
+    CALL_AGAIN,
     MERGE_BACK,
     RULEBOOK_EDIT,
     AI_LANG_SET,
@@ -392,6 +395,8 @@ pub enum FlowAct {
     Accept,
     ItemMove,
     ItemRecheck,
+    /// 再叫一次: the letters of a seat that did not go.
+    CallAgain,
     MergeBack,
     RulebookEdit,
     AiLangSet,
@@ -413,7 +418,7 @@ pub enum FlowAct {
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 24] = [
+    pub const ALL: [FlowAct; 25] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -422,6 +427,7 @@ impl FlowAct {
         FlowAct::Accept,
         FlowAct::ItemMove,
         FlowAct::ItemRecheck,
+        FlowAct::CallAgain,
         FlowAct::MergeBack,
         FlowAct::RulebookEdit,
         FlowAct::AiLangSet,
@@ -450,6 +456,7 @@ impl FlowAct {
             FlowAct::Accept => ACCEPT,
             FlowAct::ItemMove => ITEM_MOVE,
             FlowAct::ItemRecheck => ITEM_RECHECK,
+            FlowAct::CallAgain => CALL_AGAIN,
             FlowAct::MergeBack => MERGE_BACK,
             FlowAct::RulebookEdit => RULEBOOK_EDIT,
             FlowAct::AiLangSet => AI_LANG_SET,
@@ -501,6 +508,7 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::Accept => WhoMay::PageOnly,
         FlowAct::ItemMove => WhoMay::PageOnly,
         FlowAct::ItemRecheck => WhoMay::PageOnly,
+        FlowAct::CallAgain => WhoMay::PageOnly,
         // 3.1 §5: AI 不能自己合 (規格 8)
         FlowAct::MergeBack => WhoMay::PageOnly,
         // 2.1 (R24): the rules and the AI's language are the person's own
@@ -1341,6 +1349,7 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
         StatusCode::OK,
         json!({
             "project": t.project.id,
+            "name": t.project.name,
             "tree_rev": t.project.tree_rev,
             "rulebook": rulebook,
             "items": items,
@@ -1485,6 +1494,16 @@ struct RecheckBody {
     idem_key: String,
 }
 
+/// `dev_flow_call_again`'s body: the seat to tell.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallAgainBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    seat: String,
+    idem_key: String,
+}
+
 /// `dev_flow_item_assign`'s body: `cancel` takes the seat off the role.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1529,6 +1548,7 @@ const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, cell, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
+const CALL_AGAIN_TAKES: &str = "type, seat, idem_key";
 const MERGE_TAKES: &str = "type, item, idem_key";
 const RULEBOOK_TAKES: &str =
     "type, rulebook, base_version, cells, restore, dry_run, backfill_ok, idem_key";
@@ -2222,6 +2242,34 @@ fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
             Err(not_finished())
         }
     }
+}
+
+/// 「再叫一次」: what the seat is called to is judged now and every letter it has still to get is
+/// sent, each under its own key, so one that went is not sent twice. Nothing is kept under the
+/// request's key: sent again, it is another look.
+fn call_again_answer(cx: &Cx<'_>, body: &Value) -> Said {
+    cx.db()?;
+    let b: CallAgainBody = parse(body, CALL_AGAIN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !seat_ok(&b.seat) {
+        return Err(bad("invalid_request", "seat is a seat's id"));
+    }
+    seat_named_ok(cx.store, &b.seat)?;
+    let Some(steps) = cx.steps.as_deref() else {
+        return Err(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "who is called to what is not running; see the log",
+        ));
+    };
+    let desk = steps.desk();
+    desk.now_for(&b.seat);
+    let sent = desk.send_due(&b.seat).map_err(read_failed)?;
+    let left = steps.untold_of(&b.seat).map_err(read_failed)?;
+    Ok((
+        StatusCode::OK,
+        json!({ "seat": b.seat, "sent": sent, "left": left.len(), "why": left.first() }),
+    ))
 }
 
 /// 「再看一次」 (甲段其餘 §C): one look at a task held for disk space, kept under the key as
@@ -4468,6 +4516,7 @@ pub(crate) fn page_answer(
         FlowAct::Accept => accept_answer(cx, who, body, fresh),
         FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
         FlowAct::ItemRecheck => recheck_answer(cx, &who.key, body, fresh),
+        FlowAct::CallAgain => call_again_answer(cx, body),
         FlowAct::MergeBack => Err(bad(
             "invalid_request",
             "dev_flow_merge_back is answered by its own arm",
@@ -4513,6 +4562,8 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::Accept => TICKET_ID_PREFIX,
         FlowAct::ItemMove => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
+        // it makes no row
+        FlowAct::CallAgain => ITEM_ID_PREFIX,
         FlowAct::MergeBack => ITEM_ID_PREFIX,
         FlowAct::RulebookEdit => BACKFILL_ID_PREFIX,
         FlowAct::AiLangSet => SETTING_ID_PREFIX,
@@ -5595,6 +5646,7 @@ mod tests {
             FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
             FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
             FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
+            FlowAct::CallAgain => known(parse::<CallAgainBody>(&body, CALL_AGAIN_TAKES).map(drop)),
             FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
             FlowAct::RulebookEdit => known(parse::<RulebookBody>(&body, RULEBOOK_TAKES).map(drop)),
             FlowAct::AiLangSet => known(parse::<AiLangBody>(&body, AI_LANG_TAKES).map(drop)),
@@ -13403,6 +13455,10 @@ mod tests {
     // ---- FLOW 2.4.5 B: whom the flow calls (`called.rs` beside) ----
 
     mod called;
+
+    // ---- the same on the tasks a breakdown made (`made.rs` beside) ----
+
+    mod made;
 
     // ---- FLOW 3.3.8: 先不做, one act (`aside.rs` beside) ----
 
