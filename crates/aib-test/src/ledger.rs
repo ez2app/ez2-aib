@@ -368,12 +368,14 @@ fn take(by: &mut By, row: Row) {
     {
         h.rows.remove(at);
     }
-    h.interrupted = h.rows.iter().any(|r| r.kind == "run");
-    if !row.answers() {
-        return; // used again, or never ran: says nothing new about the test
+    if row.answers() {
+        // a start that is still open is older than this answer
+        (h.interrupted, h.damaged) = (false, false);
+        h.rows.push(row);
+    } else {
+        // used again, or never ran: says nothing new about the test
+        h.interrupted = h.rows.last().is_some_and(|r| r.kind == "run");
     }
-    h.damaged = false;
-    h.rows.push(row);
 }
 
 fn read_text(text: &str, now_ms: i64) -> By {
