@@ -37,7 +37,7 @@ r '        login: known(login.into_values().collect(), book.is_some()),' '      
 # NEL16 a seat that runs is listed by an end the store kept
 r '        if seat.state == aib_store::ARCHIVED || seen.contains(&seat.seat_id) {' '        if seat.state == aib_store::ARCHIVED || (seen.contains(&seat.seat_id) && now < 0) {' a_seat_that_stopped_before_aibd_started_is_not_lost
 # NEL17 a seat that stopped long ago stands in the list for good
-r '            if at.is_none_or(|t| now - t < OLD_END_SECS) {' '            if at.is_none_or(|t| now - t < OLD_END_SECS * 99) {' a_seat_that_stopped_before_aibd_started_is_not_lost
+r 'e.at.is_none_or(|t| now - t < OLD_END_SECS);' 'e.at.is_none_or(|t| now - t < OLD_END_SECS * 99);' a_seat_that_stopped_before_aibd_started_is_not_lost
 # NEL10 a waiting window is listed with its ticket
 python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
   '                key: params_sha256(ticket.as_bytes())[..16].to_owned(),' \

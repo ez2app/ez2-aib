@@ -585,18 +585,24 @@ pub(crate) fn ended_why(s: End<'_>) -> Option<&'static str> {
 const OLD_END_SECS: i64 = 7 * 24 * 3600;
 
 /// How the newest session of a seat ended that this aibd's memory does not have (it ended before
-/// aibd started, or many ended since), as the store has it: `(session, when, why)`.
-type StoredEnd = Option<(String, Option<i64>, &'static str)>;
+/// aibd started, or many ended since), as the store has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StoredEnd {
+    seat: String,
+    session: String,
+    at: Option<i64>,
+    why: &'static str,
+}
 
 /// By store and seat, read once: only a new session changes it, and that one is in memory.
-static STORED: Mutex<BTreeMap<(PathBuf, String), StoredEnd>> = Mutex::new(BTreeMap::new());
+static STORED: Mutex<BTreeMap<(PathBuf, String), Option<StoredEnd>>> = Mutex::new(BTreeMap::new());
 
 /// The ends of the store's seats that are in none of `seen`, put away seats left out.
 fn stored_ends(
     store: &Store,
     seen: &std::collections::BTreeSet<String>,
     now: i64,
-) -> aib_store::Result<Vec<(String, String, Option<i64>, &'static str)>> {
+) -> aib_store::Result<Vec<StoredEnd>> {
     let mut g = STORED.lock().unwrap_or_else(|e| e.into_inner());
     let here = store.path().to_path_buf();
     g.retain(|(p, s), _| *p != here || !seen.contains(s));
@@ -619,18 +625,19 @@ fn stored_ends(
                         signal: r.signal.as_deref(),
                         why: None,
                     })?;
-                    let at = r.ended_at.as_deref().and_then(unix);
-                    Some((r.session_id.clone(), at, why))
+                    Some(StoredEnd {
+                        seat: seat.seat_id.clone(),
+                        session: r.session_id.clone(),
+                        at: r.ended_at.as_deref().and_then(unix),
+                        why,
+                    })
                 });
                 g.insert(key, end.clone());
                 end
             }
         };
-        if let Some((session, at, why)) = end {
-            if at.is_none_or(|t| now - t < OLD_END_SECS) {
-                out.push((seat.seat_id, session, at, why));
-            }
-        }
+        let news = |e: &StoredEnd| e.at.is_none_or(|t| now - t < OLD_END_SECS);
+        out.extend(end.filter(news));
     }
     Ok(out)
 }
@@ -728,15 +735,15 @@ fn stopped_now(st: &AppState, now: i64) -> Stopped {
     if let Err(e) = &ends {
         tracing::warn!(error = %e, "needs: the seats stopped before not read");
     }
-    for (seat, session, at, why) in ends.unwrap_or_default() {
+    for e in ends.unwrap_or_default() {
         facts.push(Fact {
-            account: account(&seat),
-            seat,
+            account: account(&e.seat),
+            seat: e.seat,
             stop: Stop::Ended {
-                at,
-                why,
-                said: said_at_end(&st.store, &session),
-                session,
+                at: e.at,
+                why: e.why,
+                said: said_at_end(&st.store, &e.session),
+                session: e.session,
             },
         });
     }
@@ -1298,7 +1305,7 @@ mod tests {
         let seen = ["seat_runs".to_owned()].into();
         for round in ["read", "kept"] {
             let got = stored_ends(&store, &seen, T).unwrap();
-            let seats: Vec<_> = got.iter().map(|(s, _, _, w)| (s.as_str(), *w)).collect();
+            let seats: Vec<_> = got.iter().map(|e| (e.seat.as_str(), e.why)).collect();
             assert_eq!(seats, [("seat_bad", "exited")], "reason: ends_{round}");
         }
     }

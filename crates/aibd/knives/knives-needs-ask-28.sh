@@ -10,7 +10,7 @@ a() { python3 -I scripts/knife.py crates/aibd/src/needs/ask_card.rs "$1" "$2" --
 w() { python3 -I scripts/knife.py crates/aibd/src/needs/wait_words.rs "$1" "$2" --expect-fail "needs::wait_words::tests::$3" -- cargo test -p aibd --locked --lib "needs::wait_words::tests::$3"; }
 # NEA0 the control: a word in a comment changes nothing
 cargo run -q -p aib-xtask --locked -- knife-control --name NEA0 \
-  --mark crates/aibd/src/needs/ask_card.rs '/// A card of the seat' \
+  --mark crates/aibd/src/needs/ask_card.rs '/// Whether a seat opened in' \
   --run 'test needs::ask_card::=7' --run 'test needs::wait_words::=3' \
   -- cargo test -p aibd --locked --lib needs::
 # NEA1 on when nothing is kept
