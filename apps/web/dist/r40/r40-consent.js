@@ -15,7 +15,7 @@
   const HIDDEN = /(?![\n\t ])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Zs}\u{34f}\u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}-\u{180f}\u{2800}\u{3164}\u{fe00}-\u{fe0f}\u{ffa0}\u{e0100}-\u{e01ef}]/gu;
   const show = (s) => esc(s).replace(HIDDEN, (c) => `<mark class="r40cs-hid" title="${esc(W.hid)}">⟦U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧</mark>`);
   const URL_ = '/api/v1/consent/pending';
-  const STREAM = '/api/v1/events/stream?cursor=9007199254740991&types=consent.pending,consent.done';
+  const STREAM = '/api/v1/events/stream?cursor=9007199254740991&types=consent.pending,consent.done,needs.changed';
   const EV = ['consent.pending', 'consent.done'];
   const LONG_LINES = 12, LONG_CHARS = 1200;
   // 指紋視窗的上限(001c4 b01adc7447:超過就整張拒收):名稱 60、目的 80、HOST 那一行 80(字數照字算)
@@ -169,7 +169,7 @@
   const WS = { 'zh-TW': WZ, en: WEN, ja: WJA, ko: WKO };
   const pickW = () => { const L = String(document.documentElement.lang || ''); return WS[L] || WS[L.slice(0, 2)] || WZ; };
   let W = WZ;
-  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
+  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0, bad: false, told: '' };
   // 預設收成一顆「等你按指紋的單 · N 張」(9ad07 12-16 第二輪:不蓋頁面內容、不動外框排版);按了才展開,收起回到這一顆;新單進來只換數字,不自己展開
 
   const box = () => {
@@ -345,16 +345,20 @@
         if (!L.length) ST.small = true; // 清空了 ⇒ 下一次有單照樣先收著
         paint();
       }
+      told(false, k);
     } catch (e) {
       const s = e && e.status;
       if (s === 404 || s === 403 || s === 401) { ST.off = s; ST.list = []; ST.more = 0; ST.last = ''; paint(); stop(); } // 404 = R40_TODO consent.pending
       // 其他(一時讀不到):畫面照舊,不清掉正在看的單;下一個事件或回到前景再讀
+      told(!ST.off, '');
     }
     ST.busy = false;
     if (ST.again && !ST.off) { ST.again = false; read(); }
   }
 
   // 事件串流:只收 consent.pending / consent.done(舊 aibd 不認 types= 會全送,這裡再挑一次)
+  // needs.changed(待決清單變了,uiux 5A)也走這一條:aibd 只給點名要的,三種都是只推、不存的。對話框那條主串流不寫 types(每一種都要),動它會漏,所以不碰;不認得這個名字的舊 aibd 照收、只是永遠不會送
+  const need = (rev) => { const n = window.r40need; if (n && n.changed) n.changed(rev); };
   async function listen() {
     if (ST.off || !ST.sse || document.hidden || ST.ctl) return;
     const g = ++ST.gen, ctl = new AbortController(); ST.ctl = ctl;
@@ -363,6 +367,7 @@
       const r = await ST.sse(STREAM, ctl.signal);
       if (r.status === 404 || r.status === 403 || r.status === 401) dead = true;
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+      need(''); // 先接上、再讀清單:中間變的才不會漏(第一次、第二個分頁、斷線重連都一樣)
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { value, done } = await rd.read(); if (done) break;
@@ -371,8 +376,9 @@
         while ((i = buf.indexOf('\n\n')) >= 0) {
           const blk = buf.slice(0, i); buf = buf.slice(i + 2);
           const data = blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
-          if (!data || data.indexOf('"consent.') < 0) continue;
+          if (!data || (data.indexOf('"consent.') < 0 && data.indexOf('"needs.changed"') < 0)) continue;
           let m = null; try { m = JSON.parse(data); } catch (e) { continue; }
+          if (m && m.type === 'needs.changed') { fed = true; ST.back = 0; need(String((m.payload && m.payload.rev) || '')); continue; }
           if (!m || !EV.includes(m.type)) continue;
           fed = true; ST.back = 0;
           // consent.done(18992 d4955f15c:payload {id, how})= 那張不再等指紋 ⇒ 直接拿掉,不再讀;consent.pending 只帶 id ⇒ 讀整張清單
@@ -388,8 +394,11 @@
   }
   function drop(id) {
     const L = ST.list.filter((p) => String(p.id) !== id); if (L.length === ST.list.length) return;
-    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = true; paint();
+    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = true; paint(); told(ST.bad, ST.last);
   }
+  // 待決那邊(r40-need.js)的數字跟著換:單變了、或這一次讀不到
+  function told(bad, k) { const was = ST.bad + '|' + ST.told; ST.bad = !!bad; if (k) ST.told = k; if (was !== ST.bad + '|' + ST.told && window.r40need) window.r40need.poke(); }
+  const plain = (s) => String(s == null ? '' : s).replace(HIDDEN, (x) => `⟦U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧`);
   function stop() { ST.gen++; if (ST.ctl) { try { ST.ctl.abort(); } catch (e) { /* 已斷 */ } ST.ctl = null; } }
 
   document.addEventListener('click', (e) => {
@@ -417,6 +426,9 @@
       const a = document.getElementById('app'); if (a) new MutationObserver(() => paint()).observe(a, { attributes: true, attributeFilter: ['inert'] });
       if (a) new MutationObserver(soon).observe(a, { childList: true });
     },
+    /** 等著按指紋的簽核單(不是簽核單的會被退回、不用按,不算);只給待決列名字,同意照舊只在指紋視窗 */
+    needs: () => ({ list: ST.list.filter(sheet).map((p) => ({ id: String(p.id), seat: typeof p.seat === 'string' ? p.seat : '', name: plain(p.name).slice(0, 60) })), more: ST.more, bad: !!ST.bad }),
+    open() { ST.small = false; paint(); const f = document.querySelector('#r40cs [data-r40cs="small"]'); if (f) f.focus(); },
     paint, read, _st: ST, _one: one, _pick: pickSpot, _ws: WS,
   };
   if (typeof window.__r40consentHook === 'function') window.__r40consentHook();

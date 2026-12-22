@@ -22,10 +22,10 @@
   // 帳號換好了、這一席卻沒重新開起來(18992 084bb5d2d1 事件 account.relay_not_started {seat, why, auto, to_label, path}):帳號已經是新的，所以不能寫「沒換成」;
   //   每一種原因寫「為什麼 + 要你做什麼」;表外的 why 照 other。重開的地方 = 左欄「停著的 AI」(r40-stop.js)
   const NS_WHY = {
-    waits_for_owner: '這一席要由你來開，AIB 不會自己開。請在左欄「停著的 AI」按「再啟動」',
-    start_failed: 'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」',
+    waits_for_owner: '這一席要由你來開，AIB 不會自己開。請在左欄「已關閉的 AI」按「再啟動」',
+    start_failed: 'AI 程式沒能啟動。請在左欄「已關閉的 AI」按「再啟動」',
     runs_already: '這一席已經在開或在跑了，你不用做什麼',
-    other: '請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因',
+    other: '請在左欄「已關閉的 AI」按「再啟動」，再開不起來會寫原因',
   };
   const nsWhy = (w) => (Object.prototype.hasOwnProperty.call(NS_WHY, w) ? NS_WHY[w] : NS_WHY.other);
   const nsHead = (x) => (x.why === 'runs_already' ? (x.to ? '帳號換到 ' + x.to + ' 了' : '帳號換好了') : x.to ? '帳號換到 ' + x.to + ' 了，但這一席還沒重新開' : '帳號換好了，但這一席還沒重新開');
@@ -56,7 +56,7 @@
   const keyOf = (e) => String(e.global_seq != null ? e.global_seq : e.event_id || e.id || (e.type + ':' + (e.occurred_at || '') + ':' + JSON.stringify(e.payload || {})));
   // 收一筆事件;有變才回 true
   function keep(st, e) {
-    if (!e || typeof e.type !== 'string' || !/^account\.relay/.test(e.type)) return false;
+    if (!e || typeof e.type !== 'string' || !/^account\.re(lay|sumed$)/.test(e.type)) return false;
     const k = keyOf(e); if (st.seen.has(k)) return false; st.seen.add(k);
     const p = e.payload || {}, seat = String(p.seat || p.seat_id || ''); if (!seat) return false;
     const at = tsOf(e.occurred_at) || Date.now() / 1000, push = (kind, x) => { st.log.push(Object.assign({ seat, at, kind, i: ++st.n }, x)); if (st.log.length > 300) st.log.splice(0, st.log.length - 300); };
@@ -81,6 +81,13 @@
       delete st.wait[seat]; if (p.outcome === 'freed' || p.outcome === 'changed') push('waitend', { how: p.outcome }); // 換好、停掉、你按了不換:別的事件已經寫一行
       return true;
     }
+    // 原本的帳號可以再用了，aibd 請它接著做(account.resumed {seat, typed});typed:false = 那句沒送進去。按過「這次不換」的也一樣會接
+    if (e.type === 'account.resumed') {
+      if (mine) delete st.cd[seat]; if (mineW) delete st.wait[seat]; if (st.fail[seat] && st.fail[seat].at <= at) delete st.fail[seat];
+      const L = st.log.filter((x) => x.seat === seat && x.at <= at), i = L.map((x) => ['ok', 'resumed', 'nostart', 'notneeded', 'waitend'].includes(x.kind)).lastIndexOf(true), from = L.slice(i + 1).find((x) => ['cd', 'fail', 'waits', 'skip'].includes(x.kind));
+      push('resumed', { typed: p.typed !== false, secs: from ? Math.max(0, Math.round(at - from.at)) : 0 });
+      return true;
+    }
     if (e.type === 'account.relay_forced') { if (st.cd[seat]) st.cd[seat].waited = false; /* 真的停了 ⇒ 沒開起來要看得到紅卡(afb95 L4) */ push('forced', { gone: listOf(p.stopped), still: listOf(p.still_running), unseen: p.stop === 'observed_clean' }); return true; }
     if (mineW && (e.type === 'account.relay' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started' || (e.type === 'account.relay_chosen' && p.chose === 'skip'))) delete st.wait[seat];
     if (e.type === 'account.relay') {
@@ -89,7 +96,7 @@
       return true;
     }
     if (e.type === 'account.relay_chosen') {
-      if (p.chose === 'skip') { if (mine) { delete st.cd[seat]; push('skip', { from: c.from, to: c.to }); } else if (!st.held.has(seat)) push('skip', { from: '' }); st.held.add(seat); return true; }
+      if (p.chose === 'skip') { if (mine) { delete st.cd[seat]; push('skip', { from: c.from, to: c.to, why: c.why }); } else if (!st.held.has(seat)) push('skip', { from: '' }); st.held.add(seat); return true; }
       if (p.chose === 'now') { if (mine) c.chose = 'now'; else if (st.held.has(seat)) { st.held.delete(seat); push('nowrow', {}); } return true; }
       return false;
     }
@@ -118,7 +125,7 @@
   // 頁面這邊按了(或外框告訴的):now ⇒ 換帳號中;skip ⇒ 收卡，對話寫一行「已停」
   function chose(st, seat, how, nowS) {
     const c = st.cd[seat];
-    if (how === 'skip' && c) { delete st.cd[seat]; st.held.add(seat); st.log.push({ seat, at: nowS, kind: 'skip', from: c.from, to: c.to, i: ++st.n }); return true; }
+    if (how === 'skip' && c) { delete st.cd[seat]; st.held.add(seat); st.log.push({ seat, at: nowS, kind: 'skip', from: c.from, to: c.to, why: c.why, i: ++st.n }); return true; }
     if (how === 'now' && c) { c.chose = 'now'; return true; }
     if (how === 'now' && st.held.has(seat)) { st.held.delete(seat); st.log.push({ seat, at: nowS, kind: 'nowrow', i: ++st.n }); return true; }
     return false;
@@ -164,10 +171,24 @@
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hm = (s) => { const d = new Date(s * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  // 額度用完之後會怎樣(f = 外框 r40-src.js full();null = 已經恢復、換過了，或這一席沒有停在額度上 ⇒ 不寫以後的事)。
+  //   會不會自己接著做照實寫:多帳號接力開著，aibd 才會在恢復後請它接著做;沒開就要人傳一句話
+  const dayHm = (s) => { const d = new Date(s * 1000); return (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + hm(s); };
+  const SOON = '多帳號接力打開了，等一下會自己換到別的帳號接著做';
+  const cont = (f) => { if (!f || f.why || (f.on !== true && f.on !== false)) return ''; if (f.soon) return SOON;
+    if (f.on) return !f.at ? '還不知道幾點恢復，恢復了它會自己接著做' : f.sure ? dayHm(f.at) + ' 恢復，到時候它會自己接著做' : dayHm(f.at) + ' 再試一次，能用了它會自己接著做';
+    return !f.at ? '還不知道幾點恢復。恢復後要你傳一句話，它才會接著做' : f.sure ? dayHm(f.at) + ' 恢復。到時候要你傳一句話，它才會接著做' : '大約 ' + dayHm(f.at) + ' 可以再試。到時候要你傳一句話，它才會接著做'; };
+  const auto = (x) => !!(x.f && x.f.on === true && !x.f.why); // 不換也會自己接著做
+  const NONE_LEFT = '每個帳號都用完了，這次沒有換';
+  const lasted = (s) => { const m = Math.round(s / 60), h = Math.floor(m / 60); return !m ? '' : h ? '停了 ' + h + ' 小時 ' + (m % 60) + ' 分' : '停了 ' + m + ' 分鐘'; };
   // 這幾種一行有兩段字，各放一個 span(翻譯表一段一段對;時間也分開，倒數那句除外:它的翻譯本來就帶時間)
   function rowParts(x) {
     if (x.kind === 'cd' && x.kill) return [rowText(Object.assign({}, x, { kill: false })), killWord(x)];
     if (x.kind === 'waits') return [WAIT_HEAD, waitWhy(x)];
+    if (x.kind === 'fail' && x.why === 'all_full') return [NONE_LEFT, cont(x.f)].filter(Boolean);
+    if (x.kind === 'skip' && auto(x)) return ['這次不換帳號', cont(x.f)];
+    if (x.kind === 'skip' && x.past) return ['這次不換帳號'];
+    if (x.kind === 'resumed') return x.typed ? ['帳號可以再用了，已經請它接著做', lasted(x.secs)].filter(Boolean) : ['帳號可以再用了，但沒能叫它接著做。請你傳一句話給它'];
     if (x.kind === 'waitend') return [x.how === 'freed' ? '不用換了，原本的帳號空出來了' : '不用等了，這一席的帳號已經變了'];
     if (x.kind === 'forced') {
       if (x.gone === null || x.still === null) return ['換帳號時停了這一席;它的程式有沒有全停，沒有讀到'];
@@ -197,8 +218,8 @@
     const nm = (x) => esc(names[x.seat] || '這位 AI');
     const btns = (x) => (can && x.state === 'cd' ? `<span class="rlb"><button type="button" class="rlnow" data-rlnow="${esc(x.seat)}">現在就換</button><button type="button" data-rlskip="${esc(x.seat)}">這次不換</button></span>` : '');
     const head1 = (x) => x.state === 'cd' ? (x.to ? `${x.from}${cant(x)}${x.left} 秒後換到 ${x.to} 接著做` : `${x.from}${cant(x)}${x.left} 秒後換到下一個帳號接著做`)
-      : x.state === 'going' ? '換帳號中…' : x.state === 'wait' ? WAIT_HEAD : x.state === 'nostart' ? nsHead(x) : x.state === 'fail' ? '沒換成帳號' : '還沒換好';
-    const sub1 = (x) => x.state === 'wait' ? waitWhy(x) : x.state === 'cd' && x.kill ? killWord(x) : x.state === 'nostart' ? nsWhy(x.why) : x.state === 'fail' ? whyText(x.why) + '。10 分鐘內不會再自動換，要換請按左下「AI 登入」' : x.state === 'stuck' ? `${STUCK_S / 60} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號`
+      : x.state === 'going' ? '換帳號中…' : x.state === 'wait' ? WAIT_HEAD : x.state === 'nostart' ? nsHead(x) : x.state === 'fail' ? (x.why === 'all_full' ? NONE_LEFT : '沒換成帳號') : '還沒換好';
+    const sub1 = (x) => x.state === 'wait' ? waitWhy(x) : x.state === 'cd' && x.kill ? killWord(x) : x.state === 'nostart' ? nsWhy(x.why) : x.state === 'fail' && x.why === 'all_full' ? cont(x.f) : x.state === 'fail' ? whyText(x.why) + '。10 分鐘內不會再自動換，要換請按左下「AI 登入」' : x.state === 'stuck' ? `${STUCK_S / 60} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號`
       : x.state === 'going' ? (x.to ? `${x.from} → ${x.to}` : x.from) : '原因:' + whyText(x.why);
     const tail = note ? `<p class="rlnote" role="status">${esc(note)}</p>` : '';
     const ro = can ? '' : '<p class="rlnote">這版 AIB 還不能在這裡改，時間到會自動換</p>';
@@ -206,15 +227,15 @@
     const bad = (x) => x.state === 'stuck' || x.state === 'fail' || x.state === 'nostart';
     if (v.n === 1) {
       const x = v.list[0];
-      return `<div class="rlc${bad(x) ? ' bad' : ''}" data-rlstate="${x.state}" role="region" aria-label="自動換帳號"><p class="rlw">${nm(x)}</p><b class="rlt">${esc(head1(x))}</b><span class="rls">${esc(sub1(x))}</span>${btns(x)}${x.state === 'cd' ? ro : ''}${ack(x) ? `<span class="rlb"><button type="button" data-rlok="${esc(x.seat)}">知道了</button></span>` : ''}${tail}</div>`;
+      return `<div class="rlc${bad(x) ? ' bad' : ''}" data-rlstate="${x.state}" role="region" aria-label="自動換帳號"><p class="rlw">${nm(x)}</p><b class="rlt">${esc(head1(x))}</b>${sub1(x) ? `<span class="rls">${esc(sub1(x))}</span>` : ''}${btns(x)}${x.state === 'cd' ? ro : ''}${ack(x) ? `<span class="rlb"><button type="button" data-rlok="${esc(x.seat)}">知道了</button></span>` : ''}${tail}</div>`;
     }
     const nf = v.list.filter((x) => x.state === 'fail').length, ns = v.list.filter((x) => x.state === 'nostart').length, nw = v.list.filter((x) => x.state === 'wait').length, wait = v.list.some((x) => x.state === 'going');
     const head = v.ncd ? `${v.n} 位 AI 額滿，${v.left} 秒後自動換帳號` : nf === v.n ? `${v.n} 位 AI 沒換成帳號` : nw === v.n ? `${v.n} 位 AI 先不換帳號，等做完手上的工作` : ns === v.n ? `${v.n} 位 AI 換了帳號，但還沒重新開` : !wait ? `${v.n} 位 AI 換帳號沒完成` : `${v.n} 位 AI 換帳號中…`;
-    const li = (x) => `<li data-rlseat="${esc(x.seat)}" data-rlstate="${x.state}"><b>${nm(x)}</b><span>${esc(x.state === 'cd' ? (x.to ? `${x.from} → ${x.to}` : x.from) : x.state === 'going' ? '換帳號中…' : x.state === 'wait' ? waitWhy(x) : x.state === 'nostart' ? nsHead(x) + ':' + nsWhy(x.why) : x.state === 'fail' ? '沒換成帳號:' + whyText(x.why) : '還沒換好')}</span>${x.state === 'cd' && x.kill ? `<span>${esc(killWord(x))}</span>` : ''}${btns(x)}${ack(x) ? `<span class="rlb"><button type="button" data-rlok="${esc(x.seat)}">知道了</button></span>` : ''}</li>`;
+    const li = (x) => `<li data-rlseat="${esc(x.seat)}" data-rlstate="${x.state}"><b>${nm(x)}</b><span>${esc(x.state === 'cd' ? (x.to ? `${x.from} → ${x.to}` : x.from) : x.state === 'going' ? '換帳號中…' : x.state === 'wait' ? waitWhy(x) : x.state === 'nostart' ? nsHead(x) + ':' + nsWhy(x.why) : x.state === 'fail' && x.why === 'all_full' ? NONE_LEFT : x.state === 'fail' ? '沒換成帳號:' + whyText(x.why) : '還沒換好')}</span>${x.state === 'cd' && x.kill ? `<span>${esc(killWord(x))}</span>` : ''}${x.state === 'fail' && x.why === 'all_full' && cont(x.f) ? `<span>${esc(cont(x.f))}</span>` : ''}${btns(x)}${ack(x) ? `<span class="rlb"><button type="button" data-rlok="${esc(x.seat)}">知道了</button></span>` : ''}</li>`;
     const all = can && v.ncd ? `<button type="button" data-rlskipall>全部這次不換</button>` : '';
     return `<div class="rlc many${v.list.some(bad) ? ' bad' : ''}" data-rlstate="many" role="region" aria-label="自動換帳號"><b class="rlt">${esc(head)}</b><span class="rlb"><button type="button" data-rlopen aria-expanded="${open}">${open ? '收起' : '逐位看'}</button>${all}</span>${v.ncd && !can ? ro : ''}${open ? `<ul class="rll">${v.list.map(li).join('')}</ul>` : ''}${tail}</div>`;
   }
-  const api = { STUCK_S, FAIL_SHOW_S, WHY, NS_WHY, WAIT_WHY, whyText, rowParts, fresh, keep, chose, seed, settle, stateOf, view, rowText, cardHtml, lbl };
+  const api = { STUCK_S, FAIL_SHOW_S, WHY, NS_WHY, WAIT_WHY, whyText, rowParts, fresh, keep, chose, seed, settle, stateOf, view, rowText, cardHtml, lbl, cont };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
@@ -234,8 +255,10 @@
     const ST = fresh();
     const can = () => (window.__r40RelayMock ? true : typeof window.__hasAct === 'function' && window.__hasAct('relay_choose') === true);
     const nameOf = (s) => { try { return typeof window.__seatNameOf === 'function' ? String(window.__seatNameOf(s) || '') : ''; } catch (e) { return ''; } };
+    const fullOf = (s) => { try { return typeof window.__seatFull === 'function' ? window.__seatFull(s, ST.held.has(s) || undefined) : null; } catch (e) { return null; } };
+    const plug = () => { try { const p = window.parent, a = p && p !== window ? p.r40acct : null; return a && typeof a.openLb === 'function' ? a : null; } catch (e) { return null; } }, canPlug = () => !!plug(); // 外框左下「外掛」那一格(r40-acct.js openLb)
     const post = () => {
-      const L = cards(ST, nowS()).map((c) => Object.assign({}, c, { name: nameOf(c.seat) }));
+      const L = cards(ST, nowS()).map((c) => Object.assign({}, c, { name: nameOf(c.seat), f: fullOf(c.seat) }));
       const m = { r40relay: { list: L, can: can() } };
       if (window.__r40RelayMock) window.__r40RelayMock.toShell(m); else { try { window.parent.postMessage(m, location.origin); } catch (e) { /* 外框不在 */ } }
     };
@@ -243,14 +266,27 @@
     // ws.js 串流與事件歷史都叫這個(同一筆只收一次)
     let SS = []; // 最近一次的 sessions:重開頁面時它比事件歷史先到，收到「沒重新開」就自己再對一次(aeb5c line3 L1)
     const ev = (e) => { if (keep(ST, e)) { if (e.type === 'account.relay_not_started') settle(ST, SS); post(); redraw(); } };
+    // 「這次不換」以後你自己傳了話:aibd 放掉、不送事件;外框比較新的那一份裡沒有它 ⇒ 這裡也放掉
+    const HA = {}, free = (seat, t) => { if (!ST.held.has(seat)) { delete HA[seat]; return; } if (!HA[seat]) HA[seat] = t; try { if (window.parent.r40src.heldNow(seat, HA[seat]) === false) { ST.held.delete(seat); delete HA[seat]; } } catch (e) { /* 外框不在 */ } };
+    let FS = ''; // 停在額度上的席、幾點恢復有變 ⇒ 卡重送、對話行重畫(chat-boot.js 每讀一次、外框讀到帳號時叫)
+    const full = () => { const L = new Set([...ST.held, ...ST.log.map((x) => x.seat), ...(window.__SEATS || []).map((s) => s && s.id)]), k = JSON.stringify([...L].filter(Boolean).map((s) => [s, fullOf(s)]).filter((x) => x[1])); if (k === FS) return; FS = k; post(); redraw(); };
     // 一席的對話行:事件的那幾行 + 太久沒消息的那一行(算出來的，不是事件)
     const rows = (seat) => {
-      const t = nowS(), L = ST.log.filter((x) => x.seat === seat).slice(-20), c = ST.cd[seat], out = [];
-      for (const x of L) {
-        const P = rowParts(x), live = x.kind === 'skip' && can() && ST.held.has(seat) && !ST.log.some((y) => y.seat === seat && y.i > x.i && y.kind === 'skip');
+      const t = nowS(), aft = (a, b) => a.at - b.at || a.i - b.i, L = ST.log.filter((x) => x.seat === seat).slice(-20).sort(aft), c = ST.cd[seat], out = [];
+      const lastQ = L.filter((x) => ['cd', 'waits', 'fail', 'skip', 'ok', 'nowrow', 'resumed'].includes(x.kind)).pop(), f = fullOf(seat); // 以後會怎樣只寫在最新的那一行，舊的只留當時的事
+      let told = false; // 以後會怎樣，已經寫在紀錄的最後一行了
+      free(seat, t);
+      for (const x0 of L) {
+        const x = x0.kind === 'fail' || x0.kind === 'skip' ? Object.assign({}, x0, { f: x0 === lastQ ? f : null, past: L.some((y) => y.kind === 'resumed' && aft(y, x0) > 0) }) : x0;
+        const P = rowParts(x), live = x.kind === 'skip' && can() && ST.held.has(seat) && !L.some((y) => aft(y, x) > 0 && (y.kind === 'skip' || y.kind === 'resumed'));
+        if (x.f && (x.kind === 'fail' ? x.why === 'all_full' : auto(x)) && cont(x.f)) told = true;
         out.push({ t: new Date(x.at * 1000).toISOString(), h: `<div class="ev rlline${x.kind === 'ok' ? ' ok' : ''}" role="status" data-rlk="${x.kind}">${P ? (x.kind === 'cd' ? esc(hm(x.at) + ' ' + P.shift()) : esc(hm(x.at))) + P.map((y) => ` <span>${esc(y)}</span>`).join('') : esc(hm(x.at) + ' ' + rowText(x))}${live ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` });
       }
-      if (ST.held.has(seat) && !L.some((x) => x.kind === 'skip')) out.push({ t: '', h: `<div class="ev rlline" role="status" data-rlk="held">${esc(rowText({ kind: 'skip', from: '' }))}${can() ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` }); // 重開頁面，歷史裡沒有那一筆
+      const rs = L.map((x) => x.kind).lastIndexOf('resumed'); // aibd 的「先不換」要等人說話才解除:恢復過一次、又用完了，也照樣停著，那顆「改成現在換」要在
+      if (ST.held.has(seat) && !L.slice(rs + 1).some((x) => x.kind === 'skip') && (rs < 0 || f)) { if (auto({ f }) && cont(f)) told = true; out.push({ t: rs < 0 ? '' : '9998', h: `<div class="ev rlline" role="status" data-rlk="held">${(rowParts({ kind: 'skip', from: '', f }) || [rowText({ kind: 'skip', from: '' })]).map((y) => `<span>${esc(y)}</span>`).join(' ')}${can() ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` }); } // 重開頁面，歷史裡沒有那一筆
+      // 停在額度上、又沒開多帳號接力:aibd 不會有倒數也不會請它接著做 ⇒ 照實寫什麼時候可以、要你做什麼，旁邊放去開的地方。只跟著現在，不是紀錄:永遠在最後一行，恢復就不見
+      if (f && f.on && f.all && cont(f) && !told && !c && !ST.wait[seat]) out.push({ t: '9999', h: `<div class="ev rlline" role="status" data-rlk="back"><span>${esc(cont(f))}</span></div>` }); // 都用完了、沒有倒數過:aibd 不送事件，也要說它會接著做
+      if (f && f.on === false && cont(f)) out.push({ t: '9999', h: `<div class="ev rlline" role="status" data-rlk="off"><span>${esc(cont(f))}</span>${canPlug() && !f.late ? ' <button type="button" class="ppo" data-rlplug>打開多帳號接力</button><small>' + (f.free ? '打開後，等一下就會自己換到別的帳號接著做；以後都用完了，就等恢復再接著做' : '打開後，下次用完會自己換帳號，都用完了就等恢復再接著做。這一次還是要你傳一句話') + '</small>' : ''}</div>` });
       if (c && !c.waited && stateOf(c, t) === 'stuck') out.push({ t: new Date((c.ends + STUCK_S) * 1000).toISOString(), h: `<div class="ev rlline bad" role="status" data-rlk="stuck">${esc(hm(c.ends + STUCK_S) + ' ' + rowText({ kind: 'stuck', from: c.from }))}</div>` });
       return out;
     };
@@ -263,6 +299,7 @@
       if (d.r40relayAsk) post();
       if (d.r40relayChose && typeof d.r40relayChose.seat === 'string') onChose(d.r40relayChose.seat, d.r40relayChose.chose);
     });
+    document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-rlplug]'), a = b && plug(); if (a) { e.preventDefault(); a.openLb('plug'); } });
     // 「改成現在換」(已停那一行上)
     document.addEventListener('click', async (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-rlnowrow]'); if (!b) return;
@@ -271,7 +308,7 @@
       catch (x) { ST.log.push({ seat, at: nowS(), kind: 'note', text: failWord(x), i: ++ST.n }); }
       redraw();
     });
-    window.__r40Relay = { ev, rows, post, sess: (L) => { SS = Array.isArray(L) ? L : []; if (settle(ST, SS)) post(); }, chose: onChose, _st: () => ST };
+    window.__r40Relay = { ev, rows, post, full, sess: (L) => { SS = Array.isArray(L) ? L : []; if (settle(ST, SS)) post(); }, chose: onChose, _st: () => ST };
     // 開頁讀一次 acct_list(進行中的倒數、停著的席);沒有這兩欄(舊 aibd)就只靠事件
     if (!window.__r40RelayMock) act({ type: 'acct_list' }).then((r) => { if (seed(ST, r)) { post(); redraw(); } }, () => {});
     post();
@@ -323,7 +360,7 @@
         await (window.__r40RelayMock ? window.__r40RelayMock.act({ type: 'relay_choose', seat_id: seat, chose: how }) : act({ type: 'relay_choose', seat_id: seat, chose: how }));
         const c = LIST.find((x) => x.seat === seat);
         if (how === 'skip') { if (c) gone.add(c.seat + ':' + c.ends); LIST = LIST.filter((x) => x.seat !== seat); // 對話頁剛好再送一份舊清單也不會閃回來(afb95 L2)
-          if (!quiet) say((c && c.name ? c.name + ':' : '') + '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」'); }
+          if (!quiet) say((c && c.name ? c.name + ':' : '') + (c && auto(c) ? '這次不換。等帳號恢復，它會自己接著做。要換的話，在它的對話裡按「改成現在換」' : '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」')); }
         else if (c) c.chose = 'now';
         toChat({ r40relayChose: { seat, chose: how } });
       } catch (e) { say(failWord(e)); draw(); return false; }
@@ -334,7 +371,7 @@
       e.preventDefault();
       if (b.hasAttribute('data-rlnow')) choose(b.getAttribute('data-rlnow'), 'now');
       else if (b.hasAttribute('data-rlskip')) choose(b.getAttribute('data-rlskip'), 'skip');
-      else if (b.hasAttribute('data-rlskipall')) { const L = view({ cd: Object.fromEntries(LIST.map((c) => [c.seat, c])) }, nowS()).list.filter((x) => x.state === 'cd'); Promise.all(L.map((x) => choose(x.seat, 'skip', true))).then((r) => { const k = r.filter(Boolean).length; if (k) { say('已停 ' + k + ' 位，它們會等你。要換的話，在各自的對話裡按「改成現在換」'); draw(); } }); }
+      else if (b.hasAttribute('data-rlskipall')) { const L = view({ cd: Object.fromEntries(LIST.map((c) => [c.seat, c])) }, nowS()).list.filter((x) => x.state === 'cd'); Promise.all(L.map((x) => choose(x.seat, 'skip', true))).then((r) => { const k = r.filter(Boolean).length; if (k) { say(L.every(auto) ? k + ' 位這次不換。等帳號恢復，它們會自己接著做。要換的話，在各自的對話裡按「改成現在換」' : '已停 ' + k + ' 位，它們會等你。要換的話，在各自的對話裡按「改成現在換」'); draw(); } }); }
       else if (b.hasAttribute('data-rlopen')) { OPEN = !OPEN; draw(); }
       else if (b.hasAttribute('data-rlok')) { const c = LIST.find((x) => x.seat === b.getAttribute('data-rlok')); if (c) gone.add(c.seat + ':' + c.ends); draw(); }
     });

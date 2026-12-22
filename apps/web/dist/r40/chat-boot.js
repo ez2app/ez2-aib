@@ -33,6 +33,9 @@
   const ERR = { turn_error: '這一輪出錯了', provider_limit: '額度用完了', exited: '已經停了' };
   const SPAN = 1800, HIS = {};
   let since = 0;
+  const LIM = {}; // 上一輪撞到額度的席 → 這一頁第一次看到是幾點(aibd rooms[].err.why = provider_limit);aibd 沒說的不算
+  // 額度用完的那一席 → 外框 r40-src.js full() 的 {at, sure, on, why};沒撞到、已經恢復 = null
+  window.__seatFull = (code, held) => { const c = five(code); if (!LIM[c]) return null; try { const p = window.parent, s = p && p !== window ? p.r40src : null; if (s && typeof s.full === 'function') return s.full(c, LIM[c], held); } catch (e) { /* 外框不在 */ } return { at: 0, sure: false, on: null, why: '' }; };
   const z = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const hm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const five = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
@@ -68,6 +71,7 @@
       const rv = !!x.reviewer, r = rv && (base === 'look' || base === 'run') ? 'review' : base;
       for (const s of window.__SEATS) if (s && s.id === code) s.rv = rv;
       const why = x.err && ERR[x.err.why];
+      if (x.err && x.err.why === 'provider_limit') LIM[code] = LIM[code] || nowMs; else delete LIM[code];
       next[code] = { r, l: why || item[code] || '' };
       merge(code, x.history, from, base, x.room_since, nowMs);
     }
@@ -102,6 +106,7 @@
         }
       }
       const A = window.__act; for (const k of Object.keys(A)) delete A[k]; Object.assign(A, window.__actTurn(next)); // 同一個物件:chat-group40 一開始就抓住它(b58db 12-15)
+      if (window.__r40Relay && window.__r40Relay.full) window.__r40Relay.full(); // 有一席剛撞到額度、剛恢復:對話行和右下的卡跟著換字
     } catch (e) { /* 讀不到就維持上一次 */ }
   }
   now();

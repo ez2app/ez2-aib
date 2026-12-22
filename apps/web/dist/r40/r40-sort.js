@@ -63,6 +63,16 @@
     if (!out.length) out.push(NO_READ.includes(pv) ? bar(w('d7'), null, '', w('noRead'), 'none') : bar(w('h5'), null, '', w('none'), 'none') + bar(w('d7'), null, '', w('none'), 'none'));
     return wrap(out);
   }
+  /** 同一份用量,寫成一句(LOGO 小卡,r40-card.js);算法同 cells。沒量過 = '' */
+  function say(pv, a, nowS) {
+    const now = nowS || Math.floor(Date.now() / 1000), sep = [', ', ', ', '、', ', '], cm = (x) => (x ? (li() ? sep[li()] : '，') + x : ''), until = Number(a.limited_until) > now ? Number(a.limited_until) : 0;
+    if (until) return w('full') + cm(w('back', { t: at(until, now) }));
+    if (a.method === 'api_key') { const cap = Number(a.cap_usd) || 0, spent = Number(a.spent_usd) || 0; return cap <= 0 ? '' : a.not_auto === 'key_spend_not_counted' ? w('noCount') : w('cap') + ' ' + Math.round(spent / cap * 100) + '%'; }
+    const L = Array.isArray(a.usage) ? a.usage : [], five = winOf(L, 'five_hour'), week = winOf(L, 'seven_day'), old = (y) => y.stale === true || (Number(y.resets_at) > 0 && Number(y.resets_at) <= now), x = five && !(week && !old(week) && week.used_pct >= 85 && week.used_pct >= five.used_pct) ? five : week; // 快用完的那一段先講
+    if (!x) return NO_READ.includes(pv) ? w('noRead') : '';
+    const rs = Number(x.resets_at) || 0, seen = Date.parse(x.observed_at || '') / 1000 || Number(x.seen_at) || 0, stale = old(x);
+    return w(x === five ? 'h5' : 'd7') + ' ' + Math.round(Math.max(0, Math.min(100, x.used_pct))) + '%' + cm(stale ? (seen ? w('old', { t: at(seen, now) }) : '') : rs ? w(x.used_pct >= 100 ? 'back' : 'reset', { t: at(rs, now) }) : '');
+  }
   const wrap = (L) => (L.length ? `<div class="r40qs">${L.join('')}</div>` : '');
 
   const grip = (attr) => `<button type="button" class="r40hd" ${attr} aria-label="${esc(w('grip'))}" title="${esc(w('grip'))}"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></svg></button>`;
@@ -149,7 +159,7 @@
       return;
     }
   }, true);
-  window.r40sort = { cells, logo, grip, drag: (o) => { LIST.push(o); }, dragging, _W: W, _g: () => G };
+  window.r40sort = { cells, say, logo, grip, drag: (o) => { LIST.push(o); }, dragging, _W: W, _g: () => G };
   // 比 r40-acct.js / r40-src.js 晚載完:叫它們補上
   for (const f of [window.r40acct && window.r40acct._sort, window.r40src && window.r40src._sort]) if (typeof f === 'function') f();
 })();

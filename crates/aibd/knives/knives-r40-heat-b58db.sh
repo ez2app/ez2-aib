@@ -14,7 +14,7 @@ k r40/r40-heat.js "const nextAt = (last, now) => (last ? Math.max(now, last + GA
 # HT2 30 秒內的變化各排一次(r44_heat_not_too_often)
 k r40/r40-heat.js "function plan() { if (t || !want) return;" "function plan() { if (!want) return;"
 # HT3 等你回 / 閒著也算運作中(r44_heat_rules)
-k r40/r40-heat.js "w.r !== 'idle' && w.r !== 'wait'" "w.r !== 'idle'"
+k r40/r40-heat.js "!['idle', 'wait', 'off', 'unk']" "!['idle', 'off', 'unk']"
 # HT4 滑鼠在左欄上也換(r44_heat_does_move)
 k r40/r40-heat.js "if (!want || held()) return;" "if (!want) return;"
 # HT5 滑鼠離開左欄不再排，等著的就一直不換(r44_heat_does_move)

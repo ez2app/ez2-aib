@@ -1180,6 +1180,7 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .hltp:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ev.rlline:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
 .ev.rlline button:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.ev.rlline small:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
 .tlk:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .tlk small:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .tlk button:not(#r40fz){font-size:calc(13px*var(--fz,1))}
@@ -1197,6 +1198,43 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .lked input[type=text]:not(#r40fz){font-size:inherit;line-height:inherit}
 .lked .dim:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
 .lked .lkb :is(.go,.k).sm2:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.who .clm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.who .rb.clm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rmz2:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
+.rmm:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1))}
+.r40card .avc1 code:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:normal}
+.r40card .avc3:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.r40pl:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
+.r40pl>small:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:normal;line-height:calc(13px*var(--fz,1))}
+.who .r40dpb:not(#r40fz){font-size:calc(15.5px*var(--fz,1))}
+.r40dpw small:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.who .r40dpl:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.who .rb.r40dpr:not(#r40fz){font-size:calc(22px*var(--fz,1))}
+.r40dp>h3:not(#r40fz){font-size:calc(15.5px*var(--fz,1))}
+.r40dp textarea:not(#r40fz){font-size:calc(16px*var(--fz,1));line-height:1.5}
+.r40ai b:not(#r40fz){line-height:1.35}
+.r40ai small:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.4}
+.r40grp:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.r40grp small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40pm small:not(#r40fz){font-size:calc(13.5px*var(--fz,1));line-height:1.45}
+.r40ea b:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40nb p:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40cv>p:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.r40cvb:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.r40cvb small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40c3 small:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40say:not(#r40fz){font-size:calc(14.5px*var(--fz,1))}
+.ndn:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.rb>.ndn:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.ndh:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.ndh .ndp:not(#r40fz){font-size:inherit;line-height:inherit}
+.ndq:not(#r40fz){font-size:calc(14.5px*var(--fz,1));line-height:1.5}
+.ndy:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.5}
+.ndc1:not(#r40fz),.ndm:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
+.ndw:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.ndg:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.ndg h4:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.ndz:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 /* widgets/nixie.css */
 .nixie .nt:not(#r40fz){font-size:calc(17px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
 /* widgets/calendar.css */
@@ -1241,6 +1279,7 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .cbsched h5:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .cbcaldlg .ez2cal .cbsoon:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .ez2cal-fd:not(#r40fz){font-size:calc(11px*var(--fz,1))}
+.hbal:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:1}
 .hb .hbnone:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .send>.hbset:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .hbset h2:not(#r40fz){font-size:calc(15px*var(--fz,1))}

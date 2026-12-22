@@ -12,7 +12,7 @@ const text=(q,v)=>{const x=typeof q==='string'?hd.querySelector(q):q;if(x.textCo
 function place(){const b=Q('.box.ctr'),rm=Q('.rm');if(!b||!rm)return;
  for(const x of [fr,hd,bt,ln])if(x.parentNode!==b)b.append(x);
  if(b.dataset.dz!==size)b.dataset.dz=size;
- const me=SE.find((x)=>x.id===cur);hd.classList.toggle('one',!!me);text('.plate b',me?me.n:'共同對話');text('.plate span',me?me.id:SE.length+' 位 AI');
+ const me=SE.find((x)=>x.id===cur);hd.classList.toggle('one',!!me);text('.plate b',me?me.n:'共同對話');text('.plate span',me?me.id:SE.filter((x)=>window.__seatRun?.(x.id)!=='off').length+' 位 AI');
  const g=bt.firstChild,ro=window.__aiRooms.open;g.setAttribute('aria-expanded',ro);g.setAttribute('aria-label',ro?'把下面的 AI 收起來':'展開下面的 AI');g.title=g.getAttribute('aria-label');
  const p=hd.querySelector('.pull'),o=size!=='min';p.setAttribute('aria-expanded',o);p.setAttribute('aria-label',o?'把對話收成一行':'展開對話');p.title=p.getAttribute('aria-label');
  window.__grp?.at(b,!cur);const tl=TL(),gl=!cur&&window.__grp?.last();
@@ -20,7 +20,7 @@ function place(){const b=Q('.box.ctr'),rm=Q('.rm');if(!b||!rm)return;
  const t=26,h=rm.offsetTop-t-(window.__aiRooms.open?46:22);if(h>0&&fr.style.height!==h+'px')fr.style.height=h+'px';const y=t+h+'px';if(h>0&&bt.style.top!==y)bt.style.top=y}
 let cur='';const TL=()=>Q('.box.ctr>.gzs:not([hidden])')||Q('.box.ctr>.tl');
 function mark(){for(const b of document.querySelectorAll('.rmb'))b.toggleAttribute('data-on',b.dataset.rs===cur)}
-function go(id){id=SE.some((s)=>s.id===id)?id:'';if(id!==cur){const b=document.querySelector(id?`.pp [data-openseat^="seat_${id}"]`:'.ctrhd [data-mode="shared"]');if(!b)return;cur=id;b.click();if(size==='min')set(last);parent.postMessage({room:id},location.origin)}place();mark()}
+function go(id){id=SE.some((s)=>s.id===id)?id:'';if(id!==cur){const b=document.querySelector(id?`.pp [data-openseat^="seat_${id}"]`:'.ctrhd [data-mode="shared"]');if(!b&&!(id&&window.__seatOpen?.(id,1)))return;cur=id;if(b)b.click();else window.__seatOpen(id);if(size==='min')set(last);parent.postMessage({room:id},location.origin)}place();mark()}
 function set(k){if(k===size)return;move(()=>{size=k;if(k!=='min')last=k;try{localStorage.setItem('aib.r40.dlg',k)}catch(e){}})}
 function move(f){const tl=TL(),a=tl?tl.offsetHeight:0,rm=Q('.rm'),ra=rm.getBoundingClientRect();f();place();
  const z=tl?tl.offsetHeight:0,rb=rm.getBoundingClientRect();

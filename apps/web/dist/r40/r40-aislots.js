@@ -14,6 +14,8 @@
   'use strict';
   const ST = ['you', 'code', 'run', 'review', 'look', 'think', 'wait', 'idle'];
   const NAME = { you: '等你決定', code: '寫程式', run: '執行測試', review: '審核中', look: '查資料', think: '想與回覆', wait: '等別席', idle: '閒置中' };
+  // 不是八種狀態、沒在跑的兩格(2C):排在最右邊,不能拖、不進 order、不存
+  const GONE = { unk: '還不知道', off: '已關閉' }, GKEY = ['unk', 'off'];
   const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;
   const DMAX = 60; // DMAX:格子描述最多 60 字(r44,Andy 12-17 18:1x)
   const OUT = '-'; // home 的值 '-' = 手動拖出來、不准自動放(r44;aibd 要收這個值,18992)
@@ -53,6 +55,19 @@
     const home = {};
     if (p.home && typeof p.home === 'object') for (const [c, id] of Object.entries(p.home)) if (SEAT.test(c) && (seen.has(id) || id === OUT)) home[c] = id;
     return { slots, order, home };
+  }
+
+  // 關掉的 / 讀不到的從哪裡畫:有家的留在家那一格、排在開著的後面;沒有家的收到最右邊自己一格。view = create().view() 的結果,run(席) = 'off' / 'unk' / 其他
+  function gone(view, run) {
+    const C = {}, tail = { unk: [], off: [] };
+    for (const [k, c] of Object.entries(view.cells)) {
+      const kind = c.seats.map((id) => [id, run(id)]);
+      if (ST.includes(k)) { for (const [id, r] of kind) if (tail[r]) tail[r].push(id); C[k] = Object.assign({}, c, { seats: kind.filter(([, r]) => !tail[r]).map(([id]) => id) }); }
+      else C[k] = Object.assign({}, c, { seats: kind.filter(([, r]) => r !== 'off').concat(kind.filter(([, r]) => r === 'off')).map(([id]) => id), off: kind.filter(([, r]) => r === 'off').map(([id]) => id) });
+    }
+    const order = view.order.filter((k) => !ST.includes(k) || C[k].seats.length > 0);
+    for (const k of GKEY) if (tail[k].length) { C[k] = { seats: tail[k], shadows: [] }; order.push(k); }
+    return Object.assign({}, view, { cells: C, order });
   }
 
   function create(o) {
@@ -129,7 +144,7 @@
     };
   }
 
-  const api = { _t: { create, norm, words, match, ST, NAME, MAX, NMAX, WAIT, ANIM_MAX, DMAX, OUT } };
+  const api = { _t: { create, gone, GONE, norm, words, match, ST, NAME, MAX, NMAX, WAIT, ANIM_MAX, DMAX, OUT } };
   if (typeof window !== 'undefined') window.__r40AiSlots = api;
   if (typeof module === 'object' && module && module.exports) module.exports = api._t; // aeb5c 測試座 node apps/web/test/testbed/slots.cjs
   if (typeof document === 'undefined' || !document.documentElement || document.documentElement.dataset.frame !== 'r40' || typeof fetch !== 'function') return;
@@ -259,16 +274,20 @@
   function publish(ids) {
     let ch = 0; const on = new Set(ids.map(String));
     for (const k of Object.keys(SS)) if (!on.has(k)) { delete SS[k]; ch++; }
-    for (const id of on) { const r = inst.stateOf(id), t = NAME[r] || NAME.idle, o = SS[id]; if (!o || o.r !== r || o.t !== t) { SS[id] = { r, t }; ch++; } }
+    for (const id of on) { const z = runs(id), r = GONE[z] ? z : inst.stateOf(id), q = r === 'idle' && window.__seatFull ? fullWord(window.__seatFull(id)) : '', t = q || GONE[r] || NAME[r] || NAME.idle, o = SS[id]; if (!o || o.r !== r || o.t !== t) { SS[id] = q ? { r, t, q: 1 } : { r, t }; ch++; } }
     if (ch) try { parent.postMessage('aib-rooms', location.origin); } catch (e) { /* 沒有外框(單獨開對話框):不用通知 */ }
     return ch;
   }
-  function view(ids) { inst.keep(ids); lastV = inst.view(); publish(ids); return lastV; }
-  const name = (r) => (NAME[r] || (inst.slot(r) || {}).name || r);
-  const st = (id, r) => (ST.includes(r) ? r : inst.raw(id));
+  // 停在額度上的那一席不寫「閒置中」(q = 1:左欄的點用警告色)。時間是那一家說的才寫「恢復」,不是就寫 aibd 幾點再試;讀不到寫還不知道
+  const fullWord = (f) => { if (!f) return ''; if (f.why) return { payment: '付款有問題', login: '登入失效', cap: '這把 Key 用到上限了', disabled: '帳號已停用' }[f.why] || '額度用完'; if (!f.at) return '額度用完 · 還不知道幾點恢復'; let t = ''; try { t = window.parent.r40src.when(f.at); } catch (e) { return '額度用完'; } return '額度用完 · ' + t + (f.sure ? ' 恢復' : ' 再試一次'); };
+  const runs = (id) => (typeof window.__seatRun === 'function' ? window.__seatRun(id) : 'on'); // ws.js:外框 r40stop.run 的同一份
+  function view(ids) { inst.keep(ids); lastV = gone(inst.view(), runs); publish(ids); return lastV; }
+  const name = (r) => (NAME[r] || GONE[r] || (inst.slot(r) || {}).name || r);
+  const st = (id, r) => (ST.includes(r) || GONE[r] ? r : GONE[runs(id)] ? runs(id) : inst.raw(id));
   const sig = (V) => JSON.stringify([LOADED, REV, theme(), V.order, V.auto || [], window.r40i18n ? document.documentElement.lang : '', Object.entries(V.cells).map(([k, c]) => [k, c.seats, c.shadows]), P() && P().slots]); // 不含 icon:滑過只換圖(icons),不重畫整排
   function cell(r, n, V) {
     const c = V.cells[r] || { seats: [], shadows: [] };
+    if (GONE[r]) return `<div class="rmc k-${r}" data-r="${r}"><h4>${n}<b>${c.seats.length}</b></h4><div class="rmi" data-in="${r}"></div></div>`;
     if (ST.includes(r)) {
       const mv = r === 'you' ? '' : ` tabindex="0" draggable="true" aria-label="${esc(n)}(自動分的格子,左右鍵可移位)"`;
       return `<div class="rmc k-${r}" data-r="${r}"${mv}><h4>${n}<b>${c.seats.length}</b></h4><div class="rmi" data-in="${r}"></div></div>`;
@@ -291,7 +310,7 @@
     BOX = box;
     if (!box.__slots) { box.__slots = 1; bind(box); }
     for (const [k, c] of Object.entries(V.cells)) {
-      if (ST.includes(k)) continue;
+      if (ST.includes(k) || GONE[k]) continue;
       const into = box.querySelector(`[data-in="${k}"]`); if (!into) continue;
       for (const sh of c.shadows) {
         const real = box.querySelector(`.rmb[data-rs="${sh.seat}"]`); if (!real) continue;
@@ -299,7 +318,7 @@
         g.removeAttribute('data-rs'); g.removeAttribute('title'); g.removeAttribute('draggable');
         g.classList.add('rmsh'); g.dataset.shadow = sh.seat;
         // Andy 12-17 19:0x「出門中改成運作狀態,例如想與回覆就寫想與回覆」:寫它現在在的那個狀態格的名字(四語跟著狀態格),點的顏色也跟那一格
-        const w = SS[sh.seat], lbl = (w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中'); // 跟外框左欄、格子同一份(__seatState)
+        const w = SS[sh.seat], lbl = (w && w.q ? w.t.split(' · ')[0] : w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中'); // 跟外框左欄、格子同一份(__seatState)
         g.setAttribute('aria-label', `${sh.seat} 的家(${sh.alert ? '它在等你決定' : '它出門做事中'}),點一下跳到它現在的位置`);
         g.title = g.getAttribute('aria-label');
         const sm = g.querySelector('small'); if (sm) { sm.textContent = lbl; sm.className = 'rmstx k-' + ((w && w.r) || (ST.includes(sh.st) ? sh.st : 'idle')); }
@@ -322,7 +341,7 @@
       if (bad) { im.alt = '?'; im.title = '圖示讀不到(' + bad + ')'; im.dataset.bad = '1'; } else if (im.dataset.bad) { im.alt = ''; im.removeAttribute('title'); delete im.dataset.bad; }
     }
   }
-  const reIcons = () => { if (BOX && LOADED) { lastV = inst.view(); icons(BOX, lastV); } };
+  const reIcons = () => { if (BOX && LOADED) { lastV = gone(inst.view(), runs); icons(BOX, lastV); } };
 
   // 改格子:都從現在這份抄一份改,再 save()
   function mutate(f) { const p = P(); if (!p) { say('這一版 AIB 還不支援自訂格子'); return; } const n = out(p); f(n); save(n); }

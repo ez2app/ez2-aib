@@ -54,7 +54,7 @@
     noFeat: ['這台 AIB 還沒有這個功能', 'This AIB does not have this feature yet', 'この AIB にはまだこの機能がありません', '이 AIB에는 아직 이 기능이 없습니다'],
     rejoined: ['已換下一個帳號接續', 'Continued on the next account', '次のアカウントで続けています', '다음 계정으로 이어서 진행'],
     rjLease: ['有勾接續,但它手上有測試機,要先由人放掉才接', 'Continue was ticked, but it holds a test machine; a person must release it first', '続行にチェックしましたが、テスト機を持っているので人が先に手放す必要があります', '이어서 진행을 체크했지만 테스트 기기를 잡고 있어 사람이 먼저 놓아야 합니다'],
-    rjNoStart: ['帳號換好了;請看左欄「停著的 AI」,有它就按「再啟動」,沒有就不用按', 'Account switched. Check “Stopped AIs” in the left column: if it is there, press “Restart”; if not, nothing to do', 'アカウントを切り替えました。左の「停止中の AI」を見て、あれば「再起動」を押してください。なければ何もしなくて大丈夫です', '계정을 전환했습니다. 왼쪽 “멈춘 AI”를 보고, 있으면 “다시 시작”을 누르세요. 없으면 누르지 않아도 됩니다'],
+    rjNoStart: ['帳號換好了;請看左欄「已關閉的 AI」,有它就按「再啟動」,沒有就不用按', 'Account switched. Check “Closed AIs” in the left column: if it is there, press “Restart”; if not, nothing to do', 'アカウントを切り替えました。左の「終了した AI」を見て、あれば「再起動」を押してください。なければ何もしなくて大丈夫です', '계정을 전환했습니다. 왼쪽 “닫힌 AI”를 보고, 있으면 “다시 시작”을 누르세요. 없으면 누르지 않아도 됩니다'],
     rjWait: ['帳號停用,等換帳號', 'Account stopped; waiting for another account', 'アカウント停止中、別のアカウント待ち', '계정 중지됨, 다른 계정 대기 중'],
     leaseL: ['{s} 手上有測試機{h},請人看', '{s} holds a test machine{h}; please have a person check', '{s} がテスト機を持っています{h}。人が確認してください', '{s}이(가) 테스트 기기를 잡고 있습니다{h}. 사람이 확인하세요'],
     dzSame: ['{p}「{l}」本來就停用了', '{p} “{l}” was already stopped', '{p}「{l}」はもともと停止中です', '{p} 「{l}」은(는) 이미 중지되어 있습니다'],
@@ -88,7 +88,10 @@
     naCap: ['不會自動用;設了上限，或在一席上指定才用', 'Never used automatically; set a cap, or choose it for a seat', '自動では使いません。上限を設定するか、席で指定したときだけ使います', '자동으로 쓰지 않습니다. 한도를 정하거나 자리에서 지정할 때만 씁니다'],
     naCount: ['不會自動用:這一家的 Key 算不出花費，上限擋不住;在一席上指定才用', 'Never used automatically: this provider’s key does not report its cost, so a cap cannot stop it; choose it for a seat', '自動では使いません。この会社のキーは費用が分からず、上限で止められません。席で指定したときだけ使います', '자동으로 쓰지 않습니다. 이 회사의 키는 비용을 알 수 없어 한도로 막을 수 없습니다. 자리에서 지정할 때만 씁니다'],
     plugin_off: ['要先到「外掛」打開「多帳號接力」', 'Turn on the account relay plugin under Plugins first', '先に「プラグイン」で「アカウントリレー」をオンにしてください', '먼저 「플러그인」에서 「계정 릴레이」를 켜세요'],
-    capT: ['額度上限', 'Budget cap', '上限額', '한도'], noCap: ['未設上限', 'No cap', '上限なし', '한도 없음'],
+    capT: ['額度上限', 'Budget cap', '上限額', '한도'], noCap: ['沒設上限', 'No cap', '上限なし', '한도 없음'], used: ['本月已用', 'Used this month', '今月の使用額', '이번 달 사용'],
+    // 有上限的 Key 排在別組後面、前面的都用完就會自動用到它:先說會花錢、最多多少(aibd 的上限照月算)
+    spendFirst: ['會先用這把，會花錢，這個月最多 {m}', 'This key is used first; it costs money, at most {m} this month', '最初にこのキーを使います。料金がかかり、今月は最大 {m} です', '이 키를 먼저 사용합니다. 비용이 들며 이번 달 최대 {m}입니다'],
+    spend: ['前面的都用完會自動用到它，會花錢，這個月最多 {m}', 'Used automatically once the ones above it run out; it costs money, at most {m} this month', '上のアカウントを使い切ると自動で使います。料金がかかり、今月は最大 {m} です', '위 계정을 모두 쓰면 자동으로 사용합니다. 비용이 들며 이번 달 최대 {m}입니다'],
     cap: ['設額度', 'Set cap', '上限を設定', '한도 설정'], capUsd: ['上限 USD $', 'Cap USD $', '上限 USD $', '한도 USD $'], capEg: ['例:10', 'e.g. 10', '例:10', '예: 10'],
     capSave: ['存額度', 'Save cap', '上限を保存', '한도 저장'], capClr: ['不限', 'No limit', '上限なし', '제한 없음'], capRst: ['歸零已用', 'Reset spent', '使用額をリセット', '사용액 초기화'], cancel: ['取消', 'Cancel', 'キャンセル', '취소'],
     capBad: ['請輸入有效美元金額(0.01–100000)', 'Enter a valid USD amount (0.01–100000)', '有効な米ドル金額を入力してください(0.01–100000)', '올바른 달러 금액을 입력하세요(0.01–100000)'],
@@ -215,12 +218,13 @@
     const naLine = (r) => (r.cap && r.cap.na ? `<small class="capl" data-r40na>${esc(w(r.cap.na === 'key_spend_not_counted' ? 'naCount' : 'naCap'))}</small>` : '');
     const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sw = c.code === 'local_count' ? w('spentLocal') : c.code === null ? '' : SAID[c.said] ? w(SAID[c.said]) : c.said, sd = sw ? ' · ' + esc(sw) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
-      return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
+      return `<small class="capl" data-r40capl>${esc(w('used'))} <b>$${c.spent.toFixed(2)} · ${esc(w('noCap'))}</b>${sd}</small>`; }; // 沒設上限:寫用了多少，不寫成「額度上限 $…」
+    const spendLine = (r) => (r.cap && r.cap.cap !== null && !r.cap.na && !why && !r.dz.off && r.cap.spent < r.cap.cap ? `<small class="capl" data-r40spend>${esc(w(r.mv.i > 0 ? 'spend' : 'spendFirst', { m: '$' + r.cap.cap.toFixed(2) }))}</small>` : '');
     const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
     // 品牌 = LOGO(Andy 12-22),名字只留帳號自己的;用量 = 格子。r40-sort.js 還沒載好就照舊寫字、畫一條
     const nm = (r) => (so ? so.logo(r.mv.pv) + ' ' + esc(r.n.startsWith((NAME[r.mv.pv] || r.mv.pv) + ' ') ? r.n.slice((NAME[r.mv.pv] || r.mv.pv).length + 1) : r.n) : esc(r.n));
     const bars = (r) => (so ? so.cells(r.mv.pv, r.a, Math.floor(Date.now() / 1000)) : `<div class="meter"><i data-st="width:${r.p}%"></i></div>`);
-    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) && !why ? ` data-r40drag="${k}"` : ''}><span class="r40on">${mvOk(r) && !why && so ? so.grip('') : ''}<span class="order">${k + 1}</span></span><b>${nm(r)}</b><span class="st ${r.c}">${esc(r.s)}</span>${bars(r)}${capLine(r)}${naLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}${edBox(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) && !why ? ` data-r40drag="${k}"` : ''}><span class="r40on">${mvOk(r) && !why && so ? so.grip('') : ''}<span class="order">${k + 1}</span></span><b>${nm(r)}</b><span class="st ${r.c}">${esc(r.s)}</span>${bars(r)}${capLine(r)}${spendLine(r)}${naLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}${edBox(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
     // 改過順序的那幾家:存(要本人驗證)/ 還原;沒改就不出(照 ws.js arHtml 的 save)
     const saveBar = Object.keys(ST.ord).filter((pv) => has('acct_order') && !why).map((pv) => `<div class="acts" data-r40ordbar="${esc(pv)}"><button type="button" class="s g" data-r40ordsave="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${so ? esc(w('save', { p: '\u0001' })).replace('\u0001', () => so.logo(pv, true)) : esc(w('save', { p: NAME[pv] || pv }))}</button><button type="button" class="s" data-r40ordundo="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('undo'))}</button></div>`).join('');
     const dragHint = !why && has('acct_order') && R.some((r) => r.mv && r.mv.n > 1) ? `<p class="demo" data-r40draghint>${esc(w('drag'))}</p>` : '';
@@ -638,7 +642,7 @@
   try { new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (_) { /* 沒有 MutationObserver 就等下一次重畫 */ }
 
   // r46 對話框「這裡不能用」那一行的去處鈕(r40-cmd.js goTo 經 parent 叫):開外框左下那一格(shell.js lbOpen);已開著就不動(lbOpen 再按一次會收起)
-  const LB_GO = ['ai', 'theme'];
+  const LB_GO = ['ai', 'theme', 'plug'];
   function openLb(k) {
     if (!LB_GO.includes(k) || typeof lbOpen !== 'function') return false;
     if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;

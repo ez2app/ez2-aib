@@ -148,20 +148,20 @@
   }
 
   // ---------- 接上外框 ----------
-  const st = { seen: {}, seenPin: new Set(), on: false, ready: false, mirror: {}, gone: { ai: new Set(), proj: new Set() }, busy: false, again: false, t: 0, api: null };
+  const st = { put: false, seen: {}, seenPin: new Set(), on: false, ready: false, mirror: {}, gone: { ai: new Set(), proj: new Set() }, busy: false, again: false, t: 0, api: null };
   /** 這一頁的「東西」和鍵:ai = 人格卡 uid(AI 頁 h:uid、對話左欄每一席 a:五碼);proj = 專案 id(p:id) */
   function view(tab) {
     /* global S, SD */
     const D = st.api.D;
     if (tab === 'ai') {
-      const seatUid = new Map();
+      const seatUid = new Map(), left = (S.open || []).concat(window.r40stop && window.r40stop.gone ? window.r40stop.gone() : []); // 左欄畫著的:開著的 + 重新整理以前關的
       for (const a of D.people) for (const x of a.s || []) seatUid.set(x.id, a.u);
-      for (const o of S.open || []) { const u = o.re ? o.re.u : String(o.k || '').split('-')[0]; if (o.code && u && !seatUid.has(o.code)) seatUid.set(o.code, u); }
+      for (const o of left) { const u = o.gone ? o.uid : o.re ? o.re.u : String(o.k || '').split('-')[0]; if (o.code && u && !seatUid.has(o.code)) seatUid.set(o.code, u); }
       const uids = D.people.map((a) => a.u);
       return {
         froot: 'p:#c', iroot: 'p:#ai', items: uids,
         keyOf: (k) => (k.startsWith('h:') ? k.slice(2) : k.startsWith('a:') ? (seatUid.get(k.slice(2)) || null) : null),
-        keysOf: (u) => ['h:' + u].concat((S.open || []).filter((o) => seatUid.get(o.code) === u).map((o) => 'a:' + o.code)),
+        keysOf: (u) => ['h:' + u].concat(left.filter((o) => seatUid.get(o.code) === u).map((o) => 'a:' + o.code)),
       };
     }
     const ids = (S.P || []).filter((p) => p.id && !p.isNew && p.id !== 'aiflow').map((p) => p.id);
@@ -197,6 +197,7 @@
         for (const t of TABS) { op = next(t, st.mirror[t], want(t, cur(t), st.mirror[t]), st.gone[t]); if (op) { tab = t; break; } }
         if (!op) {
           // 對齊了:照 AIB 重排一次(同一位 AI 的每一席跟著它的人格卡),記下現在的樣子。這一段沒有 await,用戶插不進來
+          if (st.put) { st.put = false; sent.add('ai'); }
           for (const t of sent) st.mirror[t] = apply(t, st.mirror[t], SD, view(t));
           mark(); if (sent.size) redraw();
           break;
@@ -266,6 +267,8 @@
   window.r40fold = {
     init,
     kick: () => { if (st.ready) { clearTimeout(st.t); st.t = setTimeout(sync, 150); } },
+    /** 左欄多了 / 少了已關閉的(r40-stop.js):照 AIB 的樣子把它們放回自己的分類;還沒讀到 AIB 就等讀到 */
+    place: () => { st.put = true; if (st.ready) { clearTimeout(st.t); st.t = setTimeout(sync, 0); } },
     get on() { return st.on; },
     _pure: { norm, want, next, apply, fid }, // ws-static 在 vm 裡實跑
     _sync: () => sync(), // ws-static:同一個視窗連送幾筆時,中間有別人寫要停

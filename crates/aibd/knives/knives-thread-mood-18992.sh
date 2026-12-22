@@ -3,7 +3,7 @@
 # MO1–MO12 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §3, afb95 REVIEW §3 M1): a post's mood
 # is 1–3 [emoji, word, why]; emoji 1–16 bytes, word 1–12 characters, why 0–200; no control or
 # hidden character (is_hidden_char: bidi, LRM / RLM, zero width, Tag), the emoji's U+200D aside,
-# both sides (a Tag after the why ⇒ 400; 👨‍💻 ⇒ taken); none beside aibd's brought-back answer;
+# both sides (a Tag after the why ⇒ 400; a man and a laptop joined by U+200D ⇒ taken); none beside aibd's brought-back answer;
 # kept, shown, and passed on by the MCP tool.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)

@@ -195,8 +195,8 @@
   };
   const aqW = (k, x) => (x === undefined ? AQW[k] : AQW[k].replace('{x}', String(x)));
   const Q = { ask: false, busy: false, asking: false, err: '', ended: false, heard: null };
-  // 開著的夥伴:外框 S.open 裡開好的(r40 左欄「AI 在做什麼」同一份)
-  const running = () => { try { return S.open.filter((o) => o.st === 'ok').length; } catch (e) { return 0; } }; // eslint-disable-line no-undef
+  // 開著的夥伴:外框 S.open 裡開好、沒有關掉的(r40 左欄「AI 在做什麼」同一份)
+  const running = () => { try { return S.open.filter((o) => o.st === 'ok' && !(window.r40stop && window.r40stop.isOff && window.r40stop.isOff(o))).length; } catch (e) { return 0; } }; // eslint-disable-line no-undef
   function aqHtml() {
     if (!has(AQ_ACT)) return '';
     const V = (ST.ver && ST.ver()) || {};

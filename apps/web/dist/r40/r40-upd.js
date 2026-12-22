@@ -24,7 +24,7 @@
     ph: { download: '下載中…', verify: '核對檔案中…', approve: '等你確認', backup: '備份中…', swap: '換上新版中…', restart: '重啟中…', done: '升級完成', rolled_back: '新版沒通過檢查,已換回上一版', failed: '升級沒有完成' } };
   const PLAN = ['download', 'verify', 'approve', 'backup', 'swap', 'restart', 'confirm_or_roll_back'];
   const END = ['done', 'rolled_back', 'failed'];
-  const plain = (t) => String(t || '').replace(/[؜​-‏‪-‮⁦-⁩﻿]/g, '').slice(0, 20000);
+  const plain = (t) => String(t || '').replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').slice(0, 20000);
   const way = (d) => (!d ? '' : d.key_kind === 'touch_id' ? 'goTouch' : d.key_kind === 'login_password' ? 'goPw' : d.method === 'windows_hello' ? 'goHello' : '');
   const isWin = () => /Windows/i.test(navigator.userAgent || '');
   const ST = { act: null, ver: null, VN: null, info: null, at: 0, D: null };

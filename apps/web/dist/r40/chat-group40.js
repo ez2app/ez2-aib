@@ -19,7 +19,7 @@ const day=(t)=>{const d=new Date(t),n=new Date(),k=(x)=>x.toDateString();if(k(d)
 const one=(t)=>String(t||'').replace(/\s+/g,' ').trim();
 const bare=(t)=>{let h=String(t||'');for(const s of [...SE].sort((a,b)=>b.n.length-a.n.length))h=h.replaceAll('@'+s.n,'');h=h.replace(/(?<![A-Za-z0-9._%+-])[@@](全部|全員|大家(?!好|早|午安|晚安|辛苦)|所有人|(?:all|everyone)(?![A-Za-z0-9_]))/gi,'');return one(h)||one(t)};
 const ALL=/(?<![A-Za-z0-9._%+-])[@@](全部|全員|大家(?!好|早|午安|晚安|辛苦)|所有人|(?:all|everyone)(?![A-Za-z0-9_]))/i,ALLG=new RegExp(ALL.source,'gi');window.__isAll=(t)=>ALL.test(String(t||''));
-const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,(x)=>`<b class="gz-at" data-st="--c:#e8b83a">${x}</b>`);for(const s of [...SE].sort((a,b)=>b.n.length-a.n.length))h=h.replaceAll('@'+E(s.n),`<b class="gz-at" data-st="--c:${col(s.id)}">@⁠${E(s.n)}</b>`);return h};
+const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,(x)=>`<b class="gz-at" data-st="--c:#e8b83a">${x}</b>`);for(const s of [...SE].sort((a,b)=>b.n.length-a.n.length))h=h.replaceAll('@'+E(s.n),`<b class="gz-at" data-st="--c:${col(s.id)}">@\u2060${E(s.n)}</b>`);return h};
 const img=(k)=>window.__IMG[k]||k;
 const box=document.createElement('section');box.className='gz';box.tabIndex=0;box.setAttribute('role','log');box.setAttribute('aria-label','共同對話');
 const bar=document.createElement('div'),list=document.createElement('div'),typ=document.createElement('div'),dn=document.createElement('button'),rep=document.createElement('div');
