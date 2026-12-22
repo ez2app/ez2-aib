@@ -58,11 +58,15 @@ impl File {
     }
 }
 
+/// A record of a note whose file is still as aib wrote it; `go` puts in what that was.
 const REC: Option<Record<'static>> = Some(Record {
     seat: "ab12c",
+    sha256: AS_IT_IS,
+    replaces: &[],
     approved: false,
     taken_back: false,
 });
+const AS_IT_IS: &str = "";
 
 struct Set {
     shelf: Shelf,
@@ -96,7 +100,14 @@ fn go(
         .enumerate()
         .map(|(i, note)| Item {
             note,
-            record: *records.get(i).unwrap_or(&REC),
+            record: records.get(i).unwrap_or(&REC).map(|r| Record {
+                sha256: if r.sha256 == AS_IT_IS {
+                    &note.sha256
+                } else {
+                    r.sha256
+                },
+                ..r
+            }),
             persona: Some(&s.persona),
         })
         .collect();
@@ -199,10 +210,9 @@ fn what_is_kept_back() {
     files[2].more = "ai_readable: false\n";
     files[4].text = "字\n\n假金鑰";
     let s = set(&files);
-    let back = Some(Record {
-        seat: "ab12c",
-        approved: false,
+    let back = REC.map(|r| Record {
         taken_back: true,
+        ..r
     });
     let r = go(&s, &[REC, REC, REC, back, REC], "aaaaaa", None).unwrap();
     assert_eq!(r.listed, ["3n0001"]);
@@ -232,49 +242,144 @@ fn one_uid_twice_is_not_told() {
     s.shelf.put("copy/3n0001.md", &copy);
     s.notes.push(read(&copy).unwrap());
     let r = go(&s, &[], "aaaaaa", None).unwrap();
-    assert_eq!((r.listed, r.kept_back), (vec!["3n0002".to_string()], 2));
+    assert_eq!((r.listed, r.kept_back), (vec!["3n0002".to_string()], 0));
+    assert_eq!(r.unknown, 2, "reason: called_marked");
+    // nor is a file that is no note of a brain; nobody marked it as anything
+    s.notes.push(read("# 購物清單\n\n牛奶").unwrap());
+    s.notes
+        .push(read("---\nprivacy_level: sensitive\n---\n字").unwrap());
+    let r = go(&s, &[REC, REC, REC, None, None], "aaaaaa", None).unwrap();
+    assert_eq!((r.unknown, r.kept_back), (4, 0));
 }
 
-/// BB5: a newer note hides an older one only by aib's own record.
+/// BB5: a newer note hides an older one only by aib's own record, and that is counted.
 #[test]
 fn who_may_take_a_notes_place() {
     let mut files = vec![
         f("3n0001", "note", "舊", AT - MIN),
         f("3n0002", "note", "新", AT),
     ];
-    files[1].more = "custom.aib.supersedes: 3n0001\n";
     let s = set(&files);
-    let rec = |seat, approved| {
-        Some(Record {
+    let rec = |seat, approved, replaces| {
+        REC.map(|r| Record {
             seat,
             approved,
-            taken_back: false,
+            replaces,
+            ..r
         })
     };
+    const OLD: &[&str] = &["3zzzzz", "3n0001"];
     let two = ["3n0002", "3n0001"];
+    let (same, looked) = (rec("ab12c", false, &[]), rec("ab12c", true, &[]));
+    let changed = |r: Option<Record<'static>>| r.map(|r| Record { sha256: "0", ..r });
     for (old, new, want) in [
-        (rec("ab12c", false), rec("ab12c", false), &two[..1]),
-        (rec("ab12c", false), rec("zz999", false), &two[..]),
-        (rec("ab12c", true), rec("ab12c", false), &two[..]),
-        (rec("ab12c", true), rec("zz999", true), &two[..1]),
-        (None, rec("ab12c", false), &two[..]),
-        (rec("ab12c", false), None, &two[..]),
+        (same, rec("ab12c", false, OLD), &two[..1]),
+        (same, rec("zz999", false, OLD), &two[..]),
+        (looked, rec("ab12c", false, OLD), &two[..]),
+        (looked, rec("zz999", true, OLD), &two[..1]),
+        (None, rec("ab12c", false, OLD), &two[..]),
+        (None, rec("ab12c", true, OLD), &two[..1]),
+        // what was changed after aib wrote it takes no place, and is not taken for the same seat's
+        (looked, changed(rec("zz999", true, OLD)), &two[..]),
+        (same, changed(rec("ab12c", false, OLD)), &two[..]),
+        (changed(same), rec("ab12c", false, OLD), &two[..]),
     ] {
         let r = go(&s, &[old, new], "aaaaaa", None).unwrap();
         assert_eq!(r.listed, want, "reason: place_taken {old:?} {new:?}");
+        assert_eq!(r.replaced, 2 - want.len(), "reason: gone_without_a_word");
         assert_eq!(r.text.unwrap().contains("有新的說法"), want.len() == 2);
     }
     // the newer one is not to be shown: the older one stays, and nothing says there is another
-    let back = Some(Record {
-        seat: "ab12c",
-        approved: true,
+    let back = rec("ab12c", true, OLD).map(|r| Record {
         taken_back: true,
+        ..r
     });
     let r = go(&s, &[REC, back], "aaaaaa", None).unwrap();
-    assert_eq!(r.listed, ["3n0001"]);
+    assert_eq!((r.listed, r.replaced), (vec!["3n0001".to_string()], 0));
     assert!(
         !r.text.unwrap().contains("有新的說法"),
         "reason: hidden_note_told"
+    );
+    // the same when it is left out for what looks like a password, in its text or its title
+    for in_title in [false, true] {
+        let mut x = f("3n0002", "note", if in_title { "假金鑰" } else { "新" }, AT);
+        x.text = if in_title { "字" } else { "假金鑰" };
+        files[1] = x;
+        let r = go(
+            &set(&files),
+            &[same, rec("ab12c", true, OLD)],
+            "aaaaaa",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            (r.listed, r.secret),
+            (vec!["3n0001".to_string()], 1),
+            "reason: both_gone"
+        );
+    }
+    // an older note does not take a newer one's place, so two never hide each other
+    let r = go(
+        &s,
+        &[rec("ab12c", true, &["3n0002"]), rec("ab12c", true, OLD)],
+        "aaaaaa",
+        None,
+    );
+    assert_eq!(r.unwrap().listed, ["3n0002"], "reason: both_gone");
+    // two made in one and the same moment: the later one still does
+    let same_time = [files[0].md(), f("3n0002", "note", "新", AT - MIN).md()];
+    let mut s = set(&[]);
+    for (md, uid) in same_time.iter().zip(["3n0001", "3n0002"]) {
+        s.shelf.put(&format!("{uid}.md"), md);
+        s.notes.push(read(md).unwrap());
+    }
+    let r = go(&s, &[same, rec("ab12c", false, OLD)], "aaaaaa", None);
+    assert_eq!(r.unwrap().listed, ["3n0002"]);
+}
+
+/// BB5b: what a file says of another, and a file that was changed, do not have the weight of
+/// aib's record.
+#[test]
+fn a_changed_file_is_told_as_changed() {
+    let looked = REC.map(|r| Record {
+        approved: true,
+        ..r
+    });
+    let mut files = vec![
+        f("3n0001", "decision", "甲", AT - MIN),
+        f("3n0002", "note", "乙", AT),
+    ];
+    let was = read(&files[1].md()).unwrap().sha256;
+    let t = go(&set(&files), &[looked, looked], "aaaaaa", None)
+        .unwrap()
+        .text
+        .unwrap();
+    assert_eq!(
+        (t.matches("已審").count(), t.matches("內容改過").count()),
+        (2, 0)
+    );
+    files[1].more = "custom.aib.supersedes: 3n0001\n";
+    let s = set(&files);
+    let then = looked.map(|r| Record { sha256: &was, ..r });
+    let r = go(&s, &[looked, then], "aaaaaa", None).unwrap();
+    assert_eq!(r.listed, ["3n0002", "3n0001"], "reason: hidden_by_a_file");
+    let t = r.text.unwrap();
+    assert!(
+        t.contains("｜乙｜uid 3n0002｜12-22 14:30｜內容改過\n"),
+        "reason: still_vouched {t}"
+    );
+    assert!(
+        t.contains("｜甲｜uid 3n0001｜12-22 14:29｜網站企劃 寫｜已審\n"),
+        "{t}"
+    );
+    // taken back stays taken back, whatever was changed since
+    let back = then.map(|r| Record {
+        taken_back: true,
+        ..r
+    });
+    assert_eq!(
+        go(&s, &[looked, back], "aaaaaa", None).unwrap().kept_back,
+        1
     );
 }
 
@@ -354,4 +459,34 @@ fn a_time_to_come_is_not_believed() {
     let t = r.text.unwrap();
     assert_eq!(t.matches("時間不明").count(), 2);
     assert!(t.contains("筆記｜沒有時間｜uid 3n0003｜時間不明｜網站企劃 寫｜1.x 的筆記"));
+}
+
+/// BB9: a brain with very many notes, each with a link, is put together all the same.
+#[test]
+fn very_many_notes() {
+    let uid = |i: usize| format!("3n{i:04}");
+    let mut s = set(&[]);
+    let olds: Vec<[String; 1]> = (0..5000usize).map(|i| [uid(i.saturating_sub(1))]).collect();
+    let olds: Vec<[&str; 1]> = olds.iter().map(|o| [o[0].as_str()]).collect();
+    for (i, old) in olds.iter().enumerate() {
+        let at = AT - 5000 * MIN + i64::try_from(i).unwrap() * MIN;
+        let md = f("3n0000", "note", "字", at)
+            .md()
+            .replacen("3n0000", &uid(i), 1);
+        let md = md.replace("第一段", &format!("看 [[{}]]", old[0]));
+        s.shelf.put(&format!("{}.md", uid(i)), &md);
+        s.notes.push(read(&md).unwrap());
+    }
+    // each second one takes the place of the one before it
+    let recs: Vec<_> = (0..5000)
+        .map(|i| {
+            REC.map(|r| Record {
+                replaces: if i % 2 == 1 { &olds[i] } else { &[] },
+                ..r
+            })
+        })
+        .collect();
+    let r = go(&s, &recs, "aaaaaa", None).unwrap();
+    assert_eq!(r.listed, [4999, 4997, 4995, 4993, 4991].map(uid));
+    assert_eq!((r.replaced, r.more), (2500, 2495));
 }

@@ -132,6 +132,9 @@ pub struct Taken {
     /// For each code that was used, by its place in the list given: what came with it, or why
     /// all of it is refused.
     pub got: Vec<(usize, Result<Items, &'static str>)>,
+    /// Blocks with the code of a conversation that a later one in the answer took the place of: the
+    /// seat is told that only the last counted.
+    pub older: usize,
     /// Blocks that look like a hand-in and carry no code of this seat's: to be written down, not
     /// answered.
     pub strange: usize,
@@ -189,6 +192,9 @@ pub fn take(a: &Answer<'_>, codes: &[Code<'_>]) -> Taken {
         let Some(last) = of.last() else {
             continue;
         };
+        if matches!(c, Code::Talk { .. }) {
+            out.older += of.len() - 1;
+        }
         let got = if !a.whole {
             Err("draft_answer_cut")
         } else if !last.closed {

@@ -141,7 +141,8 @@ pub fn calm_code(line: &str) -> String {
 }
 
 /// A code block that opens at the very start of a line: its mark, its length, the language kept.
-/// One that is indented or stands in a list or a quote is not taken for code here.
+/// No other place has one: [`calm_line`] writes marks that could open a block after spaces, in a
+/// list or in a quote as plain characters, so nobody has to work out what stands in what.
 fn opens(line: &str) -> Option<(char, usize, String)> {
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let len = line.chars().take_while(|c| *c == mark).count();
@@ -285,10 +286,17 @@ fn calm_line(
                     out.extend(&c[i..e + n]);
                     i = e + n;
                 } else {
-                    let mark = if is_query(&c[i + n..]) { "\\`" } else { "`" };
+                    // three or more could open a block
+                    let plain = n >= 3 || is_query(&c[i + n..]);
+                    let mark = if plain { "\\`" } else { "`" };
                     out.push_str(&mark.repeat(n));
                     i += n;
                 }
+            }
+            '~' => {
+                let n = c[i..].iter().take_while(|x| **x == '~').count();
+                out.push_str(&if n >= 3 { "\\~" } else { "~" }.repeat(n));
+                i += n;
             }
             '<' => {
                 let plain = next.is_none_or(|n| {

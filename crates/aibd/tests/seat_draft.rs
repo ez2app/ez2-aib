@@ -89,7 +89,7 @@ fn a_draft_is_taken_out_of_the_answer() {
         t.shown, "好，付款頁先不動。\n\n```json\n{\"a\": 1}\n```",
         "reason: shown_wrong"
     );
-    assert_eq!((t.strange, t.got.len()), (0, 1));
+    assert_eq!((t.strange, t.got.len(), t.older), (0, 1, 0));
     let got = t.got[0].1.clone().unwrap();
     let [Ok(Item::Note {
         about,
@@ -501,4 +501,35 @@ fn any_mix_is_an_answer() {
         }
     }
     assert!(taken > 100, "reason: the_mix_never_hands_in {taken}");
+}
+
+/// Handed in twice in one answer: the last one counts, and that there was another is told.
+#[test]
+fn an_earlier_hand_in_is_counted() {
+    let one = |kind: &str| {
+        format!("```json\n{{\"aib\":\"{TALK}\",\"v\":1,\"items\":[{{\"kind\":\"{kind}\",\"text\":\"字\"}}]}}\n```\n")
+    };
+    let text = format!(
+        "好。\n{}再來。\n{}{}",
+        one("memory"),
+        one("handoff"),
+        one("memory")
+    );
+    let a = Answer {
+        seat: "ab12c",
+        turn: 7,
+        text: &text,
+        whole: true,
+    };
+    let t = take(&a, &codes());
+    assert_eq!(t.older, 2, "reason: lost_without_a_word");
+    assert_eq!(t.got.len(), 1);
+    assert_eq!(
+        t.got[0].1.as_ref().unwrap(),
+        &[Ok(Item::Memory("字".into()))]
+    );
+    // a letter's code is refused for it, and says so by itself
+    let text = text.replace(TALK, LETTER);
+    let t = take(&Answer { text: &text, ..a }, &codes());
+    assert_eq!((t.older, t.got[0].1.clone()), (0, Err("draft_twice")));
 }

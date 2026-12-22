@@ -5,14 +5,16 @@
 //!
 //! - It is data. It stands between two lines with a mark drawn for this one time, which no note
 //!   can have in it, and says that it is no instruction.
-//! - What a note says of itself opens no door: whether it was looked at, which seat wrote it and
-//!   whether it was taken back are from aib's own record ([`Record`]). Its marks only close one
+//! - What a note says of itself opens no door: whether it was looked at, which seat wrote it, what
+//!   it takes the place of and whether it was taken back are from aib's own record ([`Record`]),
+//!   and only while the file is what the record is of. Its marks only close one
 //!   ([`Read::for_ai`]).
-//! - A note left out is counted, so that the page can say so. The seat is not told.
+//! - Every note left out is counted, by why, so that the page can say so. The seat is not told.
 
-use crate::note_fmt::{clean_title, ms_of, stamp, Kind, Rel};
+use crate::note_fmt::{clean_title, ms_of, stamp, Kind};
 use crate::note_fmt_read::{Form, Read};
 use aib_approve::text::is_bad_char;
+use std::collections::HashMap;
 
 /// Notes listed, of the [`WINDOW`] newest.
 pub const NOTES: usize = 5;
@@ -25,10 +27,15 @@ pub const ALL_MAX: usize = 1200;
 /// How far ahead of the clock a note's time may be and still be believed.
 const AHEAD_MS: i64 = 10 * 60 * 1000;
 
-/// What aib's own record says of a note.
+/// What aib's own record says of a note. It is of one content: whoever keeps it writes a new
+/// `sha256` when aib writes the file again, and when a person takes a changed note as it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Record<'a> {
     pub seat: &'a str,
+    /// Of the file as aib wrote it or as a person took it ([`Read::sha256`]).
+    pub sha256: &'a str,
+    /// The uids whose place it takes, as they were when it was written.
+    pub replaces: &'a [&'a str],
     pub approved: bool,
     pub taken_back: bool,
 }
@@ -69,17 +76,32 @@ pub struct Brief {
     pub listed: Vec<String>,
     /// Notes that could be listed and are not, for want of room.
     pub more: usize,
-    /// Notes marked as not for an AI, taken back or sent back, or whose uid two files have.
+    /// Notes whose place another took.
+    pub replaced: usize,
+    /// Notes marked as not for an AI, taken back or sent back.
     pub kept_back: usize,
+    /// Files that are no note to be told: without a uid, or whose uid two files have.
+    pub unknown: usize,
     /// Notes with something that looks like a password or a key.
     pub secret: usize,
 }
 
-struct Line {
-    uid: String,
+struct Line<'a> {
+    uid: &'a str,
     at: Option<i64>,
     handoff: bool,
-    text: String,
+    newer: bool,
+    held: Option<Record<'a>>,
+    item: &'a Item<'a>,
+}
+
+/// What is known of an item before any of them is told.
+struct Seen<'a> {
+    uid: &'a str,
+    /// It can be told: not kept back, nothing in it looks like a password.
+    ok: bool,
+    /// aib's record, when the file is still what the record is of.
+    held: Option<Record<'a>>,
 }
 
 /// Put it together. An error is a mark that will not do: draw another.
@@ -92,39 +114,62 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
     {
         return Err("brief_mark_bad");
     }
+    let mut out = Brief::default();
+    let mut seen: Vec<Option<Seen<'_>>> = Vec::with_capacity(items.len());
+    for i in items {
+        seen.push(look(a, i, &mut out));
+    }
+    // by uid, so that a brain with many notes is gone through once and not once for each
+    let mut by_uid: HashMap<&str, bool> = HashMap::new();
+    let mut newer: HashMap<&str, Vec<Newer<'_>>> = HashMap::new();
+    for (s, i) in seen.iter().zip(items) {
+        let Some(s) = s else { continue };
+        by_uid.entry(s.uid).or_insert(s.ok);
+        for old in i.record.map_or(&[][..], |r| r.replaces) {
+            if s.ok && s.uid != *old {
+                newer.entry(*old).or_default().push(Newer {
+                    held: s.held,
+                    at: time(a, i),
+                });
+            }
+        }
+    }
     // what a link in a note may show: the title of a note that could be told here by itself
     let title_of = |uid: &str| {
-        let one = items.iter().find(|i| i.note.uid() == Some(uid))?;
-        let ok = shown(a, one) && !(a.secret)(&one.note.text);
+        let ok = by_uid.get(uid).copied().unwrap_or(false);
         (a.title_of)(uid).filter(|t| ok && !(a.secret)(t))
     };
-    let mut out = Brief::default();
-    let mut lines: Vec<Line> = Vec::new();
-    for i in items {
-        if !shown(a, i) {
-            out.kept_back += 1;
+    let mut lines: Vec<Line<'_>> = Vec::new();
+    for (s, i) in seen.iter().zip(items) {
+        let Some(s) = s.as_ref().filter(|s| s.ok) else {
+            continue;
+        };
+        let by = newer.get(s.uid).map_or(&[][..], Vec::as_slice);
+        let at = time(a, i);
+        // an older one never takes a newer one's place, so no two hide each other
+        if by.iter().any(|n| n.at >= at && n.takes(s.held)) {
+            out.replaced += 1;
             continue;
         }
-        if replaced(a, i, items) == Some(true) {
-            continue;
-        }
-        let words = i.note.first_words(WORDS, &title_of);
-        let title = i.note.title().and_then(clean_title).unwrap_or_default();
-        if (a.secret)(&i.note.text) || (a.secret)(&title) {
-            out.secret += 1;
-            continue;
-        }
-        lines.push(line(a, i, &title, &words, replaced(a, i, items).is_some()));
+        lines.push(Line {
+            uid: s.uid,
+            at,
+            handoff: i.note.kind() == Some(Kind::Handoff),
+            newer: !by.is_empty(),
+            held: s.held,
+            item: i,
+        });
     }
     // newest first; a note whose time cannot be told comes last
-    lines.sort_by(|x, y| y.at.cmp(&x.at).then_with(|| y.uid.cmp(&x.uid)));
+    lines.sort_by(|x, y| y.at.cmp(&x.at).then_with(|| y.uid.cmp(x.uid)));
     let all = lines.len();
     lines.truncate(WINDOW);
     lines.sort_by_key(|l| !l.handoff);
     lines.truncate(NOTES);
+    let mut told: Vec<String> = lines.iter().map(|l| words(a, l, &title_of)).collect();
 
-    while !lines.is_empty() {
-        let text = whole(a, &lines, all - lines.len());
+    while !told.is_empty() {
+        let text = whole(a, &told, all - told.len());
         if text.chars().count() <= ALL_MAX {
             // the two lines round it have the mark, and nothing else may
             if text.matches(a.mark).count() != 2 {
@@ -133,49 +178,59 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
             out.text = Some(text);
             break;
         }
-        lines.pop();
+        told.pop();
     }
-    out.more = all - lines.len();
-    out.listed = lines.into_iter().map(|l| l.uid).collect();
+    out.more = all - told.len();
+    let uids = lines.iter().map(|l| l.uid.to_string());
+    out.listed = uids.take(told.len()).collect();
     Ok(out)
 }
 
-/// Whether the note may be shown to a seat at all. `title_of` answers for one that is there
-/// once and is for an AI; the note's own marks are looked at again.
-fn shown(a: &Ask<'_>, i: &Item<'_>) -> bool {
-    i.note.uid().is_some_and(|u| (a.title_of)(u).is_some())
-        && i.note.for_ai()
-        && !i.record.is_some_and(|r| r.taken_back)
+/// Look at one item and count it when it cannot be told. `None`: it has no uid of its own.
+/// `title_of` answers for a note that is there once and is for an AI; the note's own marks are
+/// looked at again.
+fn look<'a>(a: &Ask<'_>, i: &Item<'a>, out: &mut Brief) -> Option<Seen<'a>> {
+    let Some(uid) = i.note.uid() else {
+        out.unknown += 1;
+        return None;
+    };
+    let mut ok = false;
+    if !i.note.for_ai() || i.record.is_some_and(|r| r.taken_back) {
+        out.kept_back += 1;
+    } else if (a.title_of)(uid).is_none() {
+        out.unknown += 1;
+    } else if (a.secret)(&i.note.text) || i.note.title().is_some_and(a.secret) {
+        out.secret += 1;
+    } else {
+        ok = true;
+    }
+    let held = i.record.filter(|r| r.sha256 == i.note.sha256);
+    Some(Seen { uid, ok, held })
 }
 
-/// Whether another note takes this one's place. `Some(true)`: it does, by aib's record of who
-/// wrote both, or because a person took the newer one. `Some(false)`: it says so, and that is
-/// for a person to settle: both are shown. A word in a file alone hides nothing.
-fn replaced(a: &Ask<'_>, i: &Item<'_>, items: &[Item<'_>]) -> Option<bool> {
-    let uid = i.note.uid()?;
-    let mut said = None;
-    for n in items {
-        let takes = n.note.uid() != Some(uid)
-            && n.note
-                .links
-                .iter()
-                .any(|l| l.rel == Some(Rel::Supersedes) && l.to == uid)
-            && shown(a, n)
-            && !(a.secret)(&n.note.text);
-        if !takes {
-            continue;
-        }
-        let settled = match (n.record, i.record) {
+/// A note that by aib's record is to take another's place; its own record, when its file still
+/// is what that is of. What a file says of another counts for nothing here.
+struct Newer<'a> {
+    held: Option<Record<'a>>,
+    at: Option<i64>,
+}
+
+impl Newer<'_> {
+    /// Whether it does: a person took it, or one seat wrote both and nobody took the older one.
+    /// Otherwise it is for a person to settle, and both are shown.
+    fn takes(&self, old: Option<Record<'_>>) -> bool {
+        match (self.held, old) {
             (Some(n), _) if n.approved => true,
-            (Some(n), Some(i)) => n.seat == i.seat && !i.approved,
+            (Some(n), Some(o)) => n.seat == o.seat && !o.approved,
             _ => false,
-        };
-        if settled {
-            return Some(true);
         }
-        said = Some(false);
     }
-    said
+}
+
+/// When it was made. One that is still to come is not believed.
+fn time(a: &Ask<'_>, i: &Item<'_>) -> Option<i64> {
+    let at = i.note.created().and_then(ms_of)?;
+    (at <= a.now_ms.saturating_add(AHEAD_MS)).then_some(at)
 }
 
 fn kind_name(k: Option<Kind>) -> &'static str {
@@ -190,43 +245,39 @@ fn kind_name(k: Option<Kind>) -> &'static str {
     }
 }
 
-fn line(a: &Ask<'_>, i: &Item<'_>, title: &str, words: &str, newer: bool) -> Line {
-    let uid = i.note.uid().unwrap_or("").to_string();
-    let at = i
-        .note
-        .created()
-        .and_then(ms_of)
-        .filter(|t| *t <= a.now_ms.saturating_add(AHEAD_MS));
-    let when = at
-        .and_then(|t| stamp(t.saturating_add(a.zone_min * 60_000)))
-        .and_then(|s| Some(format!("{} {}", s.get(5..10)?, s.get(11..16)?)))
-        .unwrap_or_else(|| "時間不明".to_string());
+/// The lines a note is told in.
+fn words(a: &Ask<'_>, l: &Line<'_>, title_of: &dyn Fn(&str) -> Option<String>) -> String {
+    let note = l.item.note;
+    let when =
+        l.at.and_then(|t| stamp(t.saturating_add(a.zone_min * 60_000)))
+            .and_then(|s| Some(format!("{} {}", s.get(5..10)?, s.get(11..16)?)))
+            .unwrap_or_else(|| "時間不明".to_string());
     let mut parts = vec![
-        kind_name(i.note.kind()).to_string(),
-        if title.is_empty() {
-            "（沒有標題）"
-        } else {
-            title
-        }
-        .to_string(),
-        format!("uid {uid}"),
+        kind_name(note.kind()).to_string(),
+        note.title()
+            .and_then(clean_title)
+            .unwrap_or_else(|| "（沒有標題）".to_string()),
+        format!("uid {}", l.uid),
         when,
     ];
-    if let Some(p) = i.persona.and_then(clean_title) {
+    let changed = l.item.record.is_some() && l.held.is_none();
+    if let Some(p) = l.item.persona.and_then(clean_title).filter(|_| !changed) {
         parts.push(format!("{p} 寫"));
     }
     parts.push(
-        match i.record {
+        match l.held {
+            _ if changed => "內容改過",
             Some(r) if r.approved => "已審",
             Some(_) => "未審",
-            None if i.note.form == Form::Old => "1.x 的筆記",
+            None if note.form == Form::Old => "1.x 的筆記",
             None => "不是 aib 寫的",
         }
         .to_string(),
     );
-    if newer {
+    if l.newer {
         parts.push("有新的說法".to_string());
     }
+    let words = note.first_words(WORDS, title_of);
     let words: String = words.chars().filter(|c| !is_bad_char(*c)).collect();
     let words = words.trim();
     let mut text = parts.join("｜");
@@ -234,15 +285,10 @@ fn line(a: &Ask<'_>, i: &Item<'_>, title: &str, words: &str, newer: bool) -> Lin
         text.push_str("\n   ");
         text.push_str(words);
     }
-    Line {
-        uid,
-        at,
-        handoff: i.note.kind() == Some(Kind::Handoff),
-        text,
-    }
+    text
 }
 
-fn whole(a: &Ask<'_>, lines: &[Line], more: usize) -> String {
+fn whole(a: &Ask<'_>, lines: &[String], more: usize) -> String {
     let title = |t: &str| clean_title(t).unwrap_or_else(|| "（沒有名稱）".to_string());
     let uid: String = a
         .brain_uid
@@ -266,7 +312,7 @@ fn whole(a: &Ask<'_>, lines: &[Line], more: usize) -> String {
         lines.len()
     ));
     for (n, l) in lines.iter().enumerate() {
-        s.push_str(&format!("{}. {}\n", n + 1, l.text));
+        s.push_str(&format!("{}. {l}\n", n + 1));
     }
     if more > 0 {
         s.push_str(&format!("\n還有 {more} 則沒有列出來。\n"));

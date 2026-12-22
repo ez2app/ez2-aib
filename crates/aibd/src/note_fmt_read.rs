@@ -10,6 +10,7 @@
 
 use crate::note_fmt::{uid_ok, Kind, Privacy, Rel, BOX_HEAD, PERSONA_LABEL, ROLE_LABEL};
 use crate::note_fmt_body::RELATED;
+use sha2::Digest;
 use std::collections::BTreeMap;
 
 /// The largest file read, in bytes.
@@ -53,6 +54,8 @@ pub struct Linked {
 /// A note as read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read {
+    /// Of the file as it was given, in hex: what aib's own record of a note is held against.
+    pub sha256: String,
     pub form: Form,
     pub props: Props,
     /// The text without aib's box and without its `related` part.
@@ -125,22 +128,24 @@ impl Read {
     /// sent back by a reviewer. A mark that is there and cannot be read says no. The brain's own
     /// marks and aib's record of taken-back notes are the caller's to look at.
     pub fn for_ai(&self) -> bool {
-        let privacy = match self.value("privacy_level") {
-            None => true,
-            Some(Value::One(p)) => Privacy::of(p).is_some_and(Privacy::for_ai),
-            Some(_) => false,
-        };
-        let readable = match self.value("ai_readable") {
-            None => true,
-            Some(Value::One(r)) => r == "true",
-            Some(_) => false,
-        };
-        let review = match self.value("review_status") {
-            None => true,
-            Some(Value::One(r)) => matches!(r.as_str(), "" | "draft" | "pending" | "approved"),
-            Some(_) => false,
-        };
-        privacy && readable && review
+        let marks = ["privacylevel", "aireadable", "reviewstatus"];
+        self.props.iter().all(|(key, v)| {
+            let key = letters(key);
+            match (marks.iter().position(|m| *m == key), v) {
+                (Some(0), Value::One(p)) => Privacy::of(p).is_some_and(Privacy::for_ai),
+                (Some(1), Value::One(r)) => r == "true",
+                (Some(2), Value::One(r)) => {
+                    matches!(r.as_str(), "" | "draft" | "pending" | "approved")
+                }
+                (Some(_), _) => false,
+                // a mark that slipped in under another property is still one
+                (None, Value::Raw(raw)) => {
+                    let raw = letters(raw);
+                    !marks.iter().any(|m| raw.contains(m))
+                }
+                (None, _) => true,
+            }
+        })
     }
 
     /// The first paragraph as plain words, at most `max` characters: what stands for a note
@@ -151,6 +156,14 @@ impl Read {
     }
 }
 
+/// A property's name however it was written: `Privacy-Level` and `privacyLevel` are one.
+fn letters(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// Read a note's file.
 pub fn read(file: &str) -> Result<Read, &'static str> {
     if file.len() > FILE_MAX {
@@ -159,10 +172,15 @@ pub fn read(file: &str) -> Result<Read, &'static str> {
     if file.contains('\0') {
         return Err("note_file_bad");
     }
+    let sha256 = sha2::Sha256::digest(file.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let file = file.strip_prefix('\u{feff}').unwrap_or(file);
     let file = file.replace("\r\n", "\n").replace('\r', "\n");
     let (props, body) = head(&file)?;
     let mut r = Read {
+        sha256,
         form: Form::Other,
         props,
         text: String::new(),
@@ -186,10 +204,11 @@ pub fn read(file: &str) -> Result<Read, &'static str> {
     Ok(r)
 }
 
-/// The properties and what comes after them. A file that does not start with `---` has none.
+/// The properties and what comes after them. A file whose first line is not `---` has none.
 fn head(file: &str) -> Result<(Props, &str), &'static str> {
-    let Some(rest) = file.strip_prefix("---\n") else {
-        return Ok((Vec::new(), file));
+    let rest = match file.split_once('\n') {
+        Some((first, rest)) if first.trim_end() == "---" => rest,
+        _ => return Ok((Vec::new(), file)),
     };
     let mut end = 0;
     let mut lines: Vec<&str> = Vec::new();
@@ -614,7 +633,7 @@ impl Shelf {
         let read = match read(file) {
             Ok(r) => r,
             Err(e) => {
-                // its name still takes the uid: a link would open this file
+                // its name still has the uid: a link would open this file
                 if uid_ok(stem) {
                     self.keep(stem, path, String::new(), false);
                 }
@@ -640,11 +659,6 @@ impl Shelf {
             title,
             for_ai,
         });
-    }
-
-    /// Whether a new note may not have this uid.
-    pub fn taken(&self, uid: &str) -> bool {
-        self.notes.contains_key(uid)
     }
 
     /// The title a link to `uid` shows. Not there, there twice and not for an AI are one answer.

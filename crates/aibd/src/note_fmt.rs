@@ -14,6 +14,7 @@
 
 use crate::note_fmt_body::{calm, calm_code, calm_words, clean_text, RELATED};
 use aib_approve::text::is_bad_char;
+use std::collections::HashSet;
 
 /// 2020-01-01T00:00:00Z in ms: where a uid's count of seconds starts.
 const UID_EPOCH_MS: i64 = 1_577_836_800_000;
@@ -219,16 +220,44 @@ pub fn uid_ok(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// The uid of a note made at `unix_ms`: seconds since 2020 in base 36, one more while `taken`.
-/// `None` past the last uid of six.
-pub fn uid_at(unix_ms: i64, taken: &dyn Fn(&str) -> bool) -> Option<String> {
-    let mut n = u64::try_from(unix_ms.saturating_sub(UID_EPOCH_MS).max(0) / 1000).ok()?;
-    loop {
-        let uid = base36(n)?;
-        if !taken(&uid) {
-            return Some(uid);
+/// Every uid the whole library uses. A uid is a note's name in all of it, so one brain alone
+/// ([`crate::note_fmt_read::Shelf`]) is not enough to give a new one by. The caller puts in every
+/// file outside hidden folders and what 1.x lists, under the lock it writes the new note under; a
+/// folder it cannot read is a reason not to give any.
+#[derive(Debug, Default)]
+pub struct Uids(HashSet<String>);
+
+impl Uids {
+    /// A file: its path, and the uid its head has, when it was read.
+    pub fn file(&mut self, path: &str, uid: Option<&str>) {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let stem = name.strip_suffix(".md");
+        for u in stem.into_iter().chain(uid).filter(|u| uid_ok(u)) {
+            self.0.insert(u.to_string());
         }
-        n += 1;
+    }
+
+    /// What is in 1.x's `.ez2/index/uid-index.json`. One that cannot be read is an error, not an
+    /// empty one; when there is no such file, this is not called.
+    pub fn index(&mut self, json: &str) -> Result<(), &'static str> {
+        const BAD: &str = "note_uid_index_bad";
+        let v: serde_json::Value = serde_json::from_str(json).map_err(|_| BAD)?;
+        for i in v["items"].as_array().ok_or(BAD)? {
+            self.0.insert(i["uid"].as_str().ok_or(BAD)?.to_string());
+        }
+        Ok(())
+    }
+
+    /// The uid of a note made at `unix_ms`, and from now on nobody else's: seconds since 2020 in
+    /// base 36. When it is used, or YAML would read it as a number, the one before it, and so on:
+    /// a second that is over is one nobody writes in any more, while one to come is another
+    /// note's. `None` when there is none, and past the last uid of six.
+    pub fn new_at(&mut self, unix_ms: i64) -> Option<String> {
+        let last = u64::try_from(unix_ms.saturating_sub(UID_EPOCH_MS).max(0) / 1000).ok()?;
+        base36(last)?;
+        (0..=last).rev().filter_map(base36).find(|u| {
+            !u.bytes().all(|b| b.is_ascii_digit() || b == b'e') && self.0.insert(u.clone())
+        })
     }
 }
 

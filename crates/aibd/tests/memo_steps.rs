@@ -723,6 +723,55 @@ fn turning_it_on_does_not_set_everyone_writing() {
 }
 
 #[test]
+fn a_state_that_was_lost_still_gets_its_handoff_once() {
+    let set = on();
+    // aib came up again without what it knew, at 86% and with no handoff ever written.
+    let mut st = State::default();
+    let p = step(&mut st, &set, &now(40, 86, 10, 10));
+    assert!(p.act.is_none() && p.owed, "not in the round it comes up");
+    assert_eq!(
+        step(&mut st, &set, &now(41, 86, 10, 10)).act,
+        Some((How::Ask, BOTH))
+    );
+    assert_eq!(
+        step(
+            &mut st,
+            &set,
+            &Now {
+                handoff: Some(41),
+                ..now(42, 87, 10, 10)
+            }
+        )
+        .act,
+        None
+    );
+    // The same by the account's quota.
+    let mut st = State::default();
+    step(&mut st, &set, &now(40, 10, 91, 10));
+    assert_eq!(
+        step(&mut st, &set, &now(41, 10, 91, 10)).act,
+        Some((How::Ask, HANDOFF))
+    );
+    // One that is there will do, and the steps that are no handoff are not made up.
+    for n in [
+        Now {
+            handoff: Some(3),
+            ..now(40, 86, 91, 10)
+        },
+        now(40, 75, 85, 10),
+    ] {
+        let mut st = State::default();
+        step(&mut st, &set, &n);
+        assert_eq!(step(&mut st, &set, &Now { round: 41, ..n }).act, None);
+    }
+    // Turned on by the person it is not lost: nobody is set writing.
+    let mut st = State::default();
+    step(&mut st, &Settings::default(), &now(39, 86, 10, 10));
+    step(&mut st, &set, &now(40, 86, 10, 10));
+    assert_eq!(step(&mut st, &set, &now(41, 86, 10, 10)).act, None);
+}
+
+#[test]
 fn every_step_can_be_set() {
     let n = |r, five| Now {
         handoff: Some(r),
@@ -745,16 +794,17 @@ fn every_step_can_be_set() {
         QuotaStep {
             pct: 60,
             on: true,
-            how: How::Keep,
-            want: NOTHING,
+            how: How::Attach,
+            want: HANDOFF,
         },
         QuotaStep {
             pct: 70,
             on: true,
-            how: How::Ask,
-            want: HANDOFF,
+            how: How::Keep,
+            want: NOTHING,
         },
     ];
+    assert_eq!(set.checked(), Ok(()), "one that is off does not count");
     let mut st = State::default();
     assert_eq!(step(&mut st, &set, &n(1, 39)).act, None);
     let p = step(&mut st, &set, &n(2, 40));
@@ -764,26 +814,31 @@ fn every_step_can_be_set() {
         "one tidy, not one a round"
     );
     assert_eq!(step(&mut st, &set, &n(4, 55)).act, None, "switched off");
+    assert_eq!(
+        step(&mut st, &set, &n(5, 60)).act,
+        Some((How::Attach, HANDOFF))
+    );
     // Only aib's own: a step of the conversation has to wait.
     let p = step(
         &mut st,
         &set,
         &Now {
             talk: Some(31),
-            ..n(5, 60)
+            ..n(7, 70)
         },
     );
     assert!(p.act.is_none() && p.owed && !p.progress);
-    let p = step(&mut st, &set, &n(6, 70));
-    assert_eq!((p.act, p.progress), (Some((How::Ask, HANDOFF)), true));
     // The stricter of the two windows holds.
-    let mut st = State::default();
-    assert_eq!(step(&mut st, &set, &now(1, 31, 70, 60)).act, None);
+    assert_eq!(
+        step(&mut State::default(), &set, &now(1, 31, 70, 60)).act,
+        None
+    );
     // The order in the list does not matter.
     set.quota.reverse();
+    assert_eq!(set.checked(), Ok(()));
     assert_eq!(
-        step(&mut State::default(), &set, &n(1, 72)).act,
-        Some((How::Ask, HANDOFF))
+        step(&mut State::default(), &set, &now(1, 31, 72, 0)).act,
+        None
     );
 }
 
@@ -804,6 +859,15 @@ fn settings_that_will_not_do_are_refused_whole() {
     assert_eq!(
         bad(&|s| s.quota[0].want = NOTHING),
         "memo_step_does_nothing"
+    );
+    assert_eq!(bad(&|s| s.quota[1].how = How::Keep), "memo_step_dearer");
+    assert_eq!(
+        bad(&|s| {
+            s.quota[0].how = How::Attach;
+            s.quota.reverse();
+        }),
+        "memo_step_dearer",
+        "by percent, not by place in the list"
     );
     assert_eq!(bad(&|s| s.blind_every = 4), "memo_count_out_of_range");
     assert_eq!(bad(&|s| s.blind_every = 201), "memo_count_out_of_range");

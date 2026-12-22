@@ -168,6 +168,16 @@ impl Settings {
         {
             return Err("memo_step_does_nothing");
         }
+        let mut hows: Vec<(u8, How)> = self
+            .quota
+            .iter()
+            .filter(|s| s.on)
+            .map(|s| (s.pct, s.how))
+            .collect();
+        hows.sort_unstable();
+        if hows.windows(2).any(|w| w[1].1 > w[0].1) {
+            return Err("memo_step_dearer"); // the less is left, the less it may take
+        }
         if !(5..=200).contains(&self.blind_every) || self.urge_max > 10 {
             return Err("memo_count_out_of_range");
         }
@@ -278,7 +288,8 @@ pub struct Now<'a> {
     pub round: u64,
     /// How often this conversation was compacted. A new conversation begins with a new [`State`].
     pub part: u32,
-    /// How full the conversation is; `None` when the real limit is not known.
+    /// How full the conversation is, counted to where the brand compacts it by itself: counted to a
+    /// larger limit, the later steps would never come. `None` when that is not known.
     pub talk: Option<u8>,
     /// Which account, only to see that it changed.
     pub account: &'a str,
@@ -308,7 +319,8 @@ struct Due {
     urged: u8,
 }
 
-/// What is remembered of one seat's conversation between rounds.
+/// What is remembered of one seat's conversation between rounds. To be kept over a restart: from an
+/// empty one, what was owed is not known any more ([`look`] then makes up only a handoff).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     using: Option<Settings>,
@@ -497,6 +509,9 @@ fn take_settings(st: &mut State, set: &Settings, now: &Now, read: &dyn Fn(usize)
     if old.is_none() && now.round <= 1 {
         return;
     }
+    // No earlier settings at all: aib came up again without this seat's state. If no handoff was
+    // ever written, the steps for one are not taken as passed, so that it is made up once.
+    let lost = old.is_none() && now.handoff.is_none();
     let old = old.filter(|o| o.on);
     if old.is_none() {
         st.memo_round = now.round;
@@ -513,13 +528,13 @@ fn take_settings(st: &mut State, set: &Settings, now: &Now, read: &dyn Fn(usize)
             .any(|a| a.pct == pct && set.quota.contains(a)),
     };
     for i in 0..3 {
-        let steps: Vec<u8> = match i {
-            0 => set.talk.iter().map(|s| s.pct).collect(),
-            _ => set.quota.iter().map(|s| s.pct).collect(),
+        let steps: Vec<(u8, Want)> = match i {
+            0 => set.talk.iter().map(|s| (s.pct, s.want)).collect(),
+            _ => set.quota.iter().map(|s| (s.pct, s.want)).collect(),
         };
         let l = line(st, i);
-        for pct in steps {
-            if pct <= l.seen && !kept(i, pct) && !l.done.contains(&pct) {
+        for (pct, want) in steps {
+            if pct <= l.seen && !(lost && want.handoff) && !kept(i, pct) && !l.done.contains(&pct) {
                 l.done.push(pct);
             }
         }
