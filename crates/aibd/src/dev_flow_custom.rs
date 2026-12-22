@@ -54,8 +54,8 @@ use crate::dev_flow_rulebook as rb;
 use crate::dev_flow_run_aside::PUT_ASIDE;
 use crate::dev_flow_steps::{Reporting, Steps, Stop, CODE};
 use aib_core::flowrec::event::{
-    CELL_NOT_RUN, CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE, RECEIPT_CHANGED,
-    RUN_ASIDE, TOOL_REFUSED,
+    CALL_CHANGED, CELL_NOT_RUN, CELL_REPORTED, CUSTOM_CELL_CHANGED, CUSTOM_PROPOSAL, FILE_STATE,
+    RECEIPT_CHANGED, RUN_ASIDE, TOOL_REFUSED,
 };
 use aib_core::graph::{ActionClass, Exits, Fail, Setting, CATALOG, CUSTOM_CELL, GUARD_FOR};
 use aib_store::flow::custom::{
@@ -2016,6 +2016,18 @@ pub(crate) fn tell_receipt(store: &Store, item: &str, project: &str, at: &str) {
         new_id("ev_"),
         format!("{REPORT_AGG_PREFIX}{item}"),
         RECEIPT_CHANGED,
+        at,
+        json!({ "item": item, "project_id": project }),
+    );
+}
+
+/// `dev_flow.call.changed`: the item and its project; never the seat nor why (R32).
+pub(crate) fn tell_call(store: &Store, item: &str, project: &str, at: &str) {
+    tell(
+        store,
+        new_id("ev_"),
+        format!("{REPORT_AGG_PREFIX}{item}"),
+        CALL_CHANGED,
         at,
         json!({ "item": item, "project_id": project }),
     );

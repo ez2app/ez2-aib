@@ -26,7 +26,7 @@ use crate::dev_flow_now::{projects_of, Folders, Project, Waits, DO_REVIEW};
 use crate::dev_flow_resume::{marks, progress, TaskState};
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::calls::{CallKey, NamedRow};
+use aib_store::flow::calls::{CallKey, CallRow, NamedRow};
 use aib_store::flow::{FlowDb, ItemRow, Role, SpanRow};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
@@ -77,6 +77,8 @@ struct Reads<'a> {
     items: HashMap<&'a str, &'a ItemRow>,
     named: &'a [NamedRow],
     open: &'a [SpanRow],
+    /// The calls whose letter did not go, and why.
+    untold: &'a [(CallRow, &'static str)],
 }
 
 impl Reads<'_> {
@@ -165,6 +167,11 @@ impl Reads<'_> {
         let mut own = own.into_iter();
         let to_write = |k: &CallKey| k.act != DO_REVIEW || self.writes(seat, &k.item);
         let own = own.find(to_write);
+        // it does not know what it is to do: a letter to a task here did not go
+        let of_here = |c: &CallRow| c.seat == seat && self.items.contains_key(&*c.key.item);
+        if let Some((_, why)) = self.untold.iter().find(|(c, _)| of_here(c)) {
+            v.insert("untold".to_owned(), json!(why));
+        }
         let ours = |k: &&CallKey| self.items.contains_key(k.item.as_str());
         let own_here = own.as_ref().filter(ours);
         // there is something for it here, and what it waits for in another project comes first
@@ -274,7 +281,9 @@ pub(crate) fn seats_answer(
     let of: HashSet<&str> = of.iter().map(String::as_str).collect();
     let read = projects_of(&db, &snap, &of, &Folders::default());
     let mut projects = read.map_err(read_failed)?;
+    let untold = db.calls_untold().map_err(read_failed)?;
     let r = Reads {
+        untold: &untold,
         db: &db,
         store,
         desk,

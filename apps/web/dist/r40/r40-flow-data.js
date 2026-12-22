@@ -98,15 +98,21 @@
     _conv: { tree, cols, rules, rb, flow, roles, stage, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
   const put = (o) => { for (const k of Object.keys(R)) if (k in o) R[k] = o[k]; }; // 換內容，不換 R 本身(flow.js 拿的是同一個物件)
   const D = '/api/v1/dev-flow';
+  // 每一本規章的格子和字
+  const booksOf = async (listB, g) => {
+    const L = ((listB && listB.rulebooks) || []).filter((x) => !x.deleted);
+    const got = await Promise.all(L.map((x) => g(`${D}/rulebooks/${encodeURIComponent(x.id)}`).catch((e) => { api.errors.push(e.message); return null; })));
+    const books = {}; L.forEach((x, i) => { if (got[i]) books[x.id] = got[i]; }); return books;
+  };
   // 第一段
   api.load = async function (pid, g = get) {
-    if (!pid) { const b = await g(`${D}/board`); pid = (((b && b.projects) || [])[0] || {}).id; if (!pid) return R; }
+    if (!pid) { const b = await g(`${D}/board`); pid = (((b && b.projects) || [])[0] || {}).id; }
+    // 一個專案都還沒有:規章照樣要讀。「開始討論一個專案」那一頁要列做法,少了它整頁畫不出來,第一個專案就開不了
+    if (!pid) { const l = await g(`${D}/rulebooks`); put({ rb: rb(l, await booksOf(l, g), 'builtin:general', null) }); return R; }
     const [project, treeB, itemsB, seatsB, waitB, talkB, cellsB, listB, seatAll] = await Promise.all([
       g(`${D}/projects/${pid}`), g(`${D}/projects/${pid}/tree`), g(`${D}/projects/${pid}/items`), g(`${D}/projects/${pid}/seats`).catch((e) => { api.errors.push(e.message); return null; }),
       g(`${D}/projects/${pid}/waiting`), g(`${D}/projects/${pid}/talk`), g(`${D}/projects/${pid}/cells`), g(`${D}/rulebooks`), g('/api/v1/seats?all=1').catch(() => null)]);
-    const L = ((listB && listB.rulebooks) || []).filter((x) => !x.deleted);
-    const got = await Promise.all(L.map((x) => g(`${D}/rulebooks/${encodeURIComponent(x.id)}`).catch((e) => { api.errors.push(e.message); return null; })));
-    const books = {}; L.forEach((x, i) => { if (got[i]) books[x.id] = got[i]; });
+    const books = await booksOf(listB, g);
     const mine = (itemsB && itemsB.rulebook) || project.ruleset || 'builtin:general', B = books[mine] || null;
     const keys = B ? cellKeys(B) : [];
     const names = Object.fromEntries(((seatAll && seatAll.seats) || []).map((s) => [s.seat_id, s.name || code(s.seat_id)]));

@@ -21,6 +21,8 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': 'Choose whose folder to work in, who writes and who reviews, and save it as a new version.',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': 'The team is saved. If it looks right, agree to start.',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': '{n} tasks have fewer than two reviewers. Open the second one below.',
+      '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': 'Nothing waits for you, but {n} AIs are in the queue and have not started. They move when another AI stops.',
+      '兩位審查都選好了,還有人在排隊:{n}': 'Both reviewers are chosen; some are still in the queue: {n}',
       '有 {n} 件事等你,在「等你」那一段。': '{n} things wait for you, in the “For you” part.',
       '這台裝的版本還不能用': 'the version installed here cannot be used yet',
       'AI 開發流程外掛關著': 'The AI Dev Flow plugin is off',
@@ -44,7 +46,7 @@
       '{n} 開了,但沒有起來:{w}': '{n} was opened but did not start: {w}', '沒有開成:{w}': 'Not opened: {w}', '你先送的那句話:': 'What you said first:', '正在開始討論…': 'Starting the talk…', '先勾一位能收整理的 AI。': 'First tick an AI that can keep notes.',
       '沒有開始:{w}': 'Not started: {w}', '正在建專案…': 'Creating the project…', '那句話還沒送出去:{w}': 'That sentence was not sent: {w}', '再送一次': 'Send it again',
       '收整理的 {n} 是只讀的,記不下整理。在右邊換一位能做事的。': '{n}, who keeps the notes, is read-only and cannot record them. Choose another one on the right that can work.', '收整理的 {n} 已經不在了。在右邊換一位。': '{n}, who kept the notes, is gone. Choose another one on the right.',
-      '這台還沒裝它的程式': 'its program is not installed here', '這台還沒登入它': 'not signed in on this computer', '這台還沒設定好它': 'not set up on this computer', '現在不能開': 'cannot be opened now', '這個版本還不支援': 'not supported in this version',
+      '這台還沒裝它的程式': 'its program is not installed here', '這台還沒登入它': 'not signed in on this computer', '這台電腦還沒允許從網頁開能做事的 AI': 'this computer does not yet allow AIs that can work to be opened from the page', '這台還沒設定好它': 'not set up on this computer', '現在不能開': 'cannot be opened now', '這個版本還不支援': 'not supported in this version',
       '連不上 AIB': 'cannot reach AIB', '你沒有同意,或時間過了': 'you did not agree, or the time ran out', '這台電腦不能確認是你本人': 'this computer cannot confirm that it is you', '這個品牌的帳號都到上限了': 'every account of this brand is at its limit', 'AIB 沒有收:{c}': 'AIB did not take it: {c}', '原因 AIB 沒說': 'AIB gave no reason',
       '第二位審查': 'Second reviewer', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'Every task needs two reviewers. Besides the one above, choose another here; a different brand is less likely to miss the same thing.',
       '品牌': 'Brand', '人格': 'Persona', '按「同意,開始做」時一起開這一位': 'Open this one too when I agree to start', '現在開這一位': 'Open this one now', '審查的兩位都到齊了:{n}': 'Both reviewers are here: {n}', '現在有 {n} 位審查,還差 {k} 位。': '{n} reviewers now, {k} more needed.',
@@ -61,6 +63,8 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': 'どのフォルダーで作業するか、誰が書き誰がレビューするかを選び、新しい版として保存します。',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': 'チームは保存済みです。問題がなければ同意して始めます。',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': 'レビュー役が 2 人に満たないタスクが {n} 件あります。下で 2 人目を開いてください。',
+      '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': 'あなたを待っていることはありませんが、AI {n} 人が順番待ちで、まだ始まっていません。ほかの AI が止まると動きます。',
+      '兩位審查都選好了,還有人在排隊:{n}': 'レビュー役 2 人は決まりましたが、順番待ちがいます:{n}',
       '有 {n} 件事等你,在「等你」那一段。': 'あなたを待っていることが {n} 件あります。「あなた待ち」にあります。',
       '這台裝的版本還不能用': '入っているバージョンはまだ使えません',
       'AI 開發流程外掛關著': 'AI 開発フローのプラグインはオフです',
@@ -84,7 +88,7 @@
       '{n} 開了,但沒有起來:{w}': '{n} は開きましたが、起動しませんでした:{w}', '沒有開成:{w}': '開けませんでした:{w}', '你先送的那句話:': '最初に言ったこと:', '正在開始討論…': '話し合いを始めています…', '先勾一位能收整理的 AI。': 'まとめ役になれる AI を選んでください。',
       '沒有開始:{w}': '始められませんでした:{w}', '正在建專案…': 'プロジェクトを作っています…', '那句話還沒送出去:{w}': 'その文はまだ送られていません:{w}', '再送一次': 'もう一度送る',
       '收整理的 {n} 是只讀的,記不下整理。在右邊換一位能做事的。': 'まとめ役の {n} は読み取り専用で記録できません。右で作業できる AI に替えてください。', '收整理的 {n} 已經不在了。在右邊換一位。': 'まとめ役だった {n} はもういません。右で別の AI に替えてください。',
-      '這台還沒裝它的程式': 'このパソコンにプログラムが入っていません', '這台還沒登入它': 'このパソコンでログインしていません', '這台還沒設定好它': 'このパソコンでまだ設定されていません', '現在不能開': 'いまは開けません', '這個版本還不支援': 'この版ではまだ使えません',
+      '這台還沒裝它的程式': 'このパソコンにプログラムが入っていません', '這台還沒登入它': 'このパソコンでログインしていません', '這台電腦還沒允許從網頁開能做事的 AI': 'このパソコンでは、作業できる AI をページから開くことがまだ許可されていません', '這台還沒設定好它': 'このパソコンでまだ設定されていません', '現在不能開': 'いまは開けません', '這個版本還不支援': 'この版ではまだ使えません',
       '連不上 AIB': 'AIB につながりません', '你沒有同意,或時間過了': '同意されなかったか、時間切れです', '這台電腦不能確認是你本人': 'このパソコンでは本人確認ができません', '這個品牌的帳號都到上限了': 'このブランドのアカウントはすべて上限です', 'AIB 沒有收:{c}': 'AIB が受け付けませんでした:{c}', '原因 AIB 沒說': '理由は AIB から示されていません',
       '第二位審查': '2 人目のレビュー', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'どのタスクも 2 人のレビューが必要です。上の 1 人に加えて、ここでもう 1 人選びます。違うブランドのほうが同じ見落としをしにくくなります。',
       '品牌': 'ブランド', '人格': 'ペルソナ', '按「同意,開始做」時一起開這一位': '同意して始めるときに、この AI も開く', '現在開這一位': 'いま開く', '審查的兩位都到齊了:{n}': 'レビュー役が 2 人そろいました:{n}', '現在有 {n} 位審查,還差 {k} 位。': 'レビュー役は {n} 人、あと {k} 人必要です。',
@@ -101,6 +105,8 @@
       '選好做在誰的資料夾、誰寫、誰審,存成新版本。': '누구의 폴더에서 할지, 누가 쓰고 누가 검토할지 골라 새 버전으로 저장하세요.',
       '隊伍存好了。看過沒問題,就按「同意,開始做」。': '팀이 저장됐습니다. 문제가 없으면 동의하고 시작하세요.',
       '還有 {n} 個任務不到兩位審查。在下面開第二位。': '검토자가 두 명이 안 되는 작업이 {n}개 있습니다. 아래에서 두 번째 검토자를 여세요.',
+      '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。': '당신을 기다리는 일은 없지만 AI {n}명이 대기 중이며 아직 시작하지 않았습니다. 다른 AI가 멈추면 움직입니다.',
+      '兩位審查都選好了,還有人在排隊:{n}': '검토자 두 명을 정했지만 아직 대기 중인 AI가 있습니다: {n}',
       '有 {n} 件事等你,在「等你」那一段。': '당신을 기다리는 일이 {n}건 있습니다. “당신 대기”에 있습니다.',
       '這台裝的版本還不能用': '설치된 버전은 아직 쓸 수 없습니다',
       'AI 開發流程外掛關著': 'AI 개발 흐름 플러그인이 꺼져 있습니다',
@@ -124,7 +130,7 @@
       '{n} 開了,但沒有起來:{w}': '{n}은(는) 열렸지만 시작되지 않았습니다: {w}', '沒有開成:{w}': '열지 못했습니다: {w}', '你先送的那句話:': '먼저 한 말:', '正在開始討論…': '논의를 시작하는 중…', '先勾一位能收整理的 AI。': '정리를 맡을 수 있는 AI를 먼저 고르세요.',
       '沒有開始:{w}': '시작하지 못했습니다: {w}', '正在建專案…': '프로젝트를 만드는 중…', '那句話還沒送出去:{w}': '그 말은 아직 보내지 못했습니다: {w}', '再送一次': '다시 보내기',
       '收整理的 {n} 是只讀的,記不下整理。在右邊換一位能做事的。': '정리 담당 {n}은(는) 읽기 전용이라 기록할 수 없습니다. 오른쪽에서 작업할 수 있는 AI로 바꾸세요.', '收整理的 {n} 已經不在了。在右邊換一位。': '정리 담당이던 {n}은(는) 이제 없습니다. 오른쪽에서 다른 AI로 바꾸세요.',
-      '這台還沒裝它的程式': '이 컴퓨터에 프로그램이 설치되지 않았습니다', '這台還沒登入它': '이 컴퓨터에서 로그인하지 않았습니다', '這台還沒設定好它': '이 컴퓨터에서 아직 설정되지 않았습니다', '現在不能開': '지금은 열 수 없습니다', '這個版本還不支援': '이 버전에서는 아직 지원하지 않습니다',
+      '這台還沒裝它的程式': '이 컴퓨터에 프로그램이 설치되지 않았습니다', '這台還沒登入它': '이 컴퓨터에서 로그인하지 않았습니다', '這台電腦還沒允許從網頁開能做事的 AI': '이 컴퓨터에서는 작업할 수 있는 AI를 페이지에서 여는 것이 아직 허용되지 않았습니다', '這台還沒設定好它': '이 컴퓨터에서 아직 설정되지 않았습니다', '現在不能開': '지금은 열 수 없습니다', '這個版本還不支援': '이 버전에서는 아직 지원하지 않습니다',
       '連不上 AIB': 'AIB에 연결할 수 없습니다', '你沒有同意,或時間過了': '동의하지 않았거나 시간이 지났습니다', '這台電腦不能確認是你本人': '이 컴퓨터에서는 본인 확인을 할 수 없습니다', '這個品牌的帳號都到上限了': '이 브랜드의 계정이 모두 한도에 도달했습니다', 'AIB 沒有收:{c}': 'AIB가 받지 않았습니다: {c}', '原因 AIB 沒說': 'AIB가 이유를 알려 주지 않았습니다',
       '第二位審查': '두 번째 검토자', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': '모든 작업은 두 명이 검토해야 통과합니다. 위의 한 명 외에 여기서 한 명 더 고르세요. 다른 브랜드이면 같은 곳을 놓칠 가능성이 줄어듭니다.',
       '品牌': '브랜드', '人格': '페르소나', '按「同意,開始做」時一起開這一位': '동의하고 시작할 때 이 AI도 함께 열기', '現在開這一位': '지금 열기', '審查的兩位都到齊了:{n}': '검토자 두 명이 모두 있습니다: {n}', '現在有 {n} 位審查,還差 {k} 位。': '검토자가 {n}명이고 {k}명 더 필요합니다.',
@@ -172,6 +178,7 @@
   // 一次動作一把鑰匙;連不上時不知道做了沒,同一件事再按送同一把;要本人驗證的,同意了才帶單、用同一把鑰匙再送
   const KEYS = {};
   async function act(body, onFinger) {
+    if (LV.off) return { ok: false, status: 409, code: 'plugin_off', body: {} }; // 外掛關了:什麼都不送
     const sig = JSON.stringify(body), key = KEYS[sig] || (KEYS[sig] = newKey());
     let r = await call('POST', '/api/v1/act', Object.assign({}, body, { idem_key: key }));
     if (r.status === 202 && typeof r.body.ticket === 'string') {
@@ -183,7 +190,7 @@
     if (r.code !== 'offline') delete KEYS[sig];
     return r;
   }
-  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_note: '只能一起談,不能收整理:它是只讀的,沒有流程工具', no_review_ticket_yet: '還交不出審查單,不能選來審', plugin_off: 'AI 開發流程外掛關著' }; // R22:值是 tr 的鍵
+  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', plugin_off: 'AI 開發流程外掛關著', work_seats_off: '這台電腦還沒允許從網頁開能做事的 AI', dgrs_needs_switch: '這台電腦還沒允許從網頁開能做事的 AI', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_collect: '只能一起談,不能收整理:它是只讀的,沒有流程工具', no_flow_tool: '還交不出審查單,不能選來審', plugin_off: 'AI 開發流程外掛關著' }; // R22:值是 tr 的鍵
   const why = (r) => { const c = String((r && r.body && r.body.reason) || (r && r.code) || ''); return own(WHY, c) ? tr(WHY[c]) : c ? tr('AIB 沒有收:{c}', { c: String((r.body && r.body.message) || '').slice(0, 200) || r.status }) : tr('原因 AIB 沒說'); };
 
   // ── 哪一位 AI:名字、席碼、能不能做都從同一列席位來 ──
@@ -212,6 +219,7 @@
   /** 開一位:回 {seat} 或 {why};開了沒起來、在排隊,都照實說 */
   async function openSeat(provider, persona, say) {
     const b = brandOf(provider); say(tr('正在開 {b}…', { b }));
+    await call('GET', D + '/projects'); // 開席這個動作不歸外掛管,所以開之前先問一次外掛還開著沒有(別的視窗可能剛關掉)
     const r = await act({ type: 'seat_open', provider, mode: 'work', persona_uid: persona || 'aib000' }, () => say(tr('等你在跑 AIB 的那台電腦驗證…')));
     const s = r.ok && r.body.seat && typeof r.body.seat.seat_id === 'string' ? r.body.seat : null;
     if (!s) return { why: tr('沒有開成:{w}', { w: why(r) }) };
@@ -260,6 +268,7 @@
     agree_team: '隊伍存好了。看過沒問題,就按「同意,開始做」。', // R22:值是 tr 的鍵
     reviewers: '還有 {n} 個任務不到兩位審查。在下面開第二位。', // R22:值是 tr 的鍵
     for_you: '有 {n} 件事等你,在「等你」那一段。', // R22:值是 tr 的鍵
+    queued: '沒有事等你,但有 {n} 位 AI 在排隊,還沒開始。停掉一位別的 AI,它才會動。', // R22:值是 tr 的鍵
     working: '沒有事等你,AI 自己在走。', // R22:值是 tr 的鍵
     done: '全部做完了,可以在這裡回頭看、退回或清理。', // R22:值是 tr 的鍵
   };
@@ -275,7 +284,8 @@
     d.setAttribute('role', 'status'); d.append(el('b', '', tr('下一步')), el('span', '', L[0])); if (L[2]) { const b = btn(L[1], L[2], 1); b.type = 'button'; b.dataset.f = 'lvnext'; d.append(b); }
     return [d];
   }
-  function showItem(id) { const box = $i('dfSplitTree'), li = box && [...box.querySelectorAll('[data-item],[data-id]')].find((x) => (x.dataset.item || x.dataset.id) === id), at = li || box; if (!at) return; at.scrollIntoView({ block: 'center' }); const b = at.querySelector('.k.g') || at.querySelector('.k'); if (b) b.focus({ preventScroll: true }); }
+  function showItem(id) { const box = $i('dfSplitTree'), li = box && [...box.querySelectorAll('[data-item],[data-id]')].find((x) => (x.dataset.item || x.dataset.id) === id), at = li || box; if (!at) return; at.scrollIntoView({ block: 'center' }); const b = (li && li.querySelector('.dfbtns .k:last-child')) || at.querySelector('.k'); // 沒確認的小項,最後一顆就是「確認怎麼試」
+    if (b) b.focus({ preventScroll: true }); }
   // 開了卻在排隊的:三個地方都看得到,不當作開好
   function queueBar() { const mine = arr(nextOf('queued')); if (!mine.length) return []; const d = el('div', 'lvnext warn'); d.setAttribute('role', 'status'); d.append(el('b', '', tr('有 AI 在排隊')), el('span', '', mine.map((q) => tr('{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。', { n: seatName(seatRow(q.seat)), k: q.position })).join(' '))); return [d]; }
 
@@ -334,20 +344,20 @@
 
   // ── 組隊:第二位審查 ──
   const review = () => nextOf('review') || { need: 2, seats: [], tasks: [], brands: [], can_add: false };
-  const revWhy = (b) => whyOf(said(review().brands, 'brand', b));
+  const revWhy = (b) => { const x = said(review().brands, 'brand', b); return x && !x.can && (x.why === 'read_only_here' || x.why === 'no_flow_tool') ? tr('還交不出審查單,不能選來審') : whyOf(x); };
   function pickSel(label, val, opts, set) { const w = el('label', 'lvsel'), s = el('select', 'lvin'); s.dataset.f = 'lv' + label; for (const [v, t, off] of opts) { const o = el('option', '', t); o.value = v; o.disabled = !!off; o.selected = v === val; s.append(o); } s.disabled = LV.rev.busy; s.onchange = () => { set(s.value); draw(1); }; w.append(el('span', '', label), s); return w; }
   function secondReviewer() {
-    const Tm = LV.team; if (!Tm || !Tm.team || !Tm.team.plan) return [];
-    const X = LV.rev, Q = review(), L = arr(Q.seats), first = String((Tm.team.plan.reviewer && Tm.team.plan.reviewer.brand) || '');
-    if (L.length >= Q.need && !arr(Q.tasks).length) return [sec('›', tr('第二位審查'), '', card(one(tr('審查的兩位都到齊了:{n}', { n: L.map((x) => seatName(seatRow(x))).join('、') })), ...(X.say ? [el('p', 'shint', X.say)] : [])))];
+    const Tm = LV.team, X = LV.rev, Q = review(), L = arr(Q.seats), plan = Tm && Tm.team && Tm.team.plan; if (!Tm || (plan && 'reviewer2' in plan) || (!plan && !Q.can_add && !L.length)) return []; // 還沒有隊伍、也還沒有人寫:先不出現
+    const pr = (plan && plan.reviewer) || {}, first = String(pr.brand || '');
+    if (L.length >= Q.need && !arr(Q.tasks).length) return [sec('›', tr('第二位審查'), '', card(one(tr(L.some((x) => said(nextOf('queued'), 'seat', x)) ? '兩位審查都選好了,還有人在排隊:{n}' : '審查的兩位都到齊了:{n}', { n: L.map((x) => seatName(seatRow(x))).join('、') })), ...(X.say ? [el('p', 'shint', X.say)] : [])))];
     const B = arr(Tm.brands), ok = B.filter((b) => !revWhy(b.brand));
     if (!ok.some((b) => b.brand === X.brand)) X.brand = (ok.find((b) => b.brand !== first) || ok[0] || { brand: '' }).brand;
-    const Ps = arr(Tm.personas).length ? Tm.personas : LV.personas; if (!Ps.some((p) => p.uid === X.persona)) X.persona = String((Tm.team.plan.reviewer && Ps.some((p) => p.uid === Tm.team.plan.reviewer.persona) && Tm.team.plan.reviewer.persona) || (Ps[0] && Ps[0].uid) || '');
+    const Ps = arr(Tm.personas).length ? Tm.personas : LV.personas; if (!Ps.some((p) => p.uid === X.persona)) X.persona = String((Ps.some((p) => p.uid === pr.persona) && pr.persona) || (Ps[0] && Ps[0].uid) || '');
     const f = el('div', 'lvrev'), ck = el('label', 'lvseat'), c = el('input'); c.type = 'checkbox'; c.checked = X.want; c.disabled = X.busy; c.dataset.f = 'lvwant'; c.onchange = () => { X.want = c.checked; }; ck.append(c, el('span', '', tr('按「同意,開始做」時一起開這一位')));
     const g = btn(tr('現在開這一位'), () => openSecond(), 1); g.type = 'button'; g.dataset.f = 'lvrevgo'; g.disabled = X.busy || !X.brand || !Q.can_add;
     f.append(pickSel(tr('品牌'), X.brand, B.map((b) => { const no = revWhy(b.brand); return [b.brand, brandOf(b.brand) + (no ? ' · ' + no : ''), no]; }), (v) => { X.brand = v; }), pickSel(tr('人格'), X.persona, Ps.map((p) => [p.uid, String(p.name || p.display_name || p.uid)]), (v) => { X.persona = v; }));
-    const say = el('p', 'shint', X.say || (L.length ? tr('現在有 {n} 位審查,還差 {k} 位。', { n: L.length, k: Math.max(1, Q.need - L.length) }) : tr('先按上面的「同意,開始做」,第一位審查開好後再開這一位。'))); say.setAttribute('role', 'status');
-    return [sec('›', tr('第二位審查'), '', card(el('p', 'shint', tr('每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。')), f, ...(L.length ? [] : [ck]), say, acts(g)))];
+    const say = el('p', 'shint', X.say || (L.length || Q.can_add ? tr('現在有 {n} 位審查,還差 {k} 位。', { n: L.length, k: Math.max(1, Q.need - L.length) }) : tr('先按上面的「同意,開始做」,第一位審查開好後再開這一位。'))); say.setAttribute('role', 'status');
+    return [sec('›', tr('第二位審查'), '', card(el('p', 'shint', tr('每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。')), f, ...(L.length || Q.can_add ? [] : [ck]), say, acts(g)))];
   }
   async function openSecond() {
     const X = LV.rev; if (X.busy || !X.brand) return; X.busy = true; const say = (t) => { X.say = t; draw(1); };
@@ -412,8 +422,9 @@
   // ── 外掛關著:六站、開 AI、送出都不出現;開著時中途被關,收掉畫面、停下、說明 ──
   function turnOff() {
     if (LV.off) return; LV.off = true; LV.on = false; clearTimeout(tm); demo = null; cur = null;
-    if (host) host.remove(); const c = $i('lvCard'); if (c) c.remove(); host = null;
-    draw();
+    draw(); if (!host) return;
+    host.hidden = true; host.inert = true; const c = $i('lvCard'); if (c) { c.hidden = true; c.inert = true; }
+    location.reload(); // 完整頁那幾支還接著事件串流:整頁重開,它們就都停了(重開之後這裡一樣是關著的說明)
   }
   function offPage() {
     $i('mid').classList.add('lvoff'); $i('side').textContent = ''; $i('nav').textContent = ''; $i('nav').hidden = true; $i('rule').hidden = true; $i('mark').textContent = '';

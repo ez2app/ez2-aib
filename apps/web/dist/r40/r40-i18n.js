@@ -202,6 +202,12 @@
     '權限': ['Permissions', '権限', '권한'],
     '開啟本席': ['Open this seat', 'この席を開く', '이 자리 열기'],
     '關閉本席': ['Close this seat', 'この席を閉じる', '이 자리 닫기'],
+    // 雙擊的不是對話現在開著的那一位(r40-seat.js)
+    '切到這一位': ['Switch to this AI', 'この AI に切り替える', '이 AI로 전환'],
+    '對話現在開著的是另一位。先切到這一位,才能改它的設定或關掉它。': ['The chat has another AI open. Switch to this one first; then you can change its settings or close it.', '会話で開いているのは別の AI です。先にこの AI に切り替えると、設定の変更や終了ができます。', '대화에 다른 AI가 열려 있습니다. 먼저 이 AI로 전환해야 설정을 바꾸거나 닫을 수 있습니다.'],
+    '切不過去。請在左欄點這一位,再試一次': ['Could not switch. Click this AI in the left column and try again', '切り替えられませんでした。左の列でこの AI をクリックして、もう一度お試しください', '전환하지 못했습니다. 왼쪽 열에서 이 AI를 누른 뒤 다시 시도하세요'],
+    '沒有送出:要動到的不是這一位。請關掉這個窗,重新點這一位再試': ['Not sent: it would have acted on another AI. Close this window, click this AI again and retry', '送信しませんでした:別の AI に対する操作になるところでした。この画面を閉じ、この AI をもう一度クリックしてください', '보내지 않았습니다: 다른 AI에 적용될 뻔했습니다. 이 창을 닫고 이 AI를 다시 눌러 시도하세요'],
+    '沒有送出:現在讀不到這一位是不是在跑,請再試一次': ['Not sent: could not read whether this AI is running. Try again', '送信しませんでした:この AI が動いているか読み取れません。もう一度お試しください', '보내지 않았습니다: 이 AI가 실행 중인지 읽지 못했습니다. 다시 시도하세요'],
     'Token 消耗': ['Token use', 'トークン消費', '토큰 사용'],
     '剛開的席位,還沒有紀錄。': ['This seat just opened; no records yet.', '開いたばかりの席なので、まだ記録がありません。', '방금 연 자리라 아직 기록이 없습니다.'],
     // 設定頁

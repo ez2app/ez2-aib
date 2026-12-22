@@ -14,45 +14,34 @@
 //! | `review` | `need`, the `seats` that review here, the `tasks` with too few, and the brands |
 //! | `queued`, `limit` | this project's seats that wait for a place to run, and how many places |
 //!
-//! Which seat may keep notes and which brand may review are [`no_collect`] and [`no_review`].
-//! 甲線 makes the shared functions the acts refuse by: those take the place of these two.
+//! Which seat may keep notes and which brand may review is said by the functions the acts refuse
+//! by: `dev_flow_talk::collects` and `dev_flow_brand::no_review`.
 
 use crate::api::AppState;
 use crate::dev_flow::{gate, opened, plugin_on, read_failed, Opened, Refused};
 use crate::dev_flow_api::Said;
 use crate::dev_flow_board::{said, waiting_answer};
-use crate::dev_flow_brand::Has;
-use crate::dev_flow_read::flow_mode_may;
+use crate::dev_flow_brand::no_review;
 use crate::dev_flow_split::view_json;
 use crate::dev_flow_steps::REVIEWS_NEEDED;
 use aib_store::flow::Role;
-use aib_store::{Store, ARCHIVED};
+use aib_store::{SeatMeta, Store, ARCHIVED};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// The seat is read-only (or its mode is not known): it has no tool to write a note with.
-pub const CANNOT_NOTE: &str = "collector_cannot_note";
+/// The seat has no tool of the flow, or is read-only (or not known): the code its act is refused by.
+pub const CANNOT_NOTE: &str = "collector_cannot_collect";
 /// The seat was put away, or is not there any more.
 pub const GONE: &str = "gone";
-/// The brand's seats cannot hand in a review yet.
-pub const NO_REVIEW_YET: &str = "no_review_ticket_yet";
-/// The brands [`NO_REVIEW_YET`] is said of, until the shared receiver is built.
-const REVIEW_NOT_YET: [&str; 3] = ["grok", "copilot", "agy"];
+/// This machine opens no seat that works from the page (`dgrs_needs_switch` of `seat_open`).
+pub const WORK_OFF: &str = "work_seats_off";
 
-/// Why a seat of `mode` cannot keep the notes of a talk; none: it can.
-pub fn no_collect(mode: Option<&str>) -> Option<&'static str> {
-    (!flow_mode_may(mode)).then_some(CANNOT_NOTE)
-}
-
-/// Why `brand` cannot be chosen to review; none: it can.
-pub fn no_review(brand: &str, has: Has) -> Option<&'static str> {
-    if REVIEW_NOT_YET.contains(&brand) {
-        return Some(NO_REVIEW_YET);
-    }
-    crate::dev_flow_brand::no_review(brand, has)
+/// Why the seat opened so cannot keep the notes of a talk; none: it can.
+fn no_collect(meta: Option<&SeatMeta>) -> Option<&'static str> {
+    (!meta.is_some_and(crate::dev_flow_talk::collects)).then_some(CANNOT_NOTE)
 }
 
 /// The one next thing, in the order they are asked for.
@@ -78,6 +67,8 @@ pub enum Next {
     Reviewers,
     /// `n` things wait for the person (`…/waiting`).
     ForYou,
+    /// Nothing for the person, and `n` of this project's seats wait for a place to run.
+    Queued,
     /// The AIs are at it.
     Working,
     Done,
@@ -96,6 +87,7 @@ impl Next {
             Next::AgreeTeam => "agree_team",
             Next::Reviewers => "reviewers",
             Next::ForYou => "for_you",
+            Next::Queued => "queued",
             Next::Working => "working",
             Next::Done => "done",
         }
@@ -108,7 +100,7 @@ impl Next {
             Next::MakeDraft | Next::ConfirmDraft => "draft",
             Next::Breaking | Next::ConfirmTests => "split",
             Next::MakeTeam | Next::AgreeTeam | Next::Reviewers => "team",
-            Next::ForYou | Next::Working => "dev",
+            Next::ForYou | Next::Queued | Next::Working => "dev",
             Next::Done => "done",
         }
     }
@@ -125,11 +117,15 @@ pub struct Facts {
     /// The small items to do whose 怎麼試 is not confirmed, in the tree's order.
     pub tests_open: Vec<String>,
     pub tasks: usize,
+    /// The draft was broken down: a team is made for a breakdown only.
+    pub broken: bool,
     pub plan: bool,
     pub written: bool,
     /// The tasks with fewer reviewers than [`REVIEWS_NEEDED`].
     pub short: usize,
     pub waiting: usize,
+    /// This project's seats that wait for a place to run: opened, and not at work.
+    pub queued: usize,
     /// A step moved (`station_now` is `dev`), or all is done.
     pub begun: bool,
     pub done: bool,
@@ -155,18 +151,22 @@ pub fn next_of(f: &Facts) -> (Next, Option<usize>) {
         return (Next::ConfirmTests, Some(f.tests_open.len()));
     }
     if !f.begun && !f.written {
-        let made = if f.plan {
-            Next::AgreeTeam
-        } else {
-            Next::MakeTeam
+        // items made by hand have no team page: who writes is set on each item, one by one
+        return match (f.broken, f.plan, f.waiting) {
+            (true, true, _) => (Next::AgreeTeam, None),
+            (true, false, _) => (Next::MakeTeam, None),
+            (false, _, 0) => (Next::Working, None),
+            (false, _, n) => (Next::ForYou, Some(n)),
         };
-        return (made, None);
     }
     if f.short > 0 {
         return (Next::Reviewers, Some(f.short));
     }
     if f.waiting > 0 {
         return (Next::ForYou, Some(f.waiting));
+    }
+    if f.queued > 0 {
+        return (Next::Queued, Some(f.queued));
     }
     (Next::Working, None)
 }
@@ -181,8 +181,8 @@ pub(crate) struct Around {
 }
 
 /// `{"seat", "can", "why"}` of a seat for the notes.
-fn collect_json(seat: &str, there: bool, mode: Option<&str>) -> Value {
-    let why = if there { no_collect(mode) } else { Some(GONE) };
+fn collect_json(seat: &str, there: bool, meta: Option<&SeatMeta>) -> Value {
+    let why = if there { no_collect(meta) } else { Some(GONE) };
     json!({ "seat": seat, "can": why.is_none(), "why": why })
 }
 
@@ -256,10 +256,7 @@ pub(crate) fn next_answer(
     let seats = store.seats().map_err(read_failed)?;
     let metas = store.seat_metas().map_err(read_failed)?;
     let there = |s: &str| seats.iter().any(|x| x.seat_id == s && x.state != ARCHIVED);
-    let mode = |s: &str| {
-        let m = metas.iter().find(|m| m.seat_id == s);
-        m.and_then(|m| m.mode.clone())
-    };
+    let meta = |s: &str| metas.iter().find(|m| m.seat_id == s);
     let mut reviewers: Vec<&str> = Vec::new();
     for n in named.iter().filter(|n| n.role == Role::Review) {
         if there(&n.seat) && !reviewers.contains(&n.seat.as_str()) {
@@ -285,17 +282,30 @@ pub(crate) fn next_answer(
     let station = wait["station_now"].as_str().unwrap_or_default();
     let of_plan = view.breakdown.as_ref().map(|b| b.version);
     let plans = db.team_plans(id).map_err(read_failed)?;
+    let talked = talk.is_some();
+    let collector = talk.map(|t| {
+        let s = t.collector.strip_prefix("seat:").unwrap_or(&t.collector);
+        collect_json(s, there(s), meta(s))
+    });
+    let queued: Vec<Value> = around
+        .queued
+        .iter()
+        .filter(|(s, _)| named.iter().any(|n| &n.seat == s) || collector_is(&collector, s))
+        .map(|(s, at)| json!({ "seat": s, "position": at }))
+        .collect();
     let facts = Facts {
-        talk: talk.is_some(),
+        talk: talked,
         points: !db.points(id).map_err(read_failed)?.is_empty(),
         draft: last.map(|d| (d.version, d.lock.is_some())),
         items: !rows.is_empty(),
         tests_open,
         tasks: tasks.len(),
+        broken: of_plan.is_some(),
         plan: plans.iter().any(|p| Some(p.breakdown_version) == of_plan),
         written: tasks.iter().any(|t| !of(Role::Write, t).is_empty()),
         short: short.len(),
         waiting: wait["total"].as_u64().unwrap_or(0) as usize,
+        queued: queued.len(),
         begun: station == crate::dev_flow_board::STATION_DEV,
         done: station == crate::dev_flow_board::STATION_DONE,
     };
@@ -314,12 +324,8 @@ pub(crate) fn next_answer(
     let collect: Vec<Value> = seats
         .iter()
         .filter(|s| s.state != ARCHIVED)
-        .map(|s| collect_json(&s.seat_id, true, mode(&s.seat_id).as_deref()))
+        .map(|s| collect_json(&s.seat_id, true, meta(&s.seat_id)))
         .collect();
-    let collector = talk.map(|t| {
-        let s = t.collector.strip_prefix("seat:").unwrap_or(&t.collector);
-        collect_json(s, there(s), mode(s).as_deref())
-    });
     let open: Vec<Value> = around
         .brands
         .iter()
@@ -329,12 +335,6 @@ pub(crate) fn next_answer(
         .brands
         .iter()
         .map(|(b, _, no)| json!({ "brand": b, "can": no.is_none(), "why": no }))
-        .collect();
-    let queued: Vec<Value> = around
-        .queued
-        .iter()
-        .filter(|(s, _)| named.iter().any(|n| &n.seat == s) || collector_is(&collector, s))
-        .map(|(s, at)| json!({ "seat": s, "position": at }))
         .collect();
     Ok((
         StatusCode::OK,
@@ -348,8 +348,10 @@ pub(crate) fn next_answer(
             "review": {
                 "need": REVIEWS_NEEDED,
                 "seats": reviewers,
-                // the second one is opened once the first is there: 同意,開始做 opens the first
-                "can_add": !reviewers.is_empty() && !short.is_empty(),
+                // the second one is opened once the first is there: 同意,開始做 opens the first;
+                // made by hand there is no such button, and somebody has to write first
+                "can_add": !short.is_empty()
+                    && (!reviewers.is_empty() || (!facts.broken && facts.written)),
                 "tasks": short,
                 "brands": brands,
             },
@@ -367,6 +369,13 @@ fn collector_is(c: &Option<Value>, seat: &str) -> bool {
 fn no_open(brand: &str, policy: &crate::config::SessionPolicy) -> Option<String> {
     if !aib_seatopen::pipe_modes(brand).contains(&"work") {
         return Some(crate::dev_flow_brand::READ_ONLY_HERE.to_owned());
+    }
+    if !crate::dev_flow_brand::has_flow_tool(brand) {
+        return Some(crate::dev_flow_brand::NO_FLOW_TOOL.to_owned());
+    }
+    // the same switch seat_open refuses by: said before it is pressed, never turned on here
+    if !crate::seat_input::dgrs_input_on() && !crate::preview::is_preview() {
+        return Some(WORK_OFF.to_owned());
     }
     if let Err(why) = crate::workspace::brand_ready(brand, policy) {
         return Some(why.to_owned());
@@ -430,6 +439,7 @@ mod tests {
             "reason: how_to_test_easily_missed"
         );
         f.tests_open.clear();
+        f.broken = true;
         assert_eq!(kind(&f), ("make_team", None), "reason: no_team");
         f.plan = true;
         assert_eq!(kind(&f), ("agree_team", None), "reason: nobody_writes");
@@ -442,6 +452,12 @@ mod tests {
         f.short = 0;
         f.begun = true;
         assert_eq!(kind(&f), ("working", None), "reason: nothing_for_you");
+        f.queued = 1;
+        assert_eq!(
+            kind(&f),
+            ("queued", Some(1)),
+            "reason: queued_said_as_at_it"
+        );
         f.waiting = 3;
         assert_eq!(kind(&f), ("for_you", Some(3)), "reason: things_wait");
         f.done = true;
@@ -461,6 +477,17 @@ mod tests {
             kind(&f),
             ("confirm_tests", Some(1)),
             "reason: sent_to_the_talk"
+        );
+        // no breakdown, no team page: who writes is asked for on the items
+        let f = Facts {
+            tests_open: Vec::new(),
+            waiting: 1,
+            ..f
+        };
+        assert_eq!(
+            kind(&f),
+            ("for_you", Some(1)),
+            "reason: sent_to_a_team_page_that_is_empty"
         );
     }
 
@@ -484,26 +511,37 @@ mod tests {
     }
 
     #[test]
-    fn a_read_only_seat_keeps_no_notes() {
-        for m in [Some("safe"), Some("host"), Some(""), None] {
-            assert_eq!(no_collect(m), Some(CANNOT_NOTE), "reason: {m:?}");
+    fn a_seat_that_cannot_collect_keeps_no_notes() {
+        let seat = |provider: &str, mode: Option<&str>| SeatMeta {
+            seat_id: "seat_a".to_owned(),
+            provider: provider.to_owned(),
+            role: None,
+            cwd: String::new(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        };
+        for m in [Some("safe"), Some("host"), None] {
+            let got = collect_json("seat_a", true, Some(&seat("claude", m)));
+            assert_eq!(got["why"], CANNOT_NOTE, "reason: {m:?}");
         }
-        for m in ["work", "dgrs"] {
-            assert_eq!(no_collect(Some(m)), None, "reason: {m}");
-        }
-        let gone = collect_json("seat_a", false, Some("work"));
+        let work = seat("claude", Some("work"));
+        let got = collect_json("seat_a", true, Some(&work));
+        assert_eq!(got["can"], true, "reason: it_can");
+        // a brand with no tool of the flow, whatever its mode
+        let got = collect_json("seat_a", true, Some(&seat("grok", Some("work"))));
+        assert_eq!(got["why"], CANNOT_NOTE, "reason: no_tool");
+        let got = collect_json("seat_a", true, None);
+        assert_eq!(got["can"], false, "reason: not_known_said_as_can");
+        let gone = collect_json("seat_a", false, Some(&work));
         assert_eq!(gone["why"], GONE, "reason: gone_not_said");
-    }
-
-    #[test]
-    fn three_brands_hand_in_no_review_yet() {
-        for b in ["grok", "copilot", "agy"] {
-            assert_eq!(no_review(b, None), Some(NO_REVIEW_YET), "reason: {b}");
-        }
-        assert_eq!(no_review("claude", None), None, "reason: claude");
-        // what the machine says of the others still counts
-        let not_here = Some(crate::dev_flow_brand::NOT_HERE);
-        assert_eq!(no_review("claude", not_here), not_here, "reason: not_here");
     }
 
     /// The plugin off: nothing of the project is said, not even that there is one.

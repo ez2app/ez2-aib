@@ -107,6 +107,10 @@ pub fn follows(kind: &str) -> bool {
     kind.starts_with("dev_flow_") || ELSEWHERE.contains(&kind)
 }
 
+/// Why a call's letter did not go: what it would carry is not of the shape a letter takes. No
+/// second try changes that.
+pub const NOT_A_LETTER: &str = "not_a_letter";
+
 /// The most acts of AI Dev Flow one seat or page has running at once: one asked for again after a
 /// hang-up is not added without end.
 pub const RUNNING_MAX: usize = 4;
@@ -427,6 +431,7 @@ impl Desk {
                 continue;
             };
             let Some(text) = letter(&row.key, &more) else {
+                self.untold(&row, Some(NOT_A_LETTER));
                 continue;
             };
             let key = format!("{NOW_KEY_PREFIX}{}", row.id);
@@ -435,9 +440,11 @@ impl Desk {
                     let at = crate::sessions::now_rfc3339();
                     self.db.call_sent(&row.id, &at)?;
                     self.stuck_on(seat, None);
+                    self.untold(&row, None);
                     n += 1;
                 }
                 Err(code) => {
+                    self.untold(&row, Some(code));
                     if self.stuck_on(seat, Some(code)) {
                         tracing::warn!(seat = %seat, code, "dev-flow: a call waits to be sent");
                     }
@@ -445,6 +452,13 @@ impl Desk {
             }
         }
         Ok(n)
+    }
+
+    /// Why the letter of `row` did not go (none: it went), for the page: news is told.
+    fn untold(&self, row: &CallRow, why: Option<&'static str>) {
+        if self.db.call_untold(&row.id, why) {
+            self.call.untold(&row.key.item);
+        }
     }
 
     /// Why `seat`'s letters do not go (`none`: one went); whether that is news.

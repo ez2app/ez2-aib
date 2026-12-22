@@ -563,6 +563,7 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(of) + '/items');
       if (of !== openId) return; // 讀的時候換了專案、關了:不畫到別的專案底下,也不說給別支聽(afb95 0f6ba4991 L1)
+      if (r.ok && r.body && !openName && typeof r.body.name === 'string') openName = r.body.name; // 只帶 id 打開的(dfw:go)
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
       if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }
       else if (r.status === 404) closeProject();
@@ -3054,9 +3055,9 @@
   load();
   pushLoop();
   document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
-  document.addEventListener('dfw:go', (ev) => { const p = ev.detail || {}; if (p.id && p.id !== openId) openProject(p); }); // 別支程式指定打開哪一個專案(新畫面的流程頁 r40/r40-flow-live.js)
   document.addEventListener('dfw:did', () => { if (openId) loadTree(); }); // 別支程式改了樹(拆解那一站的先不做、加回來、調順序):這裡的樹也重讀
   document.addEventListener('dfw:uncard', closeCard); // 外框把人帶到別站
+  document.addEventListener('dfw:go', (ev) => { const p = ev.detail; if (p && p.id && String(p.id) !== openId) openProject(p); }); // 別支程式指定打開哪個專案;只帶 id 也行:名字隨樹讀回來,沒有這個專案照舊回清單
   document.addEventListener('dfw:open-card', (ev) => { const id = ev.detail && ev.detail.id, it = items().find((i) => i.id === id); if (it) openCard(it); }); // 「每個 AI 走到哪」點一列(3.3.7)
   document.addEventListener('dfw:seen', (ev) => { // 外框:進度、卡在資源上那兩段現在看不看得到(都要逐項讀的那一份)
     const was = PROG.shut;
