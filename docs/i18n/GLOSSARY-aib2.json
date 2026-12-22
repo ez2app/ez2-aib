@@ -13352,6 +13352,94 @@
       "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
     },
     {
+      "key": "ui.devflow.seats.held",
+      "zh-TW": "在等你按「再叫一次」",
+      "en": "Waiting for you to press “Call again”",
+      "ja": "「もう一度呼ぶ」が押されるのを待っています",
+      "ko": "“다시 부르기”를 누르기를 기다립니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_was_off",
+      "zh-TW": "專案功能關掉過,重新打開後不會自己叫它接著做",
+      "en": "Projects was turned off. After it is turned back on, AIB does not call it by itself",
+      "ja": "プロジェクト機能が一度オフになりました。オンに戻しても、自動では呼びません",
+      "ko": "프로젝트 기능이 꺼진 적이 있습니다. 다시 켜도 AIB가 스스로 부르지 않습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_old",
+      "zh-TW": "這個專案很久沒有動靜,所以沒有自己叫它",
+      "en": "Nothing has happened in this project for a long time, so AIB did not call it by itself",
+      "ja": "このプロジェクトは長い間動きがなかったため、自動では呼びませんでした",
+      "ko": "이 프로젝트는 오랫동안 움직임이 없어서 AIB가 스스로 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_not_known",
+      "zh-TW": "不確定它收到了沒有,所以沒有自己再叫",
+      "en": "It is not known whether it got the message, so AIB did not call it again by itself",
+      "ja": "届いたかどうか分からないため、自動ではもう一度呼びませんでした",
+      "ko": "받았는지 알 수 없어서 AIB가 스스로 다시 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_wait",
+      "zh-TW": "已經排進去了,它一啟動或做完手上這一段就會收到",
+      "en": "The message is waiting. It gets it when it starts or finishes what it is doing",
+      "ja": "メッセージは待機中です。起動するか、今の作業が終わると届きます",
+      "ko": "메시지가 대기 중입니다. 시작하거나 지금 하는 일을 마치면 받습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_had",
+      "zh-TW": "它早就收到了,沒有再寄第二次",
+      "en": "It already has the message; it was not sent twice",
+      "ja": "すでに届いています。二度は送っていません",
+      "ko": "이미 받았습니다. 두 번 보내지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_none",
+      "zh-TW": "現在沒有要叫它做的事",
+      "en": "There is nothing to call it for now",
+      "ja": "今は呼ぶ用件がありません",
+      "ko": "지금은 부를 일이 없습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_unread",
+      "zh-TW": "這次讀不到它該做什麼,請再按一次",
+      "en": "What it is to do could not be read this time; press again",
+      "ja": "今回は、何をするのかを読み取れませんでした。もう一度押してください",
+      "ko": "이번에는 무엇을 해야 하는지 읽지 못했습니다. 다시 누르세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
       "key": "ui.devflow.rulepage.t_rb_pick",
       "zh-TW": "選一種規章",
       "en": "Choose a rulebook",

@@ -5,10 +5,14 @@
 //!   under the file's write lock ([`FlowDb::calls_turn`]). Not read (the file, the seat's mode):
 //!   the calls stay as they are and nothing goes (R25). A seat that may not work the flow (its
 //!   mode, archived, the plugin off) is called to nothing.
-//! - [`Desk::send_due`]: the letter of every call that has none yet, its send key the call's
+//! - [`Desk::tell`]: the letter of every call that has none yet, its send key the call's
 //!   row, so one said to go twice is one letter. Each is looked at once more under the same
-//!   lock before it goes, and marked sent only once the message library has it; one that did not
-//!   go is sent by the next turn or the next start, under the same key.
+//!   lock before it goes, and marked sent only once the message library has it; one that was not
+//!   written there is sent by the next turn or the next start, under the same key. One that is
+//!   there and could not be given to the seat did not go ([`Letter::Failed`]): another goes under
+//!   a key of its own, once by itself ([`TRIES_BY_ITSELF`]), then when the person says so.
+//! - What lay while the plugin was off, or in a project nothing moved in for [`OLD_AFTER_MS`],
+//!   is not sent by itself: 等你 says who waits, and the person's 再叫一次 sends it.
 //! - A call told in the answer to the seat's own ticket ([`CALL_REPLY`]) has no letter; only the
 //!   one that answer says (18992 碼 M3), the others of the same turn get theirs.
 //! - A letter, and the `now` of an answer ([`Desk::view`]), carry ids, the cell's key, the `do`
@@ -21,12 +25,13 @@ use crate::dev_flow_now::{
     DO_LOOKBACK, DO_RECEIPT, DO_REPORT, DO_REVIEW,
 };
 use crate::dev_flow_steps::{
-    spot_of, Call, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
+    spot_of, Call, Letter, SeatCopy, CLAIM, CODE, LOOKBACK, REVIEW_PLAN, REVIEW_SELF,
 };
 use crate::dev_flow_tickets as tk;
 use crate::seat_worktree::FLOW_REF;
 use aib_store::flow::calls::{
-    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_PLUGIN_OFF,
+    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_OLD,
+    CALL_WHY_PLUGIN_OFF, CALL_WHY_TURN, CALL_WHY_WAS_OFF,
 };
 use aib_store::flow::marks::MarkOf;
 use aib_store::flow::{FlowDb, Role};
@@ -110,6 +115,27 @@ pub fn follows(kind: &str) -> bool {
 /// Why a call's letter did not go: what it would carry is not of the shape a letter takes. No
 /// second try changes that.
 pub const NOT_A_LETTER: &str = "not_a_letter";
+
+/// Why a call's letter waits for the person's 再叫一次: the plugin was off, and what lay from
+/// before it was switched on again is not made up for.
+pub const HELD_WAS_OFF: &str = CALL_WHY_WAS_OFF;
+/// Why a call's letter waits for the person's 再叫一次: nothing moved for [`OLD_AFTER_MS`].
+pub const HELD_OLD: &str = CALL_WHY_OLD;
+/// After how long with nothing moving a letter not sent yet waits for the person: a new version
+/// or a start does not set old projects to work. None: never, each goes by itself. The one place
+/// that says so.
+pub const OLD_AFTER_MS: Option<i64> = Some(24 * 60 * 60 * 1000);
+
+/// How many letters of one call AIB sends by itself: the first, and one more when it could not be
+/// given to the seat. Each that fails stays in the message library, so there is no third.
+pub const TRIES_BY_ITSELF: usize = 2;
+/// How many of one call there can be at all, the person's 再叫一次 counted.
+const TRIES_MAX: usize = 20;
+/// aibd failed while it wrote: whether the seat got the letter is not known, so only the person
+/// sends another.
+const NOT_KNOWN: &str = "internal";
+/// The message library was not read: whether the letter went is not known now.
+const LETTER_UNREAD: &str = "letter_unread";
 
 /// The most acts of AI Dev Flow one seat or page has running at once: one asked for again after a
 /// hang-up is not added without end.
@@ -329,6 +355,50 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
     Some(text)
 }
 
+/// What [`Desk::tell`] did for a seat's calls: letters sent now, how many of those wait for the
+/// seat's turn to end or for its start, and how many it had before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Told {
+    pub sent: usize,
+    pub queued: usize,
+    pub before: usize,
+}
+
+/// What a call's letter needs now.
+enum Next {
+    /// One under this key.
+    Send(String),
+    /// It went.
+    Went,
+    /// None by itself, and why.
+    Not(&'static str),
+}
+
+/// Whether `at` is older than [`OLD_AFTER_MS`] at `now`. One that does not read is.
+fn old(at: Option<&str>, now: &str) -> bool {
+    let Some(after) = OLD_AFTER_MS else {
+        return false;
+    };
+    let ms = crate::dev_flow_afterclean::ms_of;
+    match (at.and_then(ms), ms(now)) {
+        (Some(at), Some(now)) => now - at > after,
+        _ => true,
+    }
+}
+
+/// The codes a letter fails with that the page has words for; another is said as not written.
+fn why_of(code: &str) -> &'static str {
+    const CODES: [&str; 5] = [
+        "seat_input_closed",
+        "seat_swapping",
+        "seat_takes_no_input",
+        "text_refused",
+        NOT_KNOWN,
+    ];
+    let known = CODES.into_iter().find(|c| *c == code);
+    known.unwrap_or("not_written")
+}
+
 impl Desk {
     pub fn new(db: Arc<FlowDb>, call: Arc<dyn Call>) -> Arc<Desk> {
         Arc::new(Desk {
@@ -353,13 +423,74 @@ impl Desk {
 
     /// One turn of `seat`'s calls, what is new to be told by letter. Whether it was judged.
     pub fn now_for(&self, seat: &str) -> bool {
-        self.turn(seat, false).is_some()
+        self.turn(seat, false, &BTreeMap::new()).is_some()
+    }
+
+    /// Why a call of `seat` opened now has its letter: by itself ([`CALL_WHY_TURN`]) or not
+    /// before the person says so. `kept`: the ones that waited for that already.
+    fn opens_as(
+        &self,
+        seat: &str,
+        key: &CallKey,
+        kept: &BTreeMap<CallKey, String>,
+        now: &str,
+    ) -> aib_store::Result<String> {
+        if let Some(why) = kept.get(key) {
+            return Ok(why.clone());
+        }
+        let why = if self.db.off_since(seat, key)? {
+            CALL_WHY_WAS_OFF
+        } else if old(self.db.project_moved_at(&key.item)?.as_deref(), now) {
+            CALL_WHY_OLD
+        } else {
+            CALL_WHY_TURN
+        };
+        Ok(why.to_owned())
+    }
+
+    /// Why the letter of `row` waits for the person; none: it goes by itself. A row an aibd
+    /// before this rule wrote is judged by when it was written and what moved since.
+    fn held(&self, row: &CallRow, now: &str) -> aib_store::Result<Option<&'static str>> {
+        if row.why == CALL_WHY_WAS_OFF {
+            return Ok(Some(HELD_WAS_OFF));
+        }
+        let of = self.db.project_moved_at(&row.key.item)?;
+        let opened = of.map(|at| at.min(row.at.clone()));
+        let last = self.db.moved_at(&row.key.item)?.max(opened);
+        let is = row.why == CALL_WHY_OLD || old(last.as_deref(), now);
+        Ok(is.then_some(HELD_OLD))
+    }
+
+    /// What the letter of `row` needs: the first key that has none, after the ones that failed.
+    /// `sent`: said sent once; a library that has no such row any more does not take it back.
+    fn next_of(&self, row: &CallRow, sent: bool, by_person: bool) -> Next {
+        let mut last = "";
+        for n in 0..TRIES_MAX {
+            let key = match n {
+                0 => format!("{NOW_KEY_PREFIX}{}", row.id),
+                _ => format!("{NOW_KEY_PREFIX}{}:{n}", row.id),
+            };
+            match self.call.letter(&key) {
+                Letter::None if sent && n == 0 => return Next::Went,
+                Letter::None => {
+                    let by_itself = n < TRIES_BY_ITSELF && last != NOT_KNOWN;
+                    return match by_person || by_itself {
+                        true => Next::Send(key),
+                        false => Next::Not(last),
+                    };
+                }
+                Letter::There { .. } => return Next::Went,
+                Letter::Failed(code) => last = why_of(&code),
+                Letter::Unread => return Next::Not(LETTER_UNREAD),
+            }
+        }
+        Next::Not(last)
     }
 
     /// One turn of `seat`'s calls. `answer`: it is told in the answer to its own ticket, and what
     /// that answer says ([`Desk::view`]'s shape) is given; the call said there has no letter,
     /// every other new one has. None: not judged.
-    fn turn(&self, seat: &str, answer: bool) -> Option<Value> {
+    fn turn(&self, seat: &str, answer: bool, kept: &BTreeMap<CallKey, String>) -> Option<Value> {
         let lock = self.lock_of(seat);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let may = self.call.may(seat);
@@ -368,7 +499,7 @@ impl Desk {
             tracing::warn!(error = %e, "dev-flow: whose work can be merged not read");
             Folders::default()
         });
-        let at = crate::sessions::now_rfc3339();
+        let at = self.call.now();
         let mut said = Value::Null;
         let turn = self.db.calls_turn(seat, &at, |on| {
             let keys: Vec<CallKey> = on.iter().map(|c| c.key.clone()).collect();
@@ -395,7 +526,8 @@ impl Desk {
                     CALL_LETTER
                 };
                 let how = how.to_owned();
-                out.push(CallWant { id, key, how });
+                let why = self.opens_as(seat, &key, kept, &at)?;
+                out.push(CallWant { id, key, how, why });
             }
             Ok(Some(out))
         });
@@ -412,19 +544,44 @@ impl Desk {
         }
     }
 
-    /// The letters `seat` has still to get, sent. Runs off the async threads: it waits for the
-    /// message library. How many went.
+    /// The letters `seat` has still to get, sent. How many went.
     pub fn send_due(&self, seat: &str) -> aib_store::Result<usize> {
+        Ok(self.tell(seat, false)?.sent)
+    }
+
+    /// The letters `seat` has still to get, sent; one that waits for the person goes only
+    /// `by_person`. One that could not be given to the seat did not go: it is sent again under
+    /// another key, one that went never is. Runs off the async threads: it waits for the message
+    /// library.
+    pub fn tell(&self, seat: &str, by_person: bool) -> aib_store::Result<Told> {
         let lock = self.lock_of(seat);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut n = Told::default();
         if self.call.may(seat) != Some(true) {
-            return Ok(0);
+            return Ok(n);
         }
-        let mut n = 0;
-        for due in self.db.calls_unsent(seat)? {
+        let now = self.call.now();
+        let on = self.db.calls_on(seat)?.into_iter();
+        for due in on.filter(|c| c.how == CALL_LETTER) {
             // the list was read before the letters sent since: taken back meanwhile, none goes
             let Some(row) = self.db.call_on(&due.id)? else {
                 continue;
+            };
+            let was = self.db.call_sent_at(&row.id)?.is_some();
+            let key = match self.next_of(&row, was, by_person) {
+                Next::Went => {
+                    if !was {
+                        self.db.call_sent(&row.id, &now)?;
+                    }
+                    self.untold(&row, None);
+                    n.before += 1;
+                    continue;
+                }
+                Next::Not(why) => {
+                    self.untold(&row, Some(why));
+                    continue;
+                }
+                Next::Send(key) => key,
             };
             // the task moved on since: the round that move asks for takes this call back
             let Some(more) = self.more_of(seat, &row)? else {
@@ -434,14 +591,25 @@ impl Desk {
                 self.untold(&row, Some(NOT_A_LETTER));
                 continue;
             };
-            let key = format!("{NOW_KEY_PREFIX}{}", row.id);
+            let held = if by_person {
+                None
+            } else {
+                self.held(&row, &now)?
+            };
+            if let Some(why) = held {
+                self.untold(&row, Some(why));
+                continue;
+            }
             match self.call.send_now(seat, &text, &key) {
                 Ok(()) => {
-                    let at = crate::sessions::now_rfc3339();
+                    let at = self.call.now();
                     self.db.call_sent(&row.id, &at)?;
                     self.stuck_on(seat, None);
                     self.untold(&row, None);
-                    n += 1;
+                    n.sent += 1;
+                    if self.call.letter(&key) == (Letter::There { queued: true }) {
+                        n.queued += 1;
+                    }
                 }
                 Err(code) => {
                     self.untold(&row, Some(code));
@@ -606,10 +774,10 @@ impl Desk {
         Ok(())
     }
 
-    /// The plugin is switched off: every call is taken back, so switched on again each that
-    /// holds is told anew.
+    /// The plugin is switched off: every call is taken back. Switched on again, each that holds
+    /// is one that waits for the person ([`HELD_WAS_OFF`]): the time off is not made up for.
     pub fn plugin_off(&self) {
-        let at = crate::sessions::now_rfc3339();
+        let at = self.call.now();
         if let Err(e) = self.db.calls_end(None, CALL_WHY_PLUGIN_OFF, &at) {
             tracing::warn!(error = %e, "dev-flow: the calls not taken back");
         }
@@ -617,13 +785,21 @@ impl Desk {
 
     /// `seat` was started again after a stop: what it is called to is told again, by letter.
     pub fn called_back(&self, seat: &str) -> aib_store::Result<usize> {
+        let mut kept = BTreeMap::new();
         {
             let lock = self.lock_of(seat);
             let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            let at = crate::sessions::now_rfc3339();
+            let at = self.call.now();
+            // what waits for the person waits on: a start is not their word
+            for c in self.db.calls_on(seat)? {
+                let waits = c.why == CALL_WHY_WAS_OFF || c.why == CALL_WHY_OLD;
+                if waits && self.db.call_sent_at(&c.id)?.is_none() {
+                    kept.insert(c.key, c.why);
+                }
+            }
             self.db.calls_end(Some(seat), CALL_WHY_CALLED_BACK, &at)?;
         }
-        self.now_for(seat);
+        self.turn(seat, false, &kept);
         self.send_due(seat)
     }
 
@@ -640,7 +816,11 @@ impl Desk {
         let changes = no_calls(kind).is_none();
         let told = seat.filter(|_| status == StatusCode::OK && body.is_object());
         if let Some(seat) = told {
-            let judged = if changes { self.turn(seat, true) } else { None };
+            let judged = if changes {
+                self.turn(seat, true, &BTreeMap::new())
+            } else {
+                None
+            };
             if changes || kind == crate::dev_flow_read::TASK_READ {
                 let now = judged.unwrap_or_else(|| self.view(seat));
                 body["now"] = now;

@@ -266,7 +266,7 @@ What the board counts of one project, each thing listed once (3.3.5 做法 r3 M2
 | `put_aside`, `take_off_writer` | bring back, or take the seat off, a task that holds that seat's next claim |
 | `needs_round`, `needs_empty` | take one 要先有 off; put something to do under what is needed |
 | `small_grown`, `usage_limit`, `usage_80`, `rollback_stopped`, `council_waiting` | answer the question of `…/waits` |
-| `not_told` | look at it, and press 「再叫一次」 (`act dev_flow_call_again`): a letter that calls a seat to its task did not go. `item` the task, `id` the call, with `seat` (which) and `why` (a code: `not_a_letter`, what it would carry is of no shape a letter takes, or why the send was refused). Sent again by itself at every look at the seats and at the next start |
+| `not_told` | look at it, and press 「再叫一次」 (`act dev_flow_call_again`): a letter that calls a seat to its task did not go. `item` the task, `id` the call, with `seat` (which) and `why` (a code: `not_a_letter`, what it would carry is of no shape a letter takes, `was_off`, the plugin was off and on since; `old`, nothing moved in its project for a day; `internal`, whether the seat got it is not known; `letter_unread`, the message library was not read; or why the send was refused). One that was refused is sent once more by itself; one of the first three, and one refused twice, waits for the person |
 | `space` | look again: a task waited a day for the disk, in the cell it is still in |
 | `custom_proposal` | take or turn down a cell a seat proposed; in one project alone, of the trees as they are now: that of the seat's item still running that moved last (none moved: the one it was named on last, to write or to review); with none running of one accepted, then of one put aside; a cell of a seat named in no project now is in no list: it is in the project's rules |
 | `draft`, `summary` | confirm the last draft (one made before the first step was taken is gone with it); begin with the last summary (no step taken) |
@@ -454,7 +454,8 @@ Fields: `field dev_flow_merge_back.type`, `field dev_flow_merge_back.item`, `fie
 
 Fields: `field dev_flow_call_again.type`, `field dev_flow_call_again.seat`, `field dev_flow_call_again.idem_key`. The page only: the person's 「再叫一次」 on a seat that was not told of its task (`not_told` of `…/waiting`).
 
-- What the seat is called to is judged now and every letter it has still to get is sent, each under its own key: one that went before is not sent again. 200 `{"seat": id, "sent": number, "left": number, "why": text or null}`: `left` how many did not go, `why` of the oldest. Nothing is kept under the request's key.
+- What the seat is called to is judged now and every letter it has still to get is sent, each under its own key: one that went before is not sent again, one that could not be given to the seat goes again under another key. 200 `{"seat": id, "judged": bool, "sent": number, "queued": number, "before": number, "left": number, "why": text or null}`: `judged` false when what it is called to was not read; `queued` how many of `sent` wait for the seat's turn to end or for its start; `before` how many it had already; `left` how many did not go, `why` of the oldest. `sent`, `before` and `left` all 0: there is nothing to call it to. Nothing is kept under the request's key.
+- By itself AIB sends no letter that lay while the plugin was off, nor one of a project nothing moved in for a day (one constant, `dev_flow_desk::OLD_AFTER_MS`): this act is how it goes.
 - 409 `seat_not_open` (no such seat, or it was put away); 409 `plugin_off`: nobody is told while the plugin is off.
 
 ### `act dev_flow_item_recheck`

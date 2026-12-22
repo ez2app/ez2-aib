@@ -9,7 +9,7 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # FP1 還沒叫到的那一位,寫成「該領任務」(untold_why_unsaid)
-k dev-flow-seats.js 'if (r.untold) return [YOU, W.untold];' 'if (r.untold && !r.seat) return [YOU, W.untold];'
+k dev-flow-seats.js 'if (r.untold) return [YOU, own(' 'if (r.untold && !r.seat) return [YOU, own('
 # FP2 為什麼沒叫到不說(untold_why_unsaid)
 k dev-flow-seats.js 'x.more.concat(x.why, x.called)' 'x.more.concat(x.called)'
 # FP3 「再叫一次」連按兩下送兩次(untold_called_twice)
@@ -22,5 +22,11 @@ k dev-flow-seats.js '!v ? W.again_bad' '!v ? W.again_ok'
 k dev-flow-shell.js 'x.dataset.seat === a.seat' 'x.dataset.seat !== a.seat'
 # FP7 'dfw:go' 把已經開著的專案重開一次(devflow_go_opens_another)
 k dev-flow.js 'if (p && p.id && String(p.id) !== openId) openProject(p);' 'if (p && p.id) openProject(p);'
+# FP8 信還排著、早就有了、沒有要叫的,都寫成叫到了(untold_said_told_when_it_was_not)
+k dev-flow-seats.js 'Number(v.queued) > 0 ? W.again_wait : Number(v.sent) > 0 ? W.again_ok : v.judged === false' 'Number(v.sent) >= 0 ? W.again_ok : v.judged === false'
+# FP9 外掛關過、放很久的,寫成沒叫到,不說在等人按(held_not_said_to_wait_for_the_person)
+k dev-flow-seats.js "const HELD = { was_off: 'u_was_off', old: 'u_old' };" 'const HELD = {};'
+# FP10 AI 拆出來的項目,重開頁面就收起來(side_forgets_what_an_ai_broke_down)
+k dev-flow.js '|b_[0-9a-f]{16}-\d{1,3})$/' '|x_[0-9a-f]{16}-\d{1,3})$/'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"

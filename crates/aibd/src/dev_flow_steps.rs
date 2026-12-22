@@ -198,6 +198,14 @@ pub trait Call: Send + Sync {
         self.note(seat, text, key);
         Ok(())
     }
+    /// The letter sent under `key` before, as it is now: a failed one did not reach the seat.
+    fn letter(&self, _key: &str) -> Letter {
+        Letter::None
+    }
+    /// The time a call is judged at.
+    fn now(&self) -> String {
+        crate::sessions::now_rfc3339()
+    }
     /// Whether the seat may be told to work the flow now: the plugin on, the seat there and of a
     /// mode that may. None: not read.
     fn may(&self, _seat: &str) -> Option<bool> {
@@ -230,6 +238,29 @@ pub trait Call: Send + Sync {
     fn later(&self, job: Box<dyn FnOnce() + Send>) {
         job();
     }
+}
+
+/// What became of a letter ([`Call::letter`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Letter {
+    /// None was sent under that key.
+    None,
+    /// The seat has it, or will when its turn ends or it starts (`queued`).
+    There { queued: bool },
+    /// It could not be given to the seat, and why.
+    Failed(String),
+    /// Not read.
+    Unread,
+}
+
+/// [`Letter`] of a message's item.
+fn letter_of(item: &serde_json::Map<String, Value>) -> Letter {
+    if item.get("failed").and_then(Value::as_bool) == Some(true) {
+        let code = item.get("failed_code").and_then(Value::as_str);
+        return Letter::Failed(code.unwrap_or("not_written").to_owned());
+    }
+    let queued = item.get("status").and_then(Value::as_str) == Some("queued");
+    Letter::There { queued }
 }
 
 /// [`crate::seat_send::flow_send`] on aibd's runtime.
@@ -272,6 +303,20 @@ impl Call for AibdCall {
     fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
         let sent = crate::seat_send::flow_send(&self.st, seat, text, key);
         self.rt.block_on(sent).map(drop)
+    }
+
+    /// The library's row under `key`: `failed` stands on it from the moment it could not be
+    /// written ([`crate::seat_send::settled_item`]) until the person lets it go again.
+    fn letter(&self, key: &str) -> Letter {
+        let from = crate::seat_send::FLOW_FROM;
+        let row = match self.st.messages.by_idem(from, key) {
+            Ok(row) => row,
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: whether a letter went is not read");
+                return Letter::Unread;
+            }
+        };
+        row.map_or(Letter::None, |r| letter_of(&r.item))
     }
 
     fn may(&self, seat: &str) -> Option<bool> {
@@ -4535,6 +4580,14 @@ pub(crate) mod stand {
         pub(crate) copies: Mutex<Vec<(String, SeatCopy)>>,
         /// The seats whose copy came off another folder than the one kept for their project.
         pub(crate) off: Mutex<Vec<String>>,
+        /// A letter is written and cannot be given to its seat, for this: it stays, failed.
+        pub(crate) refuse: Mutex<Option<&'static str>>,
+        /// The letters that stayed failed: (seat, key, why).
+        pub(crate) failed: Mutex<Vec<(String, String, String)>>,
+        /// The seats whose letters wait for their start.
+        pub(crate) queues: Mutex<Vec<String>>,
+        /// The time (none: the tests' own day).
+        pub(crate) clock: Mutex<Option<String>>,
         /// Run once, when the next letter has gone and the one after it has not.
         pub(crate) after_one: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
@@ -4569,6 +4622,13 @@ pub(crate) mod stand {
 
         /// Muted: it did not go, as a call a stop lost.
         fn send_now(&self, seat: &str, text: &str, key: &str) -> Result<(), &'static str> {
+            if let Some(why) = *self.refuse.lock().expect("refuse") {
+                let mut failed = self.failed.lock().expect("failed");
+                let taken = failed.iter().any(|(_, k, _)| k == key);
+                assert!(!taken, "reason: a_failed_letters_key_sent_again");
+                failed.push((seat.to_owned(), key.to_owned(), why.to_owned()));
+                return Err("not_written");
+            }
             self.note(seat, text, key);
             let muted = *self.mute.lock().expect("mute");
             let then = self.after_one.lock().expect("after").take();
@@ -4581,6 +4641,25 @@ pub(crate) mod stand {
         fn may(&self, seat: &str) -> Option<bool> {
             let gone = self.gone.lock().expect("gone").iter().any(|s| s == seat);
             (!*self.unread.lock().expect("unread")).then_some(!gone)
+        }
+
+        fn letter(&self, key: &str) -> Letter {
+            let failed = self.failed.lock().expect("failed");
+            if let Some((_, _, why)) = failed.iter().find(|(_, k, _)| k == key) {
+                return Letter::Failed(why.clone());
+            }
+            let sent = self.sent.lock().expect("sent");
+            let Some((seat, _, _)) = sent.iter().find(|(_, _, k)| k == key) else {
+                return Letter::None;
+            };
+            let queues = self.queues.lock().expect("queues");
+            let queued = queues.iter().any(|s| s == seat);
+            Letter::There { queued }
+        }
+
+        fn now(&self) -> String {
+            let at = self.clock.lock().expect("clock").clone();
+            at.unwrap_or_else(|| "2026-12-11T10:00:00.000Z".to_owned())
         }
 
         fn idle(&self, seat: &str) -> bool {
@@ -4631,6 +4710,33 @@ mod tests {
             settings: vec![(RULES_ALL.to_owned(), Setting::Words(words))],
             exits: Exits::default(),
         }
+    }
+
+    // DNW67 what the library's row says became of a letter, as `seat_send` settles it: one that
+    // could not be written failed whatever its status, and is there again once it is let go
+    #[test]
+    fn what_became_of_a_letter_is_read_off_its_row() {
+        use crate::seat_send::{settled_item, Settled};
+        let new = json!({ "status": "queued", "text": "x" });
+        let new = new.as_object().expect("item").clone();
+        let as_of = |how: Settled<'_>| settled_item(new.clone(), &how, 1).expect("settled");
+        assert_eq!(letter_of(&new), Letter::There { queued: true });
+        let had = letter_of(&as_of(Settled::Delivered("s")));
+        assert_eq!(had, Letter::There { queued: false });
+        let late = letter_of(&as_of(Settled::Pending("s")));
+        assert_eq!(late, Letter::There { queued: true });
+        for code in ["seat_input_closed", "seat_takes_no_input", "internal"] {
+            let row = as_of(Settled::Failed(code));
+            let got = letter_of(&row);
+            assert_eq!(
+                got,
+                Letter::Failed(code.into()),
+                "reason: failed_taken_for_sent"
+            );
+        }
+        let held = as_of(Settled::Failed("seat_swapping"));
+        let free = crate::msg_release::released_item(&held, 2).expect("reason: not_let_go");
+        assert_eq!(letter_of(&free), Letter::There { queued: true });
     }
 
     // 2.1.5 (afb95 on 7742a6679 N3) two cells of a kind: the one the task is in says what it asks
