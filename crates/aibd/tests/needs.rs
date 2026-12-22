@@ -254,6 +254,21 @@ async fn a_turn_that_says_it_waits_is_held_once_only_when_on_and_with_no_card() 
         }
     };
 
+    // the check takes one more key, `card: true`, and no other value of it
+    for (card, code) in [(json!(true), 200), (json!("x"), 400), (json!(false), 400)] {
+        let ask = json!({"type": "seat_now_check", "since": "2026-12-22T06:00:00Z", "card": card});
+        let r = act(&d, &tok, ask).await;
+        assert_eq!(r.code, code, "reason: check_took_{card} {}", r.body);
+        assert_eq!(
+            r.json["card"],
+            if code == 200 {
+                json!({"on": false})
+            } else {
+                Value::Null
+            }
+        );
+    }
+
     // off, as it is on a new machine
     let (code, err) = run(say.clone()).await;
     assert_eq!(code, 0, "reason: held_while_off {err}");

@@ -455,13 +455,16 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     match body.get("type").and_then(Value::as_str) {
         Some(KIND) => {}
         Some(CHECK) => {
-            // 待決收齊: the ask-card hook's question, only when it is asked
+            // 待決收齊: the ask-card hook's question, only when it is asked; the key with any
+            // other value than true stays, and is refused as every unknown key
             let mut body = body;
-            let named = body.as_object_mut();
-            let card = named.and_then(|o| o.remove(crate::needs::ask_card::ASKS));
+            let card = body[crate::needs::ask_card::ASKS] == true;
+            if let Some(o) = body.as_object_mut().filter(|_| card) {
+                o.remove(crate::needs::ask_card::ASKS);
+            }
             return match check(board(), &seat_id, &body) {
                 Ok(mut v) => {
-                    if card == Some(Value::Bool(true)) {
+                    if card {
                         v["card"] = crate::needs::ask_card::check(&st, &seat_id).await;
                     }
                     Json(v).into_response()

@@ -33,3 +33,9 @@ a '    if !stop.contains(&entry) {' '    if !stop.contains(&entry) || !stop.is_e
 w "        ('「', '」')," "        ('」', '「')," a_turn_that_does_not_is_left_alone
 # NEA8 the middle of a long answer counts
 w '    let from = blocks.len().saturating_sub(BLOCKS);' '    let from = blocks.len().saturating_sub(BLOCKS * 99);' only_the_end_of_the_turn_counts
+# NEA11 the check takes any value of the key it learned (R29)
+python3 -I scripts/knife.py crates/aibd/src/seat_now.rs \
+  '            let card = body[crate::needs::ask_card::ASKS] == true;' \
+  '            let card = !body[crate::needs::ask_card::ASKS].is_null();' \
+  --expect-fail a_turn_that_says_it_waits_is_held_once_only_when_on_and_with_no_card \
+  -- cargo test -p aibd --locked --test needs a_turn_that_says_it_waits_is_held_once_only_when_on_and_with_no_card

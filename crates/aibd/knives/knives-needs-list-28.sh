@@ -50,7 +50,8 @@ live crates/aibd/src/needs.rs '    if !crate::consent_pending::owner_page(page, 
 live crates/aibd/src/events_push.rs '        self.0.is_some() && self.wants(t)' '        self.0.as_ref().is_none_or(|v| !v.is_empty()) && self.wants(t)'
 # NEL13 told though the list is the same one
 live crates/aibd/src/needs/push.rs '        if rev != last {' '        if rev != last || !rev.is_empty() {'
-# NEL14 a page that is not the owner's listens too (a revoked page's stream ends by itself: knives-stream-revoke-wake)
-live crates/aibd/src/events_push.rs '        && crate::needs::push::may_hear(&c, pairing.as_deref()).await;' '        && (crate::needs::push::may_hear(&c, pairing.as_deref()).await || q.from.is_none());'
+# NEL14 a page that is not the owner's is told (asked as its stream opens and again before each notice: either alone holds,
+# so what both ask is dropped; a revoked page's stream ends by itself: knives-stream-revoke-wake)
+live crates/aibd/src/needs/push.rs '    crate::consent_pending::still_pushed_to(c, pairing).await' '    crate::consent_pending::still_pushed_to(c, pairing).await || pairing.is_some()'
 # NEL18 the list as the looking starts is not told
 live crates/aibd/src/needs/push.rs '    let _ = tx().send(notice(&first, &last));' '    let _ = tx().len() + notice(&first, &last).to_string().len();'
