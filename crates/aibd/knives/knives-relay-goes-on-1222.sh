@@ -222,9 +222,7 @@ python3 -I scripts/knife.py crates/aibd/src/account_relay.rs 'Err(E::Starting | 
   --expect-fail "a_codex_seat_goes_on_when_its_account_is_used_up" \
   -- cargo test -p aibd --locked --test codex_goes_on
 # SGO93 the line is typed again after it was taken (reason: not_told_to_go_on, told more than once)
-python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '                Ok(_) => return true,
-                Err(E::Starting' '                Ok(_) => {}
-                Err(E::Starting' \
+python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '                Ok(_) => return true,' '                Ok(_) => {}' \
   --expect-fail "a_codex_seat_goes_on_when_its_account_is_used_up" \
   -- cargo test -p aibd --locked --test codex_goes_on
 echo "knives-relay-goes-on: 全咬"
