@@ -3054,6 +3054,7 @@
   load();
   pushLoop();
   document.addEventListener('dfw:here', (ev) => { const d = ev.detail || {}; showHere(String(d.item || ''), String(d.what || '')); });
+  document.addEventListener('dfw:go', (ev) => { const p = ev.detail || {}; if (p.id && p.id !== openId) openProject(p); }); // 別支程式指定打開哪一個專案(新畫面的流程頁 r40/r40-flow-live.js)
   document.addEventListener('dfw:did', () => { if (openId) loadTree(); }); // 別支程式改了樹(拆解那一站的先不做、加回來、調順序):這裡的樹也重讀
   document.addEventListener('dfw:uncard', closeCard); // 外框把人帶到別站
   document.addEventListener('dfw:open-card', (ev) => { const id = ev.detail && ev.detail.id, it = items().find((i) => i.id === id); if (it) openCard(it); }); // 「每個 AI 走到哪」點一列(3.3.7)
