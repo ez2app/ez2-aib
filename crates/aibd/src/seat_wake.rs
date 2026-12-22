@@ -14,8 +14,10 @@
 //!   again and one whose post went is never woken twice. When it cannot be written nobody is woken.
 //!   A file that does not read is begun anew: nothing is made up.
 //! - A bot whose earlier wake is still open gets no made up one on top, and none at all while one
-//!   waits in its queue; a bot paused for answering another in circles gets no made up one until it
-//!   goes again ([`crate::bot::loop_guard`]).
+//!   waits in its queue or an answer of the bot waits for its conversation ([`crate::bot::held`]); a
+//!   bot paused for answering another in circles gets none until it goes again
+//!   ([`crate::bot::loop_guard`]), and then the newest, said late. So does every bot in the first
+//!   minute after aibd starts or the computer slept ([`Up`]).
 
 use std::collections::BTreeMap;
 
@@ -64,6 +66,32 @@ pub struct Busy {
     pub open: bool,
     /// Paused for answering in circles.
     pub paused: bool,
+    /// The computer or aibd is only just up ([`Up`]): its network may not be.
+    pub settling: bool,
+}
+
+/// Seconds between two looks that say the computer slept, or aibd was not there.
+const GAP: i64 = 180;
+/// How long after that nobody is woken: a letter that cannot go out is tried three times in some
+/// 20 seconds and then given up, so a wake posted before the network is back would be lost.
+const SETTLE: i64 = 60;
+
+/// Since when the looks have come one after another (unix seconds).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Up {
+    looked: i64,
+    since: i64,
+}
+
+impl Up {
+    /// A look at `now`; whether the computer is only just up.
+    pub fn settling(&mut self, now: i64) -> bool {
+        if (now - self.looked).abs() > GAP {
+            self.since = now;
+        }
+        self.looked = now;
+        now - self.since < SETTLE - 5
+    }
 }
 
 /// Minutes since 1970 on the local clock.
@@ -99,7 +127,7 @@ impl Kept {
 
     /// The wake due for `seat` at `now`, `slack` minutes being how late a pass is still in time.
     /// One that may not be posted because of `busy` is booked as had, or stays owed while the bot
-    /// is paused.
+    /// is paused (its letters stay in its queue then, and would go out later with nothing said).
     pub fn due(&mut self, seat: &str, now: i64, slack: i64, busy: Busy) -> Option<Due> {
         let at = newest(&self.since, now)?;
         let late = now - at >= slack;
@@ -113,13 +141,15 @@ impl Kept {
                     ..Woken::default()
                 },
             );
-            return (!late && !busy.queued).then_some(Due { at, late });
+            // (paused or only just up, it is owed: `last` is before it)
+            let free = !busy.queued && !busy.paused && !busy.settling;
+            return (!late && free).then_some(Due { at, late });
         };
         // the clock had stood ahead: `since` is counted from now already ([`Self::times`])
         if w.last > now + DAY {
             w.last = at - 1;
         }
-        if at <= w.last || late && busy.paused {
+        if at <= w.last || busy.paused || busy.settling {
             return None;
         }
         let today = now.div_euclid(DAY);
@@ -185,6 +215,7 @@ mod tests {
         queued: false,
         open: false,
         paused: false,
+        settling: false,
     };
     fn at(day: i64, h: i64, m: i64) -> i64 {
         D + day * DAY + h * 60 + m
@@ -324,6 +355,14 @@ mod tests {
             "reason: past_a_pause"
         );
         assert_eq!(look(&mut k, at(1, 16, 0), FREE).unwrap().at, at(1, 14, 30));
+        // in time is owed too: its letter would lie in the queue and go out days later unsaid
+        assert_eq!(
+            look(&mut k, at(2, 9, 0), paused),
+            None,
+            "reason: posted_to_a_paused_bot"
+        );
+        let d = look(&mut k, at(2, 12, 0), FREE).unwrap();
+        assert_eq!((d.at, d.late), (at(2, 9, 0), true));
         // eight a day, the made up one counted
         let eight: Vec<i64> = (0..8).map(|i| 600 + i * 60).collect();
         k.times(&eight, at(1, 23, 0));
@@ -332,6 +371,28 @@ mod tests {
         k.seats.get_mut("a").unwrap().n = A_DAY;
         assert_eq!(look(&mut k, at(2, 11, 0), FREE), None, "reason: nine_a_day");
         assert!(look(&mut k, at(3, 10, 0), FREE).is_some());
+    }
+
+    #[test]
+    fn nobody_is_woken_before_the_network_is_back() {
+        let mut up = Up::default();
+        let t = 1_700_000_000;
+        assert!(up.settling(t), "reason: woken_as_aibd_starts");
+        assert!(!up.settling(t + 60));
+        assert!(!up.settling(t + 125), "a slow look is no sleep");
+        assert!(up.settling(t + 7_200), "reason: woken_as_the_lid_opens");
+        assert!(!up.settling(t + 7_260));
+        assert!(up.settling(t), "the clock set back: looked at anew");
+        let settling = Busy {
+            settling: true,
+            ..FREE
+        };
+        let mut k = kept();
+        assert_eq!(look(&mut k, at(0, 12, 0), settling), None);
+        let d = look(&mut k, at(0, 12, 1), FREE).unwrap();
+        assert_eq!((d.at, d.late), (at(0, 9, 0), true), "reason: wake_lost");
+        assert_eq!(k.due("new", at(0, 14, 30), 10, settling), None);
+        assert!(k.due("new", at(0, 14, 31), 10, FREE).is_some());
     }
 
     #[test]

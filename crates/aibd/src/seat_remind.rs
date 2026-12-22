@@ -308,6 +308,7 @@ struct Memory {
     spells: BTreeMap<String, Spell>,
     /// A regular seat's reminder line waiting for its turn to end.
     waiting: BTreeMap<String, Vec<u8>>,
+    up: wake::Up,
 }
 
 fn run(st: &AppState, rt: &tokio::runtime::Handle, mem: &mut Memory) {
@@ -324,8 +325,9 @@ fn run(st: &AppState, rt: &tokio::runtime::Handle, mem: &mut Memory) {
             remind_seats(st, mem, &c, now);
             remind_bots(st, rt, mem, &c, now);
         }
+        let settling = mem.up.settling(now);
         if !wake.is_empty() {
-            wake_bots(st, rt, &wake, now);
+            wake_bots(st, rt, &wake, now, settling);
         }
     }
 }
@@ -451,17 +453,28 @@ fn remind_seats(st: &AppState, mem: &mut Memory, c: &Conf, now: i64) {
         .retain(|s, sp| sp.waiting || stuck_now.contains(s) || s.starts_with("bot:"));
 }
 
-/// A bot seat's open lines: delivered or read, not answered.
+/// A bot seat's open lines ([`open_among`]).
 fn open_of(st: &AppState, seat: &str) -> Vec<Open> {
-    st.messages
+    let rows = st
+        .messages
         .open_to(&format!("seat:{seat}"), aib_store::PAGE_MAX)
-        .unwrap_or_default()
-        .into_iter()
+        .unwrap_or_default();
+    let held = crate::bot::held::ids_of(&crate::registry::data_of(st), seat);
+    open_among(rows, &held)
+}
+
+/// The lines delivered or read and not answered. One of `held` is answered: its answer is here and
+/// waits for its conversation ([`crate::bot::held`]).
+fn open_among(
+    rows: Vec<aib_store::MessageRow>,
+    held: &std::collections::BTreeSet<String>,
+) -> Vec<Open> {
+    rows.into_iter()
         .filter(|r| {
             matches!(
                 r.item.get("status").and_then(Value::as_str),
                 Some("delivered" | "read")
-            )
+            ) && !held.contains(&r.message_id)
         })
         .map(|r| Open {
             delivered_at: r
@@ -613,8 +626,11 @@ pub fn switched(on: bool) {
 
 /// What of an earlier wake is still open for `seat`, and whether it is paused.
 fn busy_of(st: &AppState, seat: &str) -> Busy {
+    let data = crate::registry::data_of(st);
     let mut b = Busy {
-        paused: crate::bot::loop_guard::Paused::load(&crate::registry::data_of(st)).is_paused(seat),
+        paused: crate::bot::loop_guard::Paused::load(&data).is_paused(seat),
+        // an answer its conversation does not take: another one would only wait behind it
+        queued: !crate::bot::held::ids_of(&data, seat).is_empty(),
         ..Busy::default()
     };
     let rows = st
@@ -631,7 +647,7 @@ fn busy_of(st: &AppState, seat: &str) -> Busy {
     b
 }
 
-fn wake_bots(st: &AppState, rt: &tokio::runtime::Handle, times: &[i64], now: i64) {
+fn wake_bots(st: &AppState, rt: &tokio::runtime::Handle, times: &[i64], now: i64, settling: bool) {
     let Some(l) = crate::seat_tick_when::local_at(now) else {
         return;
     };
@@ -646,7 +662,10 @@ fn wake_bots(st: &AppState, rt: &tokio::runtime::Handle, times: &[i64], now: i64
         }
     }
     for seat in seats {
-        let busy = busy_of(st, &seat);
+        let busy = Busy {
+            settling,
+            ..busy_of(st, &seat)
+        };
         let thread = st
             .messages
             .threads_list(None, Some(&format!("seat:{seat}")), 1)
@@ -955,6 +974,16 @@ mod tests {
         let (p2, l2) = wake.rows("q_p2".into(), "q_l2".into(), &rfc(T0), T0);
         assert!(p2.item.get("reply_to").is_none());
         assert_eq!(l2.item["post_id"], "q_p2", "reason: wake_answers_nothing");
+        // out with the bot it is open; with the bot's answer held for the conversation it is not
+        let mut out = open[0].clone();
+        out.item["status"] = json!("delivered");
+        let none = std::collections::BTreeSet::new();
+        assert_eq!(open_among(vec![out.clone()], &none).len(), 1);
+        let held = std::iter::once("q_line".to_owned()).collect();
+        assert!(
+            open_among(vec![out], &held).is_empty(),
+            "reason: an_answered_letter_is_reminded"
+        );
     }
 
     /// R22: the fixed words exist in the four languages, as the glossary has them.
