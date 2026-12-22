@@ -134,6 +134,7 @@ pub mod guard;
 pub mod managed_host_web;
 pub mod managed_server;
 pub mod managed_test;
+pub mod needs;
 pub mod net_card;
 pub mod net_card_web;
 // hostmode r3 §2 / sandboxnet r5 §3: which addresses aibd connects to for a seat (3e53b 11-23)

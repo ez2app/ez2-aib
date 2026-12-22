@@ -158,6 +158,10 @@ fn main() -> ExitCode {
         ["ctl", "now-gate"] | ["ctl", "now-gate", "--data-dir", _] => {
             return ExitCode::from(ctl::now_gate_run(args.get(3).copied()));
         }
+        // 待決收齊: a claude seat's other Stop hook
+        ["ctl", "ask-card", "--data-dir", d] => {
+            return ExitCode::from(ctl::ask_card_run(d));
+        }
         ["ctl", rest @ ..] => {
             return match ctl::run(rest) {
                 Ok(()) => ExitCode::SUCCESS,

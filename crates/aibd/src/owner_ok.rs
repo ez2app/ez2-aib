@@ -1777,6 +1777,25 @@ pub fn state(ticket: &str, by: &str) -> State {
     }
 }
 
+/// One window waiting for the owner, as `crate::needs` lists it: which page asked, for what and
+/// until when. The ticket is not in it, only its hash ([`Waits::key`]): what is listed cannot
+/// be sent back as a yes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waits {
+    pub key: String,
+    /// `page:<pair id>`.
+    pub by: String,
+    pub operation: String,
+    /// When it was asked and when it is over (Unix seconds).
+    pub at: u64,
+    pub expires_at: u64,
+}
+
+/// The windows waiting for the owner now; none: this aibd asks no owner ([`available`]).
+pub fn waiting_now() -> Option<Vec<Waits>> {
+    OWNER.get().map(|o| o.waiting())
+}
+
 /// [`Owner::expires_at`] of this aibd's owner.
 pub fn expires_at(ticket: &str, by: Option<&str>) -> Option<u64> {
     OWNER.get().and_then(|o| o.expires_at(ticket, by))
@@ -2102,6 +2121,8 @@ impl Owner {
                 },
             );
         }
+        // a ticket opened is no stored event; its answer is ([`OWNER_ANSWER`])
+        crate::needs::touch();
         let me = self.clone();
         // made before the window's thread, so a spawn that fails still closes the gate
         // (5d33a PREREAD-ownertouch r2 N1)
@@ -2195,6 +2216,7 @@ impl Owner {
         let (told, yes) = (slot.on_answer.take(), slot.rec.approved);
         drop(s);
         self.journal(OWNER_ANSWER, said);
+        crate::needs::touch();
         if let Some(f) = told {
             f(ticket.to_owned(), yes);
         }
@@ -2253,6 +2275,7 @@ impl Owner {
                 },
             );
         }
+        crate::needs::touch();
         let me = self.clone();
         let mut closing = Closing {
             gate: self.gate.clone(),
@@ -2366,6 +2389,26 @@ impl Owner {
             .get(ticket)
             .filter(|v| by.is_none_or(|b| v.by == b) && !v.rec.used && now < v.rec.expires_at)
             .map(|v| v.rec.expires_at)
+    }
+
+    /// The tickets nobody answered yet ([`Waits`]), oldest first.
+    pub fn waiting(&self) -> Vec<Waits> {
+        let now = (self.clock)();
+        let s = self.slots();
+        let open = s
+            .iter()
+            .filter(|(_, v)| v.state == State::Pending && now < v.rec.expires_at && !v.rec.dry);
+        let mut all: Vec<Waits> = open
+            .map(|(ticket, v)| Waits {
+                key: params_sha256(ticket.as_bytes())[..16].to_owned(),
+                by: v.by.clone(),
+                operation: v.rec.operation.clone(),
+                at: v.rec.expires_at.saturating_sub(TICKET_SECS),
+                expires_at: v.rec.expires_at,
+            })
+            .collect();
+        all.sort_by(|a, b| (a.at, &a.key).cmp(&(b.at, &b.key)));
+        all
     }
 
     pub fn state(&self, ticket: &str, by: &str) -> State {
@@ -3789,6 +3832,32 @@ mod tests {
             Asked::Ticket(t) => t,
             other => panic!("reason: no_ticket {other:?}"),
         }
+    }
+
+    // NDO1 (待決收齊) a window nobody answered is listed with who asked and until when, and the
+    // ticket is nowhere in it; answered or over, it is off
+    #[test]
+    fn a_waiting_window_is_listed_without_its_ticket() {
+        let _clock = clock();
+        let o = std::sync::Arc::new(Owner::new(
+            std::sync::Arc::new(Says(Ok(()))),
+            std::sync::Arc::new(AlwaysOpen),
+            now,
+        ));
+        // its window never answers
+        let t = ticket(o.ask(&a(), std::mem::forget));
+        let all = o.waiting();
+        assert_eq!(all.len(), 1, "reason: waiting_window_missed");
+        let (w, x) = (&all[0], a());
+        assert_eq!((w.at, w.expires_at), (1000, 1000 + TICKET_SECS));
+        assert_eq!((&w.by, w.operation.as_str()), (&x.by, x.operation));
+        assert!(!format!("{w:?}").contains(&t), "reason: ticket_listed");
+        at(1000 + TICKET_SECS);
+        assert!(o.waiting().is_empty(), "reason: over_still_listed");
+        at(1000);
+        // one answered is not waiting
+        let _ = ticket(o.ask(&a(), |w| w()));
+        assert_eq!(o.waiting().len(), 1, "reason: answered_listed");
     }
 
     /// 39ac5 r41: a live ticket says when it ends (its own end: asked at 1000, 1000 +

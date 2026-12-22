@@ -166,6 +166,68 @@ pub fn list(q: &aib_consent::queue::Queue, home: &std::path::Path) -> (Vec<Value
     (list, more)
 }
 
+/// One request waiting, as `crate::needs` counts it: no word of its sheet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub id: String,
+    /// `queued` or `deciding`.
+    pub stage: &'static str,
+    /// Its file's time (Unix seconds).
+    pub at: i64,
+    pub seat: Option<String>,
+    /// When a queued one is `expired` (its own `t` and [`aib_consent::request::EXPIRE_S`]).
+    pub ends: Option<i64>,
+}
+
+/// The requests waiting now; `None` off macOS (there is no queue). A queue there that cannot be
+/// read is an error, where [`list`] shows an empty one.
+#[cfg(target_os = "macos")]
+pub fn rows_now() -> std::io::Result<Option<Vec<Row>>> {
+    match queue_here() {
+        Some((q, _)) => rows_of(&q).map(Some),
+        None => Err(std::io::Error::other("no HOME")),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn rows_now() -> std::io::Result<Option<Vec<Row>>> {
+    Ok(None)
+}
+
+#[cfg(target_os = "macos")]
+pub fn rows_of(q: &aib_consent::queue::Queue) -> std::io::Result<Vec<Row>> {
+    use aib_consent::request::{read_json, EXPIRE_S, MAX_REQ_BYTES};
+    for dir in [q.inbox(), q.running()] {
+        let all = match std::fs::read_dir(&dir) {
+            Ok(all) => all,
+            // never used here yet: no request
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        // `waiting` passes over what it cannot look at: here that is said
+        for e in all {
+            match std::fs::symlink_metadata(e?.path()) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+    }
+    let rows = waiting(q).into_iter().map(|(at, _, id, stage, p)| {
+        let req = read_json(&p, MAX_REQ_BYTES);
+        let seat = req.as_ref().and_then(|r| r.get("seat")).and_then(seat_of);
+        let asked = req.as_ref().and_then(|r| r.get("t")?.as_i64());
+        let keeps = i64::try_from(EXPIRE_S).unwrap_or(i64::MAX);
+        Row {
+            id,
+            stage,
+            at,
+            seat,
+            ends: asked.filter(|_| stage == "queued").map(|t| t + keeps),
+        }
+    });
+    Ok(rows.collect())
+}
+
 // ------------------------------------------------------------- pushed (9ad07 12-16 C+)
 
 /// A request began waiting for the finger: `{id}`.
@@ -343,6 +405,9 @@ fn ensure_started() {
                     let now = stamps_here();
                     for n in changes(&last, &now, how_here) {
                         let _ = tx().send(n);
+                    }
+                    if now != last {
+                        crate::needs::touch();
                     }
                     last = now;
                 }

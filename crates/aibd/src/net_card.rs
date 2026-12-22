@@ -431,6 +431,16 @@ impl Cards {
             .count()
     }
 
+    /// The cards [`Cards::waiting`] counts, themselves (`crate::needs`).
+    pub fn open_now(&mut self, now: u64) -> Vec<Card> {
+        self.sweep(now);
+        let open = self
+            .rows
+            .iter()
+            .filter(|(c, s, _)| *s != State::Finished && now < c.expires_at);
+        open.map(|(c, _, _)| c.clone()).collect()
+    }
+
     /// `net_card_list`.
     pub fn list(&mut self, now: u64) -> Vec<serde_json::Value> {
         self.sweep(now);
@@ -708,6 +718,19 @@ mod tests {
         c.listener = Some("postgres".into());
         assert_eq!(c.shown()["listener"], "postgres");
         assert!(card("r3", false).shown().get("risk").is_none());
+    }
+
+    // NDC1 (待決收齊) the cards still waiting, themselves: as many as are counted, none past its
+    // time
+    #[test]
+    fn the_waiting_cards_are_the_ones_counted() {
+        let mut cs = Cards::default();
+        cs.add(card("r1", false));
+        cs.add(card("r2", true));
+        let ids: Vec<String> = cs.open_now(10).into_iter().map(|c| c.request_id).collect();
+        assert_eq!(ids, ["r1", "r2"], "reason: waiting_card_missed");
+        assert_eq!(cs.waiting(10), 2);
+        assert!(cs.open_now(1_000).is_empty(), "reason: over_still_listed");
     }
 
     fn approve(ok: bool) -> impl FnOnce(&str, &crate::owner_ok::Ask) -> bool {

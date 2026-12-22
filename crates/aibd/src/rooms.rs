@@ -132,6 +132,8 @@ struct Seat {
     /// The last kind heard and when (Unix seconds).
     kind: Option<(&'static str, i64)>,
     turn_error: bool,
+    /// When [`Self::turn_error`] was heard (Unix seconds).
+    failed_at: i64,
     exited: bool,
     live: bool,
     /// `(Unix seconds, RFC 3339, room)`, oldest first.
@@ -222,9 +224,22 @@ impl Board {
             Heard::Result { error } => {
                 s.kind = None;
                 s.turn_error = error;
+                if error {
+                    s.failed_at = now;
+                }
+                // a turn that ended is told by no stored event
+                crate::needs::touch();
             }
         }
         s.note(state, now);
+    }
+
+    /// The seats whose last turn ended as an error, and when: `err: turn_error` of [`Self::rows`]
+    /// with its time (`crate::needs`).
+    pub fn turn_errors(&self) -> BTreeMap<String, i64> {
+        let g = self.lock();
+        let failed = g.iter().filter(|(_, s)| s.turn_error && !s.exited);
+        failed.map(|(k, s)| (k.clone(), s.failed_at)).collect()
     }
 
     /// The seat wrote its line (or cleared it).
@@ -554,8 +569,12 @@ mod tests {
         b.started(seat, 10);
         b.heard(seat, br#"{"type":"result","is_error":true}"#, 11);
         assert_eq!(err(&b, 12), json!({"why": "turn_error"}));
+        // 待決收齊: with its time, while it is the last thing the seat did
+        let failed = BTreeMap::from([(seat.to_owned(), 11)]);
+        assert_eq!(b.turn_errors(), failed, "reason: failed_turn_not_told");
         b.heard(seat, &assistant(&[]), 13);
         assert_eq!(err(&b, 14), Value::Null);
+        assert!(b.turn_errors().is_empty(), "reason: went_on_still_failed");
         b.heard(seat, br#"{"type":"result","is_error":true}"#, 15);
         b.heard(seat, br#"{"type":"result","is_error":false}"#, 16);
         assert_eq!(err(&b, 17), Value::Null);

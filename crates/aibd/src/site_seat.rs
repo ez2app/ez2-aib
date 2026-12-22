@@ -2177,6 +2177,13 @@ fn older_seats(data: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The cards somebody still waits for ([`Waiting::live`]; `crate::needs`).
+pub fn waiting_now() -> Vec<Waiting> {
+    let now = now();
+    let w = windows();
+    w.waiting.iter().filter(|x| x.live(now)).cloned().collect()
+}
+
 /// `site_window_list {}` (page): the cards waiting, the windows open, the last notices, the seats
 /// to open again.
 pub fn page_list(data: &Path) -> Value {

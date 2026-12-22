@@ -1144,6 +1144,41 @@ pub fn now_gate_run(data_dir: Option<&str>) -> u8 {
     }
 }
 
+/// `aibd ctl ask-card --data-dir D` ([`aibd::needs::ask_card`]): a claude seat's Stop hook, given
+/// only while the person has it on. As [`now_gate_run`], exit 2 with the reason on stderr holds
+/// the turn back, and anything it cannot tell lets go. The seat's words stay in this process.
+pub fn ask_card_run(data_dir: &str) -> u8 {
+    let mut raw = String::new();
+    // the hook says the turn's last words itself: more than now-gate's payload, still small
+    let read = std::io::stdin()
+        .lock()
+        .take(4 << 20)
+        .read_to_string(&mut raw);
+    let hook: Value = match read {
+        Ok(_) => serde_json::from_str(&raw).unwrap_or(Value::Null),
+        Err(_) => return 0,
+    };
+    let (Some(token), Some(since)) = (
+        aibd::seat_token::seat_pass(),
+        aibd::needs::ask_card::asks(&hook),
+    ) else {
+        return 0;
+    };
+    let answer = Client::from_run_dir(&Path::new(data_dir).join("run")).and_then(|mut c| {
+        c.token = token;
+        let mut body = json!({"type": aibd::seat_now::CHECK, "since": since});
+        body[aibd::needs::ask_card::ASKS] = json!(true);
+        c.request("POST", "/api/v1/act", Some(body))
+    });
+    match aibd::needs::ask_card::line(answer.as_ref().ok()) {
+        Some(why) => {
+            eprintln!("{why}");
+            2
+        }
+        None => 0,
+    }
+}
+
 fn mcp(c: &Client, input: &mut dyn std::io::BufRead, out: &mut dyn Write) -> Result<(), String> {
     loop {
         let mut line = String::new();
