@@ -3164,7 +3164,7 @@ mod tests {
         assert_ne!(all.params, rest.params, "reason: a_stopped_one_let_go_too");
         assert_eq!(
             rest.params,
-            resume_ask(&[a.clone()], "p".into()).params,
+            resume_ask(std::slice::from_ref(&a), "p".into()).params,
             "reason: other_bytes_than_before"
         );
         let one = resume_one_ask(&a, "p".into());
