@@ -21,8 +21,10 @@
 
 mod aibd_spawn;
 mod ci_scope;
+mod date_scan;
 mod deps;
 mod docs_only_ci;
+mod env_check;
 mod knife_affected;
 mod knife_anchors;
 mod knife_baseline;
@@ -43,6 +45,7 @@ mod release_wf;
 // the file itself is Unix only
 #[cfg(test)]
 mod run_knives;
+mod suite_run;
 mod tidy_scan;
 mod ui_words;
 
@@ -403,6 +406,8 @@ fn usage() -> ExitCode {
     eprintln!("       {}", knife_control::USAGE);
     eprintln!("       {}", knife_here::USAGE);
     eprintln!("       {}", knife_count::USAGE);
+    eprintln!("       {}", env_check::USAGE);
+    eprintln!("       {}", suite_run::USAGE);
     ExitCode::from(2)
 }
 
@@ -486,6 +491,8 @@ fn main() -> ExitCode {
         }
         [cmd, rest @ ..] if cmd == "knife-count" => ExitCode::from(knife_here::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-baseline" => ExitCode::from(knife_baseline::run(rest)),
+        [cmd, rest @ ..] if cmd == "env-check" => ExitCode::from(env_check::run(rest)),
+        [cmd, rest @ ..] if cmd == "suite-run" => ExitCode::from(suite_run::run(rest)),
         [cmd, rest @ ..] if cmd == "tidy-scan" => tidy_scan_cmd(rest),
         [cmd, rest @ ..] if cmd == "ci-scope" => ci_scope_cmd(rest),
         [cmd, rest @ ..] if cmd == "knife-spec" => match knife_spec_args(rest) {

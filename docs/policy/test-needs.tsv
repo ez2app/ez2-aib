@@ -1,0 +1,5 @@
+# Tests that need something a machine may not have (aib_knife::needs; read by aib-xtask suite-run from the commit under test).
+# test<TAB>needs<TAB>why<TAB>who agreed. test = package::kind::target::test name, kind = lib, bin, test or doc, no wildcard.
+# needs, comma apart: browser desktop git macos node not-nohup not-root php plain-git python3 ssh ssh-keygen stdin-pipe windows
+# A test here whose need is not there counts as NOT RUN, green or red, and the suite is no evidence. A row never lets a red test pass.
+# Every row needs the security seat's word, in the last column.

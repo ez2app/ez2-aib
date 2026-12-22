@@ -10,9 +10,13 @@ publish = false
 [dependencies]
 aib-core = { path = "../crates/aib-core" }
 aib-knife = { path = "../crates/aib-knife" }
+# env-check: the run lease and the free disk space, read the way the tools that own them do
+aib-lease = { path = "../crates/aib-lease" }
+aib-slice = { path = "../crates/aib-slice" }
 proc-macro2 = "1.0.107"
 quote = "1"
 serde_json = "1.0.154"
+sha2 = "0.10.9"
 syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit", "clone-impls"] }
 
 [dev-dependencies]
