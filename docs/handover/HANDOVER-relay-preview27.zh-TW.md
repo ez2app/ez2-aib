@@ -1,15 +1,15 @@
 # 交接:帳號接力(preview.27)
 
-給接手開發的人。寫的時候還是**進度版,不是最後提交**;以草稿 PR #1038 開頭那段寫的為準。
+給接手開發的人。這一版要用的提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`,在分支 `claude/relay-auto-continue-1222-final`;草稿 PR #1038 先停在 05f4a2158(程式和頁面一樣,只差測試和刀檔),等它在 GitHub 上的刀跑完再往前推同一個提交。
 沒有註明「沒驗證」或「推測」的,都跑過或讀過程式。
 
 ## 0. 先做這五步
 1. **先讀**:第 5 節(測試和做到一半的)、第 9 節(下一步)。要改程式再讀第 4 節的流程和 docs/DEV-RULES.zh-TW.md。
-2. **拿程式**:分支 `claude/relay-auto-continue-1222`。資料夾路徑裡**不要有 claude 這個字**(見第 10 節)。
+2. **拿程式**:分支 `claude/relay-auto-continue-1222-final`。資料夾路徑裡**不要有 claude 這個字**(見第 10 節)。
    ```sh
-   git clone https://github.com/ez2app/ez2-aib /build/src && cd /build/src && git switch claude/relay-auto-continue-1222
+   git clone https://github.com/ez2app/ez2-aib /build/src && cd /build/src && git switch claude/relay-auto-continue-1222-final
    ```
-3. **確認是對的提交**:寫這份時 `git rev-parse HEAD` 是 `05f4a215838f80c5c838cc28115698aca098532b`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
+3. **確認是對的提交**:`git rev-parse HEAD` 是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
 4. **接著做**:第 9 節。
 5. **不要動**:別人在跑的刀;沙箱與讀取名單、aib-knife、xtask、收據工具、換版腳本、*.sql、aib-sys、aib-core、aib-store、crates/aibd/tests/common。只開草稿 PR,不合併。
 
@@ -135,15 +135,15 @@
 沒修、當成已知的 LOW：排隊等空位的席在離開佇列那一瞬間按停會回 404（舊有的）；某些開席途中送到的舊停席會讓那一席這次不自動接力，下次開就好；重試到時間用完的上限不會標帳號。
 
 ## 5. 測試結果和做到一半的
-- 雲端 Linux：`cargo test -p aibd` 沒有新增失敗（完整那次跑在推送前的內部版本；之後只重跑相關測試：5dc0f31ef 上 331 項單元測試和 8 個流程測試檔全過，07e4982f4 改到的 4 個舊測試檔也過）。頁面測試 10227 項全過。
+- 雲端 Linux：最後提交的內容用空的家目錄跑過整包 `cargo test -p aibd`，沒有新增失敗；家目錄沒有多出任何 aib 的檔。
 - 有 17 個在這台雲端過不了，preview.26 上同名也過不了：
   - 缺 ssh／ssh-keygen：單元 ez2_host、host_sampler、trusted_hosts 各 1；流程 ez2_host_page、repo_push、owner_batch_collect_all、site_revoke_page、site_revoke_run 各 1（aib-seathook 的 keyguard 另有 3 個）
   - 用 root 跑：單元 passphrase_keep、persona_write 各 1；流程 linux_reaper 1
   - 這台的 git 是包裝過的：單元 seat_worktree 3、send_back 1
-  - 流程 tree 1、work_folder_restart 1（原因是推測：行程樹、沒有 codex）
-- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在 05f4a2158 都過。Windows、Mac 只是檢查，不是實機。
+  - 流程 tree 2（行程樹；其中一項時好時壞，preview.26 在同一台也一樣）。work_folder_restart 已修好：Codex 沙盒開發只有 macOS 有，測試以前沒分開寫
+- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在最後提交上都過。Windows、Mac 只是檢查，不是實機。
 - **Mac 還沒驗**：草稿 PR 的 macOS 那格不會真的跑，綠燈不算。
-- **Windows 還沒驗**：GitHub 被別的跑刀佔滿，#1038 還在排隊。preview.26 在 Windows 是 3830 過、3 沒過，就是上面那 3 項。
+- **Windows**：GitHub 的真 Windows 在 05f4a2158 跑過單元測試，3,863 過、2 沒過（測試的路徑寫法，最後提交已改好）；preview.26 是 3,830 過、3 沒過。流程測試還沒在真的 Windows 上跑過，最後提交要進 #1038 之後才會在那裡跑。
 - **GitHub 的套件安全檢查（cargo-audit）是紅的，只有一筆**：fips204 0.5.0（RUSTSEC-2026-0682）。preview.26（3373c76）同樣紅、同一筆；修正在另一個 PR #1037（升到 0.5.1），不放進這版。
 - **不要在 Linux 跑沒修過的 aib-lease tests/run.rs，也不要跑整個專案的測試**：它用 `kill -KILL -<群組>`，Linux 的 procps 會把某些群組編號讀成「所有程序」，**整台機器的程式都可能被停掉**。修正是提交 54e869af70d8685e717f878fdc0fa0177ca3ca14（只在那個測試加 `--`），已放進這個分支（5dc0f31ef）；先確認你手上的版本有它。我這邊沒跑過這個檔，只確認編得過。
 
@@ -151,14 +151,14 @@
 1. **五個品牌都接得上了**。之前只有 Claude 完整：Codex 用 `turn/completed` 結束一輪，不是 result 行，所以失敗的原因沒人聽到；Copilot 先說原因、再給空的 result；Agy 的額滿字不在名單裡。現在三種都送到同一個地方（`turn_ended`），表在第 4 節後面。
 2. **換的方式**：Claude 馬上換、對話帶過去。Codex、Copilot、Grok、Agy 換帳號是新對話，所以先倒數、可以按「這次不換」，實際約 1 到 2 分鐘。
 3. 新增一個從頭到尾的測試 `crates/aibd/tests/codex_goes_on.rs`（約 90 秒）：額滿 → 看到倒數 → 換到第二個帳號。它抓到 aib 剛啟動的前 3 分鐘不會倒數，已修。
-4. 刀：原本 89 把都擋得住（第一輪有 6 把沒擋住，都是測試太鬆，已補）。這次新增 34 把（SGO58–91），加上這次動到的舊刀共 122 把，28 把已試過都擋得住，其餘 94 把正在試，結果看 PR #1038 開頭那段。
-5. **還沒驗**：GitHub 的 Linux 完整測試和 Windows（在排隊）；**Mac 還沒驗**；真的帳號、真的瀏覽器都還沒試。改完之後，完整的 `cargo test -p aibd` 只跑了相關的 276 項和 9 個流程測試檔。
+4. 刀：清單上和動到的 225 把、`knives-dev-flow-now` 和 `-tree` 整支 237 把，共 462 把，開 `RUSTFLAGS="-D warnings"` 重切，全部擋得住，紅的理由逐把對過。先前沒開這個設定，有 18 把其實編不過，指定的測試沒跑到，等於沒驗；跑刀引擎自己不開，跑的機器要先設好。全部 19318 把的整輪還沒跑。
+5. **還沒驗**：GitHub 的 Linux 整包測試和 14 組刀還沒跑完；最後提交在 Windows 只檢查過語法、沒跑過；**Mac 還沒驗**；真的帳號、真的瀏覽器都還沒試。最後提交的內容在雲端 Linux 用空的家目錄跑過 aibd 的單元測試和全部流程測試，沒過的都不是這版造成的。發公開版時，要在那個提交上重跑完整 Windows。
 6. SBK3 改的是刀本身：「現在就換」的票綁窗裡的字和 `ids`／`now` 兩樣。弄壞後者時前者仍會擋，所以改由直接看票內容的單元測試來驗。窗裡的字那一道由 `owner_ok::tests::a_record_approves_only_this_act_once_before_it_expires` 守著，沒有專屬的刀。
 7. 順手修好 4 個舊的（preview.26 就在）：host_plugin.rs、static_files.rs、ws-static 的測試，和 knives-14-threads.sh 的 TH8（改指 `move_read_mark`；舊分支 `(false, None)` 現在沒有刀）。
 
 ## 6. 刀
 新的刀在 `crates/aibd/knives/knives-relay-goes-on-1222.sh`(SGO1–SGO91)、`knives-relay-back-1222.sh`(SBK1–SBK5)、`knives-work-folder-18992.sh` 的 WF25;另外有約 26 把因為程式改了而重新定位,用 `git diff 3373c7675 HEAD -- crates/aibd/knives` 看。
-第二版那 89 把全部擋得住(83 把在 2f7394251 試,SGO1、15、33、34、39 在 61bb33197 試,SBK3 在 a72858021 試),LV14 也擋得住。第三版新增 SGO58–SGO91;連同動到的舊刀共 122 把要試,進度見第 5 節。
+第二版那 89 把全部擋得住(83 把在 2f7394251 試,SGO1、15、33、34、39 在 61bb33197 試,SBK3 在 a72858021 試),LV14 也擋得住。第三版新增 SGO58–SGO91;連同動到的舊刀都擋得住,見第 5 節。
 
 ## 7. 已知限制
 - **Grok、Copilot、Agy 一直重試到 10 分鐘上限才被停**：不算額滿（分不出是工具還是帳號的 429），那一席要按「現在就換」。版本說明四種語言都寫了。
@@ -173,11 +173,14 @@
 - 一輪因為別的原因失敗，同時工具又印了 429，帳號還是會被當成額滿一小時。
 - 換版前就排在第一位的無上限 Key，仍算本人選的，不會再問一次。
 - codex、grok、copilot、agy 換帳號是開新對話；只有 Claude 會帶對話過去。
-- `~/.claude/projects` 如果是連結，不會寫進去，只把最後幾輪用文字告訴它。
+- `~/.claude/projects` 如果是連結，不會寫進去，只把最後幾輪用文字告訴它（續接舊對話時，新版 Claude Code 可能看不到，見下面那條）。
 - 退回舊版不會還原已寫回 `~/.claude` 的對話；舊檔在旁邊（`.old-`）。
 - 沒量過的帳號（Copilot、Grok、沒在用的）格子是空的，寫「沒量過」。
 - **AI 自己開始的那種回合，aib 看成閒著**：`in_turn` 只認「有人送字進去、結果還沒回來」。所以手動「現在就換」或閒置倒數，仍可能切到 AI 自己開始的回合。這版**沒有解決**；有背景程式在跑時會先等，能擋掉一部分。沒有實測。
 - aibd 打進席裡的句子和指紋窗的字只有中文。
+- **接力開著時，額滿的席留著等換帳號**：定時句子到點仍會打進去、當場失敗，紀錄卻記成已送出。不會弄亂接力。讀程式看到，沒實測。
+- **續接時 Claude 看不到新的附加提示**（preview.26 就這樣）：Claude Code 2.1.265 起，`--resume` 沿用對話第一次記下的系統提示，要到壓縮或新對話才換。影響換帳號時搬不過去的最後幾輪、改過的人格卡和模式說明；真正的權限不受影響。讀程式和官方 CLI reference 看到，沒實測。下一版：缺的那幾句改接在接力第一句話後面；人格卡和模式說明先實測 `--system-prompt-snapshot off`。
+- **測試會不會碰到真的家目錄**：最後提交之前的版本有兩個單元測試會寫執行者的 `~/.ez2-aib/state/accounts/book.json`，不要在有真 AIB 的電腦上跑；最後提交已改好，還有 9 個測試只讀不寫，跑刀的機器請用乾淨的家目錄。
 
 ## 8. 換版和還原
 - 接力沒開時,aibd 重開後,用別組帳號的席會回主帳號,Claude 的對話帶過去;主帳號已滿就停在那裡。
@@ -185,7 +188,7 @@
 - 退回 preview.25／26 的步驟寫在 docs/aibd/RELEASE-NOTES-0.2.0-preview.27.md 的「更新前先知道」。
 
 ## 9. 接下來照這個順序
-1. **第一步:看 PR #1038 開頭那段**,確認刀試完了沒有、哪個是「最後提交」。之後若改了程式或測試,只重跑受影響的刀。
+1. **第一步:看 PR #1038 停在哪個提交**。還在 05f4a2158 就等它的 Linux 刀自己停(不要取消),看有沒有新的沒擋住;沒有就把最後提交快轉進去。真的有漏洞才改程式,改了就不再是最後提交,受影響的刀和審查要重來。
 2. 看 #1038 的 GitHub 結果:Linux 完整測試、Windows 那 3 項、文件檢查。紅的先跟 3373c7675 比。
 3. 改了程式就重跑:
    ```sh
@@ -198,7 +201,7 @@
    cargo run -q -p aib-xtask -- knife-anchors
    cargo run -q -p aib-public-leak -- --repo . --base 3373c7675 --head HEAD
    ```
-4. 都過了才在 PR 上寫「最後提交」和 40 碼;之後不再改,改了整輪刀作廢。
+4. 最後提交已定(見開頭),不再改;改了整輪刀作廢。
 5. 實機看過才算完:拖曳手感、LOGO 提示、版面、真的到上限時會不會接,目前都只有自動測試。
 6. 下一版:跨品牌。換品牌一定是新對話,要先交接;各品牌的登入和花費規則不同;「為什麼不能用」的代碼(`relay_unavailable`)已經留好。
 
