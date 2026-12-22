@@ -32,6 +32,8 @@ aib-login-ticket = { path = "../aib-login-ticket" }
 aib-signlint = { path = "../aib-signlint" }
 aib-notify = { path = "../aib-notify" }
 aib-plugin = { path = "../aib-plugin" }
+# the problem report the page shows ([`support_act`])
+aib-support = { path = "../aib-support" }
 aib-public-leak = { path = "../aib-public-leak" }
 aib-seatopen = { path = "../aib-seatopen" }
 aib-store = { path = "../aib-store" }

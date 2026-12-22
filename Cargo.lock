@@ -563,6 +563,7 @@ dependencies = [
  "aib-seatopen",
  "aib-signlint",
  "aib-store",
+ "aib-support",
  "aib-sys",
  "aib-thermal",
  "argon2",

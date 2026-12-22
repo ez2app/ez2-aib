@@ -5,6 +5,9 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd: a problem report the user reads before deciding to keep or send it (`support_preview` for the page,
+  `aibd support` in a terminal): versions, plugins and the self-check's results, no conversation, key, address or path;
+  AIB never sends it.
 - aibd (0.2.0-preview.27): with account relay on, a running seat whose account is used up, unpaid or signed out goes
   on on the next account of the same brand; a payment past due is recognised; a stopped seat is never started by it.
 - aibd: an API key with no cap, or whose spend is not counted (`not_auto`), is never taken automatically; only the one

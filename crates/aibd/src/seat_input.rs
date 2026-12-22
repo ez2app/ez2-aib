@@ -84,6 +84,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_trust::TRUST,
     crate::quit::KIND,
     crate::log_tail::KIND,
+    crate::support_act::KIND,
     crate::seat_trust::UNTRUST,
     crate::drive_switch::TOGGLE,
     crate::drive_switch::STATUS,
@@ -1645,6 +1646,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 .map(std::path::Path::to_path_buf)
                 .unwrap_or_default();
             return crate::log_tail::act(data, held_as_user_page(&page).await).await;
+        }
+        // the problem report's text, for the page to show; AIB's own page only
+        Some(crate::support_act::KIND) => {
+            return crate::support_act::act(body, held_as_user_page(&page).await).await;
         }
         // N-workspace wave 2: add a seat (5d33a CHECKLIST B1: the built-in page only; a mode
         // other than safe needs this machine's switch, the same one dgrs input needs; off by

@@ -34,7 +34,7 @@ fn init_tracing() {
     }
 }
 
-const USAGE: &str = "usage: aibd [--version | selfcheck [--json] | ctl ... | setup [--uninstall | --rollback] | status ... | install ... | uninstall ... | import <summary|handoff> [--dry-run | --undo] | start | stop | --help]\n  (no argument: start the local server; aibd ctl --help for client commands)";
+const USAGE: &str = "usage: aibd [--version | selfcheck [--json] | support [--help] | ctl ... | setup [--uninstall | --rollback] | status ... | install ... | uninstall ... | import <summary|handoff> [--dry-run | --undo] | start | stop | --help]\n  (no argument: start the local server; aibd ctl --help for client commands)";
 
 fn main() -> ExitCode {
     // Linux: started as a seat's reaper (platform::reaper), before anything else runs
@@ -265,6 +265,7 @@ fn main() -> ExitCode {
             eprint!("{}", out.stderr);
             return ExitCode::from(out.code);
         }
+        ["support", rest @ ..] => return ExitCode::from(aibd::support_act::cli(rest)),
         ["selfcheck"] => return selfcheck(false),
         ["selfcheck", "--json"] => return selfcheck(true),
         _ => {
