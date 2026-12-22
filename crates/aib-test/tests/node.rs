@@ -5,6 +5,8 @@
 //! They need a Node with `module.registerHooks` (22.15 and up). An older one is told apart: with
 //! it every answer is "run", which is safe and not what is asked here.
 
+#![allow(clippy::unwrap_used)] // a bench that cannot be set up is a failed test
+
 use aib_test::{Answer, Item, Level, Opts, Project, Row, Runner, State, Stop};
 use std::path::Path;
 
@@ -394,10 +396,13 @@ fn h3_a_nearer_node_modules() {
 
 // ── modules, further ──
 
+/// The files there, what loads one of them, and the one that is written then.
+type Found<'a> = (&'a [(&'a str, &'a str)], &'a str, (&'a str, &'a str));
+
 #[test]
 fn every_way_a_module_is_found_can_change() {
     // what is there, what loads it, what is changed then, and what it is about
-    let cases: [(&[(&str, &str)], &str, (&str, &str)); 7] = [
+    let cases: [Found; 7] = [
         (
             &[
                 ("node_modules/dep/package.json", "{\"main\":\"lib\"}"),
