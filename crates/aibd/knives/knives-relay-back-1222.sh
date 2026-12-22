@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # both act tests are cfg(unix) (the seat-input harness)
-# RB1–RB5 (Andy 12-22): the plugin off, a seat's next start is on the first account in the same
+# SBK1–SBK5 (Andy 12-22): the plugin off, a seat's next start is on the first account in the same
 # conversation; nothing is chosen, ordered or switched while it is off; 「現在就換」 stops a seat
 # only after its owner's yes for that switch.
 set -eu
@@ -11,14 +11,14 @@ back() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 pin() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it \
   -- cargo test -p aibd --locked --test seat_acct_pin a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it; }
-# RB1 back on the first account it resumes the old copy there (reason: turns_since_dropped)
+# SBK1 back on the first account it resumes the old copy there (reason: turns_since_dropped)
 back crates/aibd/src/seats.rs '                let carried = match look_in.as_deref() {' '                let carried = match claude_cfg_dir.as_deref() {'
-# RB2 off, its next start stays on the other account (reason: not_on_the_first_account)
+# SBK2 off, its next start stays on the other account (reason: not_on_the_first_account)
 back crates/aibd/src/account_relay.rs $'    if off {\n        // Andy' $'    if off && false {\n        // Andy'
-# RB3 the switch at once is not bound to the ticket (reason: ticket_for_other_order_passed)
+# SBK3 the switch at once is not bound to the ticket (reason: ticket_for_other_order_passed)
 pin crates/aibd/src/account_relay.rs '"ids": order, "now": switch_to})' '"ids": order})'
-# RB4 the window does not say what is stopped (reason: stopped_work_not_said)
+# SBK4 the window does not say what is stopped (reason: stopped_work_not_said)
 pin crates/aibd/src/account_relay.rs 'shown.push(json!({"k": "手上的工作", "v": work, "c": c}));' 'let _ = (work, c);'
-# RB5 off, the order is still taken (reason: taken_while_off)
+# SBK5 off, the order is still taken (reason: taken_while_off)
 pin crates/aibd/src/account_relay.rs $'    if let Some(why) = relay_unavailable(&home) {\n        return refuse(StatusCode::CONFLICT, why);\n    }\n    let book = read_book(&home);\n    if !same_set' $'    if let Some(why) = relay_unavailable(&home).filter(|_| false) {\n        return refuse(StatusCode::CONFLICT, why);\n    }\n    let book = read_book(&home);\n    if !same_set'
 echo "knives-relay-back: 全咬"

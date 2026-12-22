@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RG1–RG56 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO57 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -9,132 +9,134 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$2" "$3" \
   --expect-fail "account_relay::tests::$1" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::$1"; }
-# RG1 the past-due line is no trouble (reason: payment line not told)
+# SGO1 the past-due line is no trouble (reason: payment line not told)
 k a_line_that_stops_an_account_also_lets_its_seat_go_on '        "payment is past due",' '        "payment is past due!",'
-# RG2 an account in trouble is picked again at once
+# SGO2 an account in trouble is picked again at once
 k an_account_in_trouble_is_left_alone_and_has_no_recovery_time 'self.used_up(id, now) || self.trouble_at(id, now).is_some()' 'self.used_up(id, now) || (self.trouble_at(id, now).is_some() && false)'
-# RG3 a bounced relay waits ten minutes again
+# SGO3 a bounced relay waits ten minutes again
 k a_bounced_relay_is_judged_ready_at_once 'chain_may_relay(chain, may_relay(book, &self.seat_id, now)),' 'may_relay(book, &self.seat_id, now),'
-# RG4 a seat with nowhere to go is judged ready, and stopped
+# SGO4 a seat with nowhere to go is judged ready, and stopped
 k a_seat_with_nowhere_to_go_is_not_stopped $'                .is_some(),\n                self.dgrs && !dgrs_on,' $'                .is_some() || true,\n                self.dgrs && !dgrs_on,'
-# RG5 a key with no cap is one aibd takes
+# SGO5 a key with no cap is one aibd takes
 k a_key_with_no_cap_is_taken_only_where_its_owner_chose_it '            return Some(KEY_NO_CAP);' '            return None;'
-# RG6 a key whose spend is not counted is one aibd takes
+# SGO6 a key whose spend is not counted is one aibd takes
 k a_key_with_no_cap_is_taken_only_where_its_owner_chose_it '(!spend_counted(&a.family)).then_some(KEY_NOT_COUNTED)' '(!spend_counted(&a.family) && false).then_some(KEY_NOT_COUNTED)'
-# RG7 a new seat opens on it (the plain pick)
+# SGO7 a new seat opens on it (the plain pick)
 k a_key_with_no_cap_is_taken_only_where_its_owner_chose_it $'        let mut order = self.ordered(family);\n        order.retain(|id| self.may_take(id, None));' $'        let mut order = self.ordered(family);\n        order.retain(|id| self.may_take(id, None) || true);'
-# RG8 a relay goes to it (reason: uncapped_key_taken)
+# SGO8 a relay goes to it (reason: uncapped_key_taken)
 k a_seats_own_order_is_followed_and_only_its_first_may_be_an_uncapped_key '                    && self.may_take(id, Some(seat))' '                    && (self.may_take(id, Some(seat)) || true)'
-# RG9 any place in a seat's order counts as the owner's choice, not only the first
+# SGO9 any place in a seat's order counts as the owner's choice, not only the first
 k a_seats_own_order_is_followed_and_only_its_first_may_be_an_uncapped_key '                .is_some_and(|pin| pin == id)' '                .is_some()'
-# RG10 a seat's own order is shared out as the family's is (reason: own_order_shared_out)
+# SGO10 a seat's own order is shared out as the family's is (reason: own_order_shared_out)
 k a_seats_own_order_is_followed_and_only_its_first_may_be_an_uncapped_key 'self.seat_order.get(seat).is_some_and(|o| o.len() > 1)' 'self.seat_order.get(seat).is_some_and(|o| o.len() > 99)'
-# RG11 moving seats are spread onto a paid key
+# SGO11 moving seats are spread onto a paid key
 k moving_seats_are_not_spread_onto_a_paid_key 'free.retain(|id| is_key(id) == kind);' 'free.retain(|id| is_key(id) == kind || true);'
-# RG12 plugin off, a start keeps the other account (reason: off_not_asked_at_a_start)
+# SGO12 plugin off, a start keeps the other account (reason: off_not_asked_at_a_start)
 k the_plugin_off_starts_a_seat_on_the_first_account_and_keeps_the_choices $'    if off {\n        // Andy' $'    if off && false {\n        // Andy'
-# RG13 plugin off, its owner's choice is dropped (reason: choice_lost)
+# SGO13 plugin off, its owner's choice is dropped (reason: choice_lost)
 k the_plugin_off_starts_a_seat_on_the_first_account_and_keeps_the_choices $'    book.waiting.remove(seat_id);\n    book.seats\n        .remove(seat_id)' $'    book.seat_order.remove(seat_id);\n    book.seats\n        .remove(seat_id)'
-# RG14 plugin off, an account is still chosen for a seat (reason: taken_while_off pin_act)
+# SGO14 plugin off, an account is still chosen for a seat (reason: taken_while_off pin_act)
 k the_plugin_off_starts_a_seat_on_the_first_account_and_keeps_the_choices $'    // off, only the first account is used: a choice that would do nothing is not taken\n    if let Some(why) = relay_unavailable(&home) {' $'    // off, only the first account is used: a choice that would do nothing is not taken\n    if let Some(why) = relay_unavailable(&home).filter(|_| false) {'
-# RG15 a subscription is charged as a key (reason: subscription_charged)
+# SGO15 a subscription is charged as a key (reason: subscription_charged)
 k a_keys_spend_is_counted_with_the_plugin_off $'            .is_some_and(|a| a.method == "api_key")\n        {\n            return false;' $'            .is_some_and(|a| a.method == "api_key")\n            && false\n        {\n            return false;'
-# RG16 「現在就換」 cuts a seat that holds a test machine (reason: cut_a_held_machine)
+# SGO16 「現在就換」 cuts a seat that holds a test machine (reason: cut_a_held_machine)
 k switching_now_never_cuts_a_test_machine_or_unread_work '        (Some(true), _, _) => Err("lease_held_or_queued"),' '        (Some(true), _, _) => Ok(()),'
-# RG17 its work is not read again right before the stop (reason: not_read_again)
+# SGO17 its work is not read again right before the stop (reason: not_read_again)
 k switching_now_never_cuts_a_test_machine_or_unread_work '    may_switch_now(look.lease, look.receipts, look.work.procs)?;' '    let _ = may_switch_now(look.lease, look.receipts, look.work.procs);'
-# RG18 the ticket does not bind the order (reason: order_not_bound)
+# SGO18 the ticket does not bind the order (reason: order_not_bound)
 k the_window_says_the_first_account_and_an_uncapped_keys_spending '"provider": provider, "ids": order, "now": switch_to})' '"provider": provider, "id": order.first(), "now": switch_to})'
-# RG19 the window does not say an uncapped key's spending (reason: spend_not_said)
+# SGO19 the window does not say an uncapped key's spending (reason: spend_not_said)
 k the_window_says_the_first_account_and_an_uncapped_keys_spending '        "花費沒有上限的 Key "' '        "Key "'
-# RG20 an old letter still queued holds a stuck seat
+# SGO20 an old letter still queued holds a stuck seat
 k an_old_queued_letter_does_not_hold_a_stuck_seat $'    let queued = if stuck && handoff.is_none() {\n' $'    let queued = if stuck && handoff.is_none() && false {\n'
-# RG21 a test machine that did not answer is taken for free (reason: unread_machine_taken_for_free)
+# SGO21 a test machine that did not answer is taken for free (reason: unread_machine_taken_for_free)
 k switching_now_never_cuts_a_test_machine_or_unread_work '        (None, _, _) => Err("lease_unknown"),' '        (None, _, _) => Ok(()),'
-# RG22 what it began after the window is cut (reason: new_work_cut)
+# SGO22 what it began after the window is cut (reason: new_work_cut)
 k switching_now_never_cuts_a_test_machine_or_unread_work '(!self.in_turn && self.progs.iter().all(|p| asked.progs.contains(p)))' '(!self.in_turn || self.progs.iter().all(|p| asked.progs.contains(p)))'
-# RG23 a turn begun after the window is cut (reason: new_turn_cut)
+# SGO23 a turn begun after the window is cut (reason: new_turn_cut)
 k switching_now_never_cuts_a_test_machine_or_unread_work '        self.typed == asked.typed' '        (self.typed == asked.typed || true)'
-# RG24 the last look before the stop is dropped (reason: new_work_not_looked_at)
+# SGO24 the last look before the stop is dropped (reason: new_work_not_looked_at)
 k switching_now_never_cuts_a_test_machine_or_unread_work $'    if !seen.covered_by(asked) {\n        return Err(WORK_CHANGED);' $'    if false {\n        return Err(WORK_CHANGED);'
-# RG25 a limit said while off is forgotten: once on, the stuck seats stay (reason: limit_forgotten_while_off)
+# SGO25 a limit said while off is forgotten: once on, the stuck seats stay (reason: limit_forgotten_while_off)
 k what_was_said_while_off_moves_the_running_seats_once_on $'    let waited = b.waiting.contains_key(seat);\n    reading_in_book(b, id, seat, q, t);' $'    let waited = b.waiting.contains_key(seat);\n    let _ = (id, q, t);'
-# RG26 the resident look takes seats their person stopped (reason: stopped_seat_started)
+# SGO26 the resident look takes seats their person stopped (reason: stopped_seat_started)
 k what_was_said_while_off_moves_the_running_seats_once_on '                    .filter(|r| r.state == "running")' '                    .filter(|r| r.state != "gone")'
-# RG27 any earlier stop for a disabled account holds a switch (reason: left_stopped)
+# SGO27 any earlier stop for a disabled account holds a switch (reason: left_stopped)
 k an_earlier_disable_does_not_leave_a_switched_seat_stopped '.is_some_and(|t| *t >= began)' '.is_some_and(|t| *t >= began || true)'
-# RG28 a key nothing would open with is put first all the same (reason: uncapped_key_put_first)
+# SGO28 a key nothing would open with is put first all the same (reason: uncapped_key_put_first)
 k the_plugin_off_starts_a_seat_on_the_first_account_and_keeps_the_choices '    if let Some(why) = book.not_auto(&id) {' '    if let Some(why) = book.not_auto(&id).filter(|_| false) {'
-# RG29 a seat on an uncapped key stays there at its start (reason: stays_on_the_key)
+# SGO29 a seat on an uncapped key stays there at its start (reason: stays_on_the_key)
 k a_seat_already_on_an_uncapped_key_leaves_it_at_a_start_and_is_not_stopped '        && book.may_take(&cur, Some(seat_id))' '        && (book.may_take(&cur, Some(seat_id)) || true)'
-# RG30 off, a queued seat starts on another account (reason: queued_seat_starts_elsewhere)
+# SGO30 off, a queued seat starts on another account (reason: queued_seat_starts_elsewhere)
 k a_keys_spend_is_counted_with_the_plugin_off 'if book.disabled.contains_key(id) || relay_unavailable(home).is_some() {' 'if book.disabled.contains_key(id) || (relay_unavailable(home).is_some() && false) {'
-# RG31 a stopped seat on the list is started (reason: stopped_seat_started)
+# SGO31 a stopped seat on the list is started (reason: stopped_seat_started)
 k a_stopped_seat_on_the_list_is_never_started $'    // stopped (by its person, or for any other reason): never started from here\n    if !seat_runs(st, seat_id) {' $'    // stopped (by its person, or for any other reason): never started from here\n    if false {'
-# RG32 stopped between the look and the stop, it is started (reason: stopped_meanwhile_started)
+# SGO32 stopped between the look and the stop, it is started (reason: stopped_meanwhile_started)
 k a_stopped_seat_on_the_list_is_never_started $'    // its person stopped it since this pass looked at it\n    if !seat_runs(st, seat_id) {' $'    // its person stopped it since this pass looked at it\n    if false {'
-# RG33 a seat listed before the plugin was off is left there (reason: listed_seat_left_after_switch_on)
+# SGO33 a seat listed before the plugin was off is left there (reason: listed_seat_left_after_switch_on)
 k a_stopped_seat_on_the_list_is_never_started $'                // also for the seats on the list since before the plugin was switched off\n                ensure_started(None);' $'                // also for the seats on the list since before the plugin was switched off\n                if moved > 0 { ensure_started(None); }'
-# RG34 a countdown goes on from before the plugin was off (reason: no_time_to_stop_it)
+# SGO34 a countdown goes on from before the plugin was off (reason: no_time_to_stop_it)
 k a_stopped_seat_on_the_list_is_never_started '                    countdowns_off(&st);' '                    let _ = countdowns_off;'
-# RG35 a login refused once moves every seat of the account (reason: refused_seat_left)
+# SGO35 a login refused once moves every seat of the account (reason: refused_seat_left)
 k a_login_refused_once_moves_only_the_seat_it_was_said_to 'x.unsure() && (x.seat.as_ref() != Some(seat) || !keeps_conversation(fam))' 'x.unsure() && !keeps_conversation(fam)'
-# RG36 off, a disable goes on on the disabled first account (reason: goes_to_a_disabled_account)
+# SGO36 off, a disable goes on on the disabled first account (reason: goes_to_a_disabled_account)
 k a_disable_while_off_goes_on_on_the_first_account_only 'if from == first || b.disabled.contains_key(&first) {' 'if from == first {'
-# RG37 agy's cut answer is read as an account error (reason: answer_read_as_an_account_error)
+# SGO37 agy's cut answer is read as an account error (reason: answer_read_as_an_account_error)
 python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs 'res["result_is_answer"] = json!(true);' 'res["result_is_answer"] = json!(false);' \
   --expect-fail "agy_wire::tests::agys_own_time_limit_is_a_cut_turn_not_an_answer" \
   -- cargo test -p aibd --locked --lib "agy_wire::tests::agys_own_time_limit_is_a_cut_turn_not_an_answer"
-# RG38 another account's reading holds the first account's letters (reason: another_accounts_reading_taken)
+# SGO38 another account's reading holds the first account's letters (reason: another_accounts_reading_taken)
 python3 -I scripts/knife.py crates/aibd/src/talk_brim.rs '    if others.is_some() && others >= newest(&brands) {' '    if false {' \
   --expect-fail "talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts" \
   -- cargo test -p aibd --locked --lib "talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts"
-# RG39 stopped by its person while a relay stops it, it is started (reason: started_after_its_persons_stop)
+# SGO39 stopped by its person while a relay stops it, it is started (reason: started_after_its_persons_stop)
 k a_stopped_seat_on_the_list_is_never_started '    !person_stopped(seat_id)' '    (!person_stopped(seat_id) || true)'
-# RG40 the page's stop is not known to a relay under way (reason: persons_stop_not_known)
+# SGO40 the page's stop is not known to a relay under way (reason: persons_stop_not_known)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs 'crate::account_relay::person_stops_session(&s, &id)' '{ let _ = &s; id }' \
   --expect-fail "account_relay::tests::a_stopped_seat_on_the_list_is_never_started" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::a_stopped_seat_on_the_list_is_never_started"
-# RG41 the lines of one turn count as two refusals (reason: one_turn_twice)
+# SGO41 the lines of one turn count as two refusals (reason: one_turn_twice)
 k a_login_refused_once_moves_only_the_seat_it_was_said_to 'x.seat.as_deref() == Some(seat) && t < x.at + SAME_TURN_S' 'x.seat.as_deref() == Some(seat) && t < x.at'
-# RG42 a brand that begins anew is moved for one refused login (reason: conversation_dropped)
+# SGO42 a brand that begins anew is moved for one refused login (reason: conversation_dropped)
 k a_login_refused_once_moves_only_the_seat_it_was_said_to '(x.seat.as_ref() != Some(seat) || !keeps_conversation(fam))' '(x.seat.as_ref() != Some(seat))'
-# RG43 a stop while a relay starts the seat is lost (reason: stop_lost_in_a_start)
+# SGO43 a stop while a relay starts the seat is lost (reason: stop_lost_in_a_start)
 k a_stopped_seat_on_the_list_is_never_started '        (Some(began), Some(at)) => at >= began,' '        (Some(began), Some(at)) => at >= began && s.starts.get(seat_id) < Some(at),'
-# RG44 a page that shows the session before leaves the seat running (reason: running_seat_left_on)
+# SGO44 a page that shows the session before leaves the seat running (reason: running_seat_left_on)
 k a_stopped_seat_on_the_list_is_never_started '    if *live || seat.is_none() {' '    if *live || seat.is_some() {'
-# RG45 a second refused login is not counted (reason: signed_out_seat_left)
+# SGO45 a second refused login is not counted (reason: signed_out_seat_left)
 k a_login_refused_once_moves_only_the_seat_it_was_said_to 'x.times.saturating_add(u32::from(!again))' 'x.times'
-# RG46 a start aibd makes goes on after its person's stop (reason: started_after_its_persons_stop)
+# SGO46 a start aibd makes goes on after its person's stop (reason: started_after_its_persons_stop)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs 'if crate::account_relay::stopped_while_moving(s) {' 'if false {' \
   --expect-fail "account_relay::tests::a_stopped_seat_on_the_list_is_never_started" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::a_stopped_seat_on_the_list_is_never_started"
-# RG47 a disable starts a seat stopped while others were gone through (reason: stopped_before_its_turn_started)
+# SGO47 a disable starts a seat stopped while others were gone through (reason: stopped_before_its_turn_started)
 k a_stopped_seat_on_the_list_is_never_started $'    // its person stopped it, also while the seats before it were gone through\n    if person_stopped(seat_id) {' $'    // its person stopped it, also while the seats before it were gone through\n    if false {'
-# RG48 「現在就換」 starts a seat its person stopped after the window (reason: started_after_its_persons_stop)
+# SGO48 「現在就換」 starts a seat its person stopped after the window (reason: started_after_its_persons_stop)
 k switching_now_never_cuts_a_test_machine_or_unread_work '        self.stopped && !asked.stopped' '        self.stopped && asked.stopped'
-# RG49 that is not asked right before the stop (reason: stop_not_looked_at)
+# SGO49 that is not asked right before the stop (reason: stop_not_looked_at)
 k switching_now_never_cuts_a_test_machine_or_unread_work $'    if seen.stopped_since(asked) {\n        return' $'    if false {\n        return'
-# RG50 a cut answer's own words count against the account (reason: quoted_words_stop_the_account)
+# SGO50 a cut answer's own words count against the account (reason: quoted_words_stop_the_account)
 python3 -I scripts/knife.py crates/aibd/src/usage.rs 'filter(|_| !answer);' 'filter(|_| !answer || true);' \
   --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
   -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
-# RG51 a turn that went well is read as a failed one (reason: quoted_words_stop_the_account)
+# SGO51 a turn that went well is read as a failed one (reason: quoted_words_stop_the_account)
 python3 -I scripts/knife.py crates/aibd/src/usage.rs 'if v.get("is_error").and_then(Value::as_bool) == Some(true) {' 'if v.get("is_error").is_some() {' \
   --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
   -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
-# RG52 a tool's limit on stderr marks the account in a turn that went well (reason: a_tools_limit_taken_for_the_accounts)
+# SGO52 a tool's limit on stderr marks the account in a turn that went well (reason: a_tools_limit_taken_for_the_accounts)
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs 'limit_said.filter(|_| failed)' 'limit_said.filter(|_| true)' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
-# RG53 a failed turn's limit on stderr is not read (reason: a_tools_limit_taken_for_the_accounts)
+# SGO53 a failed turn's limit on stderr is not read (reason: a_tools_limit_taken_for_the_accounts)
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '&& (failed || (!emitted_result && !exit_ok));' '&& !emitted_result && !exit_ok;' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
-# RG54 stderr's guess shortens the time the result said (reason: said_time_shortened)
-k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)' 'on == Some(by)'
-# RG55 the account the seat was moved to is marked (reason: another_account_marked)
-k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)' 'on.is_some() && b.limits.get(by).is_none_or(|l| l.until <= t)'
-# RG56 a login refused on stderr hides a limit said before it
+# SGO54 stderr's guess shortens the time the result said (reason: said_time_shortened)
+k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'match b.limits.get(by).filter(|l| l.until > t) {' 'match b.limits.get(by).filter(|_| false) {'
+# SGO55 the account the seat was moved to is marked (reason: another_account_marked)
+k a_limit_on_stderr_shortens_none_and_marks_no_other_account '    if on != Some(by) {' '    if on.is_none() {'
+# SGO56 a login refused on stderr hides a limit said before it
 k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'trouble_of(line).is_none() && is_rate_limit_line(line)' 'is_rate_limit_line(line)'
+# SGO57 a seat rested while it is moved is started again (reason: started_after_its_rest)
+k a_seat_rested_while_it_is_moved_stays_stopped '    if moving {' '    if false {'
 echo "knives-relay-goes-on: 全咬"

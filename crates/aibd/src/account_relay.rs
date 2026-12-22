@@ -2982,11 +2982,19 @@ pub fn stderr_limit(line: &str) -> bool {
     trouble_of(line).is_none() && is_rate_limit_line(line)
 }
 
-/// May a limit on stderr of a program started on account `by` be put in the book now? Not when
-/// that account is at its limit already (the turn's own result said until when, and stderr's
-/// guess would shorten it), nor when its seat is on another account (`on`) by now.
-fn stderr_counts(b: &Book, by: &str, on: Option<&str>, t: u64) -> bool {
-    on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)
+/// The quota a limit on stderr (`line`) of a program started on account `by` says. An account at
+/// its limit already keeps its end (the turn's own result said until when, and stderr's guess
+/// would shorten it), and its seat waits all the same; none when the seat is on another account
+/// (`on`) by now.
+fn stderr_said(b: &Book, by: &str, on: Option<&str>, line: &str, t: u64) -> Option<Value> {
+    if on != Some(by) {
+        return None;
+    }
+    Some(match b.limits.get(by).filter(|l| l.until > t) {
+        Some(l) => json!({"status": "limited", "said": true,
+            "windows": [{"status": "limited", "resets_at": l.until}]}),
+        None => limit_said(line, t),
+    })
 }
 
 /// [`saw_rate_limit`] of a line of a failed turn's stderr ([`stderr_limit`]), said by a program
@@ -2997,15 +3005,19 @@ pub fn saw_rate_limit_stderr(
     by: Option<&str>,
     line: &str,
 ) {
-    if let (Some(home), Some(by), Some(seat)) = (crate::plugins_page::home_now(), by, seat_id) {
-        let b = read_book(&home);
-        if !stderr_counts(&b, by, known_in_use(&b, seat).as_deref(), now()) {
-            return;
-        }
-    }
     #[cfg(test)]
     stderr_marks().extend(seat_id.map(str::to_owned));
-    saw_rate_limit(seat_id, family_name, line);
+    let t = now();
+    let q = match (crate::plugins_page::home_now(), by, seat_id) {
+        (Some(home), Some(by), Some(seat)) => {
+            let b = read_book(&home);
+            stderr_said(&b, by, known_in_use(&b, seat).as_deref(), line, t)
+        }
+        _ => Some(limit_said(line, t)),
+    };
+    if let Some(q) = q {
+        saw_quota(seat_id, family_name, &q);
+    }
 }
 
 /// The seats whose stderr marked their account ([`saw_rate_limit_stderr`]).
@@ -4655,6 +4667,15 @@ pub fn person_stops_only(sessions: &crate::sessions::Sessions, id: &str) {
     let moving = stops().moving.contains_key(&seat);
     if moving || session_meant(&seats_live(sessions), id).as_deref() == Some(id) {
         person_stops_seat(&seat);
+    }
+}
+
+/// [`person_stops_seat`] when aibd is moving `seat_id` now (nothing of it runs for a moment): it
+/// is not started again. Any other seat with nothing running is left as it is.
+pub fn person_stops_moving(seat_id: &str) {
+    let moving = stops().moving.contains_key(seat_id);
+    if moving {
+        person_stops_seat(seat_id);
     }
 }
 
@@ -13446,25 +13467,53 @@ mod tests {
         }
     }
 
+    /// Resting a seat while aibd moves it keeps it stopped; a seat not moved is not marked.
+    #[test]
+    fn a_seat_rested_while_it_is_moved_stays_stopped() {
+        let (moved, other) = ("seat_rested_in_a_move", "seat_rested_not_moved");
+        let moving = Moving::begins(moved);
+        person_stops_moving(moved);
+        person_stops_moving(other);
+        assert!(
+            stopped_while_moving(moved),
+            "reason: started_after_its_rest"
+        );
+        assert!(!person_stopped(other), "reason: any_seat_marked");
+        drop(moving);
+        seat_starts(moved);
+        assert!(!person_stopped(moved));
+        let src = include_str!("ghost_act.rs");
+        assert_eq!(src.matches("person_stops_moving(").count(), 2);
+    }
+
     /// A limit on stderr never shortens the one the turn's own result said, nor marks the
     /// account its seat was moved to, and a refused login there is none.
     #[test]
     fn a_limit_on_stderr_shortens_none_and_marks_no_other_account() {
         let t = 1_000;
         let mut b = Book::default();
-        let (by, other) = ("agy:first", Some("agy:b"));
-        assert!(stderr_counts(&b, by, Some(by), t));
-        assert!(
-            !stderr_counts(&b, by, other, t),
+        let line = "npm error 429 Too Many Requests";
+        let by = "agy:first";
+        let until = |b: &Book, on, t| stderr_said(b, by, on, line, t).and_then(|q| limit_of(&q, t));
+        assert_eq!(until(&b, Some(by), t), Some(t + GUESS_S));
+        assert_eq!(
+            until(&b, Some("agy:b"), t),
+            None,
             "reason: another_account_marked"
         );
-        b.limits.insert(by.to_owned(), Limit { until: t + 400_000 });
-        assert!(
-            !stderr_counts(&b, by, Some(by), t),
+        let far = t + 400_000;
+        b.limits.insert(by.to_owned(), Limit { until: far });
+        assert_eq!(
+            until(&b, Some(by), t),
+            Some(far),
             "reason: said_time_shortened"
         );
-        assert!(stderr_counts(&b, by, Some(by), t + 400_000));
-        assert!(stderr_limit("npm error 429 Too Many Requests"));
+        // another seat of that account waits for it too, and goes on when it frees
+        let q = stderr_said(&b, by, Some(by), line, t).unwrap();
+        assert!(reading_in_book(&mut b, by, "s2", &q, t));
+        assert!(b.waiting.contains_key("s2"), "reason: seat_not_waiting");
+        assert_eq!(until(&b, Some(by), far), Some(far + GUESS_S));
+        assert!(stderr_limit(line));
         assert!(!stderr_limit("authentication_failed"));
         assert!(!stderr_limit("npm notice done"));
     }
