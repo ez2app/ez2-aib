@@ -491,6 +491,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 @media(max-width:640px){.hltc:not(.ok){display:block}.hltf{display:block;margin-left:auto;min-height:32px}}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
+.ev.rlline small{display:block;margin-top:2px;color:var(--mute);font-size:11.5px}
 /* r47 AI 互傳「全不設限」(r40-raise.js;b58db 12-19):AIB 標誌右邊的標記 + 提醒卡。.hl 是標誌和標記的那一格 */
 .hl{display:flex;align-items:center;gap:20px;justify-self:start}.hl>.brandt.brandt{flex:none;width:max-content}
 .tlk{display:flex;flex:none;align-items:center;gap:10px;height:34px;box-sizing:border-box;padding:0 5px 0 14px;border:1px solid var(--gold);border-radius:17px;background:var(--panel);font-size:13px;white-space:nowrap}

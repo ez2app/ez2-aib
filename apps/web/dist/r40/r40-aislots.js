@@ -274,10 +274,12 @@
   function publish(ids) {
     let ch = 0; const on = new Set(ids.map(String));
     for (const k of Object.keys(SS)) if (!on.has(k)) { delete SS[k]; ch++; }
-    for (const id of on) { const z = runs(id), r = GONE[z] ? z : inst.stateOf(id), t = GONE[r] || NAME[r] || NAME.idle, o = SS[id]; if (!o || o.r !== r || o.t !== t) { SS[id] = { r, t }; ch++; } }
+    for (const id of on) { const z = runs(id), r = GONE[z] ? z : inst.stateOf(id), q = r === 'idle' && window.__seatFull ? fullWord(window.__seatFull(id)) : '', t = q || GONE[r] || NAME[r] || NAME.idle, o = SS[id]; if (!o || o.r !== r || o.t !== t) { SS[id] = q ? { r, t, q: 1 } : { r, t }; ch++; } }
     if (ch) try { parent.postMessage('aib-rooms', location.origin); } catch (e) { /* 沒有外框(單獨開對話框):不用通知 */ }
     return ch;
   }
+  // 停在額度上的那一席不寫「閒置中」(q = 1:左欄的點用警告色)。時間是那一家說的才寫「恢復」,不是就寫 aibd 幾點再試;讀不到寫還不知道
+  const fullWord = (f) => { if (!f) return ''; if (f.why) return { payment: '付款有問題', login: '登入失效', cap: '這把 Key 用到上限了', disabled: '帳號已停用' }[f.why] || '額度用完'; if (!f.at) return '額度用完 · 還不知道幾點恢復'; let t = ''; try { t = window.parent.r40src.when(f.at); } catch (e) { return '額度用完'; } return '額度用完 · ' + t + (f.sure ? ' 恢復' : ' 再試一次'); };
   const runs = (id) => (typeof window.__seatRun === 'function' ? window.__seatRun(id) : 'on'); // ws.js:外框 r40stop.run 的同一份
   function view(ids) { inst.keep(ids); lastV = gone(inst.view(), runs); publish(ids); return lastV; }
   const name = (r) => (NAME[r] || GONE[r] || (inst.slot(r) || {}).name || r);
@@ -316,7 +318,7 @@
         g.removeAttribute('data-rs'); g.removeAttribute('title'); g.removeAttribute('draggable');
         g.classList.add('rmsh'); g.dataset.shadow = sh.seat;
         // Andy 12-17 19:0x「出門中改成運作狀態,例如想與回覆就寫想與回覆」:寫它現在在的那個狀態格的名字(四語跟著狀態格),點的顏色也跟那一格
-        const w = SS[sh.seat], lbl = (w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中'); // 跟外框左欄、格子同一份(__seatState)
+        const w = SS[sh.seat], lbl = (w && w.q ? w.t.split(' · ')[0] : w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中'); // 跟外框左欄、格子同一份(__seatState)
         g.setAttribute('aria-label', `${sh.seat} 的家(${sh.alert ? '它在等你決定' : '它出門做事中'}),點一下跳到它現在的位置`);
         g.title = g.getAttribute('aria-label');
         const sm = g.querySelector('small'); if (sm) { sm.textContent = lbl; sm.className = 'rmstx k-' + ((w && w.r) || (ST.includes(sh.st) ? sh.st : 'idle')); }

@@ -38,13 +38,13 @@ const PAGES: &[Page] = &[
     Page {
         file: "apps/web/dist/r40/shell.js",
         base: "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea",
-        result: "6fadcc655010236270b35e167ce9eaa3619e221198f48c16c9387424e514bcb0",
+        result: "e53d4bc66a8115ab269d509b50a2508edc3ee7b8aaac7a5c648733700bc78618",
         rules: SHELL,
     },
     Page {
         file: "apps/web/dist/r40/chat-room40.js",
         base: "a8234ce639e40f8d8aefd993f485068c08f271735d19ae75c01cb7f2caa4f16b",
-        result: "2694c038c899dabbe91339313cb2e1eabaef3cdbae775f5a1aec324ccd7d3dcc",
+        result: "90eb2115f4351a3c5335219304aa4739af31f9e68e9c865070fd9f616c066931",
         rules: ROOM,
     },
     Page {
@@ -283,6 +283,11 @@ function mv(k,to){"#,
         new: r#"s.on?'使用中':s.old?'已封存':'已關閉'):'']"#,
     },
     Rule {
+        id: "Q22 out of quota has its own dot",
+        old: r#"return w?[w.r,w.t]:['idle','閒置中']}"#,
+        new: r#"return w?[w.q?'warn':w.r,w.t]:['idle','閒置中']}"#,
+    },
+    Rule {
         id: "Q21 one word, the card",
         old: r#"都停著 / 共 ${m} 席"#,
         new: r#"都已關閉 / 共 ${m} 席"#,
@@ -358,6 +363,11 @@ const tip=(id)=>{"#,
         id: "N11 the tip",
         old: r#"const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};"#,
         new: r#"const tip=(id)=>{const s=ALL.find((x)=>x.id===id),h=held[id]||{};if(h.r==='off')return `${s.n} · 已關閉 · ${({ en: 'Click to open it, then press Restart', ja: 'クリックして開き、「再起動」を押してください', ko: '클릭해 열고 「다시 시작」을 누르세요' })[(document.documentElement.lang || '').slice(0, 2)] || '點一下打開,按「再啟動」'}`;"#,
+    },
+    Rule {
+        id: "N11b out of quota, the tip",
+        old: r#"${h.l===NAME[h.r]||!h.l?NAME[h.r]:NAME[h.r]+'('+h.l+')'}"#,
+        new: r#"${window.__seatState?.[id]?.q?(window.r40i18n?window.r40i18n.t(window.__seatState[id].t):window.__seatState[id].t):h.l===NAME[h.r]||!h.l?NAME[h.r]:NAME[h.r]+'('+h.l+')'}"#,
     },
     Rule {
         id: "N13 press with the keyboard",
