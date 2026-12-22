@@ -1,0 +1,97 @@
+# One-time: the aibd flow test files the Windows cell of run 51111959530 (job 157835046813) did not reach.
+# It stopped at owner_batch_collect_all (STATUS_STACK_OVERFLOW) after 7,742 passed; cargo test without
+# --no-fail-fast starts no later file. The code under test is that run's commit, not this branch's.
+# Runs on a push to this branch only, one job, read only, no secret. Not for main.
+name: win-rest-once
+on:
+  push:
+    branches: ["claude/wip-win-rest-1223"]
+permissions:
+  contents: read
+concurrency:
+  group: win-rest-once
+  cancel-in-progress: false
+jobs:
+  rest:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      RUSTFLAGS: "-D warnings"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 68167a1f2823292ea7acaaa8d7278bca0df49e15
+          persist-credentials: false
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: |
+          git rev-parse HEAD
+          echo "runner: ${RUNNER_OS} ${RUNNER_ARCH} ($ImageOS $ImageVersion)"
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+          cargo --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: aibd-windows-latest-${{ runner.environment }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: aibd-windows-latest-${{ runner.environment }}-
+      # the same build as the Windows cell, so the files find every program beside them
+      - name: build (whole workspace, nothing run)
+        run: cargo test --workspace --locked --no-run
+      - name: the 158 files, stack as in the Windows cell
+        run: |
+          set -o pipefail
+          names="
+            owner_batch_signs owner_check_get page_controls page_csp page_lamp page_load_registry page_prefs
+            page_saved_blocks page_static page_tree pair_box pair_carry pairing panic_log passphrase_door
+            perm_apply_owner perm_raise perm_raise_change perm_raise_fails perm_raise_folder perm_raise_gap
+            perm_raise_owed perm_raise_restart perm_raise_unstopped perm_raise_unwritten perm_raise_waits
+            perm_restart_paths perm_revoke_window perm_switch perm_tpl_owner persona_approve_door
+            persona_edit_acts persona_propose_door persona_set_owner placed_queue plan_seat_mode plugin_settings
+            pr_open preview projects_api provider_fetch_start quit_api rail_cfg_page receipt_run rejoin
+            repo_push rules_l1 screen_capture screen_capture_userpage search seat_acct_order seat_acct_pin
+            seat_archive seat_brand_restart seat_bridge seat_bridge_dgrs seat_clear seat_clear_typed
+            seat_clear_typed_refused seat_code_env seat_codex seat_copilot_home seat_grok_version seat_images
+            seat_input seat_input_dgrs seat_input_userpage seat_move seat_next_auto_limit seat_next_send
+            seat_now seat_now_all seat_one_settings seat_restart seat_restart_account_folder seat_send
+            seat_send_redeliver_dgrs seat_send_reply_once seat_send_reply_path seat_session_why seat_sessions
+            seat_slash_user_page seat_tick seat_trust seat_watch seats seats_open seats_page_dgrs_asks
+            seats_page_host_writes seats_page_open seats_page_open_dgrs seats_page_open_nologin
+            seats_page_open_repo seats_page_open_userpage seats_page_tpl_dgrs_asks seats_precheck_no_window
+            seats_tree_userpage selfcheck_selfexec selfcheck_tree session_output session_policy_add_route
+            session_policy_setup session_queue session_stop_userpage sessions sessions_allowlist sessions_idem
+            sessions_leftovers sessions_leftovers_cap sessions_windows sigchld_reset site_bind_page
+            site_revoke_page site_revoke_run site_seat_one_site site_seat_owner_input site_seat_tools_real
+            slot_icons slots slots_guard slots_persist static_files talk_limit_page talk_rounds_thread_call
+            talk_unlimited_owner testbed_engine_lines text_put text_put_userpage thermal_hooks threads
+            threads_after threads_assign threads_big threads_catchup threads_catchup_dgrs threads_council
+            threads_council_run threads_dgrs_view threads_kind threads_limited_page_work_host threads_react
+            threads_reply threads_seatpair threads_userpage time_saved_page tree tree_in_db tree_projects
+            turn_usage_limit update_channel_now update_channel_page update_check_userpage usage version_label
+            web_custom_screen work_deny_trusted work_folder_restart workspace
+          "
+          set -- ; n=0
+          for t in $names; do set -- "$@" --test "$t"; n=$((n+1)); done
+          echo "files asked: $n"; [ "$n" = 158 ]
+          cargo test --workspace --locked --no-fail-fast "$@" 2>&1 | tee rest.log
+      - name: files that overflowed above, and the one the first run stopped at, with an 8 MiB thread stack
+        if: ${{ !cancelled() }}
+        env:
+          RUST_MIN_STACK: "8388608"
+        run: |
+          set -- --test owner_batch_collect_all
+          for t in $( (grep STACK_OVERFLOW rest.log || true) | sed -E 's/.*deps.([a-z0-9_]+)-[0-9a-f]{16}\.exe.*/\1/' | sort -u); do set -- "$@" --test "$t"; done
+          echo "again: $*"
+          cargo test --workspace --locked --no-fail-fast "$@"
+      # the first run stopped before these too
+      - name: the examples in the docs of every crate
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast --doc
