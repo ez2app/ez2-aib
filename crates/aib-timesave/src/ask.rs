@@ -279,7 +279,7 @@ impl<'a> List<'a> {
         self.items
             .get(id)
             .and_then(|i| i.last.as_ref())
-            .is_some_and(|l| l.state != "bit")
+            .is_some_and(|l| !matches!(l.state.as_str(), "bit" | "unsure"))
     }
 
     /// ② A need that is not in the item's list drops the answer; one that is there after all

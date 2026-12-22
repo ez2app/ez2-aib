@@ -7,9 +7,10 @@
 //! setting: there is no switch for it (r3 §1).
 
 use crate::ask::{Area, Heard, Opinions};
+use crate::decide::without_command;
 use crate::item::{twice, Item, State, What, STATES};
 use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
-use crate::tree::{look, Mark};
+use crate::tree::{look, look_again, Mark};
 use crate::wrong::{spots, Spot};
 use aib_timesave_api as api;
 use serde_json::{json, Value};
@@ -83,8 +84,8 @@ pub struct Row {
     pub same: bool,
     /// ④ would run it there.
     pub host: Option<String>,
-    /// It passed by its exit code alone: the tool does not say how many tests ran.
-    pub uncounted: bool,
+    /// The end of what it printed, when that names no place: why it went wrong, in its own words.
+    pub last_lines: Vec<String>,
 }
 
 /// One change, for whoever shows it.
@@ -92,7 +93,7 @@ pub struct Row {
 pub struct Event<'a> {
     pub item: &'a Item,
     pub row: &'a Row,
-    pub counts: [usize; 8],
+    pub counts: [usize; 9],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,7 +102,7 @@ pub struct Summary {
     pub release: bool,
     pub total: usize,
     /// In the order of [`STATES`].
-    pub counts: [usize; 8],
+    pub counts: [usize; 9],
     /// Every item came to an end.
     pub complete: bool,
     /// Stopped before the end, after this many.
@@ -114,8 +115,6 @@ pub struct Summary {
     pub moved: Vec<String>,
     /// The project could not be looked at, so nobody knows whether files changed.
     pub unwatched: bool,
-    /// How many passed by their exit code alone.
-    pub uncounted: usize,
     /// Taken over from the same round, broken off earlier: they really ran in it.
     pub kept: usize,
     pub heard: Vec<(&'static str, Heard)>,
@@ -140,7 +139,7 @@ impl Summary {
             .map_or(0, |n| self.counts[n])
     }
     /// 0 every one passed, on one version of the project; 1 something red; 4 nothing red, and
-    /// something did not run (or it cannot be said that all did).
+    /// something did not run or is not sure.
     pub fn exit(&self) -> u8 {
         if self.count(State::Miss) + self.count(State::Wrong) > 0 {
             1
@@ -162,7 +161,7 @@ impl Summary {
             "kept": self.kept, "cannot_wrong": self.cannot_wrong, "same_wrong": self.same_wrong,
             "wrong_guesses": self.wrong, "engine_failed": self.failed,
             "not_gone_on": self.not_gone_on, "moved": self.moved,
-            "unwatched": self.unwatched, "not_counted": self.uncounted,
+            "unwatched": self.unwatched,
             "bad_rows": self.bad_rows,
             // this version runs in the folder as it is, never in a clean copy
             "release_ok": false,
@@ -178,8 +177,8 @@ impl Summary {
     }
 }
 
-pub fn counts(rows: &[Row]) -> [usize; 8] {
-    let mut c = [0; 8];
+pub fn counts(rows: &[Row]) -> [usize; 9] {
+    let mut c = [0; 9];
     for r in rows {
         if let Some(n) = STATES.iter().position(|s| *s == r.state) {
             c[n] += 1;
@@ -195,6 +194,7 @@ fn why_wait(last: Option<&Past>, here: &Here) -> &'static str {
     match last {
         None => "never-ran",
         Some(p) if matches!(p.why.as_deref(), Some("interrupted" | "stopped")) => "interrupted",
+        Some(p) if p.state == State::Unsure => "last-unsure",
         Some(p) if p.state != State::Bit => "last-not-green",
         Some(_) if here.tree.is_none() || here.env.is_none() => "cannot-tell",
         Some(p) if differs(&p.env, &here.env) => "env-changed",
@@ -324,8 +324,7 @@ pub fn run(
         items: ids,
         count,
     };
-    let look = || if here.of_commit { None } else { look(root) };
-    let first = look();
+    let first = if here.of_commit { None } else { look(root) };
     let now = first.as_ref().map(|l| &l.mark);
     let go_on = opts
         .go_on
@@ -387,7 +386,7 @@ pub fn run(
                 failed: Vec::new(),
                 cannot: said.cannot.get(i.id()).map(|n| need(&i.ask.needs[*n])),
                 same: kept.is_none() && said.same.contains_key(i.id()),
-                uncounted: kept.is_some_and(|p| p.why.as_deref() == Some("not-counted")),
+                last_lines: Vec::new(),
                 host: said.host.get(i.id()).cloned(),
             }
         })
@@ -429,11 +428,12 @@ pub fn run(
         .collect();
     let mut failed: Option<String> = None;
     let mut moved: Vec<String> = Vec::new();
-    let mut unwatched = !here.of_commit && first.is_none();
+    // what a link leads to outside is not looked at: whether it changed is not known
+    let mut unwatched = !here.of_commit && !now.is_some_and(|m| m.whole);
     for batch in batches(&items, &order, &said, engine.one_by_one()) {
         for n in &batch {
             if let What::Cannot { why, text } = &items[*n].what {
-                let mut now = Now::at(State::NoRun);
+                let mut now = Now::at(without_command(why));
                 now.why = Some((*why).into());
                 now.output = Some(text.clone());
                 tell(items[*n].id(), now);
@@ -471,11 +471,12 @@ pub fn run(
             return Err(e.clone());
         }
         if !here.of_commit && !run.is_empty() {
-            let now = look();
+            let now = first.as_ref().and_then(|a| look_again(root, a));
             match (&first, &now) {
                 (Some(a), Some(b)) => moved.extend(b.moved_since(a)),
                 _ => unwatched = true,
             }
+            unwatched |= now.as_ref().is_some_and(|l| !l.mark.whole);
             g.ledger.mark(now.as_ref().map(|l| &l.mark))?;
         }
         if failed.is_some() || stop || red {
@@ -506,7 +507,6 @@ pub fn run(
         not_gone_on,
         moved,
         unwatched,
-        uncounted: g.rows.iter().filter(|r| r.uncounted).count(),
         kept,
         heard,
         cannot_wrong: g.rows.iter().filter(|r| cannot_wrong(r)).count(),
@@ -548,6 +548,7 @@ fn need(n: &api::Need) -> String {
 
 fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: &Path) {
     let mut places = Vec::new();
+    let mut last_lines = Vec::new();
     // where to look first: a knife nothing noticed, at the line it changes
     if let (What::Knife(k), State::Miss | State::NoRun) = (&item.what, now.state) {
         places.extend(knife_spot(root, k));
@@ -569,13 +570,21 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
                     places.push(s);
                 }
             }
+            // what is missing says it in one line; the marks of a part are in its name already
+            let own =
+                !matches!(&item.what, What::Cannot { why, .. } if *why != "tests-not-reached");
+            // one that found no test has said all there is to say
+            let own = own && now.why.as_deref() != Some("nothing-ran");
+            if own && places.is_empty() && now.failed.is_empty() && now.state != State::Bit {
+                last_lines = end_of(text);
+            }
             keep_output(out, item.id(), text);
         }
     }
     let r = &mut g.rows[n];
     r.state = now.state;
     r.why = now.why;
-    r.uncounted = r.state == State::Bit && r.why.as_deref() == Some("not-counted");
+    r.last_lines = last_lines;
     r.secs = now.secs;
     r.spots = places;
     r.failed = now
@@ -603,6 +612,35 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
         row: &g.rows[n],
         counts,
     });
+}
+
+/// The last two lines that speak of what went wrong; where none does, the last two that say
+/// something.
+fn end_of(text: &str) -> Vec<String> {
+    let lines = text.lines().rev().map(aib_ledger::events::clean_text);
+    let lines: Vec<String> = lines
+        .map(|l| l.trim().chars().take(200).collect::<String>())
+        .filter(|l| l.chars().any(char::is_alphanumeric))
+        .take(200)
+        .collect();
+    let words = [
+        "error",
+        "fail",
+        "not found",
+        "cannot",
+        "could not",
+        "no module",
+    ];
+    let wrong = |l: &&String| {
+        let l = l.to_lowercase();
+        words.iter().any(|w| l.contains(w))
+    };
+    let mut v: Vec<String> = lines.iter().filter(wrong).take(2).cloned().collect();
+    if v.is_empty() {
+        v = lines.into_iter().take(2).collect();
+    }
+    v.reverse();
+    v
 }
 
 /// The line a knife's text starts on, when it is there once.
@@ -654,6 +692,23 @@ fn git(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     )
     .ok()?;
     (r.ended == aib_sys::filter::Ended::Exit(Some(0))).then_some(r.out)
+}
+
+/// What git was told to leave out (`.gitignore`), relative to `root`; a folder ends with `/`.
+/// Empty when git is not here or this is none of its projects.
+pub fn ignored(root: &Path) -> std::collections::BTreeSet<String> {
+    let args = [
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+    ];
+    let list = git(root, &args).unwrap_or_default();
+    let text = String::from_utf8_lossy(&list).into_owned();
+    let names = text.split('\0').filter(|p| !p.is_empty());
+    names.map(str::to_owned).collect()
 }
 
 /// The whole name of a commit; none when git does not know it.
@@ -747,6 +802,14 @@ mod tests {
         o.rank.insert(items[3].id().into(), 9);
         let order = order(&items, &o);
         assert_eq!(batches(&items, &order, &o, false)[0], [1, 3]);
+    }
+
+    #[test]
+    fn the_end_of_what_it_said_speaks_of_what_went_wrong() {
+        let text = "a\nError: no such module\nb\n===\nsee the log";
+        assert_eq!(end_of(text), ["Error: no such module"]);
+        assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
+        assert!(end_of("").is_empty());
     }
 
     /// Why it runs, word by word: the first that holds is the one said.

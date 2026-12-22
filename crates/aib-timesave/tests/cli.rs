@@ -197,7 +197,7 @@ fn a_folder_it_does_not_know_is_said_and_nothing_is_green() {
     let r = root.to_str().unwrap();
     let (code, text) = ts(d.path(), &["check", "--root", r, "--lang", "en"]);
     assert_eq!(code, 2);
-    assert!(text.contains("found no tests"), "{text}");
+    assert!(text.contains("has no tests"), "{text}");
     // for programs every line is JSON, also when there is nothing to do
     for verb in ["check", "detect", "show"] {
         let (_, text) = ts(d.path(), &[verb, "--root", r, "--json"]);
@@ -266,7 +266,7 @@ fn scripts(files: &[(&str, &str)]) -> Option<(tempfile::TempDir, String)> {
 #[test]
 fn a_line_that_hides_a_failed_test_does_not_pass_and_lint_is_named() {
     let test = "require('node:test')('adds', () => { throw new Error('no') })";
-    let json = r#"{"scripts":{"test":"node --test | tee /dev/null","lint":"exit 1"}}"#;
+    let json = r#"{"scripts":{"test":"node --test | tee /dev/null","lint":"eslint ."}}"#;
     let Some((d, sum)) = scripts(&[("package.json", json), ("a.test.js", test)]) else {
         return;
     };
@@ -312,7 +312,11 @@ fn a_command_changed_on_the_way_is_not_run() {
     let (code, text) = ts(d.path(), &args);
     assert!(!d.path().join("ran").exists(), "reason: ran_unseen");
     assert_eq!(code, 4, "{text}");
-    assert!(text.contains("look at them again"), "{text}");
+    assert!(text.contains("look at them"), "{text}");
+    assert!(
+        text.contains("> package.json"),
+        "reason: file_not_named {text}"
+    );
 }
 
 /// A damaged record loses no red one without a word.
@@ -345,5 +349,97 @@ fn a_damaged_list_still_shows_what_is_red() {
     assert!(
         text.contains("could not be read"),
         "reason: damage_not_said {text}"
+    );
+}
+
+/// The most ordinary site: a build that writes, tests of node's own, a log git leaves out. When all
+/// of it is in order the answer is a plain yes, the first time and the next.
+#[cfg(unix)]
+#[test]
+fn an_ordinary_node_project_in_order_is_all_well_each_time() {
+    let json = r#"{"scripts":{"build":"node b.js","test":"node --test"}}"#;
+    let b = "const f=require('fs');f.mkdirSync('dist',{recursive:true});\
+             f.writeFileSync('dist/a.js',String(Date.now()));f.writeFileSync('b.log',String(Date.now()));\
+             f.writeFileSync('made.js','1')";
+    let files = [
+        ("package.json", json),
+        ("b.js", b),
+        ("made.js", "1"),
+        ("a.test.js", "require('node:test')('adds', () => {})"),
+        (".gitignore", "*.log\n"),
+    ];
+    let Some((d, sum)) = scripts(&files) else {
+        return;
+    };
+    let root = d.path().join("p");
+    let git = Command::new("git")
+        .current_dir(&root)
+        .args(["init", "-q"])
+        .status();
+    assert!(git.unwrap().success());
+    let r = root.to_str().unwrap();
+    let args = ["check", "--root", r, "--confirm", &sum, "--lang", "en"];
+    for _ in 0..2 {
+        let (code, text) = ts(d.path(), &args);
+        assert_eq!(code, 0, "reason: never_green {text}");
+        assert!(text.contains("Everything listed above ran"), "{text}");
+        let (_, text) = ts(d.path(), &["show", "--root", r, "--lang", "en"]);
+        assert!(!text.contains("changed"), "reason: noise {text}");
+    }
+}
+
+/// Nothing speaks against it and nothing proves it: neither passed nor failed, and why.
+#[cfg(unix)]
+#[test]
+fn what_nothing_proves_is_said_to_be_not_sure() {
+    let json = r#"{"scripts":{"build":"node -e 1 || true","test":"node -e 1"}}"#;
+    let Some((d, sum)) = scripts(&[("package.json", json)]) else {
+        return;
+    };
+    let root = d.path().join("p");
+    let r = root.to_str().unwrap();
+    let (code, text) = ts(
+        d.path(),
+        &["check", "--root", r, "--confirm", &sum, "--lang", "zh-TW"],
+    );
+    assert_eq!(code, 4, "reason: unproved_is_green {text}");
+    for t in [
+        "已確認 0 項通過，2 項不確定",
+        "把失敗蓋掉",
+        "沒說跑了幾支測試",
+    ] {
+        assert!(text.contains(t), "reason: not_said {t} {text}");
+    }
+    assert!(!text.contains("都跑完了"), "{text}");
+    let (_, text) = ts(d.path(), &["check", "--root", r, "--json"]);
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!((&last["unsure"], &last["bit"]), (&2.into(), &0.into()));
+}
+
+/// The line to paste runs one command, whatever the folder is called.
+#[cfg(unix)]
+#[test]
+fn a_folders_name_is_no_command() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("it's $(touch owned)");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("Cargo.toml"), TOML).unwrap();
+    let (_, text) = ts(d.path(), &["check", "--root", root.to_str().unwrap()]);
+    let line = text.lines().last().unwrap().trim();
+    let line = line.replacen("aib-timesave", "printf '%s\\n'", 1);
+    let o = Command::new("sh")
+        .current_dir(d.path())
+        .args(["-c", &line])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert_eq!(
+        said.lines().nth(2),
+        root.to_str(),
+        "reason: name_read_as_command"
+    );
+    assert!(
+        !d.path().join("owned").exists(),
+        "reason: name_read_as_command"
     );
 }

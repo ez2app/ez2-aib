@@ -4,9 +4,9 @@
 //! written); its library takes the place of [`Commands`] for tests, behind the same trait.
 
 use crate::ask::program;
+use crate::decide::{decide, End};
 use crate::item::{knife_id, Item, State, What};
 use crate::round::{Engine, Now, Tell};
-use crate::said::{bad_for_none, ran, Ran};
 use aib_knife::live::{self, Ear};
 use aib_knife::runner::{run_knives_heard, Source};
 use aib_sys::run_group::run_with_timeout;
@@ -20,8 +20,8 @@ pub struct Commands {
     pub root: PathBuf,
     pub limit: Duration,
     /// Are the commands still the ones a person agreed to? Asked before each: a script may be
-    /// changed while the one before it runs.
-    pub agreed: Box<dyn Fn() -> bool + Send + Sync>,
+    /// changed while the one before it runs. If not: which files are others now.
+    pub agreed: Box<dyn Fn() -> Result<(), String> + Send + Sync>,
 }
 
 impl Engine for Commands {
@@ -30,11 +30,12 @@ impl Engine for Commands {
     }
     fn run(&self, items: &[&Item], _stop_at_red: bool, tell: Tell<'_>) -> Result<(), String> {
         for i in items {
-            if !(self.agreed)() {
+            if let Err(files) = (self.agreed)() {
                 tell(
                     i.id(),
                     Now {
                         why: Some("commands-changed".into()),
+                        output: Some(files),
                         ..Now::at(State::NoRun)
                     },
                 );
@@ -54,7 +55,13 @@ impl Commands {
             output,
             ..Now::at(State::NoRun)
         };
-        let What::Command { argv, dir, test } = &i.what else {
+        let What::Command {
+            argv,
+            dir,
+            test,
+            hidden,
+        } = &i.what
+        else {
             return no("not-started", None);
         };
         let cwd = self.root.join(dir);
@@ -73,33 +80,46 @@ impl Commands {
         let start = Instant::now();
         let r = match run_with_timeout(exe.as_os_str(), &args, &cwd, &env, self.limit) {
             Ok(r) => r,
-            Err(e) => return no("not-started", Some(e.to_string())),
+            Err(e) => {
+                // `gradlew` that came without the right to run it
+                let not_allowed = !may_run(&exe);
+                let why = if not_allowed {
+                    "not-allowed"
+                } else {
+                    "not-started"
+                };
+                return no(why, Some(e.to_string()));
+            }
         };
         let go = ["go", "test", "-v"].map(str::to_owned);
-        let mut now = match (r.timed_out, r.rc) {
-            (true, _) => no("timed-out", None),
-            (_, None) if aib_sys::stop::asked() => no("stopped", None),
-            (_, Some(0)) if *test => match ran(&r.output, argv.starts_with(&go)) {
-                Ran::Failed => Now {
-                    why: Some("said-failed".into()),
-                    ..Now::at(State::Miss)
-                },
-                Ran::Some => Now::at(State::Bit),
-                Ran::None => no("nothing-ran", None),
-                // its exit code stands, and it is said that nobody counted
-                Ran::Unknown => Now {
-                    why: Some("not-counted".into()),
-                    ..Now::at(State::Bit)
-                },
-            },
-            (_, Some(0)) => Now::at(State::Bit),
-            _ if *test && bad_for_none(&r.output) => no("nothing-ran", None),
-            _ => Now::at(State::Miss),
+        let (state, why) = decide(&End {
+            code: r.rc,
+            timed_out: r.timed_out,
+            stopped: aib_sys::stop::asked(),
+            test: *test,
+            each: argv.starts_with(&go),
+            hidden: *hidden,
+            output: &r.output,
+        });
+        let mut now = Now {
+            why: why.map(str::to_owned),
+            ..Now::at(state)
         };
         now.secs = Some(start.elapsed().as_secs_f64());
         now.output = Some(r.output);
         now
     }
+}
+
+#[cfg(unix)]
+fn may_run(p: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn may_run(_: &std::path::Path) -> bool {
+    true
 }
 
 /// The knife engine: every knife through [`run_knives_with_workers`], each change heard as the

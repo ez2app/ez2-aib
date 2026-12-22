@@ -3,7 +3,7 @@
 //! own end (`jest || true`, `node --test | tee log`).
 //!
 //! Only sums the tools print themselves are read, each in its own form. One that is not known
-//! here is [`Ran::Unknown`]: it stands by its exit code, and people are told that nobody counted.
+//! here is [`Ran::Unknown`], and that is no pass ([`crate::decide`]).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ran {
@@ -28,7 +28,8 @@ struct Sum<'a> {
     by_node: bool,
     /// Node: names of what passed. A file with no test in it is one, by its own name.
     names: Vec<&'a str>,
-    node_passed: bool,
+    /// Node: how many passed, files without a test among them.
+    node_passed: u64,
     /// Python: how many ran, said two lines above how they ended.
     py: Option<u64>,
     /// Go: a package that is well; a test left out (`-v`).
@@ -138,10 +139,11 @@ fn sum(out: &str) -> Sum<'_> {
             }
         }
     }
-    if s.node_passed && !s.names.is_empty() && s.names.iter().all(|n| is_file(n)) {
-        s.none = true;
+    let files = s.names.iter().filter(|n| is_file(n)).count() as u64;
+    if s.node_passed > files {
+        s.passed = true;
     } else {
-        s.passed |= s.node_passed;
+        s.none |= s.node_passed > 0;
     }
     if s.go_ok && !s.passed {
         // without `-v` it says no more than "well"
@@ -158,7 +160,7 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
     let (first, second) = (w.next().unwrap_or(""), w.next().unwrap_or(""));
     if let Some(n) = node(l, "pass ") {
         if n > 0 {
-            s.node_passed = true;
+            s.node_passed += n;
         } else {
             s.none = true;
         }
@@ -172,7 +174,8 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         s.passed = true;
     } else if l.starts_with("--- SKIP: ") {
         s.go_skip = true;
-    } else if l.starts_with("--- FAIL: ") {
+    } else if l.starts_with("--- FAIL: ") || l.starts_with("FAIL\t") || l == "FAIL" {
+        // go: a test, or a package that does not build
         s.failed = true;
     } else if first == "ok" && l[2..].trim_start_matches(' ').starts_with('\t') {
         // go
@@ -199,6 +202,26 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         // karma `Executed 1 of 3 (skipped 2) SUCCESS`
         s.failed |= before(l, "FAILED") > Some(0);
         s.count(second.parse().unwrap_or(0));
+    } else if first == "TOTAL:" && before(l, "SUCCESS").or(before(l, "FAILED")).is_some() {
+        // karma `TOTAL: 1 FAILED, 3 SUCCESS`
+        s.failed |= before(l, "FAILED") > Some(0);
+        s.count(before(l, "SUCCESS").unwrap_or(0));
+    } else if l.starts_with("Test Suites:") || l.starts_with("Test Files  ") {
+        // jest, vitest: a file that did not load has no test that failed
+        s.failed |= before(l, "failed") > Some(0);
+    } else if l.starts_with("Errors  ") && second.parse::<u64>().is_ok() {
+        // vitest: one outside every test
+        s.failed |= second != "0";
+    } else if l == "There were failing tests" || l.starts_with("There were failing tests.") {
+        // gradle that was told to go on
+        s.failed = true;
+    } else if let Some(n) = before(l, "specs")
+        .or(before(l, "spec"))
+        .filter(|_| spec_sum(l))
+    {
+        // jasmine `3 specs, 1 failure, 1 pending spec`
+        s.failed |= before(l, "failures").or(before(l, "failure")) > Some(0);
+        s.count(n.saturating_sub(before(l, "pending").unwrap_or(0)));
     } else if l.starts_with("Tests:") || l.starts_with("Tests  ") {
         // jest, vitest, pest `Tests: 1 skipped, 2 passed, 3 total`; PHPUnit `Tests: 5, …`
         if let Some(all) = after(l, "Tests:").filter(|_| l.contains("Assertions:")) {
@@ -254,6 +277,13 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         return counts(l, s);
     }
     true
+}
+
+/// `3 specs, 0 failures`: numbers and these words, nothing else.
+fn spec_sum(l: &str) -> bool {
+    let known = ["specs", "spec", "failures", "failure", "pending"];
+    let mut w = l.split([' ', ',']).filter(|w| !w.is_empty());
+    w.all(|w| w.parse::<u64>().is_ok() || known.contains(&w))
 }
 
 /// TAP: `ok 1 - it works`, `ok 2 - not yet # SKIP`, `not ok 3 - no`.
@@ -338,6 +368,15 @@ fn counts(l: &str, s: &mut Sum<'_>) -> bool {
         ("tests" | "test", "failed") if end(3) => s.failed |= n > 0,
         ("skipped" | "pending", _) if end(2) => s.none = true,
         ("failing" | "fail" | "failed", _) if end(2) => s.failed |= n > 0,
+        // bun: one outside every test; playwright: what a red one kept from running
+        ("error" | "errors" | "interrupted", _) if end(2) => s.failed |= n > 0,
+        ("did", "not") if t.ends_with(" did not run") => s.failed |= n > 0,
+        // gradle `3 tests completed, 1 failed`
+        ("tests" | "test", "completed") => {
+            s.failed |= before(t, "failed") > Some(0);
+            let out = before(t, "skipped").unwrap_or(0) + before(t, "failed").unwrap_or(0);
+            s.count(n.saturating_sub(out));
+        }
         _ => return false,
     }
     true
@@ -411,6 +450,10 @@ mod tests {
             "> Task :test NO-SOURCE",
             "> Task :test SKIPPED",
             "00:01 +0 ~2: All tests skipped.",
+            // node: a file with no test in it, and a group whose tests were all left out
+            "ok 1 - a.test.js\nok 2 - g\n# tests 2\n# pass 1\n# skipped 1",
+            "0 specs, 0 failures",
+            "2 specs, 0 failures, 2 pending specs",
             "No tests were found.",
         ] {
             assert_eq!(ran(out, false), Ran::None, "reason: taken_as_pass {out:?}");
@@ -439,6 +482,10 @@ mod tests {
             "ok | 3 passed | 0 failed (12ms)",
             "Executed 0 of 2\rExecuted 2 of 2 SUCCESS (0.1 secs)",
             "00:01 +3: All tests passed!",
+            "Test Suites: 2 passed, 2 total\nTests:       3 passed, 3 total",
+            " Test Files  1 passed (1)\n      Tests  3 passed (3)",
+            "3 specs, 0 failures",
+            "TOTAL: 3 SUCCESS",
             // one part of the project has none, another has some
             "No tests found, exiting with code 0\nTests:       2 passed, 2 total",
         ] {
@@ -456,6 +503,9 @@ mod tests {
             "Tests: see the wiki",
             "3 passed the exam, no tests found in the drawer",
             "3 passed the exam in May",
+            "FAILURES are part of life",
+            "3 specs, written by hand",
+            "1 error handler was added",
         ] {
             assert_eq!(ran(out, false), Ran::Unknown, "reason: made_up {out:?}");
         }
@@ -477,6 +527,19 @@ mod tests {
             "  3 passing (1ms)\n  1 failing",
             "web:test: Tests:       1 failed, 1 total",
             "test result: FAILED. 1 passed; 1 failed; 0 ignored",
+            // a file that did not load, one that broke outside every test, one never reached
+            "Test Suites: 1 failed, 1 passed, 2 total\nTests:       3 passed, 3 total",
+            " Test Files  1 failed | 1 passed (2)\n      Tests  3 passed (3)",
+            "      Tests  3 passed (3)\n     Errors  1 error",
+            " 3 pass\n 0 fail\n 1 error",
+            "  2 passed (1.2s)\n  1 did not run",
+            "  2 passed (1.2s)\n  1 interrupted",
+            "ok  \ta\t0.1s\nFAIL\tb [build failed]",
+            "--- PASS: TestA (0.00s)\nFAIL",
+            "TOTAL: 1 FAILED, 3 SUCCESS",
+            "3 specs, 1 failure",
+            "3 tests completed, 1 failed",
+            "> Task :test\nThere were failing tests. See the report at: x",
         ] {
             assert_eq!(ran(out, false), Ran::Failed, "reason: red_hidden {out:?}");
         }

@@ -9,7 +9,8 @@
 //! - [`round`]: order, run, write down, show;
 //! - [`ledger`]: one file per round, one row per change;
 //! - [`engines`]: the project's own commands, and the knife engine;
-//! - [`said`]: whether a command that ended well ran a test at all.
+//! - [`decide()`](decide::decide): did a command pass? The one place that says so;
+//! - [`said`]: what the output of a test tool says of how many ran.
 //!
 //! With no plugin at all everything still works and everything runs. **In this version no plugin
 //! makes anything run less**: what ② and ③ say is written down and compared with what happened.
@@ -17,6 +18,7 @@
 //! Idle it costs nothing: it is a program that ends; nothing stays behind, nothing polls.
 
 pub mod ask;
+pub mod decide;
 pub mod detect;
 pub mod engines;
 pub mod item;

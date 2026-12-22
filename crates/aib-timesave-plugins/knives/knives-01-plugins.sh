@@ -14,7 +14,7 @@ ph() { python3 -I scripts/knife.py crates/aib-timesave-plugins/src/bin/timesave-
 pa() { python3 -I scripts/knife.py crates/aib-timesave-api/src/lib.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave-api --locked --lib "$3"; }
 # TP1 one that did not run the last time does not come first
-pg '                Some(l) if l.state != "bit" => RankWhy::LastRed,' '                Some(l) if l.state == "miss" => RankWhy::LastRed, // knife' \
+pg '                Some(l) if !matches!(l.state.as_str(), "bit" | "unsure") => RankWhy::LastRed,' '                Some(l) if l.state == "miss" => RankWhy::LastRed, // knife' \
    red_last_time_comes_first_then_touched_then_new_then_quick
 # TP2 a text that is there twice is no trouble
 pp '                    .is_some_and(|t| t.matches(text.as_str()).count() != 1),' '                    .is_some_and(|t| t.matches(text.as_str()).count() == 0), // knife' \

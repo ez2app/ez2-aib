@@ -16,9 +16,12 @@ pub enum State {
     Miss,
     Wrong,
     NoRun,
+    /// It ended well, or nobody could look: nothing speaks against it and nothing proves it. Neither
+    /// passed nor failed.
+    Unsure,
 }
 
-pub const STATES: [State; 8] = [
+pub const STATES: [State; 9] = [
     State::Wait,
     State::Reused,
     State::Base,
@@ -27,10 +30,11 @@ pub const STATES: [State; 8] = [
     State::Miss,
     State::Wrong,
     State::NoRun,
+    State::Unsure,
 ];
 
 impl State {
-    /// The word in the ledger and in `--json` (the same as aib-test's).
+    /// The word in the ledger and in `--json` (the first eight are aib-test's).
     pub fn word(self) -> &'static str {
         match self {
             State::Wait => "wait",
@@ -41,6 +45,7 @@ impl State {
             State::Miss => "miss",
             State::Wrong => "wrong",
             State::NoRun => "norun",
+            State::Unsure => "unsure",
         }
     }
     pub fn of(word: &str) -> Option<State> {
@@ -59,16 +64,18 @@ impl State {
 #[derive(Debug, Clone, PartialEq)]
 pub enum What {
     /// A command of the project, in this folder of it.
-    /// `test`: it runs tests, so "no test ran" is no pass.
+    /// `test`: it runs tests, so "no test ran" is no pass. `hidden`: its line may end well though a
+    /// part of it did not.
     Command {
         argv: Vec<String>,
         dir: String,
         test: bool,
+        hidden: bool,
     },
     Knife(Box<Knife>),
     /// Something that belongs in the list and cannot be run: a line of a knife file that is no
     /// knife, a part of the project with no way to check it. It stays in the total as "did not
-    /// run"; `why` is a fixed word.
+    /// run" or "not sure"; `why` is a fixed word.
     Cannot {
         why: &'static str,
         text: String,
@@ -111,7 +118,12 @@ impl Item {
                 last: None,
             },
             label,
-            what: What::Command { argv, dir, test },
+            what: What::Command {
+                argv,
+                dir,
+                test,
+                hidden: false,
+            },
         }
     }
 

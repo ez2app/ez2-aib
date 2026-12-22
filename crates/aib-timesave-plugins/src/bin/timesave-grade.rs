@@ -18,7 +18,7 @@ fn think(ask: &Ask) -> Vec<Rank> {
         .enumerate()
         .map(|(n, i)| {
             let why = match &i.last {
-                Some(l) if l.state != "bit" => RankWhy::LastRed,
+                Some(l) if !matches!(l.state.as_str(), "bit" | "unsure") => RankWhy::LastRed,
                 _ if i.files.iter().any(|f| changed.contains(f.as_str())) => RankWhy::Touched,
                 None => RankWhy::New,
                 Some(_) => RankWhy::Rest,

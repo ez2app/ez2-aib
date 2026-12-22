@@ -6,10 +6,11 @@
 //! picked for the others. An answer is one of three: known, half known (and what is missing), or
 //! nothing known. Saying the wrong thing is worse than saying "not known".
 
-use crate::item::Item;
+use crate::decide::hides_end;
+use crate::item::{Item, What};
 use aib_timesave_api::Need;
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub const READ_MAX: u64 = 2 << 20;
@@ -109,6 +110,8 @@ pub struct Check {
     pub script: Option<String>,
     /// Lines the tool runs before and after it by itself: `pretest: …`.
     pub around: Vec<String>,
+    /// Its line may end well though a part of it did not (`jest || true`).
+    pub hidden: bool,
 }
 
 /// Something that is not there; a fixed word.
@@ -118,6 +121,12 @@ pub enum Lack {
     Tests,
     /// There are test files, and no command of the project runs them.
     Unwired,
+    /// The same, and the project has a test command by another name (`test:e2e`).
+    Elsewhere,
+    /// Its test command cannot find some of its test files.
+    Unreached,
+    /// It has tests and no command for them, and the command of the project above may run them.
+    Above,
     /// Its test command stays and watches: it would never end.
     Watches,
     /// Its type check goes over several parts (`references`) and has no command of its own.
@@ -135,6 +144,9 @@ impl Lack {
         match self {
             Lack::Tests => "no-tests",
             Lack::Unwired => "tests-not-wired",
+            Lack::Elsewhere => "tests-elsewhere",
+            Lack::Unreached => "tests-not-reached",
+            Lack::Above => "tests-above",
             Lack::Watches => "test-watches",
             Lack::TypeParts => "types-in-parts",
             Lack::Scheme => "no-scheme",
@@ -183,8 +195,12 @@ pub struct Found {
     /// A part below another of its kind that has tests: having none itself is said, and is not
     /// one more thing that did not run.
     pub part: bool,
-    /// Lines of the project that look like checks and are not run here (`lint`, `test:e2e`).
+    /// Checks the project has and that are not run here (`lint`, `test:e2e`).
     pub others: Vec<String>,
+    /// Test files its command cannot find.
+    pub unreached: Vec<String>,
+    /// Not every folder was looked through for its tests.
+    cut: bool,
 }
 
 /// What was seen in a folder.
@@ -194,7 +210,8 @@ pub struct Seen {
     /// Not all of it was looked at (too many folders, or one that does not open): there may be
     /// more.
     pub cut: bool,
-    /// Folders passed over because they hold projects to test with.
+    /// Folders passed over: they hold projects to test with, or a link to them leads to a project
+    /// outside this one.
     pub over: Vec<String>,
     /// Every settings file that was there, relative with `/`: see [`sum`].
     loaded: Vec<String>,
@@ -291,6 +308,7 @@ fn check(job: Job, words: &[&str]) -> Check {
         argv: argv(words),
         script: None,
         around: Vec::new(),
+        hidden: false,
     }
 }
 
@@ -325,6 +343,7 @@ pub fn detect(root: &Path) -> Seen {
         load(&mut out.loaded, &d, &rel);
         for mut f in here(&d, &rel) {
             let mut hide = false;
+            out.cut |= f.cut;
             for (o, b) in out.found.iter().zip(&below_it) {
                 if let Some(inner) = inside(&rel, &o.dir) {
                     f.part |= f.kind == o.kind && o.tested();
@@ -348,7 +367,13 @@ pub fn detect(root: &Path) -> Seen {
             }
         }
         for n in &d.names {
-            if n.starts_with('.') || crate::tree::not_source(n) || !d.has_dir(n) {
+            if n.starts_with('.') || crate::tree::not_source(n) {
+                continue;
+            }
+            if !d.has_dir(n) {
+                if leads_to_a_project(root, &path.join(n)) {
+                    out.over.push(below(&rel, n));
+                }
                 continue;
             }
             // WordPress itself, and what `site_parts` looked at
@@ -369,6 +394,31 @@ pub fn detect(root: &Path) -> Seen {
 fn load(loaded: &mut Vec<String>, d: &Dir, rel: &str) {
     let settings = d.names.iter().filter(|n| is_settings(n));
     loaded.extend(settings.map(|n| below(rel, n)));
+    // cargo and yarn look for theirs in every folder above the one they start in
+    let there = |n: &&&str| {
+        let first = n.split('/').next().unwrap_or("");
+        d.names.contains(first) && d.path.join(n).symlink_metadata().is_ok()
+    };
+    loaded.extend(LOADED_BELOW.iter().filter(there).map(|n| below(rel, n)));
+}
+
+/// A link to a folder outside `root` that holds a project: nobody looks into it, and that is said.
+fn leads_to_a_project(root: &Path, p: &Path) -> bool {
+    let link = p.symlink_metadata().is_ok_and(|m| m.is_symlink());
+    if !link || !p.is_dir() {
+        return false;
+    }
+    let inside = |r: PathBuf| p.canonicalize().is_ok_and(|p| p.starts_with(r));
+    let marks = [
+        "package.json",
+        "composer.json",
+        "pyproject.toml",
+        "setup.py",
+        "Cargo.toml",
+        "go.mod",
+        "pubspec.yaml",
+    ];
+    !root.canonicalize().is_ok_and(inside) && marks.iter().any(|m| p.join(m).is_file())
 }
 
 /// The way from `dir` down to `rel`, when `rel` is below it.
@@ -407,15 +457,20 @@ struct Below {
     parts: Parts,
     /// Its `android/` and `ios/` are made from it (React Native, Flutter, …).
     native: bool,
-    /// Jobs whose command goes over all its parts (`turbo test`, `npm test -ws`).
-    goes_over: Vec<Job>,
+    /// Scripts that its test, build and type lines run in every part (`turbo test`,
+    /// `npm test -ws`).
+    goes_over: Vec<String>,
+    /// Its test line may run tests of a part that has no script for them.
+    runs_below: bool,
 }
 
 /// Which folders below a project belong to it.
 enum Parts {
     None,
-    /// Everything below: Gradle's, Xcode's.
+    /// Everything below: Xcode's.
     All,
+    /// Gradle: what its settings file says, when it has one.
+    Gradle(Option<String>),
     /// Those these patterns name (`packages/*`), and those left out of them (`!…`).
     Named(Vec<String>, Vec<String>),
     /// Cargo: the same, and any crate it names by its path.
@@ -428,13 +483,18 @@ impl Below {
             parts: Parts::None,
             native: false,
             goes_over: Vec::new(),
+            runs_below: false,
         }
     }
 
     fn of(d: &Dir, f: &Found) -> Below {
         let mut b = Below::nothing();
         match f.kind {
-            Kind::Gradle | Kind::Android | Kind::Apple | Kind::Other => b.parts = Parts::All,
+            Kind::Gradle | Kind::Android => {
+                let file = d.first(&["settings.gradle", "settings.gradle.kts"]);
+                b.parts = Parts::Gradle(file.and_then(|n| d.text(&n)));
+            }
+            Kind::Apple | Kind::Other => b.parts = Parts::All,
             Kind::Flutter => b.native = true,
             Kind::Rust => {
                 let t = d.text("Cargo.toml").unwrap_or_default();
@@ -454,11 +514,11 @@ impl Below {
                     "@nativescript/core",
                 ];
                 b.native = made.iter().any(|n| dep(&p, n));
-                let over = |c: &&Check| {
-                    let line = c.script.as_deref().unwrap_or("");
-                    over_all(&expand(&p, line, 0))
-                };
-                b.goes_over = f.checks.iter().filter(over).map(|c| c.job).collect();
+                for c in &f.checks {
+                    let line = expand(&p, c.script.as_deref().unwrap_or(""));
+                    b.goes_over.extend(over_all(&line));
+                    b.runs_below |= c.job == Job::Test && may_run_below(&line);
+                }
                 let w = p.get("workspaces");
                 let w = w.and_then(|w| w.get("packages")).or(w);
                 let mut all: Vec<String> = w
@@ -513,23 +573,43 @@ impl Below {
         if !same {
             return false;
         }
+        if self.runs_below && f.kind == Kind::Node {
+            let l = f.lacks.iter_mut().filter(|l| **l == Lack::Unwired);
+            l.for_each(|l| *l = Lack::Above);
+        }
         let any = |l: &[String]| l.iter().any(|p| fits(p.trim_start_matches('!'), inner));
         match &self.parts {
             Parts::None => false,
-            // one with settings of its own is a build of its own
-            Parts::All => {
-                !matches!(f.kind, Kind::Gradle | Kind::Android)
-                    || d.first(&["settings.gradle", "settings.gradle.kts"])
-                        .is_none()
+            Parts::All => true,
+            Parts::Gradle(settings) => {
+                // one with settings of its own is a build of its own
+                let own = d.first(&["settings.gradle", "settings.gradle.kts"]);
+                if own.is_some() {
+                    return false;
+                }
+                let tests = d.path.join("src/test").is_dir();
+                if !tests || settings.as_ref().is_none_or(|t| names(t, inner)) {
+                    return true;
+                }
+                // no build names it: its tests are nobody's
+                f.checks.clear();
+                f.lacks = vec![Lack::Unwired];
+                false
             }
             Parts::Named(named, out) => {
                 if !any(named) || any(out) {
                     return false;
                 }
-                f.checks.retain(|c| !self.goes_over.contains(&c.job));
-                // what the bigger one's command goes past: a part with tests and no line for them
+                // only what the bigger one's command runs by its very name
+                let over = |n: &str| self.goes_over.iter().any(|o| o == n);
+                f.checks.retain(|c| match c.argv.as_slice() {
+                    [_, run, n] if run == "run" => !over(n),
+                    _ => c.job != Job::Types || !TYPES.iter().any(|n| over(n)),
+                });
+                f.others.retain(|n| !over(n));
+                // what it goes past: a part with tests and no line for them, and other checks
                 let missed = |l: &Lack| *l != Lack::Tests || !f.part;
-                f.checks.is_empty() && !f.lacks.iter().any(missed)
+                f.checks.is_empty() && f.others.is_empty() && !f.lacks.iter().any(missed)
             }
             Parts::Cargo(named, out, text) => {
                 !any(out) && (any(named) || text.contains(&format!("path = \"{inner}\"")))
@@ -538,15 +618,103 @@ impl Below {
     }
 }
 
-/// Does this line run a command in every part of the project?
-fn over_all(line: &str) -> bool {
-    commands(line).any(|w| {
+/// The words of a command from its tool on: `pnpm exec turbo test` is `turbo test`.
+fn from_tool<'a, 'b>(w: &'a [&'b str]) -> &'a [&'b str] {
+    let tools = [
+        "turbo", "nx", "lerna", "wsrun", "moon", "vitest", "jest", "ava",
+    ];
+    let before = [
+        "npx", "bunx", "pnpm", "yarn", "npm", "bun", "exec", "dlx", "x", "--",
+    ];
+    let n = w.iter().take_while(|x| before.contains(x)).count();
+    if w.get(n).is_some_and(|t| tools.contains(t)) {
+        &w[n..]
+    } else {
+        w
+    }
+}
+
+/// The scripts this line runs in every part of the project. One that picks some of the parts
+/// (`turbo test --filter=web`) goes over none.
+fn over_all(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for w in commands(line) {
+        let w = from_tool(&w);
         let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
-        let all = ["-ws", "--workspaces", "-r", "--recursive", "foreach"];
-        let tool = w.iter().find(|x| !matches!(**x, "npx" | "bunx" | "exec"));
-        (keeps && w.iter().any(|x| all.contains(x)))
-            || matches!(tool, Some(&("turbo" | "nx" | "lerna" | "wsrun" | "moon")))
+        let all = keeps && w.iter().any(|x| ALL_PARTS.contains(x));
+        if !all && !matches!(w[0], "turbo" | "nx" | "lerna" | "wsrun" | "moon") {
+            continue;
+        }
+        let picks = |x: &&str| {
+            let name = x.split('=').next().unwrap_or(x);
+            PICKS.contains(&name) || x.starts_with('[')
+        };
+        let one = w[0] == "nx" && !w.contains(&"run-many");
+        if one || w.iter().any(picks) {
+            continue;
+        }
+        let words = w[1..].iter().take_while(|x| **x != "--");
+        for x in words {
+            let x = match x.split_once('=') {
+                Some(("--target" | "--targets", x)) => x,
+                _ if x.starts_with('-') => continue,
+                _ => x,
+            };
+            let x = x
+                .split(',')
+                .map(|x| if matches!(x, "t" | "tst") { "test" } else { x });
+            out.extend(x.map(str::to_owned));
+        }
+    }
+    out
+}
+
+/// Flags of npm, pnpm, yarn and bun that mean every part.
+const ALL_PARTS: &[&str] = &["-ws", "--workspaces", "-r", "--recursive", "foreach"];
+/// Flags that mean some of them.
+const PICKS: &[&str] = &[
+    "--filter",
+    "-F",
+    "--scope",
+    "-p",
+    "--project",
+    "--projects",
+    "--exclude",
+    "--ignore",
+    "--since",
+    "--affected",
+    "-w",
+    "--workspace",
+    "--include",
+    "--from",
+];
+
+/// May this test line run tests in folders below that have no script for them? nx knows its parts
+/// by other files; one runner over the whole folder finds the test files itself.
+fn may_run_below(line: &str) -> bool {
+    commands(line).any(|w| {
+        let w = from_tool(&w);
+        matches!(
+            w,
+            ["nx" | "lerna" | "vitest" | "jest" | "ava", ..] | ["bun", "test", ..]
+        ) || (w[0] == "node" && w.contains(&"--test"))
     })
+}
+
+/// Does a Gradle settings file name the project in the folder `inner`? One that makes its list
+/// with a loop may.
+fn names(settings: &str, inner: &str) -> bool {
+    let way = inner.replace('/', ":");
+    let named = |x: &str| {
+        let mut q = ['"', '\''].iter();
+        q.any(|q| settings.contains(&format!("{q}{x}{q}")))
+    };
+    let loops = ["each", "listFiles", "walk", "fileTree", "forEach"];
+    inner == "buildSrc"
+        || loops.iter().any(|l| settings.contains(l))
+        || named(&way)
+        || named(&format!(":{way}"))
+        || named(inner)
 }
 
 /// `packages/*`, `apps/**`, `tools/cli`: a star stands for one name, two for any way down.
@@ -606,6 +774,8 @@ fn here(d: &Dir, rel: &str) -> Vec<Found> {
         preview: None,
         part: false,
         others: Vec::new(),
+        unreached: Vec::new(),
+        cut: false,
     };
     let mut out = Vec::new();
     if d.has("package.json") {
@@ -645,7 +815,8 @@ fn here(d: &Dir, rel: &str) -> Vec<Found> {
         let mut f = new(Kind::Go, vec!["go.mod".into()]);
         f.checks = vec![
             check(Job::Types, &["go", "vet", "./..."]),
-            check(Job::Build, &["go", "build", "./..."]),
+            // told to keep nothing: else a project of one program would find it in its folder
+            check(Job::Build, &["go", "build", "-o", NOTHING, "./..."]),
             // `-v`: without it a package whose tests were all left out reads like one that passed
             check(Job::Test, &["go", "test", "-v", "./..."]),
         ];
@@ -716,6 +887,9 @@ fn here(d: &Dir, rel: &str) -> Vec<Found> {
     out
 }
 
+/// Where what is not wanted goes.
+const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 fn gradle(d: &Dir, mark: String, new: &dyn Fn(Kind, Vec<String>) -> Found) -> Found {
     let says = |t: Option<String>| {
         t.is_some_and(|t| t.contains("com.android.") || t.contains("libs.plugins.android"))
@@ -765,35 +939,72 @@ fn php_tests(d: &Dir, f: &mut Found) {
         f.lacks.push(Lack::Unread);
         return;
     }
-    let scripts = json.flatten().and_then(|o| o.get("scripts").cloned());
-    let line = |n: &str| {
-        let s = scripts.as_ref()?.get(n)?;
-        Some(s.as_str().map_or_else(|| s.to_string(), str::to_owned))
+    let json = json.flatten().unwrap_or_default();
+    // a line, or several that run one after another
+    let lines = |n: &str| -> Option<Vec<String>> {
+        match json.get("scripts")?.get(n)? {
+            Value::String(s) => Some(vec![s.clone()]),
+            Value::Array(a) => Some(
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_owned))
+                    .collect(),
+            ),
+            _ => None,
+        }
     };
-    if line("lint").is_some() {
-        f.others.push("lint".into());
-    }
-    if let Some(s) = line("test") {
+    let packages = ["require", "require-dev"].iter().any(|k| {
+        let o = json.get(*k).and_then(Value::as_object);
+        // the others are PHP itself and what is built into it
+        o.is_some_and(|o| o.keys().any(|n| n.contains('/')))
+    });
+    let mut used = vec!["test".to_owned()];
+    if let Some(all) = lines("test") {
+        // `@lint`: another script of its own
+        let mut at = 0;
+        while let Some(n) = used.get(at).cloned() {
+            for l in lines(&n).into_iter().flatten() {
+                let name = l.strip_prefix('@').and_then(|l| l.split(' ').next());
+                used.extend(
+                    name.filter(|n| !used.iter().any(|u| u == n))
+                        .map(str::to_owned),
+                );
+            }
+            at += 1;
+        }
+        let every = used.iter().filter_map(|n| lines(n)).flatten();
         f.checks.push(Check {
-            job: Job::Test,
-            argv: argv(&["composer", "run-script", "test"]),
-            script: Some(s),
-            around: Vec::new(),
+            script: Some(all.join(" && ")),
+            hidden: every.into_iter().any(|l| hides_end(&l)),
+            ..check(Job::Test, &["composer", "run-script", "test"])
         });
+        if packages {
+            f.wants.push("vendor".into());
+        }
     } else if d
         .first(&["phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"])
         .is_some()
     {
-        f.checks
-            .push(check(Job::Test, &["php", "vendor/bin/phpunit"]));
+        // Symfony has one of its own
+        if d.has_dir("bin") && plain(&d.path.join("bin/phpunit")) {
+            f.checks.push(check(Job::Test, &["php", "bin/phpunit"]));
+        } else {
+            f.checks
+                .push(check(Job::Test, &["php", "vendor/bin/phpunit"]));
+        }
         f.wants.push("vendor".into());
     } else if !d.has_dir("wp-content") // a site's plugins say it themselves
-        && !test_files(d, "composer.json", |n| n.ends_with("Test.php")).is_empty()
+        && !test_files(d, "composer.json", |n| n.ends_with("Test.php"), &mut f.cut).is_empty()
     {
         f.lacks.push(Lack::Unwired);
     } else {
         f.lacks.push(Lack::Tests);
     }
+    let names = json.get("scripts").and_then(Value::as_object);
+    let names = names.into_iter().flat_map(|o| o.keys());
+    f.others = names
+        .filter(|n| looks_like_a_check(n) && !used.contains(n))
+        .cloned()
+        .collect();
 }
 
 fn python(d: &Dir, mut f: Found) -> Found {
@@ -819,17 +1030,27 @@ fn python(d: &Dir, mut f: Found) -> Found {
     let is_test =
         |n: &str| (n.starts_with("test") && n.ends_with(".py")) || n.ends_with("_test.py");
     let named = |n: &String| is_test(n);
-    let tests = test_files(d, "pyproject.toml", is_test);
+    let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
+    let tests = test_files(d, "pyproject.toml", |p| is_test(&name(p)), &mut f.cut);
     let for_pytest = || {
         let says = |t: &String| t.contains("import pytest") || t.contains("from pytest");
         let mut some = tests.iter().take(50);
         some.any(|n| read(&d.path.join(n)).as_ref().is_some_and(says))
     };
-    // unittest finds a file only when every folder on the way to it is a package
-    let on_the_way = |n: &String| {
-        let mut at = Path::new(n).parent();
+    // unittest finds a file by the beginning of its name, below where it starts, and only when
+    // every folder on the way to it is a package
+    let finds = |from: &str, n: &str| {
+        let inner = if from.is_empty() {
+            Some(n)
+        } else {
+            inside(n, from)
+        };
+        let Some(inner) = inner.filter(|_| name(n).starts_with("test")) else {
+            return false;
+        };
+        let mut at = Path::new(inner).parent();
         while let Some(dir) = at.filter(|p| !p.as_os_str().is_empty()) {
-            if !plain(&d.path.join(dir).join("__init__.py")) {
+            if !plain(&d.path.join(from).join(dir).join("__init__.py")) {
                 return false;
             }
             at = dir.parent();
@@ -841,6 +1062,7 @@ fn python(d: &Dir, mut f: Found) -> Found {
         .filter(|n| d.has_dir(n))
         .map(|n| (n, Dir::read(&d.path.join(n))))
         .find(|(_, d)| d.names.iter().any(named));
+    let mut from = None;
     let mut run = |words: &[&str]| {
         f.checks
             .push(check(Job::Test, &[&[program], words].concat()))
@@ -854,15 +1076,40 @@ fn python(d: &Dir, mut f: Found) -> Found {
         // unittest looks only into folders that are packages, unless it is told where
         if inner.has("__init__.py") {
             run(&["-m", "unittest", "discover"]);
+            from = Some("");
         } else {
             run(&["-m", "unittest", "discover", "-s", n]);
+            from = Some(*n);
         }
-    } else if tests.iter().any(on_the_way) {
+    } else if tests.iter().any(|n| finds("", n)) {
         run(&["-m", "unittest", "discover"]);
+        from = Some("");
     } else if !tests.is_empty() {
         f.lacks.push(Lack::Unwired);
     } else {
         f.lacks.push(Lack::Tests);
+    }
+    if let Some(from) = from {
+        f.unreached = tests.into_iter().filter(|n| !finds(from, n)).collect();
+        if !f.unreached.is_empty() {
+            f.lacks.push(Lack::Unreached);
+        }
+    }
+    // tools it is set up for that nobody runs here
+    let settings = d.text("pyproject.toml").unwrap_or_default();
+    for (tool, files) in [
+        ("mypy", &["mypy.ini", ".mypy.ini"][..]),
+        ("ruff", &["ruff.toml", ".ruff.toml"]),
+        ("flake8", &[".flake8"]),
+        ("pyright", &["pyrightconfig.json"]),
+    ] {
+        let said = settings.lines().any(|l| {
+            let l = l.trim().strip_prefix(&format!("[tool.{tool}"));
+            l.is_some_and(|l| l.starts_with([']', '.']))
+        });
+        if said || d.first(files).is_some() {
+            f.others.push(tool.into());
+        }
     }
     f
 }
@@ -902,18 +1149,32 @@ fn node(d: &Dir, mut f: Found) -> Found {
     } else {
         "npm"
     };
-    let run = |job, n: &str, s: String| Check {
+    let mut used: Vec<String> = Vec::new();
+    let mut run = |job, n: &str, s: String| Check {
         job,
         argv: argv(&[tool, "run", n]),
+        hidden: {
+            let names = reached(&p, n);
+            let hidden = names
+                .iter()
+                .filter_map(|n| script(n))
+                .any(|s| hides_end(&s));
+            used.extend(over_all(&expand(&p, &s)));
+            used.extend(names);
+            hidden
+        },
         script: Some(s),
         around: [format!("pre{n}"), format!("post{n}")]
             .iter()
             .filter_map(|n| script(n).map(|s| format!("{n}: {s}")))
             .collect(),
     };
-    let types = ["typecheck", "type-check", "check-types", "tsc"]
-        .into_iter()
-        .find_map(|n| script(n).map(|s| run(Job::Types, n, s)));
+    let types_of_its_own = TYPES
+        .iter()
+        .filter_map(|n| script(n).map(|s| (n, expand(&p, &s), s)))
+        .filter(|(n, all, _)| !watches(all) && (!matches!(**n, "check" | "types") || types(all)))
+        .map(|(n, _, s)| run(Job::Types, n, s))
+        .next();
     let tsconfig = d
         .has("tsconfig.json")
         .then(|| no_comments(&d.text("tsconfig.json").unwrap_or_default()));
@@ -921,8 +1182,12 @@ fn node(d: &Dir, mut f: Found) -> Found {
     let in_parts = tsconfig
         .as_ref()
         .is_some_and(|t| t.contains("\"references\""));
-    if let Some(c) = types {
+    let build = script("build");
+    // `tsc -b && vite build` checks them on its way
+    let in_build = build.as_ref().is_some_and(|s| types(&expand(&p, s)));
+    if let Some(c) = types_of_its_own {
         f.checks.push(c);
+    } else if in_parts && in_build {
     } else if in_parts {
         f.lacks.push(Lack::TypeParts);
     } else if tsconfig.is_some() && dep(&p, "typescript") {
@@ -932,21 +1197,20 @@ fn node(d: &Dir, mut f: Found) -> Found {
             &["node", "node_modules/typescript/bin/tsc", "--noEmit"],
         ));
     }
-    if let Some(s) = script("build") {
+    if let Some(s) = build {
         f.checks.push(run(Job::Build, "build", s));
     }
     let tests: Vec<(&str, String, String)> = ["test", "test:ci", "test:run", "test:unit", "unit"]
         .into_iter()
-        .filter_map(|n| script(n).map(|s| (n, expand(&p, &s, 0), s)))
+        .filter_map(|n| script(n).map(|s| (n, expand(&p, &s), s)))
         .filter(|(_, all, _)| !only_talks(all))
         .collect();
-    let mut used = String::new();
-    if let Some((n, all, s)) = tests.iter().find(|(_, all, _)| !watches(all)) {
-        used = format!("{n} {s} {all}");
+    let mut files = || test_files(d, "package.json", js_test, &mut f.cut);
+    if let Some((n, _, s)) = tests.iter().find(|(_, all, _)| !watches(all)) {
         f.checks.push(run(Job::Test, n, s.clone()));
     } else if !tests.is_empty() {
         f.lacks.push(Lack::Watches);
-    } else if test_files(d, "package.json", js_test).is_empty() {
+    } else if files().is_empty() {
         f.lacks.push(Lack::Tests);
     } else if tool == "bun" {
         // bun finds test files with no line of the project's
@@ -956,19 +1220,22 @@ fn node(d: &Dir, mut f: Found) -> Found {
     }
     // other checks it has: not run here, and that is said
     let scripts = p.get("scripts").and_then(Value::as_object);
-    let ways = [
-        "watch", "cov", "coverage", "ui", "debug", "update", "dev", "headed",
-    ];
+    let scripts = scripts.into_iter().flatten();
     f.others = scripts
-        .into_iter()
-        .flat_map(|o| o.keys())
-        .filter(|n| {
-            let (first, way) = n.split_once(':').unwrap_or((n, ""));
-            matches!(first, "lint" | "e2e" | "test") && *n != "test" && !ways.contains(&way)
-        })
-        .filter(|n| !used.split_whitespace().any(|w| w == n.as_str()))
-        .cloned()
+        .filter(|(n, _)| looks_like_a_check(n) && !used.contains(n))
+        .filter(|(n, s)| *n != "test" || !only_talks(s.as_str().unwrap_or("")))
+        .map(|(n, _)| n.clone())
         .collect();
+    if f.lacks.contains(&Lack::Watches) {
+        // that is what is said of it already
+        f.others.retain(|n| n != "test");
+    }
+    // it has a way to run them, by a name that is not looked for
+    let test = |n: &String| n.contains("test") || n.contains("e2e") || n.contains("cy");
+    if f.others.iter().any(test) {
+        let l = f.lacks.iter_mut().filter(|l| **l == Lack::Unwired);
+        l.for_each(|l| *l = Lack::Elsewhere);
+    }
     let any = ["dependencies", "devDependencies"].iter().any(|k| {
         p.get(*k)
             .and_then(Value::as_object)
@@ -1006,28 +1273,147 @@ fn dep(p: &Map<String, Value>, n: &str) -> bool {
         .any(|k| p.get(*k).and_then(|d| d.get(n)).is_some())
 }
 
-/// A script's line with the scripts it calls in their places (`npm run test:unit`).
-fn expand(p: &Map<String, Value>, line: &str, deep: usize) -> String {
-    let script = |n: &str| p.get("scripts")?.get(n)?.as_str();
-    let mut out: Vec<String> = Vec::new();
-    for w in commands(line) {
-        let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
-        let (names, rest): (Vec<&str>, &[&str]) = match w.as_slice() {
-            [_, "run" | "run-script", n, rest @ ..] if keeps => (vec![n], rest),
-            [_, "t" | "tst", rest @ ..] if keeps => (vec!["test"], rest),
-            [_, n, rest @ ..] if keeps => (vec![n], rest),
-            ["npm-run-all" | "run-s" | "run-p", names @ ..] => (names.to_vec(), &[]),
-            _ => (Vec::new(), &[]),
-        };
-        let lines: Vec<&str> = names.iter().filter_map(|n| script(n)).collect();
-        if lines.is_empty() || deep > 5 {
-            out.push(w.join(" "));
+/// Scripts that check types, when they do not stay; the last two only when their line says so.
+const TYPES: &[&str] = &[
+    "typecheck",
+    "type-check",
+    "check-types",
+    "type:check",
+    "check:types",
+    "types:check",
+    "tsc",
+    "check",
+    "types",
+];
+
+/// Does a command of this line check types?
+fn types(line: &str) -> bool {
+    commands(line).any(|w| {
+        let n = w
+            .iter()
+            .take_while(|x| matches!(**x, "npx" | "bunx"))
+            .count();
+        match &w[n..] {
+            ["svelte-check" | "vue-tsc", ..] | ["astro", "check", ..] => true,
+            ["tsc", rest @ ..] => {
+                let b = ["-b", "--build", "--noEmit", "-noEmit"];
+                rest.iter().any(|x| b.contains(x))
+            }
+            _ => false,
         }
-        for l in lines.iter().filter(|_| deep <= 5) {
-            out.push(format!("{} {}", expand(p, l, deep + 1), rest.join(" ")));
+    })
+}
+
+/// By its name, a script that checks something and ends (`lint`, `test:e2e`, `phpstan`).
+fn looks_like_a_check(name: &str) -> bool {
+    let checks = [
+        "test",
+        "tests",
+        "lint",
+        "e2e",
+        "unit",
+        "integration",
+        "check",
+        "types",
+        "typecheck",
+        "tsc",
+        "eslint",
+        "stylelint",
+        "prettier",
+        "biome",
+        "validate",
+        "verify",
+        "cypress",
+        "cy",
+        "playwright",
+        "phpstan",
+        "phpcs",
+        "psalm",
+        "phpunit",
+        "pest",
+        "analyse",
+        "analyze",
+        "spec",
+        "a11y",
+    ];
+    let ways = [
+        "watch", "cov", "coverage", "ui", "debug", "update", "dev", "headed", "fix", "open",
+        "write", "install", "report", "updates", "setup", "prepare", "gen", "generate",
+    ];
+    let low = name.to_ascii_lowercase();
+    let words: Vec<&str> = low.split([':', '-', '_', '.', '/']).collect();
+    words.iter().any(|w| checks.contains(w)) && !words.iter().any(|w| ways.contains(w))
+}
+
+/// The scripts a command calls, when it is one that calls the project's own here (not in its
+/// parts), and what else stands on it.
+fn calls<'a>(p: &'a Map<String, Value>, w: &'a [&'a str]) -> (Vec<&'a str>, &'a [&'a str]) {
+    let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
+    let there = |x: &&str| ALL_PARTS.contains(x) || PICKS.contains(x) || x.starts_with("--filter");
+    if keeps && w.iter().any(there) {
+        return (Vec::new(), &[]);
+    }
+    let (names, rest): (Vec<&str>, &[&str]) = match w {
+        [_, "run" | "run-script", n, rest @ ..] if keeps => (vec![n], rest),
+        [_, "t" | "tst", rest @ ..] if keeps => (vec!["test"], rest),
+        [_, n, rest @ ..] if keeps => (vec![n], rest),
+        ["npm-run-all" | "run-s" | "run-p", names @ ..] => (names.to_vec(), &[]),
+        _ => (Vec::new(), &[]),
+    };
+    let mut all = Vec::new();
+    for n in names {
+        match n.strip_suffix('*') {
+            // `run-s test:*`
+            Some(first) => {
+                let o = p.get("scripts").and_then(Value::as_object);
+                let same = o.into_iter().flat_map(|o| o.keys());
+                all.extend(same.filter(|k| k.starts_with(first)).map(String::as_str));
+            }
+            None => all.push(n),
         }
     }
-    out.join(" & ")
+    all.retain(|n| line_of(p, n).is_some());
+    (all, rest)
+}
+
+fn line_of<'a>(p: &'a Map<String, Value>, n: &str) -> Option<&'a str> {
+    p.get("scripts")?.get(n)?.as_str()
+}
+
+/// A script and every other of the project's own it calls, by name.
+fn reached(p: &Map<String, Value>, first: &str) -> Vec<String> {
+    let mut out = vec![first.to_owned()];
+    let mut at = 0;
+    while let Some(n) = out.get(at).cloned() {
+        for w in commands(line_of(p, &n).unwrap_or("")) {
+            for n in calls(p, &w).0 {
+                if !out.iter().any(|o| o == n) {
+                    out.push(n.to_owned());
+                }
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+/// A script's line with the scripts it calls in their places (`npm run test:unit`).
+fn expand(p: &Map<String, Value>, line: &str) -> String {
+    fn go(p: &Map<String, Value>, line: &str, deep: usize) -> String {
+        let mut out: Vec<String> = Vec::new();
+        for w in commands(line) {
+            let (names, rest) = calls(p, &w);
+            if names.is_empty() || deep > 5 {
+                out.push(w.join(" "));
+                continue;
+            }
+            for l in names.iter().filter_map(|n| line_of(p, n)) {
+                out.push(format!("{} {}", go(p, l, deep + 1), rest.join(" ")));
+            }
+        }
+        out.join(" & ")
+    }
+    go(p, line, 0)
 }
 
 /// The commands of a script's line, each as its words.
@@ -1067,25 +1453,31 @@ fn watches(line: &str) -> bool {
     })
 }
 
-fn js_test(n: &str) -> bool {
+/// By its way: `cart.test.ts`, `login.cy.js`, `__tests__/cart.js`.
+fn js_test(p: &str) -> bool {
+    let (dir, n) = p.rsplit_once('/').unwrap_or(("", p));
+    let own = dir.split('/').any(|d| d == "__tests__");
     let code = [
         ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue",
     ];
-    code.iter().any(|e| n.ends_with(e)) && (n.contains(".test.") || n.contains(".spec."))
+    code.iter().any(|e| n.ends_with(e))
+        && (own || [".test.", ".spec.", ".cy."].iter().any(|m| n.contains(m)))
 }
 
 /// Files named as tests in this folder and below, relative to it; not in a part with a `mark` of
-/// its own.
-fn test_files(d: &Dir, mark: &str, named: impl Fn(&str) -> bool) -> Vec<String> {
+/// its own. `cut`: not every folder was looked at.
+fn test_files(d: &Dir, mark: &str, named: impl Fn(&str) -> bool, cut: &mut bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = std::collections::VecDeque::from([(d.path.clone(), String::new())]);
     let mut seen = 0;
     while let Some((path, rel)) = at.pop_front() {
         seen += 1;
         if seen > TEST_DIRS_MAX {
+            *cut |= out.is_empty();
             break;
         }
         let d = Dir::read(&path);
+        *cut |= d.cut;
         if !rel.is_empty() && d.has(mark) {
             continue;
         }
@@ -1097,7 +1489,7 @@ fn test_files(d: &Dir, mark: &str, named: impl Fn(&str) -> bool) -> Vec<String> 
                 if !skip {
                     at.push_back((path.join(n), below(&rel, n)));
                 }
-            } else if named(n) && d.has(n) {
+            } else if named(&below(&rel, n)) && d.has(n) {
                 out.push(below(&rel, n));
             }
         }
@@ -1145,7 +1537,6 @@ fn no_comments(t: &str) -> String {
 const LOADED: &[&str] = &[
     "package.json",
     "composer.json",
-    "tsconfig.json",
     "phpunit.xml",
     "phpunit.xml.dist",
     "pyproject.toml",
@@ -1172,6 +1563,8 @@ const LOADED: &[&str] = &[
     ".npmrc",
     ".yarnrc.yml",
     ".pnpmfile.cjs",
+    ".pnp.cjs",
+    ".pnp.loader.mjs",
     ".yarnrc",
     "bunfig.toml",
     "rust-toolchain",
@@ -1238,6 +1631,24 @@ fn as_it_is(p: &Path) -> Vec<u8> {
     out
 }
 
+/// Every settings file that was there, by name, each with its sum.
+pub fn settings(root: &Path, seen: &Seen) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut put = |n: String| {
+        let is = as_it_is(&root.join(&n));
+        out.insert(n, crate::tree::hash_parts([is.as_slice()]));
+    };
+    for f in &seen.found {
+        for n in LOADED_WHOLE {
+            let dir = below(&f.dir, n);
+            let d = Dir::read(&root.join(&dir));
+            d.names.iter().for_each(|n| put(below(&dir, n)));
+        }
+    }
+    seen.loaded.iter().for_each(|n| put(n.clone()));
+    out
+}
+
 /// The sum of what will run: every command, the project's own lines behind them, and the
 /// settings files that were there. The person looked at it once under this sum; anything of it
 /// changed ⇒ look again. **What a script starts in turn (`node tools/run.js`) is not in it.**
@@ -1251,29 +1662,21 @@ pub fn sum(root: &Path, seen: &Seen) -> String {
             parts.push(c.script.clone().unwrap_or_default().into_bytes());
             parts.extend(c.around.iter().map(|a| a.clone().into_bytes()));
         }
-        for n in LOADED_BELOW {
-            parts.push(as_it_is(&root.join(&f.dir).join(n)));
-        }
-        for n in LOADED_WHOLE {
-            let d = Dir::read(&root.join(&f.dir).join(n));
-            for n in &d.names {
-                parts.push(n.clone().into_bytes());
-                parts.push(as_it_is(&d.path.join(n)));
-            }
-        }
     }
-    for n in &seen.loaded {
-        parts.push(n.clone().into_bytes());
-        parts.push(as_it_is(&root.join(n)));
+    for (n, is) in settings(root, seen) {
+        parts.push(n.into_bytes());
+        parts.push(is.into_bytes());
     }
     crate::tree::hash_parts(parts.iter().map(Vec::as_slice))
 }
 
 /// The list: one item for each check, and one that cannot run for each thing that is missing, so
-/// that a part nobody checked is never "all well".
+/// that a part nobody checked is never "all well". Beside something that is tested, a part with no
+/// tests of its own is only said ([`untested`]): there is nothing there that could be wrong.
 pub fn items(seen: &Seen) -> Vec<Item> {
     let mut out = Vec::new();
-    for f in &seen.found {
+    let any = seen.found.iter().any(Found::tested);
+    for (n, f) in seen.found.iter().enumerate() {
         let at = if f.dir.is_empty() {
             String::new()
         } else {
@@ -1287,29 +1690,54 @@ pub fn items(seen: &Seen) -> Vec<Item> {
                 f.dir.clone(),
                 c.job == Job::Test,
             );
+            if let What::Command { hidden, .. } = &mut i.what {
+                *hidden = c.hidden;
+            }
             i.ask.needs.extend(f.wants.iter().map(|w| Need::Path {
                 path: below(&f.dir, w),
             }));
             out.push(i);
         }
-        // pages have nothing to test with; a part of one that is tested, and one beside or above
-        // what is tested (Laravel's package.json, a workspace's own), are only said
-        let near = |o: &Found| {
-            o.tested() && (o.dir == f.dir || (o.kind == f.kind && inside(&o.dir, &f.dir).is_some()))
-        };
-        let quiet = f.part || f.kind == Kind::Static || seen.found.iter().any(near);
+        // pages have nothing to test with; one folder of two kinds is said once
+        let same = |o: &Found| o.dir == f.dir && o.lacks.contains(&Lack::Tests);
+        let quiet = any || f.kind == Kind::Static || seen.found[..n].iter().any(same);
         for l in f.lacks.iter().filter(|l| **l != Lack::Tests || !quiet) {
-            out.push(Item::cannot(
-                format!("{at}{}", f.name()),
-                l.word(),
-                f.marks.join(", "),
-            ));
+            let what = match l {
+                Lack::Unreached => f.unreached.join(", "),
+                _ => f.marks.join(", "),
+            };
+            out.push(Item::cannot(format!("{at}{}", f.name()), l.word(), what));
         }
     }
     if seen.cut {
         out.push(Item::cannot("…".into(), "not-all-seen", String::new()));
     }
     out
+}
+
+/// Parts with no tests in a project that is tested, by folder. One beside or above what is tested
+/// (Laravel's package.json, a workspace's own) is none.
+pub fn untested(seen: &Seen) -> Vec<String> {
+    if !seen.found.iter().any(Found::tested) {
+        return Vec::new();
+    }
+    let near = |f: &Found, o: &Found| {
+        o.tested() && (o.dir == f.dir || (o.kind == f.kind && inside(&o.dir, &f.dir).is_some()))
+    };
+    let found = seen.found.iter();
+    let mut v: Vec<String> = found
+        .filter(|f| f.lacks.contains(&Lack::Tests) && f.kind != Kind::Static)
+        .filter(|f| !seen.found.iter().any(|o| near(f, o)))
+        .map(|f| {
+            if f.dir.is_empty() {
+                f.name()
+            } else {
+                f.dir.clone()
+            }
+        })
+        .collect();
+    v.dedup();
+    v
 }
 
 #[cfg(test)]
@@ -1673,7 +2101,6 @@ mod tests {
             ]),
             [
                 "npm run test",
-                "api: PHP ! no-tests",
                 "backend: gradle test",
                 "ios: iPhone / Mac (Xcode) ! no-scheme",
                 "server: pom.xml ! kind-not-checked",
@@ -1701,6 +2128,15 @@ mod tests {
         let app = list(&[("App.xcodeproj/x", "")]);
         assert_eq!(app, ["iPhone / Mac (Xcode) ! no-scheme"]);
         assert!(list(&[("index.html", "")]).is_empty());
+        // alone it is the whole of it; beside what is tested it is said, by its folder
+        assert_eq!(
+            list(&[("api/composer.json", "{}")]),
+            ["api: PHP ! no-tests"]
+        );
+        let bare = |files: &[(&str, &str)]| untested(&detect(project(files).path()));
+        let two = [("package.json", jest.as_str()), ("api/composer.json", "{}")];
+        assert_eq!(bare(&two), ["api"], "reason: untested_not_said");
+        assert!(bare(&two[1..]).is_empty());
         let p = project(&[("package.json", &jest)]);
         for n in 0..=ENTRIES_MAX {
             std::fs::write(p.path().join(format!("f{n}")), "").unwrap();
@@ -1769,6 +2205,8 @@ mod tests {
             "rust-toolchain.toml",
             "go.work",
             ".yarn/releases/yarn.cjs",
+            ".cargo/config.toml",
+            ".pnp.cjs",
         ] {
             let to = p.path().join(f);
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -1813,6 +2251,19 @@ mod tests {
         assert_eq!(tips("eslint ."), [Tip::EslintCache]);
         assert!(tips("eslint . --cache").is_empty());
         assert!(tips("biome check").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_to_a_project_outside_is_said() {
+        let out = project(&[("package.json", "{}")]);
+        let p = project(&[("package.json", "{}"), ("a/package.json", "{}")]);
+        let link = |to: &Path, n: &str| std::os::unix::fs::symlink(to, p.path().join(n)).unwrap();
+        link(out.path(), "shared");
+        link(&p.path().join("a"), "inside");
+        let bare = tempfile::tempdir().unwrap();
+        link(bare.path(), "data");
+        assert_eq!(detect(p.path()).over, ["shared"]);
     }
 
     #[cfg(unix)]

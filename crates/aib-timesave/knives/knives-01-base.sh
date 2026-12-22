@@ -30,6 +30,10 @@ wr() { python3 -I scripts/knife.py crates/aib-timesave/src/wrong.rs "$1" "$2" --
          -- cargo test -p aib-timesave --locked --lib "$3"; }
 lt() { python3 -I scripts/knife.py crates/aib-timesave/src/ledger.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
+dd() { python3 -I scripts/knife.py crates/aib-timesave/src/decide.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+sm() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test samples "$3"; }
 rc() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test cli "$3"; }
 # TB1 what ② would hold back is not run
@@ -80,8 +84,8 @@ at $'            SHADOW,\n            if release {' $'            SHADOW,\n     
 at '        if a.v != api::V {' '        if a.v != api::V && false { // knife' \
    an_answer_that_lies_is_dropped_and_not_one_item_is_lost
 # TB16 no test ran, and it passed
-en '                Ran::None => no("nothing-ran", None),' '                Ran::None => Now::at(State::Bit), // knife' \
-   something_that_did_not_run_is_never_all_well
+dd '        Some(Ran::None) => return (State::NoRun, Some("nothing-ran")),' '        Some(Ran::None) => return (State::Bit, None), // knife' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB17 a row cut short takes the next one with it
 le '            f.write_all(b"\n").map_err(e)?;' '            // knife' \
    a_round_broken_off_says_which_item_it_was_at_and_the_others_stand
@@ -92,7 +96,8 @@ le '                .filter(|t| *t <= now + AHEAD_MS)' '                .filter(
 le $'    aib_ledger::take_lock(&dir.join("round.lock"), Duration::from_millis(200))\n' $'    std::fs::File::create(dir.join("round.lock"))\n' \
    two_rounds_of_one_project_do_not_run_at_once_and_the_newest_counts
 # TB20 a link that leads out of the project counts as known
-tr_ '                whole &= inside;' '                let _ = inside; // knife' a_link_that_leads_out_makes_it_not_known
+tr_ '                whole &= inside || to.is_ok_and(|t| place == In::Packages && t.is_file());' \
+   '                whole &= inside || to.is_ok(); // knife' a_link_that_leads_out_makes_it_not_known
 # TB21 a setting's value does not count
 tr_ '        parts.push(v.into_encoded_bytes());' '        parts.push(v.into_encoded_bytes()[..0].to_vec()); // knife' \
    a_setting_counts_and_the_shells_own_do_not
@@ -157,13 +162,13 @@ de '        for l in f.lacks.iter().filter(|l| **l != Lack::Tests || !quiet) {' 
 # TB43 not everything was looked at, and nobody is told
 de '                _ => d.cut = true,' '                _ => {} // knife' what_nobody_checks_is_in_the_list
 # TB44 a test command that watches is run
-de '    if let Some((n, all, s)) = tests.iter().find(|(_, all, _)| !watches(all)) {' '    if let Some((n, all, s)) = tests.first() { // knife' \
+de '    if let Some((n, _, s)) = tests.iter().find(|(_, all, _)| !watches(all)) {' '    if let Some((n, _, s)) = tests.first() { // knife' \
    what_is_missing_is_said_and_nothing_is_made_up
 # TB45 a type check that looks at nothing
 de '    } else if in_parts {' '    } else if in_parts && false { // knife' what_is_missing_is_said_and_nothing_is_made_up
-# TB46 a part whose own tests nobody runs is hidden
-de '                f.checks.retain(|c| !self.goes_over.contains(&c.job));' '                f.checks.clear(); // knife' \
-   several_in_one_folder_are_all_listed
+# TB46 a part whose own checks nobody runs is hidden: by the kind of its check, not by its name
+sm '                    [_, run, n] if run == "run" => !over(n),' '                    [_, run, _] if run == "run" => false, // knife' \
+   every_sample_project_is_read_as_it_was_agreed
 # TB47 a line break that hides a part of what is agreed to is not shown
 cl '            t if t.is_empty() => c.escape_default().to_string(),' '            t if t.is_empty() => t, // knife' \
    a_long_line_is_not_cut_before_it_is_agreed_to
@@ -178,17 +183,15 @@ sa '    if s.failed {' '    if s.failed && !s.passed && false { // knife' a_fail
 # TB51 the same, all the way through the program
 cl2() { python3 -I scripts/knife.py crates/aib-timesave/src/engines.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test cli "$3"; }
-cl2 $'                    why: Some("said-failed".into()),\n                    ..Now::at(State::Miss)' $'                    why: Some("said-failed".into()),\n                    ..Now::at(State::Bit)' \
-   a_line_that_hides_a_failed_test_does_not_pass_and_lint_is_named
+cl2 '            test: *test,' '            test: false, // knife' a_line_that_hides_a_failed_test_does_not_pass_and_lint_is_named
 # TB52 a command that was changed on the way is run
-cl2 '            if !(self.agreed)() {' '            if !(self.agreed)() && false { // knife' \
+cl2 '            if let Err(files) = (self.agreed)() {' '            if let Err(files) = (self.agreed)().or(Ok::<(), String>(())) { // knife' \
    a_command_changed_on_the_way_is_not_run
 # TB53 files changed while it ran, and it is all well
 ro '            && self.moved.is_empty()' '' \
    files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_later
 # TB54 a node file with no test in it is one that passed
-sa '    if s.node_passed && !s.names.is_empty() && s.names.iter().all(|n| is_file(n)) {' '    if s.node_passed && s.names.len() > 99 { // knife' \
-   a_green_end_with_no_test_passed_is_not_a_pass
+sa '    if s.node_passed > files {' '    if s.node_passed > files.min(0) { // knife' a_green_end_with_no_test_passed_is_not_a_pass
 # TB55 the settings of a site's own plugins are not in what was agreed to
 de '            load(&mut out.loaded, &one, &rel);' '            // knife' \
    the_sum_changes_with_a_command_a_line_behind_it_or_a_file_it_loads
@@ -210,3 +213,53 @@ tr_ '            if NOTE_FILES.iter().any(|n| name.ends_with(n)) {' '           
 # TB61 a plugin that was right counts as wrong
 ro ' && r.cannot.is_some() && r.state == State::Bit;' ' && r.cannot.is_some() && r.state != State::NoRun; // knife' \
    a_plugin_that_guessed_wrong_is_named_with_the_check
+# TB62 a line that hides its own end, and it passed
+dd '    if e.hidden {' '    if e.hidden && !e.test && false { // knife' it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB63 a tool nobody knows ended well, and it passed
+dd '    if said == Some(Ran::Unknown) {' '    if said.is_none() && e.test { // knife' it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB64 a pipe is not seen
+dd "            (None, '|') => return true," "            (None, '|') => {} // knife" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB65 `|| exit 0` is taken for one that says it
+dd 'c.parse::<u8>().is_ok_and(|c| c > 0)' 'c.parse::<u8>().is_ok()' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB66 not sure counts as passed at the end
+rc '            && self.count(State::Bit) == self.total' '            && self.count(State::Bit) + self.count(State::Unsure) == self.total' \
+   what_nothing_proves_is_said_to_be_not_sure
+# TB67 the hidden end is not handed on to the list
+cl3() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test cli "$3"; }
+cl3 '                *hidden = c.hidden;' '                *hidden = c.hidden && c.around.len() > 99; // knife' \
+   what_nothing_proves_is_said_to_be_not_sure
+# TB68 a command that goes over some parts counts for all
+sm '        if one || w.iter().any(picks) {' '        if w.len() > 99 && (one || w.iter().any(picks)) { // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB69 test files the command cannot find are not said
+sm '            f.lacks.push(Lack::Unreached);' '            // knife' every_sample_project_is_read_as_it_was_agreed
+# TB70 a Gradle part no build names is hidden
+sm '        || named(&format!(":{way}"))' '        || !named(&format!(":{way}")) // knife' every_sample_project_is_read_as_it_was_agreed
+# TB71 other checks of the project are named only when they are called lint
+sm '    words.iter().any(|w| checks.contains(w)) && !words' '    words.contains(&"lint") && !words' every_sample_project_is_read_as_it_was_agreed
+# TB72 what a composer script calls in turn may hide its end
+sm '            hidden: every.into_iter().any(|l| hides_end(&l)),' '            hidden: every.into_iter().all(|l| hides_end(&l)), // knife' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB73 what a tool writes counts as a change, and nothing is ever green
+cl4() { python3 -I scripts/knife.py crates/aib-timesave/src/tree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test cli "$3"; }
+cl4 '                    In::Source if !setting(name) && left_out.contains(&rel) => In::Built,' '                    In::Source if setting(name) && left_out.contains(&rel) => In::Built, // knife' \
+   an_ordinary_node_project_in_order_is_all_well_each_time
+# TB74 somebody's own settings that git leaves out are not counted
+tr_ '    name.starts_with(".env") || name.contains(".local")' '    name.contains(".local") // knife' what_a_tool_writes_is_no_change_of_the_project
+# TB75 the same bytes at another time count as a change
+tr_ '            (Some(a), Some(b)) => a == b,' '            (Some(a), Some(b)) => a == b && self.seen == o.seen, // knife' \
+   what_a_tool_writes_is_no_change_of_the_project
+# TB76 the folder's name in the line to paste is a command
+cl $'    let p = p.display().to_string();\n    if !cfg!(windows) {' $'    let p = p.display().to_string();\n    if cfg!(windows) { // knife' \
+   a_folders_name_is_no_command
+# TB77 a project outside that a link leads to is passed over without a word
+de '                if leads_to_a_project(root, &path.join(n)) {' '                if path.as_os_str().is_empty() && leads_to_a_project(root, &path.join(n)) { // knife' \
+   a_link_that_leads_to_a_project_outside_is_said
+# TB78 cargo's and yarn's settings above a part are not in what was agreed to
+de '    loaded.extend(LOADED_BELOW.iter().filter(there).map(|n| below(rel, n)));' '    let _ = there; // knife' \
+   the_sum_changes_with_a_command_a_line_behind_it_or_a_file_it_loads
+# TB79 a file that did not load is no failure
+sa $'        s.failed |= before(l, "failed") > Some(0);\n    } else if l.starts_with("Errors  ")' $'        s.passed |= before(l, "failed") > Some(0);\n    } else if l.starts_with("Errors  ")' \
+   a_failed_test_is_no_pass_whatever_the_line_ends_with

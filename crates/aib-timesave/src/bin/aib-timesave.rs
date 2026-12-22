@@ -13,13 +13,13 @@
 //!
 //! Exit: 0 every one passed; 1 something red; 2 a bad call, or nothing to check; 3 not run (the
 //! commands were not confirmed, another round is running, or the record could not be written);
-//! 4 nothing red, and something did not run.
+//! 4 nothing red, and something did not run or is not sure.
 
 use aib_timesave::ask::{program, Area, Heard, HOSTS};
-use aib_timesave::detect::{detect, items, sum, Seen};
+use aib_timesave::detect::{detect, items, settings, sum, untested, Seen};
 use aib_timesave::engines::{Commands, Knives};
 use aib_timesave::item::{Item, State, What};
-use aib_timesave::ledger::{history, now_ms, running, BUSY};
+use aib_timesave::ledger::{history, now_ms, running, Past, BUSY};
 use aib_timesave::round::{
     changed, commit, output_file, run, Engine, Event, Here, Opts, Row, Summary,
 };
@@ -124,7 +124,7 @@ fn main() -> ExitCode {
         }
         // only these take names
         "detect" | "check" | "show" if !a.rest.is_empty() => {
-            Err(format!("what is {}? A folder goes after --root", a.rest[0]))
+            Err(say_with(lang(&a), "what-is", &[&clean(&a.rest[0])]))
         }
         "detect" => cmd_detect(&a),
         "check" => cmd_check(&a),
@@ -159,7 +159,8 @@ fn root(a: &Args) -> Result<PathBuf, String> {
         None => std::env::current_dir().map_err(|e| e.to_string())?,
     };
     if !r.is_dir() {
-        return Err(format!("{} is not a folder", r.display()));
+        let r = r.display().to_string();
+        return Err(say_with(lang(a), "not-a-folder", &[&clean(&r)]));
     }
     // programs start in folders below it: a way that begins here would not be found from there
     std::path::absolute(&r).map_err(|e| format!("{}: {e}", r.display()))
@@ -176,9 +177,27 @@ fn whole(s: &str) -> String {
     s.chars()
         .map(|c| match clean(&c.to_string()) {
             t if t.is_empty() => c.escape_default().to_string(),
+            // a line break of another kind, and letters that show nothing
+            _ if "\u{2028}\u{2029}\u{3164}\u{115f}\u{1160}\u{ffa0}\u{2800}".contains(c) => {
+                c.escape_unicode().to_string()
+            }
             t => t,
         })
         .collect()
+}
+
+/// A folder's name as one word of a line to paste: nothing in it is a command.
+fn quoted(p: &Path) -> String {
+    let p = p.display().to_string();
+    if !cfg!(windows) {
+        return format!("'{}'", p.replace('\'', r"'\''"));
+    }
+    // cmd knows only the double ones, where PowerShell looks for `$` and `` ` ``
+    if p.contains(['$', '`']) {
+        format!("'{}'", p.replace('\'', "''"))
+    } else {
+        format!("\"{p}\"")
+    }
 }
 
 /// Never fails: a reader that has gone away ends the showing, not the run.
@@ -232,9 +251,7 @@ fn show_seen(a: &Args, seen: &Seen) {
             };
             line(&json!({"v": 1, "kind": "note", "note": word}).to_string());
         }
-        if !seen.over.is_empty() {
-            line(&json!({"v": 1, "kind": "passed-over", "dirs": seen.over}).to_string());
-        }
+        line(&not_run_json(seen).to_string());
         return;
     }
     if seen.found.is_empty() {
@@ -276,7 +293,20 @@ fn show_seen(a: &Args, seen: &Seen) {
     show_not_run(seen, l);
 }
 
-/// Checks the project has and nobody runs here, and folders nobody looked into.
+/// The same as [`show_not_run`], for programs.
+fn not_run_json(seen: &Seen) -> serde_json::Value {
+    let all = seen.found.iter().filter(|f| !f.others.is_empty());
+    let others: Vec<_> = all
+        .map(|f| json!({"dir": f.dir, "names": f.others}))
+        .collect();
+    json!({
+        "v": 1, "kind": "not-run-here", "others": others, "untested": untested(seen),
+        "passed_over": seen.over,
+    })
+}
+
+/// Checks the project has and nobody runs here, parts without tests, and folders nobody looked
+/// into.
 fn show_not_run(seen: &Seen, l: Lang) {
     let others: Vec<String> = seen
         .found
@@ -294,10 +324,12 @@ fn show_not_run(seen: &Seen, l: Lang) {
             others.join(", ")
         ));
     }
-    if !seen.over.is_empty() {
-        let over: Vec<String> = seen.over.iter().take(5).map(|o| whole(o)).collect();
-        let more = if seen.over.len() > 5 { ", …" } else { "" };
-        line(&format!("{}: {}{more}", say(l, "over"), over.join(", ")));
+    for (word, dirs) in [("untested", &untested(seen)), ("over", &seen.over)] {
+        if !dirs.is_empty() {
+            let some: Vec<String> = dirs.iter().take(5).map(|o| whole(o)).collect();
+            let more = if dirs.len() > 5 { ", …" } else { "" };
+            line(&format!("{}: {}{more}", say(l, word), some.join(", ")));
+        }
     }
 }
 
@@ -334,8 +366,8 @@ fn cmd_check(a: &Args) -> Result<u8, String> {
             line(say(l, "confirm-first"));
             // as it can be typed again, whatever is in the folder's name
             line(&format!(
-                "  aib-timesave check --root {:?} --confirm {}",
-                root.display().to_string(),
+                "  aib-timesave check --root {} --confirm {}",
+                quoted(&root),
                 &now[..12]
             ));
         }
@@ -346,9 +378,26 @@ fn cmd_check(a: &Args) -> Result<u8, String> {
         limit: Duration::from_secs(a.timeout.unwrap_or(1800)),
         agreed: {
             let (root, now) = (root.clone(), now.clone());
-            Box::new(move || sum(&root, &detect(&root)) == now)
+            let then = settings(&root, &seen);
+            Box::new(move || {
+                let seen = detect(&root);
+                if sum(&root, &seen) == now {
+                    return Ok(());
+                }
+                let is = settings(&root, &seen);
+                let mut names: Vec<&String> = then.keys().chain(is.keys()).collect();
+                names.retain(|n| then.get(*n) != is.get(*n));
+                names.sort();
+                names.dedup();
+                let names: Vec<&str> = names.into_iter().map(String::as_str).collect();
+                Err(names.join(", "))
+            })
         },
     };
+    // before the summary: that one stays the last line for programs
+    if a.json {
+        line(&not_run_json(&seen).to_string());
+    }
     let code = go(a, &root, &home, &dir, items, &engine, None)?;
     if !a.json && code != 3 {
         show_not_run(&seen, l);
@@ -569,6 +618,9 @@ fn event_json(e: &Event<'_>) -> serde_json::Value {
     if r.same {
         put("would_same", json!(true));
     }
+    if !r.last_lines.is_empty() {
+        put("last_lines", json!(r.last_lines));
+    }
     if !r.spots.is_empty() || !r.failed.is_empty() {
         let spots: Vec<_> = r
             .spots
@@ -603,6 +655,9 @@ fn event_line(e: &Event<'_>, total: usize, l: Lang) -> String {
     }
     if r.state.ended() {
         s.push_str(&detail(r.why.as_deref(), &r.failed, &r.spots, l));
+        for t in &r.last_lines {
+            s.push_str(&format!("\n      > {t}"));
+        }
         // it was said to be missing, and it went wrong: the first thing to look at
         if let Some(m) = missing(r, l).filter(|_| r.state.red()) {
             s.push_str(&format!("\n      {m}"));
@@ -645,6 +700,7 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
         State::Miss,
         State::Wrong,
         State::NoRun,
+        State::Unsure,
         State::Wait,
     ];
     let states: Vec<String> = states
@@ -673,14 +729,11 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
     if no > 0 {
         line(&say_with(l, "some-not-run", &[&no.to_string()]));
     }
-    if s.uncounted > 0 {
-        line(&say_with(
-            l,
-            "some-not-counted",
-            &[&s.uncounted.to_string()],
-        ));
-    }
-    if wait + no == 0 && s.failed.is_none() {
+    let unsure = s.count(State::Unsure);
+    if unsure > 0 {
+        let passed = s.count(State::Bit).to_string();
+        line(&say_with(l, "confirmed", &[&passed, &unsure.to_string()]));
+    } else if wait + no == 0 && s.failed.is_none() {
         line(say(l, "all-ran"));
     }
     if let Some(w) = s.not_gone_on {
@@ -699,7 +752,11 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
         line(say(l, "unwatched"));
     }
     line(say(l, "not-release"));
-    for (name, h) in &s.heard {
+    let none = s.heard.iter().all(|(_, h)| *h == Heard::NotInstalled);
+    if none {
+        line(say(l, "none-installed"));
+    }
+    for (name, h) in s.heard.iter().filter(|_| !none) {
         let why = |w: &str| {
             let p = format!("p-{w}");
             match say(l, &p) {
@@ -734,7 +791,7 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
     if s.bad_rows > 0 {
         line(&format!("  {}: {}", say(l, "bad-rows"), s.bad_rows));
     }
-    if s.count(State::Miss) + s.count(State::Wrong) + no > 0 {
+    if s.count(State::Miss) + s.count(State::Wrong) + no + unsure > 0 {
         line(&format!("{}: {}", say(l, "outputs"), s.out.display()));
     }
 }
@@ -816,7 +873,13 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
             .chain(lost.map(|(id, p)| (id, &p.label, Some(p))))
             .collect();
         // red ones, then those that wait, then the rest, each in the order listed
-        rows.sort_by_key(|(_, _, p)| p.map_or(1, |p| if p.state.red() { 0 } else { 2 }));
+        rows.sort_by_key(|(_, _, p)| {
+            p.map_or(1, |p| match p.state {
+                s if s.red() => 0,
+                State::Unsure => 1,
+                _ => 2,
+            })
+        });
         for (id, label, p) in rows {
             // while the round runs, the one that has begun and not ended is at work
             let at_work = now && p.is_some_and(|p| p.why.as_deref() == Some("interrupted"));
@@ -839,10 +902,11 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
                 continue;
             }
             let mut s = format!("{}  {}", say(l, &state_word(knives, state)), clean(label));
-            if let Some(p) = p.filter(|p| p.state.red() || p.why.is_some()) {
+            let look = |p: &Past| p.state.red() || p.state == State::Unsure;
+            if let Some(p) = p.filter(|p| look(p) || p.why.is_some()) {
                 s.push_str(&detail(p.why.as_deref(), &p.failed, &p.spots, l));
                 let f = output_file(&dir.join("out").join(&r.name), id);
-                if p.state.red() && f.is_file() {
+                if look(p) && f.is_file() {
                     s.push_str(&format!("\n      {}", f.display()));
                 }
             }
@@ -851,6 +915,15 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
                 s.push_str(&format!("  ({}: {})", say(l, "earlier"), say(l, &word)));
             }
             line(&s);
+        }
+        // what a round of the project's checks leaves out, also when it is looked at later
+        if !knives {
+            let seen = detect(&root);
+            if a.json {
+                line(&not_run_json(&seen).to_string());
+            } else {
+                show_not_run(&seen, l);
+            }
         }
     }
     if !any {

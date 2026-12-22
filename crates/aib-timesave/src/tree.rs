@@ -1,7 +1,8 @@
 //! What a project is right now. Two answers, for two questions:
 //! - [`hash`]: is it the very same project as then? Every file by path and bytes; installed
 //!   packages by path, size and time of change (there are too many of them to read each time);
-//! - [`mark`]: did anything move while a round ran? Every file by path, size and time.
+//! - [`mark`]: did anything move while a round ran? The project's own files by path and bytes,
+//!   the others by size and time. What git was told to leave out counts as what a build writes.
 //!
 //! What cannot be looked at whole (a link that leads out, too many files, a file that cannot be
 //! read) makes it **not known**, never "the same".
@@ -26,6 +27,13 @@ const NOTES: &[&str] = &[
     "DerivedData",
     "test-results",
     "playwright-report",
+    ".hypothesis",
+    ".tox",
+    ".nox",
+    ".angular",
+    ".astro",
+    ".docusaurus",
+    ".parcel-cache",
 ];
 /// The same, as files: how their names end.
 const NOTE_FILES: &[&str] = &[
@@ -55,6 +63,14 @@ const BUILT: &[&str] = &[
     ".nuxt",
     ".svelte-kit",
     ".output",
+];
+/// The same, by their way below a PHP project (Laravel, Symfony): known also where there is no git.
+const BUILT_BELOW: &[&str] = &[
+    "storage/logs",
+    "storage/framework",
+    "bootstrap/cache",
+    "var/cache",
+    "var/log",
 ];
 const FILES_MAX: usize = 400_000;
 const READ_FILES_MAX: usize = 50_000;
@@ -94,6 +110,8 @@ struct File {
     rel: String,
     path: PathBuf,
     link: bool,
+    /// A link to something in the project, which is looked at where it lies.
+    inside: bool,
     place: In,
 }
 
@@ -101,6 +119,7 @@ struct File {
 /// it points, and what lies there is not known. None when a part cannot be looked at.
 fn files(root: &Path) -> Option<(Vec<File>, bool)> {
     let croot = root.canonicalize().ok()?;
+    let left_out = crate::round::ignored(root);
     let mut whole = true;
     let mut out: Vec<File> = Vec::new();
     let mut dirs = vec![(root.to_path_buf(), In::Source)];
@@ -117,7 +136,9 @@ fn files(root: &Path) -> Option<(Vec<File>, bool)> {
                 }
                 let place = match place {
                     In::Source if PACKAGES.contains(&name) => In::Packages,
-                    In::Source if BUILT.contains(&name) => In::Built,
+                    In::Source if BUILT.contains(&name) || made(root, &path, &left_out) => {
+                        In::Built
+                    }
                     p => p,
                 };
                 dirs.push((path, place));
@@ -127,21 +148,26 @@ fn files(root: &Path) -> Option<(Vec<File>, bool)> {
                 continue;
             }
             let link = kind.is_symlink();
+            let mut inside = false;
             if link {
                 // one that stays inside: what it leads to is looked at where it lies.
                 // Installed packages may lead to one program outside (`.venv/bin/python`)
-                let inside = path
-                    .canonicalize()
-                    .is_ok_and(|t| t.starts_with(&croot) || (place == In::Packages && t.is_file()));
-                whole &= inside;
+                let to = path.canonicalize();
+                inside = to.as_ref().is_ok_and(|t| t.starts_with(&croot));
+                whole &= inside || to.is_ok_and(|t| place == In::Packages && t.is_file());
             } else if !kind.is_file() {
                 return None;
             }
+            let rel = path.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
             out.push(File {
-                rel: path.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"),
+                place: match place {
+                    In::Source if !setting(name) && left_out.contains(&rel) => In::Built,
+                    p => p,
+                },
+                rel,
                 path,
                 link,
-                place,
+                inside,
             });
             if out.len() > FILES_MAX {
                 return None;
@@ -150,6 +176,26 @@ fn files(root: &Path) -> Option<(Vec<File>, bool)> {
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     Some((out, whole))
+}
+
+/// Is this folder one that only tools write to?
+fn made(root: &Path, dir: &Path, left_out: &std::collections::BTreeSet<String>) -> bool {
+    let rel = dir.strip_prefix(root).ok().and_then(Path::to_str);
+    let Some(rel) = rel.map(|r| r.replace('\\', "/")) else {
+        return false;
+    };
+    let in_php = |p: &str| {
+        let above = rel.strip_suffix(p);
+        above.is_some_and(|a| {
+            (a.is_empty() || a.ends_with('/')) && root.join(a).join("composer.json").is_file()
+        })
+    };
+    left_out.contains(&format!("{rel}/")) || BUILT_BELOW.iter().any(|p| in_php(p))
+}
+
+/// Left out of git because it is somebody's own, not because a tool writes it: `.env`.
+fn setting(name: &str) -> bool {
+    name.starts_with(".env") || name.contains(".local")
 }
 
 /// A file by its size and time of change; a link by where it points, and the file there as well.
@@ -202,9 +248,10 @@ pub fn hash(root: &Path) -> Option<String> {
 /// How the project looks, by names, sizes and times.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
-    /// The project's own files and its installed packages: nothing a check does changes these.
+    /// The project's own files and its installed packages: as a rule nothing a check does changes
+    /// these.
     pub source: String,
-    /// What a build writes.
+    /// What a build and the tools write.
     pub built: String,
     /// A link leads out of the project: what changes there is not seen.
     pub whole: bool,
@@ -213,10 +260,28 @@ pub struct Mark {
 /// A look at the project, to be held against a later one in the same round.
 pub struct Look {
     pub mark: Mark,
-    files: std::collections::BTreeMap<String, Vec<u8>>,
+    /// The project's own files and its packages.
+    files: std::collections::BTreeMap<String, One>,
 }
 
-/// Files the tools write when there is none yet.
+#[derive(Clone, PartialEq, Eq)]
+struct One {
+    /// Its size and time, or where it points.
+    seen: Vec<u8>,
+    /// The sum of its bytes; none for a link, a package's file, and those past the limit.
+    read: Option<Vec<u8>>,
+}
+
+impl One {
+    fn same(&self, o: &One) -> bool {
+        match (&self.read, &o.read) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.seen == o.seen,
+        }
+    }
+}
+
+/// Files the tools write by themselves.
 const LOCK_FILES: &[&str] = &[
     "Cargo.lock",
     "package-lock.json",
@@ -228,43 +293,76 @@ const LOCK_FILES: &[&str] = &[
     "go.sum",
 ];
 
+fn is_lock(rel: &str) -> bool {
+    LOCK_FILES.contains(&rel.rsplit('/').next().unwrap_or(rel))
+}
+
 impl Look {
-    /// The project's own files that are not as they were in `old`, by name. A lock file that a
-    /// tool wrote because there was none is no change of the project.
+    /// The project's own files that are not as they were in `old`, by name. One that a tool wrote
+    /// anew with the same bytes is as it was; a lock file that a tool wrote because there was none
+    /// is no change of the project.
     pub fn moved_since(&self, old: &Look) -> Vec<String> {
-        let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
-        let new = |p: &String| LOCK_FILES.contains(&name(p).as_str()) && !old.files.contains_key(p);
-        let other = |a: &Look, b: &Look| -> Vec<String> {
-            let f = a.files.iter().filter(|(p, v)| b.files.get(*p) != Some(v));
-            f.map(|(p, _)| p.clone()).collect()
-        };
-        let mut v = [other(self, old), other(old, self)].concat();
+        let mut v: Vec<String> = Vec::new();
+        for (p, a) in &self.files {
+            let well = match old.files.get(p) {
+                Some(b) => a.same(b),
+                None => is_lock(p),
+            };
+            if !well {
+                v.push(p.clone());
+            }
+        }
+        let gone = old.files.keys().filter(|p| !self.files.contains_key(*p));
+        v.extend(gone.cloned());
         v.sort();
-        v.dedup();
-        v.retain(|p| !new(p));
         v
     }
 }
 
 pub fn look(root: &Path) -> Option<Look> {
+    look_from(root, None)
+}
+
+/// The same, later in the round: a file whose size and time are as they were is not read again.
+pub fn look_again(root: &Path, old: &Look) -> Option<Look> {
+    look_from(root, Some(old))
+}
+
+fn look_from(root: &Path, old: Option<&Look>) -> Option<Look> {
     let (mut source, mut built) = (Sha256::new(), Sha256::new());
     let mut own = std::collections::BTreeMap::new();
     let (all, whole) = files(root)?;
+    let (mut n, mut bytes) = (0, 0_u64);
     for f in all {
-        let is = if f.link && !f.path.is_file() {
+        // what it leads to in the project is looked at there
+        let is = if f.link && (f.inside || !f.path.is_file()) {
             std::fs::read_link(&f.path).ok()?.to_str()?.into()
         } else {
             seen(&f)?
         };
-        let h = if f.place == In::Built {
+        let mut one = One {
+            seen: is,
+            read: None,
+        };
+        if !f.link && f.place == In::Source {
+            n += 1;
+            bytes += f.path.metadata().ok()?.len();
+            let before = old.and_then(|o| o.files.get(&f.rel));
+            if let Some(b) = before.filter(|b| b.seen == one.seen) {
+                one.read.clone_from(&b.read);
+            } else if n <= READ_FILES_MAX && bytes <= READ_BYTES_MAX {
+                one.read = Some(Sha256::digest(std::fs::read(&f.path).ok()?).to_vec());
+            }
+        }
+        let h = if f.place == In::Built || is_lock(&f.rel) {
             &mut built
         } else {
             &mut source
         };
         put(h, f.rel.as_bytes());
-        put(h, &is);
+        put(h, one.read.as_ref().unwrap_or(&one.seen));
         if f.place != In::Built {
-            own.insert(f.rel, is);
+            own.insert(f.rel, one);
         }
     }
     Some(Look {
@@ -414,6 +512,56 @@ mod tests {
         assert_eq!(look(d.path()).unwrap().moved_since(&second), ["Cargo.lock"]);
     }
 
+    /// A tool that writes a file anew with the same bytes, or one git was told to leave out, changes
+    /// nothing of the project; a setting of somebody's own does, also when git leaves it out.
+    #[test]
+    fn what_a_tool_writes_is_no_change_of_the_project() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        let put = |f: &str, t: &str| {
+            let p = r.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            // a time of its own for each length, so that a slow clock hides nothing
+            std::fs::write(&p, t).unwrap();
+            let at = std::time::SystemTime::now() + std::time::Duration::from_secs(t.len() as u64);
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let git = std::process::Command::new("git")
+            .current_dir(r)
+            .args(["init", "-q"])
+            .status();
+        put(".gitignore", "*.sqlite3\n/reports/\n.env\n");
+        put("main.js", "1");
+        put(".env", "A=1");
+        put("sub/composer.json", "{}");
+        let first = look(r).unwrap();
+        // the same bytes at another time
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        let f = std::fs::File::options().write(true).open(r.join("main.js"));
+        f.unwrap().set_modified(later).unwrap();
+        put("sub/storage/logs/laravel.log", "x");
+        if git.is_ok_and(|s| s.success()) {
+            put("db.sqlite3", "x");
+            put("reports/junit.xml", "x");
+        }
+        let second = look_again(r, &first).unwrap();
+        assert!(second.moved_since(&first).is_empty(), "reason: noise");
+        assert_eq!(second.mark.source, first.mark.source, "reason: noise");
+        assert_ne!(
+            second.mark.built, first.mark.built,
+            "reason: written_missed"
+        );
+        put(".env", "A=2");
+        put("main.js", "2");
+        let third = look_again(r, &second).unwrap();
+        assert_eq!(third.moved_since(&second), [".env", "main.js"]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_that_leads_out_makes_it_not_known() {
@@ -429,7 +577,7 @@ mod tests {
         assert!(!first.mark.whole, "reason: link_out_taken");
         std::fs::write(d.path().join("a"), "longer").unwrap();
         let moved = look(d.path()).unwrap().moved_since(&first);
-        assert_eq!(moved, ["a", "in"], "reason: change_missed");
+        assert_eq!(moved, ["a"], "reason: change_missed");
         std::fs::remove_file(d.path().join("out")).unwrap();
         // the one program an installed environment leads to is known by its size and time
         std::fs::write(out.path().join("python"), "1").unwrap();

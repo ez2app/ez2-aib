@@ -99,7 +99,7 @@ impl World {
         let engine = Commands {
             root: self.root.clone(),
             limit: Duration::from_secs(60),
-            agreed: Box::new(|| true),
+            agreed: Box::new(|| Ok(())),
         };
         self.go_with(items, opts, &engine)
     }
@@ -409,7 +409,7 @@ fn one_that_takes_too_long_is_ended_and_did_not_pass() {
     let engine = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(1),
-        agreed: Box::new(|| true),
+        agreed: Box::new(|| Ok(())),
     };
     let t = Instant::now();
     let list = vec![w.check("slow", 2, "pass", 60_000)];
@@ -480,7 +480,7 @@ fn a_change_is_told_when_it_happens_not_at_the_end() {
     let engine = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
-        agreed: Box::new(|| true),
+        agreed: Box::new(|| Ok(())),
     };
     run(
         &w.root,
@@ -521,7 +521,7 @@ fn a_round_that_broke_off_goes_on_only_with_nothing_changed() {
     let cmds = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
-        agreed: Box::new(|| true),
+        agreed: Box::new(|| Ok(())),
     };
     let list = || -> Vec<Item> {
         ["a", "b", "c", "d"]
@@ -584,7 +584,7 @@ fn files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_la
     let cmds = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
-        agreed: Box::new(|| true),
+        agreed: Box::new(|| Ok(())),
     };
     let list = || vec![w.check("a", 0, "pass", 0), w.check("b", 0, "pass", 0)];
     let file = w.root.join("src/a.txt");
@@ -666,7 +666,7 @@ fn every_knife_is_told_live_with_an_end_and_a_place() {
     assert_eq!(end("no anchor").2.as_deref(), Some("anchor"));
     assert_eq!(end("red before").2.as_deref(), Some("base-red"));
     assert_eq!(end("line 9").2.as_deref(), Some("knife-unread"));
-    assert_eq!(s.counts, [0, 0, 0, 0, 1, 1, 0, 3]);
+    assert_eq!(s.counts, [0, 0, 0, 0, 1, 1, 0, 3, 0]);
     assert_eq!((s.complete, s.exit()), (true, 1));
     // ② saw the missing text before; the knife still got its turn
     assert_eq!(*heard(&s, PRECHECK), Heard::Taken(1));
@@ -699,7 +699,7 @@ fn knives_stop_at_the_first_red_one_and_go_on_from_there() {
         ..World::opts()
     };
     let (s, _) = w.go_with(items(), &stop, &engine);
-    assert_eq!(s.counts, [2, 0, 0, 0, 1, 1, 0, 0], "reason: not_stopped");
+    assert_eq!(s.counts, [2, 0, 0, 0, 1, 1, 0, 0, 0], "reason: not_stopped");
     assert_eq!((s.stopped_at, s.exit()), (Some(2), 1));
     let newest = history(&w.dir, now_ms()).newest.unwrap();
     assert_eq!((newest.closed, newest.listed.len()), (false, 4));

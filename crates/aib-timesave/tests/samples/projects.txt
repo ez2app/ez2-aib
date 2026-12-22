@@ -1,0 +1,1768 @@
+# Projects of the kinds people have, and what is found in each (tests/samples.rs).
+#
+# `=== name`, then what is expected, then every file as `--- way` and its text. A line of what is
+# expected: a check (`~`: its line hides its own end), `! why` for one that cannot run, and what is
+# only said. They came from three rounds of review; most of them were once read wrongly.
+
+=== a01-npm-init
+Node.js (JavaScript / TypeScript) ! no-tests
+--- package.json
+{"name":"a","scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}
+
+=== a02-node
+npm run build
+npm run test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- b.mjs
+import fs from "fs"; fs.mkdirSync("dist",{recursive:true}); fs.writeFileSync("dist/a.txt",String(Date.now()));
+--- package.json
+{"name":"a","type":"module","scripts":{"build":"node b.mjs","test":"node --test"}}
+
+=== a03-ws
+npm run test
+packages/b: Node.js (JavaScript / TypeScript) ! tests-not-wired
+--- package.json
+{"name":"r","workspaces":["packages/*"],"scripts":{"test":"npm run test --workspaces --if-present"}}
+--- packages/a/a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- packages/a/package.json
+{"name":"a","type":"module","scripts":{"test":"node --test"}}
+--- packages/b/b.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- packages/b/package.json
+{"name":"b","type":"module"}
+
+=== a04-ws-noroot
+Node.js (JavaScript / TypeScript) ! tests-not-wired
+apps/web: npm run test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","private":true,"workspaces":["apps/*"]}
+--- apps/web/a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,2));
+--- apps/web/package.json
+{"name":"web","type":"module","scripts":{"test":"node --test"}}
+
+=== a05-deep
+npm run test
+services/eu/pay: npm run test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","scripts":{"test":"node --test a.test.mjs"}}
+--- services/eu/pay/a.test.mjs
+import test from "node:test"; test("x",()=>{throw 1});
+--- services/eu/pay/package.json
+{"name":"pay","type":"module","scripts":{"test":"node --test"}}
+
+=== a06-node-java
+npm run test
+net: App.csproj ! kind-not-checked
+server: pom.xml ! kind-not-checked
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","scripts":{"test":"node --test"}}
+--- net/App.csproj
+<Project/>
+--- ruby/Gemfile
+gem "rspec"
+--- server/pom.xml
+<project/>
+--- server/src/test/java/ATest.java
+class ATest{}
+
+=== a07-tsref
+npm run build
+npm run test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","devDependencies":{"typescript":"5"},"scripts":{"build":"tsc -b","test":"node --test"}}
+--- tsconfig.json
+{"files":[],"references":[{"path":"./tsconfig.app.json"},{"path":"./tsconfig.node.json"}]}
+
+=== a08-ts
+node node_modules/typescript/bin/tsc --noEmit
+npm run test
+not run here:  lint
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","devDependencies":{"typescript":"5"},"scripts":{"lint":"eslint .","test":"node --test"}}
+--- tsconfig.json
+{ // "incremental": true
+"compilerOptions":{"strict":true}}
+
+=== a09-wp
+wp-content/plugins/p1: WordPress ! tests-not-wired
+wp-content/themes/t1: npm run test
+--- index.php
+<?php
+--- wp-config.php
+<?php
+--- wp-content/plugins/p1/p1.php
+<?php
+/* Plugin Name: P1 */
+--- wp-content/plugins/p1/tests/FooTest.php
+<?php class FooTest{}
+--- wp-content/themes/t1/a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- wp-content/themes/t1/package.json
+{"name":"t1","type":"module","scripts":{"test":"node --test"}}
+--- wp-content/themes/t1/style.css
+/* 
+Theme Name: T */
+
+=== a10-wpplug
+composer run-script test
+--- composer.json
+{"scripts":{"test":"php t.php"}}
+--- my.php
+<?php
+/**
+ * Plugin Name: My
+ */
+--- t.php
+<?php echo "OK (2 tests, 2 assertions)\n";
+
+=== a11-wptheme
+WordPress ! no-tests
+--- functions.php
+<?php
+--- style.css
+/*
+Theme Name: T
+*/
+
+=== a12-php
+php vendor/bin/phpunit
+--- .phpunit.result.cache
+1797929120.5083
+--- composer.json
+{"require-dev":{"phpunit/phpunit":"*"}}
+--- phpunit.xml
+<phpunit/>
+
+=== a13-phpsite
+--- index.php
+<?php echo 1;
+--- tests/ATest.php
+<?php
+
+=== a14-pytest
+python3 -m pytest
+--- pyproject.toml
+[tool.pytest.ini_options]
+--- tests/test_a.py
+def test_a(): assert 1
+
+=== a15-unittest
+python3 -m unittest discover -s tests
+--- requirements.txt
+flask
+--- tests/test_a.py
+import unittest
+class A(unittest.TestCase):
+  def test_a(self): self.assertTrue(1)
+
+=== a16-django
+python3 manage.py test
+--- manage.py
+print("Ran 0 tests in 0.0s\n\nOK")
+--- requirements.txt
+django
+
+=== a17-py-imports
+python3 -m pytest
+--- requirements.txt
+flask
+--- tests/test_a.py
+import pytest
+def test_a(): assert 0
+
+=== a18-go
+go vet ./...
+go build -o /dev/null ./...
+go test -v ./...
+--- a.go
+package x
+--- a_test.go
+package x
+import "testing"
+func TestA(t *testing.T){ t.Skip("no") }
+--- go.mod
+module x
+go 1.21
+
+=== a19-gowork
+a: go vet ./...
+a: go build -o /dev/null ./...
+a: go test -v ./...
+b: go vet ./...
+b: go build -o /dev/null ./...
+b: go test -v ./...
+--- go.work
+go 1.21
+use ./a
+use ./b
+--- a/go.mod
+module a
+go 1.21
+--- a/x.go
+package a
+--- a/x_test.go
+package a
+import "testing"
+func TestA(t *testing.T){}
+--- b/go.mod
+module b
+go 1.21
+--- b/x.go
+package b
+--- b/x_test.go
+package b
+import "testing"
+func TestA(t *testing.T){}
+
+=== a20-rust
+cargo check --workspace
+cargo test --workspace
+crates/old: cargo check
+crates/old: cargo test
+--- Cargo.lock
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "a"
+version = "0.1.0"
+--- Cargo.toml
+[workspace]
+members=["crates/*"]
+exclude=["crates/old"]
+--- crates/a/Cargo.toml
+[package]
+name="a"
+version="0.1.0"
+--- crates/a/src/lib.rs
+#[test] fn a(){}
+--- crates/old/Cargo.lock
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "out"
+version = "0.1.0"
+--- crates/old/Cargo.toml
+[package]
+name="out"
+version="0.1.0"
+--- crates/old/src/lib.rs
+#[test] fn a(){}
+
+=== a21-flutter
+flutter analyze
+flutter test
+--- pubspec.yaml
+name: a
+dependencies:
+  flutter:
+    sdk: flutter
+--- android/build.gradle
+com.android.
+--- test/a_test.dart
+x
+
+=== a22-android
+./gradlew test
+--- build.gradle.kts
+plugins { alias(libs.plugins.android.application) apply false }
+--- gradlew
+#!/bin/sh
+echo "> Task :app:testDebugUnitTest NO-SOURCE"
+--- settings.gradle.kts
+include(":app")
+--- app/build.gradle.kts
+x
+
+=== a23-gradle
+./gradlew test
+--- gradlew
+#!/bin/sh
+echo "> Task :a:test"
+--- settings.gradle
+include "a"
+--- a/build.gradle
+x
+
+=== a24-xcode
+
+=== a25-html
+--- index.html
+<h1>
+--- js/a.js
+1
+
+=== a26-mixed
+npm run test
+api: python3 -m pytest
+mobile: ./gradlew test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","scripts":{"test":"node --test"}}
+--- api/pyproject.toml
+[tool.pytest]
+--- api/test_a.py
+def test_a(): assert 1
+--- mobile/build.gradle
+com.android.
+--- mobile/gradlew
+#!/bin/sh
+exit 1
+
+=== a27-angular
+npm run build
+Node.js (JavaScript / TypeScript) ! test-watches
+--- package.json
+{"name":"r","scripts":{"start":"ng serve","build":"ng build","test":"ng test"},"dependencies":{"@angular/core":"1"}}
+
+=== a28-bun
+bun test
+--- bun.lock
+{}
+--- package.json
+{"name":"r"}
+--- src/a.test.ts
+import {test,expect} from "bun:test"; test.skip("a",()=>{expect(1).toBe(1)});
+
+=== a29-vue
+npm run test:unit
+not run here:  test:e2e
+--- package.json
+{"name":"r","type":"module","scripts":{"dev":"vite","test:unit":"node --test","test:e2e":"playwright test"}}
+--- src/components/__tests__/a.spec.ts
+x
+
+=== a30-nested-tests
+Node.js (JavaScript / TypeScript) ! tests-not-wired
+--- package.json
+{"name":"r","scripts":{"start":"node ."}}
+--- src/components/Button/Button.test.jsx
+x
+
+=== a31-deno
+deno.json ! kind-not-checked
+--- a_test.ts
+x
+--- deno.json
+{"tasks":{"test":"deno test"}}
+
+=== a32-maven
+pom.xml ! kind-not-checked
+--- pom.xml
+<project/>
+
+=== a33-broken
+Node.js (JavaScript / TypeScript) ! marker-unread
+--- package.json
+{"name":"a",}
+
+=== a34-lint
+npm run test
+not run here:  lint
+--- package.json
+{"name":"a","scripts":{"test":"node -e \"console.log(1)\"","lint":"node -e \"process.exit(1)\""}}
+
+=== a35-indirect-watch
+Node.js (JavaScript / TypeScript) ! test-watches
+--- package.json
+{"name":"a","scripts":{"test":"npm run test:watch","test:watch":"jest --watch"}}
+
+=== a36-turbo
+npm run test
+--- package.json
+{"name":"a","scripts":{"test":"node -e \"console.log(\u0027web:test: cache hit, replaying output\\nweb:test: Tests:       3 skipped, 3 total\u0027)\""}}
+
+=== a37-laravel
+npm run build
+composer run-script test
+--- artisan
+<?php echo "\n  Tests:    2 passed (3 assertions)\n";
+--- composer.json
+{"scripts":{"test":["@php artisan config:clear --ansi","@php artisan test"]}}
+--- package.json
+{"private":true,"scripts":{"dev":"vite","build":"node -e 1"}}
+--- phpunit.xml
+<a/>
+
+=== a38-tauri
+npm run test
+src-tauri: cargo check
+src-tauri: cargo test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"a","type":"module","scripts":{"test":"node --test"}}
+--- src-tauri/Cargo.lock
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "t"
+version = "0.1.0"
+--- src-tauri/Cargo.toml
+[package]
+name="t"
+version="0.1.0"
+--- src-tauri/src/lib.rs
+
+=== a39-empty
+
+=== a40-py-inner
+Python ! tests-not-wired
+--- setup.py
+x
+--- pkg/__init__.py
+--- pkg/tests/test_x.py
+x
+
+=== a50-cont
+npm run typecheck
+npm run build
+npm run test
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; import {n} from "./n.mjs"; test("x",()=>a.equal(n,2));
+--- b.mjs
+--- n.mjs
+export const n=3;
+--- package.json
+{"name":"c","type":"module","scripts":{"typecheck":"node tc.mjs","build":"node b.mjs","test":"node --test"}}
+--- tc.mjs
+--- tsconfig.tsbuildinfo
+1797929151044
+
+=== a51-tsc
+node node_modules/typescript/bin/tsc --noEmit
+npm run test
+--- a.test.mjs
+import test from "node:test"; test("x",()=>{});
+--- package.json
+{"name":"c","type":"module","devDependencies":{"typescript":"5"},"scripts":{"test":"node --test"}}
+--- tsconfig.json
+{"compilerOptions":{"strict":true,"skipLibCheck":true,"types":[],"incremental":true},"include":["src"]}
+--- src/a.ts
+export const a:number="x";
+
+=== a52-nodeps
+npm run test
+api: go vet ./...
+api: go build -o /dev/null ./...
+api: go test -v ./...
+--- a.test.mjs
+x
+--- package.json
+{"name":"c","type":"module","devDependencies":{"vitest":"1"},"scripts":{"test":"vitest run"}}
+--- api/a_test.go
+package m
+import "testing"
+func TestA(t *testing.T){ t.Fatal("no") }
+--- api/go.mod
+module m
+
+=== a54-emptyfile
+npm run test
+--- a.test.mjs
+// todo
+--- package.json
+{"name":"c","type":"module","scripts":{"test":"node --test"}}
+
+=== a56-workspace-prefix
+npm run test
+--- package.json
+{"name":"r","private":true,"scripts":{"test":"pnpm -r test"}}
+--- pnpm-workspace.yaml
+packages:
+  - "packages/*"
+--- packages/a/a.test.mjs
+import test from "node:test"; test.skip("a",()=>{});
+--- packages/a/package.json
+{"name":"a","type":"module","scripts":{"test":"node --test"}}
+--- packages/b/a.test.mjs
+import test from "node:test"; test.skip("a",()=>{});
+--- packages/b/package.json
+{"name":"b","type":"module","scripts":{"test":"node --test"}}
+
+=== a57-node-native
+npm run test
+packages/a: Node.js (JavaScript / TypeScript) ? tests-above
+packages/kotlin: gradle test
+--- package.json
+{"name":"r","private":true,"workspaces":["packages/*"],"scripts":{"test":"node --test packages"}}
+--- packages/a/a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- packages/a/package.json
+{"name":"a","type":"module"}
+--- packages/kotlin/build.gradle.kts
+x
+--- site/index.html
+x
+
+=== a58-wpplug-node
+npm run build
+npm run test:unit
+WordPress ! tests-not-wired
+--- package.json
+{"name":"p","type":"module","scripts":{"build":"node -e 1","test:unit":"node --test"}}
+--- x.php
+<?php
+/* Plugin Name: X */
+--- tests/ATest.php
+x
+
+=== a59-pyns
+python3 -m pytest
+--- pyproject.toml
+[project]
+--- test_z.py
+import pytest
+def test_z(): assert 0
+--- app/tests/test_a.py
+x
+
+=== a60-tox
+python3 -m pytest
+--- pyproject.toml
+[tool.poetry]
+[tool.poetry.group.dev.dependencies]
+pytest="*"
+--- test_a.py
+def test_a(): assert 1
+
+=== a61-makefile
+--- Makefile
+test:
+	true
+--- a.c
+
+=== a62-tw-lib
+npm run test:ci
+not run here:  test
+--- package.json
+{"name":"r","scripts":{"test":"jest --watchAll","test:ci":"jest --ci"}}
+
+=== a63-astro
+npm run build
+Node.js (JavaScript / TypeScript) ! no-tests
+--- package.json
+{"name":"r","scripts":{"dev":"astro dev","build":"astro check && astro build"}}
+
+=== a64-lintred
+npm run test
+not run here:  lint
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- package.json
+{"name":"r","type":"module","scripts":{"lint":"node -e \"process.exit(1)\"","test":"node --test"}}
+
+=== a70-env
+npm run typecheck
+npm run test ~
+--- a.test.mjs
+import test from "node:test"; import a from "node:assert"; test("x",()=>a.equal(1,1));
+--- b.mjs
+process.exit(1)
+--- package.json
+{"name":"c","scripts":{"typecheck":"node -e 1","test":"sleep 5; echo 1 passing"}}
+
+=== b01-next
+node node_modules/typescript/bin/tsc --noEmit
+npm run build
+npm run test
+not run here:  lint
+--- next-env.d.ts
+//1797930427499
+--- package.json
+{
+ "name": "n",
+ "private": true,
+ "scripts": {
+  "dev": "next dev --turbopack",
+  "build": "next build",
+  "start": "next start",
+  "lint": "eslint",
+  "test": "jest"
+ },
+ "dependencies": {
+  "next": "15",
+  "react": "19"
+ },
+ "devDependencies": {
+  "typescript": "5",
+  "jest": "29"
+ }
+}
+--- tsconfig.json
+{
+ "compilerOptions": {
+  "incremental": true,
+  "skipLibCheck": true,
+  "noEmit": true
+ }
+}
+--- tsconfig.tsbuildinfo
+1797930427499
+--- app/page.test.tsx
+test
+
+=== b02-nuxt
+npm run build
+npm run test
+Node.js (JavaScript / TypeScript) ! types-in-parts
+--- package.json
+{
+ "name": "n",
+ "type": "module",
+ "scripts": {
+  "build": "nuxt build",
+  "dev": "nuxt dev",
+  "generate": "nuxt generate",
+  "postinstall": "nuxt prepare",
+  "test": "vitest"
+ },
+ "dependencies": {
+  "nuxt": "4"
+ },
+ "devDependencies": {
+  "vitest": "3",
+  "typescript": "5"
+ }
+}
+--- tsconfig.json
+{
+ // https://nuxt.com
+ "files": [],
+ "references": [{"path":"./.nuxt/tsconfig.app.json"},{"path":"./.nuxt/tsconfig.server.json"}]
+}
+--- .output/server/index.mjs
+1797930427886
+--- test/a.test.ts
+x
+
+=== b03-vuecli
+npm run build
+npm run test:unit
+not run here:  lint, test:e2e
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "serve": "vue-cli-service serve",
+  "build": "vue-cli-service build",
+  "test:unit": "vue-cli-service test:unit",
+  "test:e2e": "vue-cli-service test:e2e",
+  "lint": "vue-cli-service lint"
+ },
+ "dependencies": {
+  "vue": "3"
+ }
+}
+--- public/index.html
+x
+--- tests/unit/example.spec.js
+x
+
+=== b04-cra
+npm run build
+npm run test
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "start": "react-scripts start",
+  "build": "react-scripts build",
+  "test": "react-scripts test",
+  "eject": "react-scripts eject"
+ },
+ "dependencies": {
+  "react-scripts": "5"
+ }
+}
+--- build/i.js
+1797930428634
+--- public/index.html
+x
+--- src/App.test.js
+x
+
+=== b05-svelte
+npm run check
+npm run build
+npm run test
+not run here:  lint
+--- package.json
+{
+ "name": "n",
+ "type": "module",
+ "scripts": {
+  "dev": "vite dev",
+  "build": "vite build",
+  "preview": "vite preview",
+  "prepare": "svelte-kit sync || echo ''",
+  "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+  "check:watch": "svelte-check --watch",
+  "format": "prettier --write .",
+  "lint": "prettier --check . && eslint .",
+  "test:unit": "vitest",
+  "test": "npm run test:unit -- --run && npm run test:e2e",
+  "test:e2e": "playwright test"
+ },
+ "devDependencies": {
+  "typescript": "5",
+  "svelte": "5"
+ }
+}
+--- tsconfig.json
+{
+ "extends": "./.svelte-kit/tsconfig.json",
+ "compilerOptions": {
+  "strict": true
+ }
+}
+--- src/a.spec.ts
+x
+
+=== b06-turbo
+pnpm run check-types
+pnpm run build
+pnpm run test
+not run here:  lint
+not run here: apps/web lint
+not run here: packages/ui lint
+no tests: packages/ui
+--- package.json
+{
+ "name": "n",
+ "private": true,
+ "packageManager": "pnpm@9.0.0",
+ "scripts": {
+  "build": "turbo run build",
+  "dev": "turbo run dev",
+  "lint": "turbo run lint",
+  "check-types": "turbo run check-types",
+  "test": "turbo run test"
+ },
+ "devDependencies": {
+  "turbo": "2"
+ }
+}
+--- pnpm-workspace.yaml
+packages:
+  - "apps/*"
+  - "packages/*"
+--- turbo.json
+{
+ "tasks": {}
+}
+--- apps/docs/package.json
+{
+ "name": "docs",
+ "scripts": {
+  "build": "next build",
+  "dev": "next dev"
+ }
+}
+--- apps/web/a.test.ts
+x
+--- apps/web/package.json
+{
+ "name": "web",
+ "scripts": {
+  "build": "next build",
+  "dev": "next dev",
+  "lint": "eslint",
+  "check-types": "tsc --noEmit",
+  "test": "vitest run"
+ }
+}
+--- packages/eslint-config/package.json
+{
+ "name": "@r/e"
+}
+--- packages/typescript-config/package.json
+{
+ "name": "@r/t"
+}
+--- packages/ui/package.json
+{
+ "name": "@r/ui",
+ "scripts": {
+  "lint": "eslint ."
+ }
+}
+
+=== b07-nx
+npm run build
+npm run test
+packages/a: Node.js (JavaScript / TypeScript) ? tests-above
+packages/b: Node.js (JavaScript / TypeScript) ? tests-above
+--- nx.json
+{}
+--- package.json
+{
+ "name": "n",
+ "private": true,
+ "workspaces": [
+  "packages/*"
+ ],
+ "scripts": {
+  "build": "nx run-many -t build",
+  "test": "nx run-many -t test"
+ },
+ "devDependencies": {
+  "nx": "20"
+ }
+}
+--- packages/a/package.json
+{
+ "name": "@n/a",
+ "main": "index.js"
+}
+--- packages/a/src/a.spec.ts
+x
+--- packages/b/package.json
+{
+ "name": "@n/b",
+ "main": "index.js"
+}
+--- packages/b/src/b.spec.ts
+x
+
+=== b07b-rootvitest
+npm run test
+packages/a: Node.js (JavaScript / TypeScript) ? tests-above
+packages/b: Node.js (JavaScript / TypeScript) ? tests-above
+--- package.json
+{
+ "name": "n",
+ "private": true,
+ "workspaces": [
+  "packages/*"
+ ],
+ "scripts": {
+  "test": "vitest run"
+ },
+ "devDependencies": {
+  "vitest": "3"
+ }
+}
+--- vitest.config.ts
+export default {test:{include:["packages/**/*.test.ts"]}}
+--- packages/a/package.json
+{
+ "name": "@n/a"
+}
+--- packages/a/src/a.test.ts
+x
+--- packages/b/package.json
+{
+ "name": "@n/b"
+}
+--- packages/b/src/b.test.ts
+x
+
+=== b08-electron
+npm run build
+npm run test
+--- .gitignore
+main.js
+node_modules
+--- index.html
+x
+--- main.js
+//1797930441659
+--- package.json
+{
+ "name": "n",
+ "main": "main.js",
+ "scripts": {
+  "start": "electron .",
+  "pack": "electron-builder --dir",
+  "dist": "electron-builder",
+  "build": "tsc",
+  "test": "mocha"
+ },
+ "devDependencies": {
+  "electron": "33"
+ }
+}
+--- test/a.js
+x
+
+=== b09-express-react
+client: npm run build
+server: npm run test
+not run here: client lint
+no tests: client
+--- package.json
+{
+ "name": "r",
+ "scripts": {
+  "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\""
+ }
+}
+--- client/index.html
+x
+--- client/package.json
+{
+ "name": "c",
+ "scripts": {
+  "dev": "vite",
+  "build": "vite build",
+  "lint": "eslint .",
+  "preview": "vite preview"
+ },
+ "dependencies": {
+  "react": "18"
+ }
+}
+--- server/a.test.js
+x
+--- server/package.json
+{
+ "name": "s",
+ "scripts": {
+  "start": "node index.js",
+  "dev": "nodemon",
+  "test": "jest"
+ },
+ "dependencies": {
+  "express": "4"
+ }
+}
+
+=== b10-laravel-pest
+npm run build
+composer run-script test
+--- artisan
+<?php
+if(!is_file(__DIR__.'/vendor/autoload.php')){fwrite(STDERR,"PHP Fatal error: Uncaught Error: Failed opening required 'vendor/autoload.php'\n");exit(255);}
+if($argv[1]=='test'){echo "\n   PASS  Tests\\Unit\\ExampleTest\n  ✓ that true is true\n\n  Tests:    2 passed (2 assertions)\n  Duration: 0.10s\n\n";}
+--- composer.json
+{
+ "name": "l/l",
+ "require-dev": {
+  "pestphp/pest": "^3"
+ },
+ "scripts": {
+  "dev": [
+   "npx concurrently"
+  ],
+  "test": [
+   "@php artisan config:clear --ansi",
+   "@php artisan test"
+  ]
+ }
+}
+--- package.json
+{
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "build": "vite build",
+  "dev": "vite"
+ },
+ "devDependencies": {
+  "vite": "6"
+ }
+}
+--- phpunit.xml
+<phpunit/>
+--- public/index.php
+<?php
+--- public/build/manifest.json
+1797930463588
+--- tests/Unit/ExampleTest.php
+<?php
+
+=== b10b-laravel-novendor
+composer run-script test
+--- artisan
+<?php
+if(!is_file(__DIR__.'/vendor/autoload.php')){fwrite(STDERR,"PHP Fatal error: Uncaught Error: Failed opening required 'vendor/autoload.php'\n");exit(255);}
+if($argv[1]=='test'){echo "\n   PASS  Tests\\Unit\\ExampleTest\n  ✓ that true is true\n\n  Tests:    2 passed (2 assertions)\n  Duration: 0.10s\n\n";}
+--- composer.json
+{
+ "name": "l/l",
+ "require-dev": {
+  "pestphp/pest": "^3"
+ },
+ "scripts": {
+  "dev": [
+   "npx concurrently"
+  ],
+  "test": [
+   "@php artisan config:clear --ansi",
+   "@php artisan test"
+  ]
+ }
+}
+--- phpunit.xml
+<phpunit/>
+
+=== b11-symfony
+php bin/phpunit
+--- composer.json
+{
+ "name": "s/s",
+ "type": "project",
+ "require-dev": {
+  "symfony/phpunit-bridge": "^7"
+ },
+ "scripts": {
+  "auto-scripts": {
+   "cache:clear": "symfony-cmd"
+  }
+ }
+}
+--- phpunit.xml.dist
+<phpunit/>
+--- bin/phpunit
+#!/usr/bin/env php
+<?php echo "OK (2 tests, 2 assertions)\n";
+--- tests/ATest.php
+<?php
+
+=== b12-wp-block-theme
+npm run build
+Node.js (JavaScript / TypeScript) ! no-tests
+not run here:  lint:css, lint:js
+--- functions.php
+<?php
+--- package.json
+{
+ "name": "t",
+ "scripts": {
+  "build": "wp-scripts build",
+  "start": "wp-scripts start",
+  "lint:css": "wp-scripts lint-style",
+  "lint:js": "wp-scripts lint-js"
+ },
+ "devDependencies": {
+  "@wordpress/scripts": "30"
+ }
+}
+--- style.css
+/*
+Theme Name: My Blocks
+*/
+--- theme.json
+{
+ "version": 3
+}
+--- build/i.js
+1797930442827
+--- templates/index.html
+x
+
+=== b13-fastapi
+python3 -m pytest
+not run here:  mypy, ruff
+--- pyproject.toml
+[project]
+name="api"
+dependencies=["fastapi"]
+[dependency-groups]
+dev=["pytest","httpx","ruff","mypy"]
+[tool.ruff]
+[tool.mypy]
+strict=true
+--- uv.lock
+--- app/__init__.py
+--- app/main.py
+def f(): return 1
+--- tests/test_main.py
+from app.main import f
+def test_f(): assert f()==1
+
+=== b13b-fastapi-nopytest
+python3 -m pytest
+--- pyproject.toml
+[project]
+name="api"
+[dependency-groups]
+dev=["pytest"]
+--- tests/test_main.py
+def test_f(): assert 1
+
+=== b14-flask
+python3 -m unittest discover
+--- app.py
+def f(): return 1
+--- requirements.txt
+flask
+--- test_app.py
+import unittest
+from app import f
+class T(unittest.TestCase):
+  def test_a(self): self.assertEqual(f(),1)
+--- static/app.js
+x
+--- templates/index.html
+x
+
+=== b15-django-pytest
+python3 -m pytest
+no tests: docs
+--- manage.py
+print(1)
+--- pytest.ini
+[pytest]
+python_files = tests.py test_*.py
+--- docs/conf.py
+--- docs/requirements.txt
+sphinx
+--- requirements/base.txt
+django
+--- shop/__init__.py
+--- shop/tests.py
+def test_a(): assert True
+
+=== b16-go-web
+go vet ./...
+go build -o /dev/null ./...
+go test -v ./...
+web: npm run build
+no tests: web
+--- go.mod
+module x
+go 1.21
+--- main.go
+package main
+func A() int { return 1 }
+func main(){}
+--- main_test.go
+package main
+import "testing"
+func TestA(t *testing.T){ if A()!=1 {t.Fatal()} }
+--- web/index.html
+x
+--- web/package.json
+{
+ "name": "w",
+ "scripts": {
+  "dev": "vite",
+  "build": "vite build"
+ },
+ "devDependencies": {
+  "vite": "6"
+ }
+}
+
+=== b17-rust-wasm
+cargo check
+cargo test
+www: npm run build
+no tests: pkg, www
+--- .gitignore
+target
+pkg
+--- Cargo.lock
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "w"
+version = "0.1.0"
+--- Cargo.toml
+[package]
+name="w"
+version="0.1.0"
+edition="2021"
+[lib]
+crate-type=["cdylib","rlib"]
+--- pkg/package.json
+{
+ "name": "w",
+ "files": [
+  "w_bg.wasm"
+ ],
+ "main": "w.js"
+}
+--- src/lib.rs
+pub fn a()->i32{1}
+#[test]
+fn t(){assert_eq!(a(),1)}
+--- www/index.html
+x
+--- www/package.json
+{
+ "name": "www",
+ "scripts": {
+  "build": "webpack",
+  "start": "webpack-dev-server",
+  "test": "echo \"Error: no test specified\" && exit 1"
+ },
+ "devDependencies": {
+  "webpack": "5"
+ }
+}
+
+=== b18-android-ios
+android: ./gradlew test
+ios: iPhone / Mac (Xcode) ! no-scheme
+--- README.md
+x
+--- android/build.gradle
+plugins { id 'com.android.application' }
+--- android/gradlew
+#!/bin/sh
+printf '> Task :app:testDebugUnitTest\n> Task :app:test\n\nBUILD SUCCESSFUL in 3s\n'
+--- android/settings.gradle
+include ":app"
+--- ios/Podfile
+x
+--- ios/App.xcodeproj/project.pbxproj
+x
+
+=== b19-docs-scripts
+--- README.md
+x
+--- mkdocs.yml
+x
+--- docs/a.md
+x
+--- scripts/a.sh
+echo
+--- scripts/b.py
+x
+
+=== b20-vite-react-ts
+npm run build
+npm run test
+not run here:  lint
+--- index.html
+x
+--- package.json
+{
+ "name": "n",
+ "type": "module",
+ "scripts": {
+  "dev": "vite",
+  "build": "tsc -b && vite build",
+  "lint": "eslint .",
+  "preview": "vite preview",
+  "test": "vitest run"
+ },
+ "dependencies": {
+  "react": "19"
+ },
+ "devDependencies": {
+  "typescript": "5",
+  "vite": "6"
+ }
+}
+--- tsconfig.json
+{ "files": [], "references": [ { "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" } ] }
+--- src/a.test.tsx
+x
+
+=== b21-node-lib-docs
+npm run test
+no tests: docs, examples/basic
+--- a.test.js
+x
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "jest"
+ }
+}
+--- docs/requirements.txt
+mkdocs
+--- examples/basic/package.json
+{
+ "name": "e",
+ "dependencies": {
+  "x": "1"
+ }
+}
+
+=== b22-playwright-only
+npm run build
+Node.js (JavaScript / TypeScript) ! tests-elsewhere
+not run here:  lint, test:e2e
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "build": "node -e 1",
+  "test:e2e": "playwright test",
+  "lint": "eslint ."
+ }
+}
+--- tests/home.spec.ts
+x
+
+=== b23-red-jest
+npm run test
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "jest"
+ }
+}
+--- src/cart.test.js
+x
+
+=== b23c
+npm run test
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "jest"
+ }
+}
+--- src/cart.test.js
+x
+
+=== b24-expo
+node node_modules/typescript/bin/tsc --noEmit
+Node.js (JavaScript / TypeScript) ! test-watches
+not run here:  lint
+--- a.test.tsx
+x
+--- package.json
+{
+ "name": "n",
+ "main": "expo-router/entry",
+ "scripts": {
+  "start": "expo start",
+  "android": "expo start --android",
+  "test": "jest --watchAll",
+  "lint": "expo lint"
+ },
+ "dependencies": {
+  "expo": "52"
+ },
+ "devDependencies": {
+  "typescript": "5"
+ }
+}
+--- tsconfig.json
+{
+ "extends": "expo/tsconfig.base"
+}
+--- android/build.gradle
+x
+
+=== b25-node-coverage
+npm run build
+npm run test
+--- .gitignore
+out
+coverage
+test-results
+reports
+junit.xml
+--- a.test.js
+x
+--- junit.xml
+1797930457715
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "vitest run --coverage",
+  "build": "webpack --output-path out"
+ }
+}
+--- coverage/x.json
+1797930457714
+--- out/i.js
+1797930457541
+--- reports/x.json
+1797930457715
+--- test-results/x.json
+1797930457715
+
+=== b30-jest-suite-red-swallowed
+npm run test ~
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "jest | tee t.log"
+ }
+}
+
+=== b31-vitest-file-red-swallowed
+npm run test ~
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "vitest run || true"
+ }
+}
+
+=== b32-go-buildfail-swallowed
+npm run test ~
+--- g.js
+console.log("ok  \tx/a\t0.01s\nFAIL\tx/b [build failed]\nFAIL");process.exit(1)
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node g.js || true"
+ }
+}
+
+=== b33-jest-tests-folder
+npm run build
+Node.js (JavaScript / TypeScript) ! tests-not-wired
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "build": "node -e 1"
+ }
+}
+--- __tests__/cart.js
+x
+--- cypress/e2e/login.cy.js
+x
+
+=== b34-next-first
+npm run build
+npm run test
+--- a.test.js
+x
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "build": "next build",
+  "test": "jest"
+ }
+}
+--- tsconfig.json
+{"compilerOptions":{"incremental":true},"include":["next-env.d.ts"]}
+
+=== b35-gradlew-noexec
+./gradlew test
+--- build.gradle
+plugins { id 'java' }
+--- gradlew
+#!/bin/sh
+echo ok
+--- settings.gradle
+
+=== b36-other-check-names
+npm run type:check
+npm run test
+not run here:  check, cy:run, e2e, eslint, format:check, playwright, stylelint, types, validate
+--- a.test.ts
+x
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "vitest run",
+  "check": "astro check",
+  "types": "tsc",
+  "type:check": "tsc",
+  "format:check": "prettier -c .",
+  "stylelint": "stylelint .",
+  "cy:run": "cypress run",
+  "e2e": "x",
+  "eslint": "eslint .",
+  "validate": "x",
+  "playwright": "playwright test"
+ }
+}
+
+=== b37-composer-stan
+composer run-script test
+not run here:  analyse, phpcs, phpstan, test:types, test:unit
+--- composer.json
+{
+ "name": "a/a",
+ "scripts": {
+  "test": "php -r 'echo \"OK (2 tests, 2 assertions)\\n\";'",
+  "phpstan": "phpstan analyse",
+  "phpcs": "phpcs",
+  "cs": "x",
+  "analyse": "x",
+  "test:types": "phpstan",
+  "test:unit": "pest"
+ }
+}
+--- phpstan.neon
+x
+
+=== b38-go-single-main
+go vet ./...
+go build -o /dev/null ./...
+go test -v ./...
+--- go.mod
+module example.com/shop
+go 1.21
+--- main.go
+package main
+func main(){}
+--- main_test.go
+package main
+import "testing"
+func TestA(t *testing.T){}
+
+=== b39-vue-e2e-folder
+npm run test
+e2e: npm run test
+no tests: scripts
+--- a.test.ts
+x
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "vitest run"
+ }
+}
+--- e2e/package.json
+{
+ "name": "e2e",
+ "scripts": {
+  "test": "playwright test"
+ }
+}
+--- e2e/test-results/.last-run.json
+{
+  "status": "failed",
+  "failedTests": []
+}
+--- scripts/requirements.txt
+requests
+--- scripts/x.py
+
+=== b50-angular
+npm run test
+--- .gitignore
+.angular
+dist
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node t.js"
+ }
+}
+--- t.js
+const f=require('fs'),P=require('path');for(const p of [".angular/cache/19/x", "dist/a.js"]){f.mkdirSync(P.dirname(p),{recursive:true});f.writeFileSync(p,''+Date.now())};console.log('  1 passing (3ms)')
+
+=== b51-laravel-writes
+npm run test
+--- .gitignore
+storage/framework/views
+storage/logs
+bootstrap/cache
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node t.js"
+ }
+}
+--- t.js
+const f=require('fs'),P=require('path');for(const p of ["storage/framework/views/ab.php", "storage/logs/laravel.log", "bootstrap/cache/packages.php", "public/build/a.js"]){f.mkdirSync(P.dirname(p),{recursive:true});f.writeFileSync(p,''+Date.now())};console.log('  1 passing (3ms)')
+--- bootstrap/cache/packages.php
+1797930581824
+--- public/build/a.js
+1797930581825
+
+=== b52-symfony-writes
+npm run test
+--- .gitignore
+/var/
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node t.js"
+ }
+}
+--- t.js
+const f=require('fs'),P=require('path');for(const p of ["var/cache/test/x.php", "var/log/test.log"]){f.mkdirSync(P.dirname(p),{recursive:true});f.writeFileSync(p,''+Date.now())};console.log('  1 passing (3ms)')
+
+=== b53-python-writes
+npm run test
+--- .coverage
+1797930583269
+--- .gitignore
+htmlcov
+*.egg-info
+coverage.xml
+--- coverage.xml
+1797930583270
+--- db.sqlite3
+1797930583270
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node t.js"
+ }
+}
+--- t.js
+const f=require('fs'),P=require('path');for(const p of ["htmlcov/index.html", ".coverage", "coverage.xml", "x.egg-info/PKG-INFO", ".hypothesis/a", "db.sqlite3"]){f.mkdirSync(P.dirname(p),{recursive:true});f.writeFileSync(p,''+Date.now())};console.log('  1 passing (3ms)')
+--- .hypothesis/a
+1797930583270
+--- htmlcov/index.html
+1797930583269
+--- x.egg-info/PKG-INFO
+1797930583270
+
+=== b54-static-gens
+npm run test
+--- .gitignore
+public
+_site
+.astro
+.docusaurus
+storybook-static
+lib
+www
+--- package.json
+{
+ "name": "n",
+ "scripts": {
+  "test": "node t.js"
+ }
+}
+--- t.js
+const f=require('fs'),P=require('path');for(const p of ["public/index.html", "_site/a.html", ".astro/types.d.ts", ".docusaurus/a.js", "storybook-static/a", "lib/a.js", "www/a.js", ".parcel-cache/a"]){f.mkdirSync(P.dirname(p),{recursive:true});f.writeFileSync(p,''+Date.now())};console.log('  1 passing (3ms)')
+--- .astro/types.d.ts
+1797930584008
+--- .docusaurus/a.js
+1797930584008
+--- .parcel-cache/a
+1797930584009
+--- _site/a.html
+1797930584008
+--- lib/a.js
+1797930584009
+--- public/index.html
+1797930584007
+--- storybook-static/a
+1797930584009
+--- www/a.js
+1797930584009
+
+=== c01-some-parts-only
+npm run test
+packages/api: npm run test
+packages/web: npm run test
+--- package.json
+{"scripts":{"test":"turbo run test --filter=web"},"workspaces":["packages/*"]}
+--- packages/api/package.json
+{"scripts":{"test":"node --test"}}
+--- packages/web/package.json
+{"scripts":{"test":"node --test"}}
+
+=== c02-build-goes-over-tests-do-not
+npm run test
+packages/api: npm run test
+--- package.json
+{"scripts":{"test":"npm run build -ws --if-present && node --test a.test.js"},"workspaces":["packages/*"]}
+--- packages/api/package.json
+{"scripts":{"build":"tsc","test":"node --test"}}
+
+=== c03-part-with-another-name
+npm run test
+packages/api: npm run test:unit
+not run here: packages/api lint
+not run here: packages/web lint
+--- package.json
+{"scripts":{"test":"npm run test --workspaces --if-present"},"workspaces":["packages/*"]}
+--- packages/api/package.json
+{"scripts":{"test:unit":"node --test","lint":"eslint ."}}
+--- packages/web/package.json
+{"scripts":{"test":"node --test","lint":"eslint ."}}
+
+=== c04-left-out-by-name
+npm run test
+not run here:  check, e2e, test-integration, unit
+--- package.json
+{"scripts":{"test":"node --test --test-skip-pattern e2e","e2e":"node --test e2e","test-integration":"node --test i","unit":"node --test u","check":"node c.js","format":"prettier --write ."}}
+
+=== c05-calls-its-own-scripts
+npm run test ~
+--- package.json
+{"scripts":{"test":"run-s lint test:*","lint":"eslint .","test:unit":"vitest run","test:api":"node --test || true","test:watch2":"echo x"}}
+
+=== c06-python-in-many-places
+python3 -m unittest discover -s tests
+Python ! tests-not-reached
+--- setup.py
+--- tests/test_a.py
+import unittest
+--- tests/unit/test_b.py
+import unittest
+--- src/test_c.py
+import unittest
+--- tests/c_test.py
+import unittest
+
+=== c07-gradle-names-one
+gradle test
+extra: Java / Kotlin (Gradle) ! tests-not-wired
+--- settings.gradle
+include ':app', ':lib:core'
+--- build.gradle
+--- app/build.gradle
+--- app/src/test/ATest.java
+class ATest{}
+--- lib/core/build.gradle
+--- lib/core/src/test/ATest.java
+class ATest{}
+--- extra/build.gradle
+--- extra/src/test/ATest.java
+class ATest{}
+
+=== c08-composer-in-steps
+composer run-script test ~
+not run here:  phpstan
+--- composer.json
+{"require-dev":{"phpunit/phpunit":"11"},"scripts":{"test":["@lint","phpunit || true"],"lint":"phpcs","phpstan":"phpstan analyse"}}
+
+=== c09-types-that-stay
+npm run build
+Node.js (JavaScript / TypeScript) ! no-tests
+not run here:  tsc, types
+--- package.json
+{"scripts":{"tsc":"tsc -w","types":"wrangler types","build":"vue-tsc -b && vite build"},"devDependencies":{"typescript":"5"}}
+--- tsconfig.json
+{"files":[],"references":[{"path":"./a"}]}
+
+=== c10-nx-some
+npm run test
+libs/a: npm run test
+libs/b: Node.js (JavaScript / TypeScript) ? tests-above
+--- package.json
+{"scripts":{"test":"nx affected -t test"},"workspaces":["libs/*"]}
+--- libs/a/package.json
+{"scripts":{"test":"node --test"}}
+--- libs/b/package.json
+{}
+--- libs/b/b.spec.ts
+x
