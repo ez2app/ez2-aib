@@ -146,6 +146,26 @@ fn a_command_runs_only_when_every_question_is_answered_yes_and_each_no_has_its_w
     paid.paid = true;
     assert_eq!(no(&paid, &none, "demo"), No::PaidNotChecked);
     assert_eq!(no(&m, &none, "nope"), No::NoSuchCommand("nope".into()));
+    // a newer AIB is asked for, and a form that is not read; the one that is met runs
+    let asks = |want: &str| {
+        let mut v = file(Some(&sum));
+        v["requires_aib"] = json!(want);
+        parse(&v.to_string(), "demo").unwrap()
+    };
+    for want in [">=99.0.0", "next"] {
+        let n = no(&asks(want), &none, "demo");
+        assert_eq!(n.word(), "needs_newer_aib", "reason: ran_for {want}");
+        assert!(n.text().contains(want), "{}", n.text());
+    }
+    assert!(runnable(&asks(">=0.1.0"), &folder, &none, "demo", false).is_ok());
+    // null does not say; a number is no version: still listed, not run
+    for (v, runs) in [(json!(null), true), (json!(2), false), (json!(""), false)] {
+        let mut f = file(Some(&sum));
+        f["requires_aib"] = v.clone();
+        let m = parse(&f.to_string(), "demo").unwrap();
+        let r = runnable(&m, &folder, &none, "demo", false);
+        assert_eq!(r.is_ok(), runs, "reason: requires_aib {v}");
+    }
     // a command the file names without a sum
     assert_eq!(no(&m, &none, "demo-two"), No::NoSum("bin/two".into()));
     // installed without sums at all

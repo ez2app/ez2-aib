@@ -5,6 +5,7 @@
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
 use crate::anchor::{apply, line_ends, restored};
+use crate::live::{self, Ear, Live};
 use crate::names::panic_lines;
 use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
@@ -814,19 +815,33 @@ fn put_in(place: &Place, file: &Path, new: &[u8]) -> Result<(), String> {
     }
 }
 
+/// A line for people, when nobody listens to the run ([`live::Ear`]).
+macro_rules! out {
+    ($ear:expr, $($t:tt)*) => {
+        if $ear.is_none() {
+            println!($($t)*);
+        }
+    };
+}
+
 fn run_worker_batch(
     repo: &Path,
     src: &Source,
     knives: Vec<Knife>,
     run_noop: bool,
     out_lock: Arc<Mutex<Summary>>,
+    ear: Option<&Arc<Ear>>,
 ) -> Result<(), String> {
     let mut place = Place::open(repo, src)?;
     let mut baseline_ok: Option<Vec<String>> = None;
 
     for k in &knives {
+        if ear.is_some_and(|e| e.enough()) {
+            break;
+        }
         let (cmd, timeout_s) = effective_cmd(k);
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
+            live::tell(ear, k, &Live::at(live::State::Base));
             let base = match place.run(&cmd, timeout_s) {
                 Ok(r) => r,
                 // a program that is not here: each knife of it is counted, and the rest go on
@@ -834,10 +849,14 @@ fn run_worker_batch(
                     go_on()?;
                     let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                     g.not_run += 1; // not here
-                    println!(
+                    out!(
+                        ear,
                         "NOT-RUN {} reason=baseline_spawn_error({}: {e})",
-                        k.name, cmd[0]
+                        k.name,
+                        cmd[0]
                     );
+                    drop(g);
+                    live::tell(ear, k, &Live::no_run("not-started", Some(&e.to_string())));
                     continue;
                 }
             };
@@ -846,10 +865,14 @@ fn run_worker_batch(
             if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
-                println!(
+                out!(
+                    ear,
                     "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
-                    k.name, base.rc
+                    k.name,
+                    base.rc
                 );
+                drop(g);
+                live::tell(ear, k, &Live::no_run("base-red", base.output.as_deref()));
                 continue;
             }
             baseline_ok = Some(cmd.clone());
@@ -860,7 +883,9 @@ fn run_worker_batch(
             Err(why) => {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
-                println!("NOT-RUN {} reason=unsafe_path({why})", k.name);
+                out!(ear, "NOT-RUN {} reason=unsafe_path({why})", k.name);
+                drop(g);
+                live::tell(ear, k, &Live::no_run("unsafe-path", None));
                 continue;
             }
         };
@@ -874,7 +899,9 @@ fn run_worker_batch(
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
                 let why = line_ends(&orig, &k.old);
-                println!("NOT-RUN {} {}{why}", k.name, v.outcome);
+                out!(ear, "NOT-RUN {} {}{why}", k.name, v.outcome);
+                drop(g);
+                live::tell(ear, k, &Live::no_run("anchor", None));
                 continue;
             }
         };
@@ -888,6 +915,7 @@ fn run_worker_batch(
         put_in(&place, &target_path, mutated.as_bytes())
             .map_err(|e| format!("write mutated {}: {e}", k.file))?;
 
+        live::tell(ear, k, &Live::at(live::State::Run));
         let t0 = Instant::now();
         let run_res = place.run(&cmd, timeout_s);
         let (held, restore_ok) = match &place {
@@ -910,8 +938,9 @@ fn run_worker_batch(
                 {
                     let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                     g.not_run += 1;
-                    println!("NOT-RUN {} reason=spawn_error({e})", k.name);
+                    out!(ear, "NOT-RUN {} reason=spawn_error({e})", k.name);
                 }
+                live::tell(ear, k, &Live::no_run("not-started", Some(&e.to_string())));
                 if !restore_ok {
                     place = place.renew(repo, src)?;
                     baseline_ok = None;
@@ -936,34 +965,38 @@ fn run_worker_batch(
             match &v.outcome {
                 Outcome::Bit => {
                     g.bit += 1;
-                    println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
+                    out!(ear, "BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
                     for (at, why) in panic_lines(run.output.as_deref().unwrap_or("")) {
-                        println!("  PANIC {at}");
+                        out!(ear, "  PANIC {at}");
                         if let Some(why) = why {
-                            println!("  REASON {why}");
+                            out!(ear, "  REASON {why}");
                         }
                     }
                 }
                 Outcome::Survived => {
                     g.survived += 1;
-                    println!(
+                    out!(
+                        ear,
                         "SURVIVED {} secs={secs:.1} rc={:?} failed={:?}",
-                        k.name, run.rc, v.failed
+                        k.name,
+                        run.rc,
+                        v.failed
                     );
                 }
                 Outcome::NotFallen => {
                     g.not_fallen += 1;
-                    println!("NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
+                    out!(ear, "NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
                     if let Some(out) = &run.output {
-                        println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
+                        out!(ear, "--- tail 20 lines ---\n{}", tail_lines(out, 20));
                     }
                 }
                 Outcome::AnchorMissing(_) | Outcome::Undecided(_) => {
                     g.not_run += 1;
-                    println!("NOT-RUN {} secs={secs:.1} {}", k.name, v.outcome);
+                    out!(ear, "NOT-RUN {} secs={secs:.1} {}", k.name, v.outcome);
                 }
             }
         }
+        live::tell(ear, k, &live::of(&v, run.rc, run.output.as_deref(), secs));
         if v.stop {
             place = place.renew(repo, src)?;
             baseline_ok = None;
@@ -983,6 +1016,19 @@ pub fn run_knives_with_workers(
     workers: usize,
     pre_not_run: usize,
 ) -> Result<Summary, String> {
+    run_knives_heard(repo, src, knives, run_noop, workers, pre_not_run, None)
+}
+
+/// [`run_knives_with_workers`], each change told to `ear` instead of printed.
+pub fn run_knives_heard(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    workers: usize,
+    pre_not_run: usize,
+    ear: Option<&Arc<Ear>>,
+) -> Result<Summary, String> {
     if *src == Source::InPlace && workers > 1 {
         return Err("in place: one worker (they would share the tree)".into());
     }
@@ -995,7 +1041,7 @@ pub fn run_knives_with_workers(
     }));
 
     if w == 1 {
-        run_worker_batch(repo, src, grouped, run_noop, summary.clone())?;
+        run_worker_batch(repo, src, grouped, run_noop, summary.clone(), ear)?;
     } else {
         let mut shards: Vec<Vec<Knife>> = vec![Vec::new(); w];
         for (idx, k) in grouped.into_iter().enumerate() {
@@ -1006,8 +1052,9 @@ pub fn run_knives_with_workers(
             let repo_p = repo.to_path_buf();
             let src_c = src.clone();
             let sum_c = summary.clone();
+            let ear_c = ear.cloned();
             handles.push(std::thread::spawn(move || {
-                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c)
+                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c, ear_c.as_ref())
             }));
         }
         for h in handles {
@@ -1017,9 +1064,13 @@ pub fn run_knives_with_workers(
     }
 
     let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    println!(
+    out!(
+        ear,
         "SUMMARY bit={} survived={} not_fallen={} not_run={} total={total}",
-        out.bit, out.survived, out.not_fallen, out.not_run
+        out.bit,
+        out.survived,
+        out.not_fallen,
+        out.not_run
     );
     Ok(out)
 }

@@ -24,6 +24,8 @@ pub const SYS_CRATE: &str = "aib-sys";
 /// DESIGN-screen-perm-seat-inherit-fix r0); its whole life is aib_sys::capture::capture_main.
 /// aib-seathook: macOS only, its disk IO back to the default at start (aib_sys::background;
 /// afb95 REVIEW-rules-l1-cc3675ea8a M1: sheetguard runs inside a seat lowered by L1).
+/// aib-timesave: runs a plugin as a filter with a limit (aib_sys::filter) and a project's checks
+/// (aib_sys::run_group); DESIGN-four-plugins-delta-1222-r3 §2.
 pub const SYS_ALLOWED: &[&str] = &[
     "aibd",
     "aib-procwatch",
@@ -32,7 +34,16 @@ pub const SYS_ALLOWED: &[&str] = &[
     "aib-start",
     "aib-capture",
     "aib-seathook",
+    "aib-timesave",
 ];
+
+/// The four time-saving plugins know only what is said between them and the base, never each other
+/// or the base itself (DESIGN-four-plugins-delta-1222-r3 §2): a crate that is not on this list is
+/// refused, whatever it is. Their tests may run them with the base (dev dependencies).
+pub const TIMESAVE_PLUGINS: &str = "aib-timesave-plugins";
+pub const TIMESAVE_PLUGINS_OWN: &[&str] = &["aib-timesave-api"];
+/// And that interface has types only: what it takes in, the plugins would have too.
+pub const TIMESAVE_API_OWN: &[&str] = &["serde", "serde_json"];
 
 /// `(crate, through)`: `crate` may reach aib-sys, but only through `through`
 /// (a path that avoids `through` is still refused). DECISION-10 B: the
@@ -43,6 +54,8 @@ pub const SYS_VIA: &[(&str, &str)] = &[
     ("aib-forkcount", "aib-procwatch"),
     ("aib-consent", "aib-approve"),
     ("aib-xtask", "aib-knife"),
+    // its tests only: a normal dependency on the base is refused ([`TIMESAVE_PLUGINS_OWN`])
+    ("aib-timesave-plugins", "aib-timesave"),
 ];
 
 /// One allowed dependency of aib-sys: `(name, target, version req, features)`.
@@ -319,6 +332,22 @@ pub fn check(meta: &Value) -> Vec<String> {
             }
         }
     }
+    for p in meta["packages"].as_array().into_iter().flatten() {
+        let (who, own) = match p["name"].as_str() {
+            Some(TIMESAVE_PLUGINS) => (TIMESAVE_PLUGINS, TIMESAVE_PLUGINS_OWN),
+            Some("aib-timesave-api") => ("aib-timesave-api", TIMESAVE_API_OWN),
+            _ => continue,
+        };
+        for d in p["dependencies"].as_array().into_iter().flatten() {
+            let name = d["name"].as_str().unwrap_or("?");
+            if d["kind"] != "dev" && !own.contains(&name) {
+                errs.push(format!(
+                    "`{who}` depends on {name}; it may only on {}",
+                    own.join(", ")
+                ));
+            }
+        }
+    }
     for name in g.keys() {
         if name == SYS_CRATE || SYS_ALLOWED.contains(&name.as_str()) {
             continue;
@@ -365,6 +394,32 @@ mod tests {
             pkg("aibd", &["aib-core", "aib-sys"]),
         ]);
         assert!(check(&m).is_empty());
+    }
+
+    /// Each kind and a renamed key: the package's own name counts. Its tests may use the base.
+    #[test]
+    fn the_time_saving_plugins_depend_on_their_interface_only() {
+        let with = |d: Value| {
+            check(&meta(vec![
+                json!({"name": "aib-timesave-plugins", "dependencies": [
+                    {"name": "aib-timesave-api", "kind": null}, d,
+                ]}),
+            ]))
+        };
+        let dev = json!({"name": "aib-timesave", "kind": "dev"});
+        assert!(with(dev).is_empty(), "reason: tests_refused");
+        for bad in [
+            json!({"name": "aib-timesave", "kind": null}),
+            json!({"name": "aib-plugin", "kind": null, "rename": "aib-timesave-api"}),
+            json!({"name": "aib-ledger", "kind": "build"}),
+            json!({"name": "aib-ledger", "kind": null, "target": "cfg(windows)"}),
+        ] {
+            let e = with(bad.clone());
+            assert_eq!(e.len(), 1, "reason: taken {bad}");
+        }
+        let api = |d: &str| check(&meta(vec![pkg("aib-timesave-api", &["serde", d])]));
+        assert!(api("serde_json").is_empty());
+        assert_eq!(api("aib-ledger").len(), 1, "reason: interface_widened");
     }
 
     #[test]

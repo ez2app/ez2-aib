@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# aib-knives: timeout=60m
+# The base of the time-saving plugins (DESIGN-four-plugins-delta-1222-r3): every guard that keeps an opinion from making
+# something run less, or something that did not run from looking well. Run from the repo root.
+set -eo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+# FILE is written out in each function (not a variable): aib-xtask knife-anchors reads it
+ro() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
+ru() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+as() { python3 -I scripts/knife.py crates/aib-timesave/src/ask.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+at() { python3 -I scripts/knife.py crates/aib-timesave/src/ask.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
+en() { python3 -I scripts/knife.py crates/aib-timesave/src/engines.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
+le() { python3 -I scripts/knife.py crates/aib-timesave/src/ledger.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+tr_() { python3 -I scripts/knife.py crates/aib-timesave/src/tree.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+de() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+cl() { python3 -I scripts/knife.py crates/aib-timesave/src/bin/aib-timesave.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test cli "$3"; }
+sa() { python3 -I scripts/knife.py crates/aib-timesave/src/said.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+wr() { python3 -I scripts/knife.py crates/aib-timesave/src/wrong.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
+lt() { python3 -I scripts/knife.py crates/aib-timesave/src/ledger.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
+rc() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --test cli "$3"; }
+# TB1 what ② would hold back is not run
+ro '        .filter(|n| state(*n) == State::Wait)' \
+   '        .filter(|n| state(*n) == State::Wait && !said.cannot.contains_key(items[*n].id())) // knife' \
+   every_combination_runs_every_item_and_ends_as_without_plugins
+# TB2 what ③ would not run again is not run
+ro '        .filter(|n| state(*n) == State::Wait)' \
+   '        .filter(|n| state(*n) == State::Wait && !said.same.contains_key(items[*n].id())) // knife' \
+   every_combination_runs_every_item_and_ends_as_without_plugins
+# TB3 a rank takes a test ahead of its build
+ru '    by_stage.sort_by_key(|n| items[*n].ask.stage);' '    by_stage.sort_by_key(|n| o.rank.get(items[*n].id()).copied()); // knife' \
+   a_rank_never_takes_a_test_ahead_of_its_build_and_one_without_stays
+# TB4 something did not run, and the round is all well
+ro '        } else if self.failed.is_none()' '        } else if self.complete || self.failed.is_none()' \
+   something_that_did_not_run_is_never_all_well
+# TB5 a round is gone on with after the project changed
+ro '    if marks.iter().any(|m| m.source != now.source) || last.built != now.built {' '    if last.built != now.built { // knife' \
+   a_round_that_broke_off_goes_on_only_with_nothing_changed
+# TB6 the round does not stop at a red one
+ro '        if failed.is_some() || stop || red {' '        if failed.is_some() || stop { // knife' \
+   what_failed_runs_first_and_the_round_stops_there_until_it_is_right
+# TB7 an item that is not on the list is taken
+as '            if !self.items.contains_key(o.id()) {' '            if !self.items.contains_key(o.id()) && false { // knife' \
+   an_id_that_is_not_ours_or_comes_twice_drops_the_answer
+# TB8 an item twice is taken
+as '            if !seen.insert(o.id()) {' '            if !seen.insert(o.id()) && false { // knife' \
+   an_id_that_is_not_ours_or_comes_twice_drops_the_answer
+# TB9 not known then and not known now is "the same"
+as '    a.is_some() && a == b' '    a == b // knife' \
+   same_is_judged_again_and_a_row_that_is_not_its_last_drops_the_answer
+# TB10 one that failed the last time counts as the same again
+as '            if l.state == "bit"' '            if !l.state.is_empty() // knife' \
+   same_is_judged_again_and_a_row_that_is_not_its_last_drops_the_answer
+# TB11 ② is believed without looking
+as '            if missing(Path::new(&self.ask.root), need) == Some(true) {' '            if !self.ask.root.is_empty() || missing(Path::new(""), need).is_some() { // knife' \
+   a_need_is_looked_at_again
+# TB12 a plugin that ended badly is believed
+at '            Ended::Exit(Some(0)) => {}' '            Ended::Exit(Some(_)) => {} // knife' \
+   an_answer_that_lies_is_dropped_and_not_one_item_is_lost
+# TB13 the time of the four is not added up
+at '        self.left = self.left.saturating_sub(r.took);' '        // knife' \
+   stuck_plugins_cost_the_budget_once_and_no_more
+# TB14 ③ is asked before a release
+at $'            SHADOW,\n            if release {' $'            SHADOW,\n            if release && false { // knife' \
+   before_a_release_what_could_hold_back_is_not_even_asked
+# TB15 an answer in another form is read
+at '        if a.v != api::V {' '        if a.v != api::V && false { // knife' \
+   an_answer_that_lies_is_dropped_and_not_one_item_is_lost
+# TB16 no test ran, and it passed
+en '                Ran::None => no("nothing-ran", None),' '                Ran::None => Now::at(State::Bit), // knife' \
+   something_that_did_not_run_is_never_all_well
+# TB17 a row cut short takes the next one with it
+le '            f.write_all(b"\n").map_err(e)?;' '            // knife' \
+   a_round_broken_off_says_which_item_it_was_at_and_the_others_stand
+# TB18 a row from the future is used
+le '                .filter(|t| *t <= now + AHEAD_MS)' '                .filter(|t| *t <= now + AHEAD_MS || *t > 0) // knife' \
+   a_row_from_the_future_or_that_does_not_read_is_counted_not_used
+# TB19 two rounds of one project at once
+le $'    aib_ledger::take_lock(&dir.join("round.lock"), Duration::from_millis(200))\n' $'    std::fs::File::create(dir.join("round.lock"))\n' \
+   two_rounds_of_one_project_do_not_run_at_once_and_the_newest_counts
+# TB20 a link that leads out of the project counts as known
+tr_ '                if !t.starts_with(&croot) && !program {' '                if !t.is_absolute() && !program { // knife' \
+   a_link_that_leads_out_makes_it_not_known
+# TB21 a setting's value does not count
+tr_ '        parts.push(v.into_encoded_bytes());' '        parts.push(v.into_encoded_bytes()[..0].to_vec()); // knife' \
+   a_setting_counts_and_the_shells_own_do_not
+# TB22 the line npm writes where there is no test counts as a test
+de '    commands(line).all(|w| matches!(w[0], "echo" | "exit" | "true" | ":"))' '    commands(line).all(|w| matches!(w[0], "exit" | "true" | ":")) // knife' \
+   what_is_missing_is_said_and_nothing_is_made_up
+# TB23 a file the commands load changed, and they are not shown again
+de '    LOADED.contains(&name) || LOADED_AS' '    LOADED_AS' \
+   the_sum_changes_with_a_command_a_line_behind_it_or_a_file_it_loads
+# TB24 the project's own commands run before anyone saw them
+cl '    } else if !known {' '    } else if !known && false { // knife' \
+   a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_changed
+# TB25 any sum is a yes
+cl '    if a.confirm.as_deref() == Some(&now[..12]) {' '    if a.confirm.is_some() { // knife' \
+   a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_changed
+# TB26 a round is gone on with though what was built is not what it was
+ro ' || last.built != now.built {' ' {' a_round_that_broke_off_goes_on_only_with_nothing_changed
+# TB27 a round is gone on with for other checks
+ro '        return Err("other-checks");' '        // knife' a_round_that_broke_off_goes_on_only_with_nothing_changed
+# TB28 the engine broke after every one had passed: closed as if it were whole
+ro '    if complete && failed.is_none() && !aib_sys::stop::asked() {' '    if complete && !aib_sys::stop::asked() { // knife' \
+   an_engine_that_broke_is_never_all_well_whatever_the_items_say
+# TB29 the ones that were not started are said not to have run, instead of waiting
+ro '            if state(*n) == State::Wait && failed.is_none() && (red || stop) {' '            if state(*n) == State::Wait && failed.is_none() && stop { // knife' \
+   knives_stop_at_the_first_red_one_and_go_on_from_there
+# TB30 files changed while it ran, and nobody is told
+ro '            moved |= source(&now) != source(&first);' '            // knife' \
+   files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_later
+# TB31 the same, and its results are kept as those of the first files
+lt '            past.tree = None;' '            // knife' \
+   files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_later
+# TB32 a round broken off by hand is closed
+rc '    if complete && failed.is_none() && !aib_sys::stop::asked() {' '    if complete && failed.is_none() { // knife' \
+   a_round_stopped_by_hand_goes_on_where_it_was
+# TB33 what was red the last time is not one batch
+ru '        out[at..].sort_by_key(|n| !o.red_first.contains(items[*n].id()));' '        let _ = at; // knife' \
+   what_was_red_is_one_batch_at_the_front_of_its_stage
+# TB34 a test that may watch for ever is not told that nobody looks
+en '            env.push(("CI".into(), "true".into()));' '            // knife' something_that_did_not_run_is_never_all_well
+# TB35 node's lines for a test left out count as passed
+sa '        } else if first == "ok" && !by_node {' '        } else if first == "ok" { // knife' \
+   a_green_end_with_no_test_passed_is_not_a_pass
+# TB36 go: every test left out, and the package counts
+sa '        s.count(u64::from(!go_skip));' '        s.count(1); // knife' a_green_end_with_no_test_passed_is_not_a_pass
+# TB37 a tool that does not say is taken to have run a test
+sa '        _ => Ran::Unknown,' '        _ => Ran::Some, // knife' a_green_end_with_no_test_passed_is_not_a_pass
+# TB38 a test that failed is hidden behind "no tests found"
+sa '    s.ends_for_none && !s.passed && !s.failed' '    s.ends_for_none && !s.passed // knife' \
+   a_bad_end_for_no_test_is_told_from_a_test_that_failed
+# TB39 a file of somebody else's among the rounds is read, and deleted with the old ones
+le $'    (digits(ms) && digits(pid))\n        .then(|| ms.parse().ok())\n        .flatten()' '    ms.parse().ok().or(Some(0)).filter(|_| digits(ms) == digits(pid) || !pid.is_empty())' \
+   a_long_list_is_kept_whole_and_a_strange_file_is_no_round
+# TB40 installed packages do not count
+tr_ '            if out.len() > FILES_MAX {' '            if out.last().is_some_and(|f| f.place == In::Packages) { out.pop(); } else if out.len() > FILES_MAX { // knife' \
+   every_file_that_can_change_a_result_counts
+# TB41 a name is looked for in the wrong folder first
+wr '            let Some(file) = ours(&f, &at, &croot)' '            let Some(file) = ours(&f, root, &croot)' \
+   a_name_is_looked_for_where_the_command_ran
+# TB42 what is missing is not in the list
+de '        for l in f.lacks.iter().filter(|l| !only_said(**l)) {' '        for l in f.lacks.iter().filter(|l| !only_said(**l) && false) { // knife' \
+   what_nobody_checks_is_in_the_list
+# TB43 not everything was looked at, and nobody is told
+de '                out.cut = true;' '                // knife' what_nobody_checks_is_in_the_list
+# TB44 a test command that watches is run
+de '    if let Some((n, s)) = tests.iter().find(|(_, s)| !watches(s)) {' '    if let Some((n, s)) = tests.first() { // knife' \
+   what_is_missing_is_said_and_nothing_is_made_up
+# TB45 a type check that looks at nothing
+de '    } else if in_parts {' '    } else if in_parts && false { // knife' what_is_missing_is_said_and_nothing_is_made_up
+# TB46 a part nobody checks is hidden
+de '            Parts::Named(named, out) => f.part && any(named) && !any(out),' '            Parts::Named(..) => true, // knife' \
+   several_in_one_folder_are_all_listed
+# TB47 a long line is cut before it is agreed to
+cl '    c.chunks(64)' '    c.chunks(64).take(2)' a_long_line_is_not_cut_before_it_is_agreed_to
+# TB48 one that did not get its turn is shown as it was before
+cl '            let state = p.map_or(State::Wait, |p| p.state);' '            let state = p.or(h.last.get(id)).map_or(State::Wait, |p| p.state); // knife' \
+   what_did_not_get_its_turn_is_shown_as_waiting
+# TB49 a word that means nothing to it is passed over
+cl '        "detect" | "check" | "show" if !a.rest.is_empty() => {' '        "detect" | "check" | "show" if a.rest.len() > 99 => { // knife' \
+   a_folder_it_does_not_know_is_said_and_nothing_is_green

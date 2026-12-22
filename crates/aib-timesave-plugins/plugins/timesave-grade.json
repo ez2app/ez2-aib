@@ -1,0 +1,17 @@
+{
+  "summary": "Checks what may fail first. It only changes the order: every check still runs.",
+  "titles": {
+    "en": "First what may fail",
+    "zh-TW": "預檢分級",
+    "ja": "失敗しそうなものから",
+    "ko": "실패할 것부터"
+  },
+  "summaries": {
+    "en": "Checks what may fail first, so you see it early. Everything still runs.",
+    "zh-TW": "可能錯的先檢查，早點看到。只換先後，一項都不會少跑。",
+    "ja": "失敗しそうなものを先に確認する。順番だけを変え、すべて実行する。",
+    "ko": "실패할 것 같은 것을 먼저 확인합니다. 순서만 바꾸고 모두 실행합니다."
+  },
+  "license": "Apache-2.0",
+  "icon": "bolt"
+}

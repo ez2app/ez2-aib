@@ -1,0 +1,1469 @@
+//! What a folder is, and how its own files say it is checked, built and looked at
+//! (DESIGN-five-for-users-1222-r3 §5).
+//!
+//! **Only reading.** Nothing is started, nothing is written, no link is followed out of the
+//! folder, and a file over [`READ_MAX`] is not read. Every kind that is there is said, none is
+//! picked for the others. An answer is one of three: known, half known (and what is missing), or
+//! nothing known. Saying the wrong thing is worse than saying "not known".
+
+use crate::item::Item;
+use aib_timesave_api::Need;
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+pub const READ_MAX: u64 = 2 << 20;
+/// Folders looked in below the project's own, and how many in all.
+const DEPTH: usize = 2;
+const DIRS_MAX: usize = 200;
+/// Entries of one folder that are looked at.
+const ENTRIES_MAX: usize = 2_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Node,
+    Php,
+    WordPress,
+    Python,
+    Rust,
+    Go,
+    Flutter,
+    Android,
+    Gradle,
+    Apple,
+    Static,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Node => "node",
+            Kind::Php => "php",
+            Kind::WordPress => "wordpress",
+            Kind::Python => "python",
+            Kind::Rust => "rust",
+            Kind::Go => "go",
+            Kind::Flutter => "flutter",
+            Kind::Android => "android",
+            Kind::Gradle => "gradle",
+            Kind::Apple => "apple",
+            Kind::Static => "static",
+        }
+    }
+    /// A name people know it by; the same in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Node => "Node.js (JavaScript / TypeScript)",
+            Kind::Php => "PHP",
+            Kind::WordPress => "WordPress",
+            Kind::Python => "Python",
+            Kind::Rust => "Rust",
+            Kind::Go => "Go",
+            Kind::Flutter => "Flutter",
+            Kind::Android => "Android",
+            Kind::Gradle => "Java / Kotlin (Gradle)",
+            Kind::Apple => "iPhone / Mac (Xcode)",
+            Kind::Static => "HTML",
+        }
+    }
+}
+
+/// What a check is for; a lower one is over before a higher one starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Job {
+    Types,
+    Build,
+    Test,
+}
+
+impl Job {
+    pub fn word(self) -> &'static str {
+        match self {
+            Job::Types => "types",
+            Job::Build => "build",
+            Job::Test => "test",
+        }
+    }
+    pub fn stage(self) -> u32 {
+        match self {
+            Job::Types => 0,
+            Job::Build => 1,
+            Job::Test => 2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub job: Job,
+    pub argv: Vec<String>,
+    /// The project's own line behind it (a `package.json` script), word for word: what is shown
+    /// before it runs for the first time.
+    pub script: Option<String>,
+    /// Lines the tool runs before and after it by itself: `pretest: …`.
+    pub around: Vec<String>,
+}
+
+/// Something that is not there; a fixed word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lack {
+    /// No test is set up: the time-saving plugins have nothing to help with there.
+    Tests,
+    /// There are test files, and no command of the project runs them.
+    Unwired,
+    /// Its test command stays and watches: it would never end.
+    Watches,
+    /// Its type check goes over several parts (`references`) and has no command of its own.
+    TypeParts,
+    /// Xcode wants a scheme's name.
+    Scheme,
+    /// The marker file is there and does not read.
+    Unread,
+}
+
+impl Lack {
+    pub fn word(self) -> &'static str {
+        match self {
+            Lack::Tests => "no-tests",
+            Lack::Unwired => "tests-not-wired",
+            Lack::Watches => "test-watches",
+            Lack::TypeParts => "types-in-parts",
+            Lack::Scheme => "no-scheme",
+            Lack::Unread => "marker-unread",
+        }
+    }
+}
+
+/// A setting of the project's own tools that would make them quicker. Only said: nothing here
+/// changes a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tip {
+    /// `"incremental": true` in tsconfig.json.
+    TscIncremental,
+    /// `"skipLibCheck": true`; type errors inside packages are no longer said.
+    TscSkipLib,
+    /// `eslint --cache`.
+    EslintCache,
+}
+
+impl Tip {
+    pub fn word(self) -> &'static str {
+        match self {
+            Tip::TscIncremental => "tsc-incremental",
+            Tip::TscSkipLib => "tsc-skip-lib",
+            Tip::EslintCache => "eslint-cache",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Its folder, relative with `/`; empty = the project's own.
+    pub dir: String,
+    pub kind: Kind,
+    /// The files that say so.
+    pub marks: Vec<String>,
+    pub checks: Vec<Check>,
+    pub lacks: Vec<Lack>,
+    pub tips: Vec<Tip>,
+    /// Folders of installed packages the checks need, below `dir`.
+    pub wants: Vec<String>,
+    /// How it is looked at, as the project says (shown, never started here).
+    pub preview: Option<String>,
+    /// A part below another of its kind that has tests: having none itself is said, and is not
+    /// one more thing that did not run.
+    pub part: bool,
+}
+
+/// What was seen in a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub found: Vec<Found>,
+    /// Too many folders or files to look at them all: there may be more.
+    pub cut: bool,
+    /// Every settings file that was there, relative with `/`: see [`sum`].
+    loaded: Vec<String>,
+}
+
+impl Found {
+    pub fn known(&self) -> bool {
+        self.lacks.is_empty()
+    }
+}
+
+struct Dir {
+    path: PathBuf,
+    names: BTreeSet<String>,
+    cut: bool,
+}
+
+impl Dir {
+    fn read(path: &Path) -> Dir {
+        let mut all = std::fs::read_dir(path).into_iter().flatten().flatten();
+        let names = all
+            .by_ref()
+            .take(ENTRIES_MAX)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        Dir {
+            path: path.to_path_buf(),
+            names,
+            cut: all.next().is_some(),
+        }
+    }
+    /// A plain file of this folder itself, never a link.
+    fn has(&self, name: &str) -> bool {
+        self.names.contains(name) && plain(&self.path.join(name))
+    }
+    fn has_dir(&self, name: &str) -> bool {
+        self.names.contains(name)
+            && self
+                .path
+                .join(name)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir())
+    }
+    fn first(&self, names: &[&str]) -> Option<String> {
+        names.iter().find(|n| self.has(n)).map(|n| (*n).to_owned())
+    }
+    fn ending(&self, end: &str) -> Vec<&String> {
+        self.names.iter().filter(|n| n.ends_with(end)).collect()
+    }
+    fn text(&self, name: &str) -> Option<String> {
+        read(&self.path.join(name))
+    }
+}
+
+fn plain(p: &Path) -> bool {
+    p.symlink_metadata().is_ok_and(|m| m.is_file())
+}
+
+/// A plain file's text, when it is not too long.
+fn read(p: &Path) -> Option<String> {
+    let m = p.symlink_metadata().ok()?;
+    if !m.is_file() || m.len() > READ_MAX {
+        return None;
+    }
+    let b = std::fs::read(p).ok()?;
+    Some(String::from_utf8_lossy(&b).into_owned())
+}
+
+fn argv(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| (*w).to_owned()).collect()
+}
+
+fn check(job: Job, words: &[&str]) -> Check {
+    Check {
+        job,
+        argv: argv(words),
+        script: None,
+        around: Vec::new(),
+    }
+}
+
+fn below(rel: &str, name: &str) -> String {
+    if rel.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{rel}/{name}")
+    }
+}
+
+/// Everything `root` holds, the project's own folder first.
+pub fn detect(root: &Path) -> Seen {
+    let mut out = Seen {
+        found: Vec::new(),
+        cut: false,
+        loaded: Vec::new(),
+    };
+    // the parts each bigger project says it has, by its place in `out.found`
+    let mut parts: Vec<Parts> = Vec::new();
+    let mut at = vec![(root.to_path_buf(), String::new(), 0_usize)];
+    let mut seen = 0;
+    while !at.is_empty() {
+        let mut next = Vec::new();
+        for (path, rel, depth) in at {
+            seen += 1;
+            if seen > DIRS_MAX {
+                out.cut = true;
+                return out;
+            }
+            let d = Dir::read(&path);
+            out.cut |= d.cut;
+            let settings = d.names.iter().filter(|n| is_settings(n));
+            out.loaded.extend(settings.map(|n| below(&rel, n)));
+            for mut f in here(&d, &rel) {
+                let mut hide = false;
+                for (o, p) in out.found.iter().zip(&parts) {
+                    let Some(inner) = inside(&rel, &o.dir) else {
+                        continue;
+                    };
+                    hide |= f.kind == Kind::Static || part_of(f.kind, o.kind);
+                    if f.kind == o.kind {
+                        f.part |= o.checks.iter().any(|c| c.job == Job::Test);
+                        hide |= p.checked_with(inner, &f, &d);
+                    }
+                }
+                if !hide {
+                    parts.push(Parts::of(&d, f.kind));
+                    out.found.push(f);
+                }
+            }
+            for f in site_parts(&d, &rel, &mut out.cut) {
+                // the site as a whole is not without tests
+                for site in out.found.iter_mut().filter(|o| o.dir == rel) {
+                    site.lacks.retain(|l| *l != Lack::Tests);
+                }
+                parts.push(Parts::None);
+                out.found.push(f);
+            }
+            if depth < DEPTH {
+                for n in &d.names {
+                    if n.starts_with('.') || crate::tree::not_source(n) || !d.has_dir(n) {
+                        continue;
+                    }
+                    next.push((path.join(n), below(&rel, n), depth + 1));
+                }
+            }
+        }
+        at = next;
+    }
+    out
+}
+
+/// The way from `dir` down to `rel`, when `rel` is below it.
+fn inside<'a>(rel: &'a str, dir: &str) -> Option<&'a str> {
+    if dir.is_empty() {
+        return (!rel.is_empty()).then_some(rel);
+    }
+    rel.strip_prefix(dir)?.strip_prefix('/')
+}
+
+/// A WordPress site's own plugins and themes lie deeper than the rest is looked through: those
+/// with a test command are parts of their own.
+fn site_parts(d: &Dir, rel: &str, cut: &mut bool) -> Vec<Found> {
+    let mut out = Vec::new();
+    if !d.has_dir("wp-content") {
+        return out;
+    }
+    for kind in ["plugins", "themes", "mu-plugins"] {
+        let area = Dir::read(&d.path.join("wp-content").join(kind));
+        *cut |= area.cut || area.names.len() > DIRS_MAX;
+        for n in area.names.iter().take(DIRS_MAX).filter(|n| area.has_dir(n)) {
+            let one = Dir::read(&area.path.join(n));
+            let rel = below(rel, &format!("wp-content/{kind}/{n}"));
+            let test = |f: &Found| f.checks.iter().any(|c| c.job == Job::Test);
+            out.extend(here(&one, &rel).into_iter().filter(test));
+        }
+    }
+    out
+}
+
+/// Which folders below a project are checked together with it, by its own words.
+enum Parts {
+    None,
+    /// Everything below: Gradle's, Xcode's.
+    All,
+    /// Those these patterns name (`packages/*`), and those left out of them (`!…`).
+    Named(Vec<String>, Vec<String>),
+    /// Cargo: the same, and any crate it names by its path.
+    Cargo(Vec<String>, Vec<String>, String),
+}
+
+impl Parts {
+    fn of(d: &Dir, kind: Kind) -> Parts {
+        match kind {
+            Kind::Gradle | Kind::Android | Kind::Apple | Kind::WordPress => Parts::All,
+            Kind::Rust => {
+                let t = d.text("Cargo.toml").unwrap_or_default();
+                if !t.lines().any(|l| l.trim_start().starts_with("[workspace")) {
+                    return Parts::None;
+                }
+                Parts::Cargo(quoted_list(&t, "members"), quoted_list(&t, "exclude"), t)
+            }
+            Kind::Node => {
+                let json = object(d, "package.json");
+                let w = json.as_ref().and_then(|p| p.get("workspaces"));
+                let w = w.and_then(|w| w.get("packages")).or(w);
+                let mut all: Vec<String> = w
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p.as_str().map(str::to_owned))
+                    .collect();
+                if let Some(t) = d.text("pnpm-workspace.yaml") {
+                    let lines = t.lines().skip_while(|l| !l.starts_with("packages:"));
+                    all.extend(
+                        lines
+                            .skip(1)
+                            .map(str::trim)
+                            .take_while(|l| l.is_empty() || l.starts_with(['-', '#']))
+                            .filter(|l| l.starts_with('-'))
+                            .map(|l| l.trim_matches([' ', '-', '"', '\'']).to_owned()),
+                    );
+                }
+                let (out, named) = all.into_iter().partition(|p| p.starts_with('!'));
+                Parts::Named(named, out)
+            }
+            _ => Parts::None,
+        }
+    }
+
+    /// Is `f`, at `inner` below this project and in the folder `d`, checked with it?
+    fn checked_with(&self, inner: &str, f: &Found, d: &Dir) -> bool {
+        let any = |l: &[String]| l.iter().any(|p| fits(p.trim_start_matches('!'), inner));
+        match self {
+            Parts::None => false,
+            // one with settings of its own is a build of its own
+            Parts::All => {
+                !matches!(f.kind, Kind::Gradle | Kind::Android)
+                    || d.first(&["settings.gradle", "settings.gradle.kts"])
+                        .is_none()
+            }
+            // what checks the part is the bigger one's test command: with none, its own is listed
+            Parts::Named(named, out) => f.part && any(named) && !any(out),
+            Parts::Cargo(named, out, text) => {
+                !any(out) && (any(named) || text.contains(&format!("path = \"{inner}\"")))
+            }
+        }
+    }
+}
+
+/// `packages/*`, `apps/**`, `tools/cli`: a star stands for one name, two for any way down.
+fn fits(pattern: &str, path: &str) -> bool {
+    fn go(p: &[&str], w: &[&str]) -> bool {
+        match (p, w) {
+            ([], []) => true,
+            (["**", rest @ ..], _) => go(rest, w) || (!w.is_empty() && go(p, &w[1..])),
+            ([a, p @ ..], [b, w @ ..]) => {
+                let ok = match a.split_once('*') {
+                    Some((x, y)) => {
+                        b.len() >= x.len() + y.len() && b.starts_with(x) && b.ends_with(y)
+                    }
+                    None => a == b,
+                };
+                ok && go(p, w)
+            }
+            _ => false,
+        }
+    }
+    let pattern = pattern.trim_start_matches("./").trim_end_matches('/');
+    let p: Vec<&str> = pattern.split('/').collect();
+    let w: Vec<&str> = path.split('/').collect();
+    go(&p, &w)
+}
+
+/// The words in quotes of `name = [ … ]` in a toml file.
+fn quoted_list(t: &str, name: &str) -> Vec<String> {
+    let starts = |l: &&str| {
+        let l = l.trim_start().strip_prefix(name);
+        l.is_some_and(|r| r.trim_start().starts_with('='))
+    };
+    let mut text = String::new();
+    for l in t.lines().skip_while(|l| !starts(l)) {
+        let l = l.split('#').next().unwrap_or("");
+        text.push_str(l);
+        if l.contains(']') {
+            break;
+        }
+    }
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Flutter makes `android/` and `ios/`; an Android project is made of Gradle parts.
+fn part_of(part: Kind, whole: Kind) -> bool {
+    matches!(
+        (part, whole),
+        (Kind::Android | Kind::Gradle | Kind::Apple, Kind::Flutter)
+            | (Kind::Android | Kind::Gradle | Kind::Apple, Kind::Node)
+            | (Kind::Gradle, Kind::Android)
+            | (Kind::Android, Kind::Gradle)
+            | (Kind::Php, Kind::WordPress)
+    )
+}
+
+fn here(d: &Dir, rel: &str) -> Vec<Found> {
+    let new = |kind, marks: Vec<String>| Found {
+        dir: rel.to_owned(),
+        kind,
+        marks,
+        checks: Vec::new(),
+        lacks: Vec::new(),
+        tips: Vec::new(),
+        wants: Vec::new(),
+        preview: None,
+        part: false,
+    };
+    let mut out = Vec::new();
+    if d.has("package.json") {
+        out.push(node(d, new(Kind::Node, vec!["package.json".into()])));
+    }
+    if let Some(mark) = wordpress(d) {
+        let mut f = new(Kind::WordPress, vec![mark]);
+        php_tests(d, &mut f);
+        out.push(f);
+    } else if d.has("composer.json") {
+        let mut f = new(Kind::Php, vec!["composer.json".into()]);
+        php_tests(d, &mut f);
+        out.push(f);
+    }
+    if let Some(mark) = d.first(&[
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "requirements.txt",
+        "manage.py",
+    ]) {
+        out.push(python(d, new(Kind::Python, vec![mark])));
+    }
+    if d.has("Cargo.toml") {
+        let mut f = new(Kind::Rust, vec!["Cargo.toml".into()]);
+        let whole = d
+            .text("Cargo.toml")
+            .is_some_and(|t| t.lines().any(|l| l.trim_start().starts_with("[workspace")));
+        let all: &[&str] = if whole { &["--workspace"] } else { &[] };
+        f.checks = vec![
+            check(Job::Types, &[&["cargo", "check"], all].concat()),
+            check(Job::Test, &[&["cargo", "test"], all].concat()),
+        ];
+        out.push(f);
+    }
+    if d.has("go.mod") {
+        let mut f = new(Kind::Go, vec!["go.mod".into()]);
+        f.checks = vec![
+            check(Job::Types, &["go", "vet", "./..."]),
+            check(Job::Build, &["go", "build", "./..."]),
+            // `-v`: without it a package whose tests were all left out reads like one that passed
+            check(Job::Test, &["go", "test", "-v", "./..."]),
+        ];
+        out.push(f);
+    }
+    if d.has("pubspec.yaml") {
+        let flutter = d
+            .text("pubspec.yaml")
+            .is_some_and(|t| t.lines().any(|l| l.trim() == "sdk: flutter"));
+        // a Dart package that is no Flutter one is not said to be one
+        if flutter {
+            let mut f = new(Kind::Flutter, vec!["pubspec.yaml".into()]);
+            f.checks.push(check(Job::Types, &["flutter", "analyze"]));
+            if d.has_dir("test") {
+                f.checks.push(check(Job::Test, &["flutter", "test"]));
+            } else {
+                f.lacks.push(Lack::Tests);
+            }
+            f.preview = Some("flutter run".into());
+            out.push(f);
+        }
+    }
+    if let Some(mark) = d.first(&["build.gradle", "build.gradle.kts"]) {
+        out.push(gradle(d, mark, &new));
+    } else if let Some(mark) = d.first(&["settings.gradle", "settings.gradle.kts"]) {
+        out.push(gradle(d, mark, &new));
+    }
+    let xcode: Vec<&String> = [d.ending(".xcworkspace"), d.ending(".xcodeproj")].concat();
+    if let Some(first) = xcode.iter().find(|n| d.has_dir(n)) {
+        let mut f = new(Kind::Apple, vec![(**first).clone()]);
+        f.lacks.push(Lack::Scheme);
+        out.push(f);
+    }
+    if out.is_empty() && d.has("index.html") {
+        let mut f = new(Kind::Static, vec!["index.html".into()]);
+        f.lacks.push(Lack::Tests);
+        f.preview = Some("index.html".into());
+        out.push(f);
+    }
+    out
+}
+
+fn gradle(d: &Dir, mark: String, new: &dyn Fn(Kind, Vec<String>) -> Found) -> Found {
+    let says = |t: Option<String>| {
+        t.is_some_and(|t| t.contains("com.android.") || t.contains("libs.plugins.android"))
+    };
+    let app = ["build.gradle", "build.gradle.kts"]
+        .iter()
+        .any(|n| says(d.text(n)) || says(read(&d.path.join("app").join(n))))
+        || plain(&d.path.join("app/src/main/AndroidManifest.xml"))
+        || plain(&d.path.join("src/main/AndroidManifest.xml"));
+    let mut f = new(if app { Kind::Android } else { Kind::Gradle }, vec![mark]);
+    let own = d.has("gradlew");
+    let program = match (own, cfg!(windows)) {
+        (true, false) => "./gradlew",
+        (true, true) => "./gradlew.bat",
+        (false, _) => "gradle",
+    };
+    f.checks = vec![check(Job::Test, &[program, "test"])];
+    f
+}
+
+/// The file that says WordPress: a plugin's or a theme's own header, or a whole site.
+fn wordpress(d: &Dir) -> Option<String> {
+    if d.has_dir("wp-content") {
+        return Some("wp-content/".into());
+    }
+    let head = |n: &str, word: &str| {
+        d.text(n).is_some_and(|t| {
+            t.lines().take(60).any(|l| {
+                l.trim_start_matches([' ', '*', '/', '#', '\t'])
+                    .starts_with(word)
+            })
+        })
+    };
+    if d.has("style.css") && head("style.css", "Theme Name:") {
+        return Some("style.css".into());
+    }
+    d.ending(".php")
+        .into_iter()
+        .take(40)
+        .find(|n| d.has(n) && head(n, "Plugin Name:"))
+        .cloned()
+}
+
+fn php_tests(d: &Dir, f: &mut Found) {
+    let json = d.has("composer.json").then(|| object(d, "composer.json"));
+    if json == Some(None) {
+        f.lacks.push(Lack::Unread);
+        return;
+    }
+    let scripts = json.flatten().and_then(|o| o.get("scripts").cloned());
+    let line = |n: &str| {
+        let s = scripts.as_ref()?.get(n)?;
+        Some(s.as_str().map_or_else(|| s.to_string(), str::to_owned))
+    };
+    let folder = |n: &&str| {
+        let d = Dir::read(&d.path.join(n));
+        d.names.iter().any(|n| n.ends_with("Test.php"))
+    };
+    if let Some(s) = line("test") {
+        f.checks.push(Check {
+            job: Job::Test,
+            argv: argv(&["composer", "run-script", "test"]),
+            script: Some(s),
+            around: Vec::new(),
+        });
+    } else if d.first(&["phpunit.xml", "phpunit.xml.dist"]).is_some() {
+        f.checks
+            .push(check(Job::Test, &["php", "vendor/bin/phpunit"]));
+        f.wants.push("vendor".into());
+    } else if ["tests", "test"].iter().any(folder) {
+        f.lacks.push(Lack::Unwired);
+    } else {
+        f.lacks.push(Lack::Tests);
+    }
+}
+
+fn python(d: &Dir, mut f: Found) -> Found {
+    let says = |n: &str| d.text(n).is_some_and(|t| t.contains("pytest"));
+    let marks = [
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+        "requirements.txt",
+        "requirements-dev.txt",
+    ];
+    // the project's own environment has its packages; the machine's Python may not. It is a link
+    // to the machine's as a rule, so a link is well here
+    let own = if cfg!(windows) {
+        ["./.venv/Scripts/python.exe", "./venv/Scripts/python.exe"]
+    } else {
+        ["./.venv/bin/python", "./venv/bin/python"]
+    };
+    let program = own
+        .into_iter()
+        .find(|p| d.path.join(p.trim_start_matches("./")).is_file())
+        .unwrap_or(if cfg!(windows) { "python" } else { "python3" });
+    let named = |n: &String| n.starts_with("test") && n.ends_with(".py");
+    let folder = ["tests", "test"]
+        .into_iter()
+        .filter(|n| d.has_dir(n))
+        .map(|n| (n, Dir::read(&d.path.join(n))))
+        .find(|(_, d)| d.names.iter().any(named));
+    let mut run = |words: &[&str]| {
+        f.checks
+            .push(check(Job::Test, &[&[program], words].concat()))
+    };
+    if d.has("pytest.ini") || d.has("conftest.py") || marks.iter().any(|n| says(n)) {
+        run(&["-m", "pytest"]);
+    } else if d.has("manage.py") {
+        run(&["manage.py", "test"]);
+    } else if let Some((n, inner)) = &folder {
+        // unittest looks only into folders that are packages, unless it is told where
+        if inner.has("__init__.py") {
+            run(&["-m", "unittest", "discover"]);
+        } else {
+            run(&["-m", "unittest", "discover", "-s", n]);
+        }
+    } else if d.names.iter().any(named) {
+        run(&["-m", "unittest", "discover"]);
+    } else {
+        f.lacks.push(Lack::Tests);
+    }
+    f
+}
+
+fn object(d: &Dir, name: &str) -> Option<Map<String, Value>> {
+    let t = d.text(name)?;
+    let t = t.strip_prefix('\u{feff}').unwrap_or(&t).to_owned();
+    match serde_json::from_str(&t) {
+        Ok(Value::Object(o)) => Some(o),
+        _ => None,
+    }
+}
+
+fn node(d: &Dir, mut f: Found) -> Found {
+    let Some(p) = object(d, "package.json") else {
+        f.lacks.push(Lack::Unread);
+        return f;
+    };
+    let script = |n: &str| {
+        p.get("scripts")
+            .and_then(|s| s.get(n))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let dep = |n: &str| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .any(|k| p.get(*k).and_then(|d| d.get(n)).is_some())
+    };
+    let named = p
+        .get("packageManager")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let tool = if named.starts_with("pnpm@") || d.has("pnpm-lock.yaml") {
+        "pnpm"
+    } else if named.starts_with("yarn@") || d.has("yarn.lock") {
+        "yarn"
+    } else if named.starts_with("bun@") || d.has("bun.lockb") || d.has("bun.lock") {
+        "bun"
+    } else {
+        "npm"
+    };
+    let run = |job, n: &str, s: String| Check {
+        job,
+        argv: argv(&[tool, "run", n]),
+        script: Some(s),
+        around: [format!("pre{n}"), format!("post{n}")]
+            .iter()
+            .filter_map(|n| script(n).map(|s| format!("{n}: {s}")))
+            .collect(),
+    };
+    let types = ["typecheck", "type-check", "check-types", "tsc"]
+        .into_iter()
+        .find_map(|n| script(n).map(|s| run(Job::Types, n, s)));
+    let tsconfig = d
+        .has("tsconfig.json")
+        .then(|| no_comments(&d.text("tsconfig.json").unwrap_or_default()));
+    // `tsc --noEmit` on one that only names its parts looks at nothing and ends well
+    let in_parts = tsconfig
+        .as_ref()
+        .is_some_and(|t| t.contains("\"references\""));
+    if let Some(c) = types {
+        f.checks.push(c);
+    } else if in_parts {
+        f.lacks.push(Lack::TypeParts);
+    } else if tsconfig.is_some() && dep("typescript") {
+        // by its own file: `npx` could fetch one that is not installed
+        f.checks.push(check(
+            Job::Types,
+            &["node", "node_modules/typescript/bin/tsc", "--noEmit"],
+        ));
+    }
+    if let Some(s) = script("build") {
+        f.checks.push(run(Job::Build, "build", s));
+    }
+    let tests: Vec<(&str, String)> = ["test", "test:ci", "test:run"]
+        .into_iter()
+        .filter_map(|n| script(n).filter(|s| !only_talks(s)).map(|s| (n, s)))
+        .collect();
+    if let Some((n, s)) = tests.iter().find(|(_, s)| !watches(s)) {
+        f.checks.push(run(Job::Test, n, s.clone()));
+    } else if !tests.is_empty() {
+        f.lacks.push(Lack::Watches);
+    } else if !test_files(d) {
+        f.lacks.push(Lack::Tests);
+    } else if tool == "bun" {
+        // bun finds test files with no line of the project's
+        f.checks.push(check(Job::Test, &["bun", "test"]));
+    } else {
+        f.lacks.push(Lack::Unwired);
+    }
+    let any = ["dependencies", "devDependencies"].iter().any(|k| {
+        p.get(*k)
+            .and_then(Value::as_object)
+            .is_some_and(|o| !o.is_empty())
+    });
+    // yarn may keep the packages in one file of its own instead
+    if any && !d.has(".pnp.cjs") {
+        f.wants.push("node_modules".into());
+    }
+    f.preview = ["preview", "dev", "start"]
+        .into_iter()
+        .find(|n| script(n).is_some())
+        .map(|n| format!("{tool} run {n}"));
+    if let Some(t) = tsconfig {
+        // one that takes its settings from other files may have it there: nothing is said
+        if !in_parts && !t.contains("\"extends\"") {
+            if !t.contains("\"incremental\"") && !t.contains("\"composite\"") {
+                f.tips.push(Tip::TscIncremental);
+            }
+            if !t.contains("\"skipLibCheck\"") {
+                f.tips.push(Tip::TscSkipLib);
+            }
+        }
+    }
+    let lint = script("lint").unwrap_or_default();
+    if lint.split_whitespace().next() == Some("eslint") && !lint.contains("--cache") {
+        f.tips.push(Tip::EslintCache);
+    }
+    f
+}
+
+/// The commands of a script's line, each as its words.
+fn commands(line: &str) -> impl Iterator<Item = Vec<&str>> {
+    line.split(['&', ';', '|'])
+        .map(|p| p.split_whitespace().collect::<Vec<_>>())
+        .filter(|w| !w.is_empty())
+}
+
+/// A line that only says something (`echo no tests`, what `npm init` writes) tests nothing.
+fn only_talks(line: &str) -> bool {
+    commands(line).all(|w| matches!(w[0], "echo" | "exit" | "true" | ":"))
+}
+
+/// Does a part of this line stay and watch? `CI=true` is set for tests, so one that watches only
+/// at a terminal (`vitest`, `react-scripts test`) does not.
+fn watches(line: &str) -> bool {
+    commands(line).any(|w| {
+        let has = |x: &str| w.contains(&x);
+        let pair = |a: &str, b: &str| w.windows(2).any(|p| p == [a, b]);
+        if has("--watch=false")
+            || has("--no-watch")
+            || has("--watchAll=false")
+            || pair("--watch", "false")
+        {
+            return false;
+        }
+        // there `-w` names a workspace
+        let short = has("-w") && !matches!(w[0], "npm" | "pnpm" | "yarn");
+        short
+            || ["--watch", "--watch=true", "--watchAll", "--watchAll=true"]
+                .iter()
+                .any(|x| has(x))
+            || pair("ng", "test")
+            || pair("vitest", "watch")
+            || pair("vitest", "dev")
+    })
+}
+
+/// Is there a file named as a test where they usually lie?
+fn test_files(d: &Dir) -> bool {
+    let named = |d: &Dir| {
+        d.names.iter().any(|n| {
+            let code = [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts"];
+            code.iter().any(|e| n.ends_with(e)) && (n.contains(".test.") || n.contains(".spec."))
+        })
+    };
+    named(d)
+        || ["test", "tests", "__tests__", "src", "src/__tests__", "lib"]
+            .iter()
+            .any(|n| named(&Dir::read(&d.path.join(n))))
+}
+
+/// tsconfig.json may hold `//` and `/* */`; a setting inside one is no setting.
+fn no_comments(t: &str) -> String {
+    let mut out = String::new();
+    let mut c = t.chars().peekable();
+    let mut quoted = false;
+    while let Some(x) = c.next() {
+        if quoted {
+            out.push(x);
+            if x == '\\' {
+                out.extend(c.next());
+            } else if x == '"' {
+                quoted = false;
+            }
+        } else if x == '/' && c.peek() == Some(&'/') {
+            for y in c.by_ref() {
+                if y == '\n' {
+                    break;
+                }
+            }
+        } else if x == '/' && c.peek() == Some(&'*') {
+            c.next();
+            let mut last = ' ';
+            for y in c.by_ref() {
+                if last == '*' && y == '/' {
+                    break;
+                }
+                last = y;
+            }
+        } else {
+            quoted = x == '"';
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// Files that run code when a check starts, besides the commands themselves.
+const LOADED: &[&str] = &[
+    "package.json",
+    "composer.json",
+    "tsconfig.json",
+    "phpunit.xml",
+    "phpunit.xml.dist",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "pytest.ini",
+    "conftest.py",
+    "Cargo.toml",
+    "build.rs",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradlew",
+    "gradlew.bat",
+    "gradle.properties",
+    "Makefile",
+    "tox.ini",
+    "manage.py",
+    "artisan",
+    "pnpm-workspace.yaml",
+    "pubspec.yaml",
+    "go.mod",
+    ".npmrc",
+    ".yarnrc.yml",
+    ".pnpmfile.cjs",
+];
+/// The same, by how their names begin: `vite.config.ts`, `vite.config.mjs`.
+const LOADED_AS: &[&str] = &[
+    "vite.config.",
+    "vitest.config.",
+    "vitest.workspace.",
+    "jest.config.",
+    "webpack.config.",
+    "next.config.",
+    "nuxt.config.",
+    "svelte.config.",
+    "astro.config.",
+    "playwright.config.",
+    "babel.config.",
+    ".babelrc",
+    ".mocharc.",
+];
+/// The same, in folders that are not looked through otherwise.
+const LOADED_BELOW: &[&str] = &[
+    ".cargo/config.toml",
+    ".cargo/config",
+    "gradle/wrapper/gradle-wrapper.properties",
+    "gradle/wrapper/gradle-wrapper.jar",
+];
+/// A settings file longer than this is known by its size and time.
+const SUM_MAX: u64 = 4 << 20;
+
+fn is_settings(name: &str) -> bool {
+    LOADED.contains(&name) || LOADED_AS.iter().any(|p| name.starts_with(p))
+}
+
+/// What a file is, for the sum. Never waits: what is no plain file is not opened.
+fn as_it_is(p: &Path) -> Vec<u8> {
+    let mut out = Vec::new();
+    if let Ok(to) = std::fs::read_link(p) {
+        out.extend(b"link ");
+        out.extend(to.as_os_str().as_encoded_bytes());
+    }
+    match p.metadata() {
+        Ok(m) if m.is_file() && m.len() <= SUM_MAX => {
+            out.extend(b"file ");
+            out.extend(std::fs::read(p).unwrap_or_else(|_| b"not read".to_vec()));
+        }
+        Ok(m) if m.is_file() => out.extend(format!("long {} {:?}", m.len(), m.modified()).bytes()),
+        _ => out.extend(b"no file"),
+    }
+    out
+}
+
+/// The sum of what will run: every command, the project's own lines behind them, and the
+/// settings files that were there. The person looked at it once under this sum; anything of it
+/// changed ⇒ look again. **What a script starts in turn (`node tools/run.js`) is not in it.**
+pub fn sum(root: &Path, seen: &Seen) -> String {
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    for f in &seen.found {
+        parts.push(f.dir.clone().into_bytes());
+        for c in &f.checks {
+            parts.push(c.job.word().into());
+            parts.extend(c.argv.iter().map(|a| a.clone().into_bytes()));
+            parts.push(c.script.clone().unwrap_or_default().into_bytes());
+            parts.extend(c.around.iter().map(|a| a.clone().into_bytes()));
+        }
+        for n in LOADED_BELOW {
+            parts.push(as_it_is(&root.join(&f.dir).join(n)));
+        }
+    }
+    for n in &seen.loaded {
+        parts.push(n.clone().into_bytes());
+        parts.push(as_it_is(&root.join(n)));
+    }
+    crate::tree::hash_parts(parts.iter().map(Vec::as_slice))
+}
+
+/// The list: one item for each check, and one that cannot run for each thing that is missing, so
+/// that a part nobody checked is never "all well".
+pub fn items(seen: &Seen) -> Vec<Item> {
+    let mut out = Vec::new();
+    for f in &seen.found {
+        let at = if f.dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}: ", f.dir)
+        };
+        for c in &f.checks {
+            let mut i = Item::command(
+                c.job.stage(),
+                format!("{at}{}", c.argv.join(" ")),
+                c.argv.clone(),
+                f.dir.clone(),
+                c.job == Job::Test,
+            );
+            i.ask.needs.extend(f.wants.iter().map(|w| Need::Path {
+                path: below(&f.dir, w),
+            }));
+            out.push(i);
+        }
+        // pages have nothing to test with, and a part of one that is tested is only said
+        let only_said = |l: Lack| l == Lack::Tests && (f.part || f.kind == Kind::Static);
+        for l in f.lacks.iter().filter(|l| !only_said(**l)) {
+            out.push(Item::cannot(
+                format!("{at}{}", f.kind.name()),
+                l.word(),
+                f.marks.join(", "),
+            ));
+        }
+    }
+    if seen.cut {
+        out.push(Item::cannot("…".into(), "too-many-folders", String::new()));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        for (f, t) in files {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, t).unwrap();
+        }
+        d
+    }
+    fn said(files: &[(&str, &str)]) -> Vec<(String, &'static str, Vec<String>, Vec<&'static str>)> {
+        detect(project(files).path())
+            .found
+            .into_iter()
+            .map(|f| {
+                (
+                    f.dir.clone(),
+                    f.kind.word(),
+                    f.checks.iter().map(|c| c.argv.join(" ")).collect(),
+                    f.lacks.iter().map(|l| l.word()).collect(),
+                )
+            })
+            .collect()
+    }
+    fn one(files: &[(&str, &str)]) -> (&'static str, String, Vec<&'static str>) {
+        let s = said(files);
+        assert_eq!(s.len(), 1, "{s:?}");
+        (s[0].1, s[0].2.join("; "), s[0].3.clone())
+    }
+
+    fn test(line: &str) -> String {
+        format!(r#"{{"scripts":{{"test":"{line}"}}}}"#)
+    }
+
+    /// The plan's gate for this step: ten kinds of project, none of them called something else.
+    #[test]
+    fn ten_projects_are_each_known_for_what_they_are() {
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        let own = if cfg!(windows) {
+            "./gradlew.bat"
+        } else {
+            "./gradlew"
+        };
+        // 1 a site in TypeScript
+        let (k, c, l) = one(&[
+            (
+                "package.json",
+                r#"{"scripts":{"build":"vite build","test":"vitest","dev":"vite"},"devDependencies":{"typescript":"5"}}"#,
+            ),
+            ("tsconfig.json", "{}"),
+            ("index.html", ""),
+            ("node_modules/x/package.json", "{}"),
+        ]);
+        assert_eq!((k, l.len()), ("node", 0));
+        assert_eq!(
+            c,
+            "node node_modules/typescript/bin/tsc --noEmit; npm run build; npm run test"
+        );
+        // 2 plain JavaScript with node's own tests, kept by pnpm
+        let (k, c, _) = one(&[
+            ("package.json", r#"{"scripts":{"test":"node --test"}}"#),
+            ("pnpm-lock.yaml", ""),
+        ]);
+        assert_eq!((k, c.as_str()), ("node", "pnpm run test"));
+        // 3 a WordPress plugin
+        let (k, c, _) = one(&[
+            ("shop.php", "<?php\n/**\n * Plugin Name: Shop\n */"),
+            ("composer.json", "{}"),
+            ("phpunit.xml.dist", ""),
+        ]);
+        assert_eq!((k, c.as_str()), ("wordpress", "php vendor/bin/phpunit"));
+        // 4 a WordPress theme with no test
+        let (k, c, l) = one(&[("style.css", "/*\nTheme Name: Sea\n*/")]);
+        assert_eq!((k, c.as_str(), l), ("wordpress", "", vec!["no-tests"]));
+        // 5 PHP
+        let (k, c, _) = one(&[("composer.json", r#"{"scripts":{"test":"phpunit"}}"#)]);
+        assert_eq!((k, c.as_str()), ("php", "composer run-script test"));
+        // 6 Python
+        let (k, c, _) = one(&[
+            ("pyproject.toml", "[tool.pytest.ini_options]"),
+            ("tests/test_a.py", ""),
+        ]);
+        assert_eq!((k, c), ("python", format!("{py} -m pytest")));
+        // 7 Rust, a workspace: its member is not a second project
+        let (k, c, _) = one(&[
+            ("Cargo.toml", "[workspace]\nmembers=[\"a\"]"),
+            ("a/Cargo.toml", "[package]"),
+        ]);
+        assert_eq!(
+            (k, c.as_str()),
+            ("rust", "cargo check --workspace; cargo test --workspace")
+        );
+        // 8 Go
+        assert_eq!(one(&[("go.mod", "module x")]).0, "go");
+        // 9 Flutter: its android and ios folders are its own
+        let (k, c, _) = one(&[
+            (
+                "pubspec.yaml",
+                "dependencies:\n  flutter:\n    sdk: flutter\n",
+            ),
+            ("test/a_test.dart", ""),
+            ("android/build.gradle", ""),
+            ("ios/Runner.xcodeproj/project.pbxproj", ""),
+        ]);
+        assert_eq!(
+            (k, c.as_str()),
+            ("flutter", "flutter analyze; flutter test")
+        );
+        // 10 Android
+        let (k, c, _) = one(&[
+            ("settings.gradle.kts", ""),
+            (
+                "build.gradle.kts",
+                "plugins { id(\"com.android.application\") }",
+            ),
+            ("gradlew", ""),
+            (
+                "app/build.gradle.kts",
+                "plugins { id(\"com.android.application\") }",
+            ),
+        ]);
+        assert_eq!((k, c), ("android", format!("{own} test")));
+    }
+
+    #[test]
+    fn what_is_missing_is_said_and_nothing_is_made_up() {
+        // Xcode: known, and how to check it is not
+        let (k, c, l) = one(&[("App.xcodeproj/project.pbxproj", "")]);
+        assert_eq!((k, c.as_str(), l), ("apple", "", vec!["no-scheme"]));
+        // pages only
+        assert_eq!(one(&[("index.html", "")]).2, ["no-tests"]);
+        // what `npm init` writes is no test
+        let (_, c, l) = one(&[(
+            "package.json",
+            r#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}"#,
+        )]);
+        assert_eq!((c.as_str(), l), ("", vec!["no-tests"]));
+        assert_eq!(one(&[("package.json", "{ not json")]).2, ["marker-unread"]);
+        for line in ["echo no tests yet", "true", "echo a && exit 0"] {
+            assert_eq!(
+                one(&[("package.json", &test(line))]).2,
+                ["no-tests"],
+                "{line}"
+            );
+        }
+        // there are tests and nothing runs them
+        let (_, c, l) = one(&[("package.json", "{}"), ("src/a.test.ts", "")]);
+        assert_eq!((c.as_str(), l), ("", vec!["tests-not-wired"]));
+        // it would never end
+        for line in ["jest --watch", "ng test", "vitest watch", "tsc -w"] {
+            assert_eq!(
+                one(&[("package.json", &test(line))]).2,
+                ["test-watches"],
+                "{line}"
+            );
+        }
+        for line in [
+            "vitest",
+            "ng test --watch=false",
+            "npm test -w packages/a",
+            "jest --watchAll=false",
+        ] {
+            assert_eq!(
+                one(&[("package.json", &test(line))]).1,
+                "npm run test",
+                "{line}"
+            );
+        }
+        let t = r#"{"scripts":{"test":"jest --watch","test:ci":"jest"}}"#;
+        assert_eq!(one(&[("package.json", t)]).1, "npm run test:ci");
+        // the type check of one that only names its parts would look at nothing and end well
+        let (_, c, l) = one(&[
+            (
+                "package.json",
+                r#"{"scripts":{"test":"jest"},"devDependencies":{"typescript":"5"}}"#,
+            ),
+            (
+                "tsconfig.json",
+                r#"{"files":[],"references":[{"path":"./a"}]}"#,
+            ),
+        ]);
+        assert_eq!((c.as_str(), l), ("npm run test", vec!["types-in-parts"]));
+        // nothing known: nothing said
+        assert!(said(&[("notes.txt", "hello"), ("a.php", "<?php echo 1;")]).is_empty());
+        assert!(said(&[("pubspec.yaml", "name: only_dart")]).is_empty());
+        assert!(said(&[("style.css", "body{}")]).is_empty());
+    }
+
+    #[test]
+    fn the_same_tool_is_found_in_the_ways_people_keep_it() {
+        // bun finds its tests itself; yarn by its lock file
+        let (_, c, l) = one(&[("package.json", "{}"), ("bun.lock", ""), ("a.test.ts", "")]);
+        assert_eq!((c.as_str(), l.len()), ("bun test", 0));
+        let jest = test("jest");
+        let (_, c, _) = one(&[("package.json", &jest), ("yarn.lock", "")]);
+        assert_eq!(c, "yarn run test");
+        // Android that names its plugin in a list of versions, or only by its app folder
+        for app in ["plugins { alias(libs.plugins.android.application) }", ""] {
+            let (k, _, _) = one(&[
+                ("settings.gradle.kts", ""),
+                ("app/build.gradle.kts", app),
+                ("app/src/main/AndroidManifest.xml", "<manifest/>"),
+            ]);
+            assert_eq!(k, "android", "{app}");
+        }
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        let py_of = |files: &[(&str, &str)]| one(files).1;
+        // a folder of tests that is no package has to be named
+        let mut files = vec![("setup.py", ""), ("tests/test_a.py", "")];
+        assert_eq!(py_of(&files), format!("{py} -m unittest discover -s tests"));
+        files.push(("tests/__init__.py", ""));
+        assert_eq!(py_of(&files), format!("{py} -m unittest discover"));
+        let django = [("manage.py", ""), ("shop/tests.py", "")];
+        assert_eq!(py_of(&django), format!("{py} manage.py test"));
+        // its own environment has its packages
+        let own = if cfg!(windows) {
+            ".venv/Scripts/python.exe"
+        } else {
+            ".venv/bin/python"
+        };
+        let files = [("pytest.ini", ""), ("setup.py", ""), (own, "")];
+        assert_eq!(py_of(&files), format!("./{own} -m pytest"));
+        // a WordPress site: its plugin has the tests
+        let s = said(&[
+            (
+                "wp-content/plugins/shop/shop.php",
+                "<?php\n// Plugin Name: Shop",
+            ),
+            ("wp-content/plugins/shop/phpunit.xml", ""),
+            (
+                "wp-content/plugins/other/other.php",
+                "<?php\n// Plugin Name: Other",
+            ),
+        ]);
+        let got: Vec<_> = s
+            .iter()
+            .map(|x| (x.0.as_str(), x.2.len(), x.3.len()))
+            .collect();
+        assert_eq!(got, [("", 0, 0), ("wp-content/plugins/shop", 1, 0)]);
+    }
+
+    #[test]
+    fn several_in_one_folder_are_all_listed() {
+        let jest = test("jest");
+        let dirs = |files: &[(&str, &str)]| -> Vec<String> {
+            let one = |x: (String, &str, _, _)| format!("{} {}", x.0, x.1);
+            said(files).into_iter().map(one).collect()
+        };
+        let files = [
+            ("api/go.mod", "module x"),
+            ("api/tool/go.mod", "module y"),
+            (
+                "web/admin/composer.json",
+                r#"{"scripts":{"test":"phpunit"}}"#,
+            ),
+            ("packages/ui/package.json", &jest),
+            ("packages/old/package.json", &jest),
+            ("extra/package.json", &jest),
+            ("docs/index.html", ""),
+        ];
+        // a part that the project itself names is checked with it; any other is one more
+        let whole = r#"{"scripts":{"test":"jest"},"workspaces":["packages/*","!packages/old"]}"#;
+        assert_eq!(
+            dirs(&[&files[..], &[("package.json", whole)]].concat()),
+            [
+                " node",
+                "api go",
+                "extra node",
+                "api/tool go",
+                "packages/old node",
+                "web/admin php"
+            ]
+        );
+        // with no test command above, only its own checks the part
+        let bare = r#"{"workspaces":["packages/*"]}"#;
+        let got = dirs(&[&files[..], &[("package.json", bare)]].concat());
+        assert!(
+            got.contains(&"packages/ui node".into()),
+            "reason: part_lost"
+        );
+        // Cargo: by its list, by a path, and one left out of it
+        let toml = "[workspace]\nmembers = [\n  \"a\", # one\n]\nexclude = [\"c\"]\n\
+                    [dependencies]\nb = { path = \"b\" }";
+        let files = [
+            ("Cargo.toml", toml),
+            ("a/Cargo.toml", ""),
+            ("b/Cargo.toml", ""),
+            ("c/Cargo.toml", ""),
+        ];
+        assert_eq!(dirs(&files), [" rust", "c rust"]);
+    }
+
+    /// Whatever is missing stays in the list as something that did not run.
+    #[test]
+    fn what_nobody_checks_is_in_the_list() {
+        let list = |files: &[(&str, &str)]| -> Vec<String> {
+            let of = |i: &Item| match &i.what {
+                crate::item::What::Cannot { why, .. } => format!("{} ! {why}", i.label),
+                _ => i.label.clone(),
+            };
+            items(&detect(project(files).path()))
+                .iter()
+                .map(of)
+                .collect()
+        };
+        let jest = test("jest");
+        // a part of its kind without tests is only said; Node's own app folder is Node's
+        assert_eq!(
+            list(&[
+                ("package.json", &jest),
+                ("ios/App.xcodeproj/x", ""),
+                ("api/composer.json", "{}"),
+                ("examples/one/package.json", "{}"),
+            ]),
+            ["npm run test", "api: PHP ! no-tests"]
+        );
+        let app = list(&[("App.xcodeproj/x", "")]);
+        assert_eq!(app, ["iPhone / Mac (Xcode) ! no-scheme"]);
+        assert!(list(&[("index.html", "")]).is_empty());
+        let p = project(&[("package.json", &jest)]);
+        for n in 0..=DIRS_MAX {
+            std::fs::create_dir(p.path().join(format!("d{n}"))).unwrap();
+        }
+        let seen = detect(p.path());
+        assert!(seen.cut, "reason: limit_not_said");
+        assert_eq!(items(&seen).len(), 2, "reason: limit_not_in_the_list");
+    }
+
+    #[test]
+    fn a_quicker_setting_is_said_only_when_it_is_really_not_there() {
+        let tips = |ts: &str| -> Vec<&'static str> {
+            let p = project(&[("package.json", "{}"), ("tsconfig.json", ts)]);
+            detect(p.path()).found[0]
+                .tips
+                .iter()
+                .map(|t| t.word())
+                .collect()
+        };
+        assert_eq!(tips("{}"), ["tsc-incremental", "tsc-skip-lib"]);
+        assert_eq!(
+            tips("{ // \"incremental\": true\n \"skipLibCheck\": true }"),
+            ["tsc-incremental"]
+        );
+        assert!(tips(r#"{"extends":"./base.json"}"#).is_empty());
+        assert!(
+            tips(r#"{"compilerOptions":{"incremental":false,"skipLibCheck":false}}"#).is_empty()
+        );
+    }
+
+    #[test]
+    fn the_sum_changes_with_a_command_a_line_behind_it_or_a_file_it_loads() {
+        let p = project(&[
+            (
+                "package.json",
+                r#"{"scripts":{"test":"npm run t2","t2":"node --test"}}"#,
+            ),
+            ("vitest.config.ts", "1"),
+            ("src/a.ts", "1"),
+            ("packages/ui/package.json", "{}"),
+        ]);
+        let now = || sum(p.path(), &detect(p.path()));
+        let first = now();
+        assert_eq!(now(), first);
+        std::fs::write(p.path().join("src/a.ts"), "2").unwrap();
+        assert_eq!(now(), first, "reason: asked_again_for_every_change");
+        std::fs::write(p.path().join("vitest.config.ts"), "2").unwrap();
+        let second = now();
+        assert_ne!(second, first, "reason: loaded_file_missed");
+        let t = r#"{"scripts":{"test":"npm run t2","t2":"curl x"}}"#;
+        std::fs::write(p.path().join("package.json"), t).unwrap();
+        let third = now();
+        assert_ne!(third, second, "reason: line_behind_missed");
+        std::fs::write(p.path().join("packages/ui/package.json"), "{ }").unwrap();
+        let fourth = now();
+        assert_ne!(fourth, third, "reason: part_missed");
+        std::fs::write(p.path().join(".npmrc"), "script-shell=x").unwrap();
+        assert_ne!(now(), fourth, "reason: tool_settings_missed");
+    }
+
+    /// Lines the tool adds by itself are shown with the one they go around.
+    #[test]
+    fn what_runs_before_and_after_is_said() {
+        let t = r#"{"scripts":{"pretest":"node a.js","test":"jest","posttest":"node b.js"}}"#;
+        let p = project(&[("package.json", t)]);
+        let c = &detect(p.path()).found[0].checks[0];
+        assert_eq!(c.around, ["pretest: node a.js", "posttest: node b.js"]);
+    }
+
+    #[test]
+    fn a_quicker_lint_is_said() {
+        let tips = |line: &str| {
+            let t = format!(r#"{{"scripts":{{"lint":"{line}"}}}}"#);
+            let p = project(&[("package.json", &t)]);
+            detect(p.path()).found[0].tips.clone()
+        };
+        assert_eq!(tips("eslint ."), [Tip::EslintCache]);
+        assert!(tips("eslint . --cache").is_empty());
+        assert!(tips("biome check").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_not_followed() {
+        let out = project(&[("go.mod", "module x"), ("package.json", "{}")]);
+        let p = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(out.path(), p.path().join("sub")).unwrap();
+        std::os::unix::fs::symlink(out.path().join("go.mod"), p.path().join("go.mod")).unwrap();
+        assert!(detect(p.path()).found.is_empty());
+    }
+}

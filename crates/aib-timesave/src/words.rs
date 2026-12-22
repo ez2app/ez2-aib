@@ -1,0 +1,205 @@
+//! What people read, in the four languages (DEV-RULES R22). The ledger and `--json` have the
+//! fixed words; only these are shown to a person. They say "check", not "knife", unless it is one.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    ZhTw,
+    Ja,
+    Ko,
+}
+
+pub const LANGS: [Lang; 4] = [Lang::En, Lang::ZhTw, Lang::Ja, Lang::Ko];
+
+impl Lang {
+    /// `zh-TW`, `zh_TW.UTF-8`, `ja`, …; a language there is no text in is English.
+    pub fn of(tag: &str) -> Lang {
+        match tag.get(..2).unwrap_or("").to_ascii_lowercase().as_str() {
+            "zh" => Lang::ZhTw,
+            "ja" => Lang::Ja,
+            "ko" => Lang::Ko,
+            _ => Lang::En,
+        }
+    }
+}
+
+/// `(word, [English, 繁體中文, 日本語, 한국어])`.
+type Line = (&'static str, [&'static str; 4]);
+
+const LINES: &[Line] = &[
+    // the states of a check
+    ("wait", ["waiting", "等著跑", "待機中", "대기 중"]),
+    ("reused", ["reused", "沿用上次", "前回の結果を使用", "이전 결과 사용"]),
+    ("base", ["checking it is green first", "先確認沒改時是綠的", "変更前が緑か確認中", "변경 전 통과 확인 중"]),
+    ("run", ["running", "正在跑", "実行中", "실행 중"]),
+    ("bit", ["passed", "過了", "合格", "통과"]),
+    ("miss", ["failed", "沒過", "不合格", "실패"]),
+    ("wrong", ["failed elsewhere", "紅錯地方", "別の所で失敗", "다른 곳에서 실패"]),
+    ("norun", ["did not run", "沒跑成", "実行できず", "실행 못 함"]),
+    // the same for a knife
+    ("knife-bit", ["caught", "有抓到", "検出した", "잡아냄"]),
+    ("knife-miss", ["not caught", "沒抓到", "検出できず", "못 잡음"]),
+    // why it waits
+    ("never-ran", ["never ran here", "這裡沒跑過", "まだ実行していない", "아직 실행한 적 없음"]),
+    ("interrupted", ["broken off last time", "上次跑到這裡中斷", "前回ここで中断", "지난번 여기서 중단됨"]),
+    ("last-not-green", ["did not pass last time", "上次沒過", "前回は不合格", "지난번 통과 못 함"]),
+    ("cannot-tell", ["cannot tell what changed", "看不出有沒有變", "変更の有無が不明", "변경 여부를 알 수 없음"]),
+    ("env-changed", ["tools or settings changed", "工具或設定換過", "ツールか設定が変わった", "도구나 설정이 바뀜"]),
+    ("file-changed", ["files changed", "檔案有改", "ファイルが変わった", "파일이 바뀜"]),
+    ("same", ["nothing changed", "什麼都沒變", "変更なし", "변경 없음"]),
+    ("this-round", ["ran in this round before it broke off", "這一輪中斷前已跑過", "中断前にこの回で実行済み", "중단 전 이번 회차에서 실행됨"]),
+    // why it did not run
+    ("not-started", ["the program could not be started", "程式叫不起來", "プログラムを起動できない", "프로그램을 시작할 수 없음"]),
+    ("timed-out", ["took too long", "跑太久，已停掉", "時間切れ", "시간 초과"]),
+    ("nothing-ran", ["no test ran", "一支測試都沒跑到", "テストが一つも実行されていない", "실행된 테스트 없음"]),
+    ("not-counted", ["the tool does not say how many tests ran", "工具沒說跑了幾支測試，只看得到它說成功", "実行したテスト数は不明", "도구가 실행한 테스트 수를 알려 주지 않음"]),
+    ("stopped", ["stopped", "被停下來", "停止された", "중지됨"]),
+    ("engine-stopped", ["the run ended before it", "還沒輪到就結束了", "順番の前に終了した", "차례 전에 끝남"]),
+    ("base-red", ["red before any change", "還沒改就是紅的", "変更前から失敗", "변경 전부터 실패"]),
+    ("unsafe-path", ["its path leads out of the project", "路徑跑到專案外面", "パスがプロジェクトの外", "경로가 프로젝트 밖"]),
+    ("anchor", ["the text to change is not there exactly once", "要改的那段字不是剛好一處", "変更する文がちょうど一か所にない", "바꿀 글이 정확히 한 곳에 없음"]),
+    ("not-built", ["does not build with the change", "改了以後編不過", "変更後にビルドできない", "변경 후 빌드 안 됨"]),
+    ("tree-changed", ["the files did not come back as they were", "檔案沒有還原成原樣", "ファイルが元に戻らなかった", "파일이 원래대로 돌아오지 않음"]),
+    ("leftovers", ["left programs running", "有程式沒收掉", "プログラムが残った", "프로그램이 남아 있음"]),
+    ("output-unread", ["its output could not be read", "輸出讀不了", "出力を読めない", "출력을 읽을 수 없음"]),
+    ("ambiguous", ["two tests have that name", "有兩支同名的測試", "同じ名前のテストが二つある", "같은 이름의 테스트가 둘"]),
+    ("not-here", ["this machine has no tool for it", "這台缺工具", "この機械に道具がない", "이 기기에 도구가 없음"]),
+    ("knife-gone", ["the change was taken back while it ran", "跑到一半改的字被還原", "実行中に変更が戻された", "실행 중 변경이 되돌려짐"]),
+    ("knife-unread", ["this line of the file is not read as a knife", "這一行讀不成刀", "この行をナイフとして読めない", "이 줄을 나이프로 읽을 수 없음"]),
+    ("no-knife", ["this line does something else than a knife", "這一行不是刀，是別的動作", "この行はナイフではない別の動作", "이 줄은 나이프가 아닌 다른 동작"]),
+    ("a-control", ["this is a control: run the file with aib-knife", "這是對照組，要用 aib-knife 跑", "これは対照。aib-knife で実行する", "이것은 대조군. aib-knife로 실행"]),
+    // the plugins
+    ("timesave-grade", ["1 First what may fail", "① 可能錯的先檢查", "① 失敗しそうなものから", "① 실패할 것부터"]),
+    ("timesave-precheck", ["2 Says first what is missing", "② 開始前先說缺什麼", "② 始める前に足りない物を言う", "② 시작 전에 없는 것 알림"]),
+    ("timesave-shadow", ["3 What was not touched", "③ 沒動到的", "③ 変わっていないもの", "③ 바뀌지 않은 것"]),
+    ("timesave-hosts", ["4 Shared over machines", "④ 多台電腦分著跑", "④ 複数の機械で分担", "④ 여러 기기로 나눔"]),
+    ("not-installed", ["not installed", "沒裝", "未インストール", "설치 안 됨"]),
+    ("off", ["off", "已關", "オフ", "꺼짐"]),
+    ("release", ["not used before a release", "發佈前不用", "公開前は使わない", "배포 전에는 안 씀"]),
+    ("no-time", ["not asked: the time for plugins was used up", "沒問：外掛的時間用完了", "聞いていない：時間切れ", "묻지 않음: 시간 소진"]),
+    ("taken", ["had something to say on: {}", "給了建議：{} 項", "提案した件数：{}", "의견을 준 항목: {}"]),
+    ("dropped", ["ran, but its answer was not used", "有跑，但它的答案沒採用", "動いたが、答えは使わなかった", "실행했지만 답을 쓰지 않음"]),
+    ("not-used", ["installed, but could not be used", "有裝，但沒辦法用", "インストール済みだが使えない", "설치됐지만 쓸 수 없음"]),
+    // why a plugin could not be used, and why its answer was not
+    ("p-switches_unread", ["the on/off settings do not read", "開關設定讀不懂", "オン・オフの設定を読めない", "켜기/끄기 설정을 읽을 수 없음"]),
+    ("p-plugins-unread", ["the plugin folder does not read", "外掛資料夾讀不了", "プラグインのフォルダを読めない", "플러그인 폴더를 읽을 수 없음"]),
+    ("p-needs_newer_aib", ["it wants another version of aib", "它要的 aib 版本不同", "別の版の aib が必要", "다른 버전의 aib가 필요함"]),
+    ("p-paid_not_checked", ["its payment was not checked", "還沒確認付費", "支払いが未確認", "결제가 확인되지 않음"]),
+    ("p-no_such_command", ["it has no program of that name", "裡面沒有這支程式", "その名のプログラムがない", "그 이름의 프로그램이 없음"]),
+    ("p-no_sum", ["it does not say what its program should be", "沒寫程式的指紋", "プログラムの照合値がない", "프로그램의 확인 값이 없음"]),
+    ("p-missing", ["its program is not there", "程式檔不見了", "プログラムがない", "프로그램이 없음"]),
+    ("p-outside", ["its program lies outside its folder", "程式檔不在它自己的資料夾", "プログラムがフォルダの外にある", "프로그램이 폴더 밖에 있음"]),
+    ("p-not_a_file", ["its program is no plain file", "程式檔不是一般檔案", "プログラムが通常のファイルではない", "프로그램이 일반 파일이 아님"]),
+    ("p-sum_differs", ["its program is not the one it came with", "程式檔被換過", "プログラムが元と違う", "프로그램이 원래 것과 다름"]),
+    ("p-not-read", ["it does not read", "內容讀不懂", "内容を読めない", "내용을 읽을 수 없음"]),
+    ("p-not-started", ["it could not be started", "叫不起來", "起動できない", "시작할 수 없음"]),
+    ("p-ended-badly", ["it ended with an error", "它自己出錯", "エラーで終わった", "오류로 끝남"]),
+    ("p-late", ["it took too long", "想太久，不等它", "時間切れ", "시간 초과"]),
+    ("p-too-much", ["it said too much", "回的內容太長", "出力が多すぎる", "출력이 너무 많음"]),
+    ("p-held-open", ["it left a program running", "它留了程式沒收掉", "プログラムを残した", "프로그램을 남겨 둠"]),
+    ("p-stopped", ["it was stopped", "被停下來", "停止された", "중지됨"]),
+    ("p-other-form", ["it answers in another form", "回答的格式不同", "答えの形式が違う", "답의 형식이 다름"]),
+    ("p-not-listed", ["it spoke of a check that is not on the list", "提到清單上沒有的項目", "一覧にない項目を答えた", "목록에 없는 항목을 말함"]),
+    ("p-twice", ["it spoke of one check twice", "同一項說了兩次", "同じ項目を二度答えた", "같은 항목을 두 번 말함"]),
+    ("p-no-such-need", ["it named something no check needs", "說缺一樣沒人需要的東西", "必要とされていない物を答えた", "아무도 필요로 하지 않는 것을 말함"]),
+    ("p-not-its-row", ["it pointed at a record that is not this check's", "指到別項的紀錄", "別の項目の記録を指した", "다른 항목의 기록을 가리킴"]),
+    ("p-no-such-host", ["it named a computer that is not there", "說了一台不存在的電腦", "存在しない機械を答えた", "없는 컴퓨터를 말함"]),
+    ("one-computer", ["there is only this computer: it saves no time yet", "只有一台電腦，這個先不會省時間", "この機械だけなので、まだ時短にならない", "컴퓨터가 한 대뿐이라 아직 시간을 줄이지 못함"]),
+    // the round
+    ("total", ["in all", "全部", "全部", "전체"]),
+    ("would-same", ["would not have to run again; it runs to compare", "其實不用重跑，這次照跑來比對", "再実行は不要だが、比較のため実行", "다시 안 돌려도 되지만 비교하려고 실행"]),
+    ("would-not-run", ["missing", "缺", "足りない物", "없는 것"]),
+    ("need-program", ["program {}", "程式 {}", "プログラム {}", "프로그램 {}"]),
+    ("need-path", ["{} (is it installed?)", "{}（還沒安裝套件？）", "{}（未インストール？）", "{} (설치 안 됨?)"]),
+    ("need-text-once", ["the text to change in {}", "{} 裡要改的那段字", "{} の変更箇所", "{} 안의 바꿀 글"]),
+    ("guess-wrong", ["The plugins guessed wrong on", "外掛猜錯的", "プラグインの予想が外れたもの", "플러그인이 잘못 짐작한 것"]),
+    ("all-ran", ["Everything ran.", "全部都跑了。", "すべて実行した。", "모두 실행함."]),
+    ("some-not-run", ["{} could not run.", "有 {} 項沒跑成。", "{} 件は実行できなかった。", "{}개는 실행하지 못함."]),
+    ("not-all-ran", ["{} have not run yet; there may be more wrong.", "還有 {} 項沒跑，可能還有別的錯。", "{} 件が未実行。他にも誤りがあるかもしれない。", "{}개는 아직 안 돌림. 다른 오류가 있을 수 있음."]),
+    ("stopped-at", ["Stopped after {} of {}.", "停在第 {} 項，共 {} 項。", "{} 件目で停止（全 {} 件）。", "{}번째에서 멈춤 (전체 {}개)."]),
+    ("engine-failed", ["The run broke", "跑到一半自己壞了", "実行が途中で壊れた", "실행이 도중에 깨짐"]),
+    ("not-gone-on", ["Could not go on from last time, so it started over", "沒辦法接著上次跑，已從頭開始", "前回の続きから始められず、最初から実行した", "지난번에 이어서 할 수 없어 처음부터 시작함"]),
+    ("no-open-round", ["nothing was broken off", "上次沒有中斷的", "中断した回がない", "중단된 회차가 없음"]),
+    ("other-checks", ["the list of checks is another one", "要檢查的項目不一樣了", "確認の一覧が違う", "확인 목록이 다름"]),
+    ("too-old", ["it is more than 14 days ago", "超過 14 天了", "14日より前", "14일이 지남"]),
+    ("record-damaged", ["its record is damaged", "紀錄有損壞", "記録が壊れている", "기록이 손상됨"]),
+    ("moved", ["Files changed while it ran: the results may be of different versions.", "跑的時候檔案有改，各項結果可能不是同一版。", "実行中にファイルが変わった。結果は同じ版のものではないかもしれない。", "실행 중 파일이 바뀜. 결과가 같은 버전의 것이 아닐 수 있음."]),
+    ("expected", ["the test that should fail", "應該要紅的測試", "失敗するはずのテスト", "실패해야 할 테스트"]),
+    ("not-release", ["This is not enough to go live.", "這樣還不能上線。", "これだけでは公開できない。", "이것만으로는 배포할 수 없음."]),
+    ("bad-rows", ["Lines of the record that could not be read", "紀錄裡讀不懂的行數", "読めない記録の行数", "읽을 수 없는 기록 줄 수"]),
+    ("outputs", ["Whole outputs", "完整輸出", "全出力", "전체 출력"]),
+    ("no-round", ["No round has run here yet.", "這裡還沒跑過。", "ここではまだ実行していない。", "여기서는 아직 실행한 적 없음."]),
+    ("running-now", ["A round is running now.", "現在正在跑。", "いま実行中。", "지금 실행 중."]),
+    ("files-since", ["Files changed since: these results are not of what is here now.", "之後檔案有改，下面不是現在這一版的結果。", "その後ファイルが変わった。以下は今の版の結果ではない。", "그 뒤 파일이 바뀜. 아래는 지금 버전의 결과가 아님."]),
+    ("earlier", ["earlier", "更早那次", "以前の回", "이전 회차"]),
+    ("ago-min", ["{} minutes ago", "{} 分鐘前", "{} 分前", "{}분 전"]),
+    ("ago-hour", ["{} hours ago", "{} 小時前", "{} 時間前", "{}시간 전"]),
+    ("ago-day", ["{} days ago", "{} 天前", "{} 日前", "{}일 전"]),
+    // the project
+    ("nothing-known", ["I do not know this kind of project; this version cannot check it.", "認不出這是什麼專案，這一版還不能檢查它。", "この種類のプロジェクトは分からず、この版では確認できない。", "어떤 프로젝트인지 알 수 없어 이 버전에서는 확인할 수 없음."]),
+    ("types", ["types", "型別", "型", "타입"]),
+    ("build", ["build", "打包", "ビルド", "빌드"]),
+    ("test", ["tests", "測試", "テスト", "테스트"]),
+    ("preview", ["to look at it", "預覽", "プレビュー", "미리보기"]),
+    ("no-tests", ["no tests are set up: nothing to check here", "沒有測試，這塊沒東西可以檢查", "テストがなく、確認できるものがない", "테스트가 없어 확인할 것이 없음"]),
+    ("tests-not-wired", ["there are test files, but no command that runs them (a \"test\" script)", "有測試檔，但沒設定怎麼跑（缺 test 指令）", "テストのファイルはあるが、実行する指定（test）がない", "테스트 파일은 있지만 실행할 명령(test)이 없음"]),
+    ("test-watches", ["its test command stays and watches, so it would never end: add one that runs once (\"test:run\")", "它的測試指令會一直開著不結束，請另外加一個跑一次就停的（test:run）", "テストの指定が監視のまま終わらない。一度で終わるもの（test:run）が必要", "테스트 명령이 감시 모드라 끝나지 않음. 한 번만 도는 명령(test:run)이 필요"]),
+    ("types-in-parts", ["its type check goes over several parts: add a command for it (\"typecheck\")", "型別檢查分成好幾塊，請加一個指令（typecheck）", "型検査が複数に分かれている。指定（typecheck）が必要", "타입 검사가 여러 부분으로 나뉨. 명령(typecheck)이 필요"]),
+    ("too-many-folders", ["too many folders: not all were looked at", "資料夾太多，沒有全部看過", "フォルダが多すぎて、すべては見ていない", "폴더가 너무 많아 모두 보지 못함"]),
+    ("no-scheme", ["Xcode apps cannot be checked in this version", "這一版還不能檢查 Xcode 專案", "この版では Xcode を確認できない", "이 버전에서는 Xcode를 확인할 수 없음"]),
+    ("marker-unread", ["its settings file does not read", "設定檔讀不懂", "設定ファイルを読めない", "설정 파일을 읽을 수 없음"]),
+    ("tips", ["Could be quicker (your settings; nothing was changed)", "可以更快（要改你的設定，這裡沒有動）", "速くできる（設定は変えていない）", "더 빠르게 할 수 있음 (설정은 바꾸지 않음)"]),
+    ("tsc-incremental", ["tsconfig.json \"incremental\": true. Type checks after the first are quicker; it writes one more file.", "tsconfig.json 加 \"incremental\": true。第二次起型別檢查比較快；會多一個快取檔。", "tsconfig.json に \"incremental\": true。二回目から型検査が速い。ファイルが一つ増える。", "tsconfig.json에 \"incremental\": true. 두 번째부터 타입 검사가 빠름. 파일이 하나 늘어남."]),
+    ("tsc-skip-lib", ["tsconfig.json \"skipLibCheck\": true. Quicker; type errors inside packages are no longer said.", "tsconfig.json 加 \"skipLibCheck\": true。比較快；但套件自己的型別錯不會再報。", "tsconfig.json に \"skipLibCheck\": true。速いが、パッケージ内の型誤りは出なくなる。", "tsconfig.json에 \"skipLibCheck\": true. 빠르지만 패키지 안의 타입 오류는 안 나옴."]),
+    ("eslint-cache", ["eslint --cache. Only changed files are looked at again; it writes one more file.", "eslint 加 --cache。只再看有改的檔；會多一個快取檔。", "eslint に --cache。変わったファイルだけ見直す。ファイルが一つ増える。", "eslint에 --cache. 바뀐 파일만 다시 봄. 파일이 하나 늘어남."]),
+    ("confirm-first", ["These lines come from the project and run on this computer. Programs that they start in turn are not shown here. Read them, then run again with", "這些指令是專案自己寫的，會在這台電腦上執行；它們再叫起來的程式不會列在這裡。看過沒問題，再加上這個執行：", "これらはプロジェクトの指定で、この機械で実行される。そこから起動されるプログラムは表示されない。確認後、次を付けて実行：", "이 명령은 프로젝트가 정한 것이며 이 컴퓨터에서 실행됨. 여기서 다시 시작되는 프로그램은 표시되지 않음. 확인 후 다음을 붙여 실행:"]),
+];
+
+/// The text of `word` with its `{}` filled in, one after another.
+pub fn say_with(lang: Lang, word: &str, with: &[&str]) -> String {
+    let mut out = say(lang, word).to_owned();
+    for w in with {
+        out = out.replacen("{}", w, 1);
+    }
+    out
+}
+
+/// The text of `word`; a word that is not here is shown as it is.
+pub fn say(lang: Lang, word: &str) -> &str {
+    let n = LANGS.iter().position(|l| *l == lang).unwrap_or(0);
+    LINES
+        .iter()
+        .find(|(w, _)| *w == word)
+        .map_or(word, |(_, t)| t[n])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item::STATES;
+
+    #[test]
+    fn every_word_is_there_once_in_four_languages() {
+        for (n, (w, t)) in LINES.iter().enumerate() {
+            assert!(t.iter().all(|t| !t.trim().is_empty()), "reason: empty {w}");
+            let holes = |t: &str| t.matches("{}").count();
+            assert!(
+                t.iter().all(|x| holes(x) == holes(t[0])),
+                "reason: hole {w}"
+            );
+            assert!(
+                LINES[n + 1..].iter().all(|(o, _)| o != w),
+                "reason: twice {w}"
+            );
+        }
+        for s in STATES {
+            assert_ne!(say(Lang::Ko, s.word()), s.word());
+        }
+        for w in crate::ask::PLUGINS {
+            assert_ne!(say(Lang::En, w), w);
+        }
+        assert_eq!(Lang::of("zh_TW.UTF-8"), Lang::ZhTw);
+        assert_eq!(Lang::of("fr"), Lang::En);
+        assert_eq!(Lang::of(""), Lang::En);
+    }
+}

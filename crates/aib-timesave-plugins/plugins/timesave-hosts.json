@@ -1,0 +1,17 @@
+{
+  "summary": "With more than one computer, says which one should run what. With one computer it saves no time.",
+  "titles": {
+    "en": "Shared over computers",
+    "zh-TW": "多機智配",
+    "ja": "複数の機械で分担",
+    "ko": "여러 컴퓨터로 나눔"
+  },
+  "summaries": {
+    "en": "With more than one computer, says which should run what. With one it saves no time.",
+    "zh-TW": "有多台電腦時，建議哪一台跑哪些。只有一台時不會省時間。",
+    "ja": "複数の機械があるとき、どれが何を実行するかを提案する。一台だけなら時間は減らない。",
+    "ko": "컴퓨터가 여러 대일 때 어느 것이 무엇을 실행할지 제안합니다. 한 대뿐이면 시간이 줄지 않습니다."
+  },
+  "license": "Apache-2.0",
+  "icon": "cloud"
+}
