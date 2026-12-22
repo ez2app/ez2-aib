@@ -58,6 +58,7 @@ members = [
     "crates/aib-notify",
     "crates/aib-wincheck",
     "crates/aib-capture",
+    "crates/aib-support",
 ]
 
 [workspace.package]

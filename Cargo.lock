@@ -467,6 +467,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-support"
+version = "0.2.0-preview.27"
+dependencies = [
+ "aib-plugin",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "aib-sys"
 version = "0.2.0-preview.27"
 dependencies = [
