@@ -156,7 +156,7 @@ fn sha16(b: &[u8]) -> String {
 }
 
 /// `(year, month, day, hour, minute, second)` (UTC) of a unix time.
-fn civil(secs: u64) -> (i64, i64, i64, u64, u64, u64) {
+pub(crate) fn civil(secs: u64) -> (i64, i64, i64, u64, u64, u64) {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     // civil from days (H. Hinnant)

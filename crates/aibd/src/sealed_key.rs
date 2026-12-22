@@ -197,13 +197,13 @@ fn write_seal(p: &Path, f: &SealFile) -> Result<(), &'static str> {
 }
 
 #[cfg(unix)]
-fn opened_private(m: &std::fs::Metadata, _p: &Path) -> bool {
+pub(crate) fn opened_private(m: &std::fs::Metadata, _p: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     m.is_file() && m.mode() & 0o077 == 0
 }
 
 #[cfg(windows)]
-fn opened_private(m: &std::fs::Metadata, p: &Path) -> bool {
+pub(crate) fn opened_private(m: &std::fs::Metadata, p: &Path) -> bool {
     m.is_file() && crate::platform::windows::verify_owner_only(p).is_ok()
 }
 
