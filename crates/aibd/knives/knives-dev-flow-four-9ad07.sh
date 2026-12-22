@@ -89,8 +89,8 @@ kq '        if !v.open() || v.wait.kind != WAIT_USAGE_LIMIT {' \
    '        if v.open() || v.wait.kind != WAIT_USAGE_LIMIT {' \
    at_the_limit_the_next_step_waits_and_a_raised_limit_frees_it
 # DFF12 (DFF-S3) the 80 % reminder comes again at every row past it
-ks '                if latest_wait_in(&tx, &u.project, &key)?.is_none() {' \
-   '                if true || latest_wait_in(&tx, &u.project, &key)?.is_none() {' \
+ks '    if latest_wait_in(tx, &p.id, &key)?.is_some() {' \
+   '    if false && latest_wait_in(tx, &p.id, &key)?.is_some() {' \
    the_80_reminder_is_once_a_limit
 
 # ---- 6.2.4 等你 ----

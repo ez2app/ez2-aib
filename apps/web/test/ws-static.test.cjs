@@ -10092,7 +10092,7 @@ const shortcutChecks = (async () => {
   new vm.Script(js, { filename: 'dev-flow-four.js' }); n++;
   ok(/<script src="dev-flow-four\.js" defer><\/script>/.test(html) && html.includes('id="dfFour" hidden') && !/\sstyle=/.test(html), 'reason: four_page_not_loaded');
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("for (const f of arr(g.files).slice(0, 50)) files.appendChild(el('li', 'dfnm', String(f)));"), 'reason: four_words_not_text');
-  ok(!/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.wait.made', 'dev_flow.wait.answered', 'dev_flow.rollback.started', 'dev_flow.rollback.ended', 'dev_flow.step.moved'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: four_polls');
+  ok(!/setInterval|setTimeout|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.wait.made', 'dev_flow.wait.answered', 'dev_flow.rollback.started', 'dev_flow.rollback.ended', 'dev_flow.step.moved', 'dev_flow.round.ended'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: four_polls');
   ok(js.includes("send({ type: 'dev_flow_waiting_answer', wait: w.id, answer: a, content_sha256: w.content_sha256 })"), 'reason: four_answer_without_words_sha');
   ok(js.includes("Object.assign(body, { dry_run: false, list_sha256: L.sha, b: L.got.b, h: L.got.h, c: L.got.c });") && js.includes("const again = Object.assign({}, w.body, { ticket: w.ticket });") && js.includes("S.pending = { sig: JSON.stringify(again), key: w.key };"), 'reason: four_rollback_without_window');
   ok(js.includes('(w) => w.open && Object.prototype.hasOwnProperty.call(ANSWERS, w.kind)'), 'reason: four_a_row_with_no_words'); // 不認得的種類:外框列一次就好
@@ -10106,6 +10106,18 @@ const shortcutChecks = (async () => {
   ok(keys.length > 0 && ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l] && Object.keys(L[l]).sort().join() === keys), 'reason: four_words_not_in_four_languages');
   const inner = ['zh-TW', 'en', 'ja', 'ko'].flatMap((l) => Object.values(L[l] || {})).filter((v) => /dev[_-]flow|FlowDb|ai-dev-flow|\bseat\b|席|refs\/aibd/.test(v));
   ok(!inner.length, 'reason: four_shows_internal_name ' + inner.join(' | '));
+  // 用量那一行:AIB 沒有半個數字就說不知道,絕不寫 0;有的沒給數字就說實際更多;有上限、沒上限各一句
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.four.usage_'));
+  ok(terms.length === 10 && terms.every((t) => ['zh-TW', 'en', 'ja', 'ko'].every((l) => L[l][t.key.slice(16)] === t[l])), 'reason: four_usage_glossary_differs');
+  const line = (usage) => {
+    const at = {}, c = { W: L['zh-TW'], S: { waits: usage && { usage } }, $: (id) => at[id] || (at[id] = {}), num: (v) => String(v), fill: (t, o) => t.replace(/\{(\w+)\}/g, (m, k) => o[k]) };
+    vm.createContext(c); vm.runInContext(js.slice(js.indexOf('  function drawUsage() {'), js.indexOf('  function setLimit(')) + 'drawUsage();', c);
+    return at.dfUsageLine;
+  };
+  const said = (o) => line(Object.assign({ used_milli: null, budget_milli: null, more: false }, o)).textContent;
+  ok([said({}), said({ budget_milli: 9 }), line(null).textContent].every((t) => t.startsWith('還不知道') && !/[0-8]/.test(t)), 'reason: four_usage_a_zero_for_none ' + said({}));
+  ok(said({ used_milli: 0 }) === '已用 0 token，沒有上限' && said({ used_milli: 5, budget_milli: 9 }) === '已用 5 token,上限 9' && said({ used_milli: 5, more: true }).endsWith('(' + L['zh-TW'].usage_more + ')'), 'reason: four_usage_differs ' + said({ used_milli: 5, budget_milli: 9 }));
+  ok(html.includes('id="dfUsageNote"') && js.includes("$('dfUsageNote').textContent = W.usage_note;"), 'reason: four_usage_note_missing');
   ok(!/#[0-9a-fA-F]{3,8}\b/.test(css) && /\.dfrbbox\{[^}]*border:1px solid var\(--line\)/.test(css), 'reason: four_css_new_colour');
 }
 // 15h. 乙段 6.3 合版後清理(dev-flow-afterclean.js,做法 r2;R2、R15、R16、R22、R23、R24、R25):路徑、分支、AI 說的只走 textContent;

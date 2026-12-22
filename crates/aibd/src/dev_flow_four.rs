@@ -349,10 +349,22 @@ pub(crate) fn hold_before_step(
     Ok(Some(w))
 }
 
-/// FLOW 6.2.3: usage aibd counted for a project (a seat's turn of a task), and the 80 %
+/// FLOW 6.2.3: the 80 % reminder after a turn of `project`'s work was counted (3.3.4,
+/// [`crate::dev_flow_usage::keep`]), its event journaled. A reminder not written is logged: the
+/// next turn asks again.
+pub(crate) fn remind_80(db: &FlowDb, store: &Store, project: &str, at: &str) {
+    let made = new_id(WAIT_ID_PREFIX).and_then(|id| db.remind_80(project, id, at));
+    match made {
+        Ok(Some(w)) => journal_new(db, store, FlowTable::Waits, &w.id),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "dev-flow: a usage reminder not written"),
+    }
+}
+
+/// FLOW 6.2.3: usage that is no turn of a seat's own work (遇事不決's asked), and the 80 %
 /// reminder in the same transaction, its event journaled. `milli` none: the brand has no
-/// conversion and the row is not counted toward the limit. The feed is the usage counter of
-/// 3.3.4 when it is wired; nothing here trusts an AI's own word (R33).
+/// conversion and the row is not counted toward the limit. A seat's turns of a task are counted
+/// from what 3.3.4 keeps of them; nothing here trusts an AI's own word (R33).
 pub fn record_usage(
     db: &FlowDb,
     store: &Store,
@@ -781,6 +793,22 @@ fn limit_answer(cx: &FourCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said 
     )
 }
 
+/// The project's 用量: what its AIs' turns took and what else is counted, in tokens written and
+/// newly read. No number told at all is not known, never 0 (R33); `more`: something worked here
+/// told none, so there is more than it says.
+pub(crate) fn usage_line(db: &FlowDb, project: &str) -> aib_store::Result<Value> {
+    let budget = db.project(project)?.and_then(|p| p.budget_milli);
+    let used = db.usage_total(project)?;
+    let known = db.usage_known(project)?;
+    Ok(json!({
+        "used_milli": known.any.then_some(used),
+        "more": known.any && !known.all,
+        "budget_milli": budget,
+        "past_80": budget.is_some_and(|b| usage_past_80(used, b)),
+        "at_limit": usage_at_limit(used, budget),
+    }))
+}
+
 /// `GET /api/v1/dev-flow/projects/{id}/waits`: 等你, the usage and its limit, the fast lane's
 /// limits (constants, shown and not changed here), and the rollback running if one is.
 fn read_answer(cx: &FourCx<'_>, project: &str) -> Said {
@@ -789,20 +817,13 @@ fn read_answer(cx: &FourCx<'_>, project: &str) -> Said {
         return refused_as(FlowRefused::ProjectMissing);
     };
     let waits = db.waits_of(project).map_err(read_failed)?;
-    let used = db.usage_total(project).map_err(read_failed)?;
     let running = db.rollback_running(project).map_err(read_failed)?;
-    let past_80 = p.budget_milli.is_some_and(|b| usage_past_80(used, b));
     let v = json!({
         "project": p.id,
         "rev": p.rev,
         "waits": waits.iter().map(wait_json).collect::<Vec<_>>(),
         "open": waits.iter().filter(|w| w.open()).count(),
-        "usage": {
-            "used_milli": used,
-            "budget_milli": p.budget_milli,
-            "past_80": past_80,
-            "at_limit": usage_at_limit(used, p.budget_milli),
-        },
+        "usage": usage_line(&db, project).map_err(read_failed)?,
         "small": {
             "files_max": SMALL_FILES_MAX,
             "lines_max": SMALL_LINES_MAX,

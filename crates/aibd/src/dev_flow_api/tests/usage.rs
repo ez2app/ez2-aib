@@ -86,6 +86,60 @@ fn the_card_says_what_its_writer_took() {
     assert_eq!(v["rounds"][2]["start_at"], after(9_000));
 }
 
+// DUS-9 the project's own line (用量): what its AIs' turns took, not known before a number is
+// told and never 0; near its limit it is reminded once, and at it the next step waits
+#[test]
+fn a_projects_usage_line_counts_its_turns() {
+    let (h, _hands, _k) = here_timed();
+    let item = h.item(&[A], &[B]);
+    let project = h.db.item(&item).unwrap().unwrap().project;
+    let line = || crate::dev_flow_four::usage_line(&h.db, &project).unwrap();
+    assert!(line()["used_milli"].is_null(), "reason: a_zero_for_none");
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    turn(&h, A, (-1_000, 5_000), None);
+    assert!(line()["used_milli"].is_null(), "reason: a_zero_for_none");
+    turn(&h, A, (5_000, 9_000), Some(99));
+    let v = line();
+    assert_eq!(v["used_milli"], 100, "reason: turns_not_counted");
+    assert_eq!(v["more"], true, "reason: a_turn_with_no_number_unsaid");
+    let waits = |kind: &str| {
+        let all = h.db.waits_of(&project).unwrap();
+        all.iter().filter(|w| w.wait.kind == kind).count()
+    };
+    assert_eq!(waits(aib_store::flow::WAIT_USAGE_80), 0);
+    let rev = h.db.project(&project).unwrap().unwrap().rev;
+    let key = aib_store::flow::ReqKey {
+        who: "human:p".to_owned(),
+        req_key: "b".to_owned(),
+        body_sha: "b".to_owned(),
+        at: after(9_000),
+    };
+    let set =
+        h.db.set_budget(project.clone(), rev, Some(120), key, kept, |_| {
+            String::new()
+        });
+    assert!(matches!(set, Ok(aib_store::flow::Wrote::New(_))));
+    turn(&h, A, (9_000, 11_000), Some(1));
+    turn(&h, A, (11_000, 12_000), Some(1));
+    assert_eq!(
+        waits(aib_store::flow::WAIT_USAGE_80),
+        1,
+        "reason: not_reminded_once"
+    );
+    assert_eq!(
+        (&line()["past_80"], &line()["at_limit"]),
+        (&json!(true), &json!(false))
+    );
+    turn(&h, A, (12_000, 13_000), Some(20));
+    assert_eq!(line()["at_limit"], true);
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    assert_eq!(
+        waits(aib_store::flow::WAIT_USAGE_LIMIT),
+        1,
+        "reason: a_limit_that_holds_nothing"
+    );
+}
+
 // DUS-8 (做法 r5) a reviewer has a line of its own: from its review when no turn of it was told,
 // one time and no 0; with its turn's numbers once told. Called and in no turn: not running
 #[test]
