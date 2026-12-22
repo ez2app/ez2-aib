@@ -96,6 +96,18 @@ pub enum Lease {
     Unreadable,
 }
 
+impl Lease {
+    fn word(self) -> &'static str {
+        match self {
+            Lease::Ours => "ours",
+            Lease::Other => "another-run",
+            Lease::RanOut => "ran-out",
+            Lease::None => "none-recorded",
+            Lease::Unreadable => "unreadable",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Clock {
     pub epoch: i64,
@@ -265,6 +277,29 @@ fn yes_no(v: Option<bool>) -> &'static str {
     }
 }
 
+/// The tools this machine lacks (E11b). A test may go green for want of one without a word (R46).
+pub fn tools_missing(f: &Facts) -> Vec<&'static str> {
+    TOOLS
+        .iter()
+        .map(|(t, _)| *t)
+        .filter(|t| !f.tools.contains_key(t))
+        .collect()
+}
+
+/// Whether anything may be started here at all, `--early` or not: a build beside somebody else's
+/// deletes and overwrites what that one still needs. Only a lease nobody wrote down may be passed
+/// over; what was not measured is not "nobody" (R25).
+pub fn nobody_else(f: &Facts) -> Result<(), String> {
+    let others = match &f.others {
+        None => "not-measured".into(),
+        Some(o) => list(o),
+    };
+    match f.lease {
+        Lease::Ours | Lease::None if others == "none" => Ok(()),
+        l => Err(format!("others={others} lease={}", l.word())),
+    }
+}
+
 /// Judge what was measured. Pure.
 pub fn judge(f: &Facts, want: For, commit: Option<&str>) -> Vec<Row> {
     let (s, k, b) = (want == For::Suite, want == For::Knife, want == For::Build);
@@ -399,13 +434,7 @@ pub fn judge(f: &Facts, want: For, commit: Option<&str>) -> Vec<Row> {
         format!(
             "others={} lease={}",
             f.others.as_ref().map_or("unknown".into(), |o| list(o)),
-            match f.lease {
-                Lease::Ours => "ours",
-                Lease::Other => "another-run",
-                Lease::RanOut => "ran-out",
-                Lease::None => "none-recorded",
-                Lease::Unreadable => "unreadable",
-            }
+            f.lease.word()
         ),
     );
     row(
@@ -465,11 +494,7 @@ pub fn judge(f: &Facts, want: For, commit: Option<&str>) -> Vec<Row> {
                 .collect::<Vec<_>>(),
         ),
     );
-    let absent: Vec<&str> = TOOLS
-        .iter()
-        .map(|(t, _)| *t)
-        .filter(|t| !f.tools.contains_key(t))
-        .collect();
+    let absent = tools_missing(f);
     row(
         "E11b",
         "tools",
@@ -1879,6 +1904,23 @@ pub mod tests {
             let f = with(|f| f.lease = l);
             assert_eq!(fails(&f, For::Suite), ["E8"], "suite_{l:?}");
             assert_eq!(fails(&f, For::Knife), ["E8"], "knife_{l:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_lease_nobody_wrote_down_may_be_passed_over() {
+        assert_eq!(nobody_else(&fit()), Ok(()), "ours");
+        let none = with(|f| f.lease = Lease::None);
+        assert_eq!(nobody_else(&none), Ok(()), "none_recorded");
+        for l in [Lease::Other, Lease::RanOut, Lease::Unreadable] {
+            assert!(nobody_else(&with(|f| f.lease = l)).is_err(), "{l:?}");
+        }
+        for o in [Some(vec!["cargo"]), None] {
+            let f = with(|f| {
+                f.others = o;
+                f.lease = Lease::None;
+            });
+            assert!(nobody_else(&f).is_err(), "others {:?}", f.others);
         }
     }
 

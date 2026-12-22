@@ -14,12 +14,18 @@
 //! - **What a machine lacks**: a test of `docs/policy/test-needs.tsv` (read from the commit) whose
 //!   need is not there counts as not run, green or red; so the run is no evidence.
 //!
+//! - **Never beside another run**: somebody else's cargo, a lease that is not ours or has run out: it
+//!   does not start, `--early` or not.
+//! - **Asked to stop, or short of disk on the way**: the cargo it started is stopped with all its
+//!   children, and nothing else is.
+//!
 //! Exit: 0 all green and fit as evidence, 1 a red, a test that did not run, or a count that does
 //! not add up, 2 a bad call, 3 nothing red but no evidence (`NOT-EVIDENCE` says why), 4 the
-//! environment does not fit and nothing ran, 5 stopped for lack of disk.
+//! environment does not fit and nothing ran, 5 stopped for lack of disk. Asked to stop: 1, and no
+//! `SUITE.json`.
 
 use crate::env_check::{self, For, Report};
-use aib_knife::{needs, room};
+use aib_knife::{needs, room, run_watched, stop, Watched};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
@@ -31,6 +37,10 @@ pub const USAGE: &str = "aib-xtask suite-run --commit SHA40 --out DIR [--root DI
 
 /// The most targets of one group.
 const GROUP_MAX: usize = 40;
+/// How often the disk is looked at while cargo works.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// What a run that was asked to stop says.
+const ASKED: &str = "asked to stop: what it started was stopped, nothing is settled";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -625,6 +635,8 @@ impl Tally {
 struct Log {
     /// Test program ⇒ its target.
     programs: BTreeMap<PathBuf, Target>,
+    /// Those of them this call built.
+    built: BTreeSet<PathBuf>,
     /// Target ⇒ what it printed.
     printed: BTreeMap<Target, Printed>,
 }
@@ -638,6 +650,7 @@ fn read_log(
     all: &[Target],
 ) -> Log {
     let mut programs = BTreeMap::new();
+    let mut built = BTreeSet::new();
     for l in text.lines().filter(|l| l.starts_with("{\"reason\":")) {
         let Ok(v) = serde_json::from_str::<Value>(l) else {
             continue;
@@ -656,6 +669,9 @@ fn read_log(
             Some("test") => Kind::Test,
             _ => Kind::Lib,
         };
+        if v["fresh"] == false {
+            built.insert(PathBuf::from(exe));
+        }
         programs.insert(
             PathBuf::from(exe),
             Target {
@@ -710,7 +726,11 @@ fn read_log(
         }
     }
     close(&mut now, &mut part);
-    Log { programs, printed }
+    Log {
+        programs,
+        built,
+        printed,
+    }
 }
 
 /// May this file be deleted: a plain file (no link), in `deps` of this tree's own build folder.
@@ -756,6 +776,7 @@ fn doc_lists(
     all: &[Target],
     ignored: bool,
     log: &Path,
+    stopped: fn() -> bool,
 ) -> Option<BTreeMap<Target, BTreeSet<String>>> {
     let mut c = cargo(root, &Pick::Doc);
     c.args(["--", "--list"]);
@@ -767,9 +788,10 @@ fn doc_lists(
         .append(true)
         .open(log)
         .ok()?;
-    let st = c.stdout(f.try_clone().ok()?).stderr(f).status().ok()?;
+    c.stdout(f.try_clone().ok()?).stderr(f);
+    let st = run_watched(&mut c, || stopped().then_some(())).ok()?;
     let text = std::fs::read_to_string(log).ok()?;
-    if !st.success() {
+    if st != Watched::Ended(Some(0)) {
         return None;
     }
     let mut out: BTreeMap<Target, BTreeSet<String>> = BTreeMap::new();
@@ -790,6 +812,9 @@ fn doc_lists(
     Some(out)
 }
 
+/// The free space for a build folder; `None` = not measured.
+type Free = Box<dyn Fn(&Path) -> Option<u64>>;
+
 struct Args {
     root: PathBuf,
     /// Where this machine's run lease is.
@@ -803,6 +828,12 @@ struct Args {
     start: u64,
     floor: u64,
     budget: Option<u64>,
+    /// [`env_check::nobody_else`]. A test gives its own: other tests run cargo beside it.
+    alone: fn(&env_check::Facts) -> Result<(), String>,
+    /// [`env_check::free`].
+    free: Free,
+    /// [`stop::asked`].
+    stopped: fn() -> bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -848,6 +879,9 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         start: room::SUITE_START,
         floor,
         budget,
+        alone: env_check::nobody_else,
+        free: Box::new(env_check::free),
+        stopped: stop::asked,
     })
 }
 
@@ -906,6 +940,7 @@ pub fn run(args: &[String]) -> u8 {
                 );
             }
         }
+        stop::catch().map_err(|e| format!("a stop could not be listened for: {e}"))?;
         let out = make_out(&a.out, &a.root)?;
         Ok((a, out))
     }) {
@@ -954,6 +989,19 @@ fn needs_of(a: &Args) -> Result<(needs::List, String), String> {
     Ok((list, env_check::sha16(text.as_bytes())))
 }
 
+/// What is known before the start to make this run no evidence.
+fn unfit_as_evidence(f: &env_check::Facts, failed: &[&str]) -> Vec<String> {
+    let mut why = Vec::new();
+    if !failed.is_empty() {
+        why.push(format!("environment({})", failed.join(",")));
+    }
+    let missing = env_check::tools_missing(f);
+    if !missing.is_empty() {
+        why.push(format!("tools_missing({})", missing.join(",")));
+    }
+    why
+}
+
 fn suite(a: &Args, out: &Path) -> Result<u8, String> {
     let begun = Instant::now();
     let target = env_check::target_dir(&a.root);
@@ -969,6 +1017,12 @@ fn suite(a: &Args, out: &Path) -> Result<u8, String> {
     }
     println!("{}", before.last_line());
     before.write(&out.join("ENV-before.json"))?;
+    if let Err(who) = (a.alone)(&before.facts) {
+        println!(
+            "SUITE did not start: this machine is not ours alone ({who}). --early does not change that"
+        );
+        return Ok(4);
+    }
     let failed = before.failed();
     if !failed.is_empty() && !a.early {
         println!(
@@ -1010,12 +1064,10 @@ fn suite(a: &Args, out: &Path) -> Result<u8, String> {
         })
         .collect();
 
-    let mut tally = Tally::default();
-    if !failed.is_empty() {
-        tally
-            .not_evidence
-            .push(format!("environment({})", failed.join(",")));
-    }
+    let mut tally = Tally {
+        not_evidence: unfit_as_evidence(&before.facts, &failed),
+        ..Tally::default()
+    };
     let room_now = room::available(before.facts.free, before.facts.budget);
     let whole = !a.batched && room_now.is_some_and(|r| r >= a.start);
     if !whole {
@@ -1085,6 +1137,13 @@ fn suite(a: &Args, out: &Path) -> Result<u8, String> {
     s.end(&before, &look(out), &list_sha, begun)
 }
 
+/// Why cargo was stopped before its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    Asked,
+    Disk,
+}
+
 /// A run under way.
 struct Suite<'a> {
     a: &'a Args,
@@ -1114,7 +1173,7 @@ struct Suite<'a> {
 impl Suite<'_> {
     fn free(&self) -> Option<u64> {
         room::available(
-            env_check::free(self.target),
+            (self.a.free)(self.target),
             env_check::budget(self.a.budget, self.target, Some(self.out)),
         )
     }
@@ -1153,6 +1212,9 @@ impl Suite<'_> {
     /// `false` = no room even for the smallest, or the tree is another one now.
     fn go(&mut self, mut todo: VecDeque<Pick>) -> Result<bool, String> {
         while let Some(pick) = todo.pop_front() {
+            if (self.a.stopped)() {
+                return Err(ASKED.into());
+            }
             let tree = env_check::tree_state(&self.a.root);
             if tree.is_none() || tree != self.tree {
                 self.wrong("the tree is not the one this began with: stopped");
@@ -1182,25 +1244,24 @@ impl Suite<'_> {
         Ok(true)
     }
 
-    /// Wait for cargo, looking at the disk meanwhile: the least free space seen.
-    fn wait(&self, child: &mut std::process::Child) -> Result<(bool, Option<u64>), String> {
-        let mut least = env_check::free(self.target);
+    /// Run cargo, looking at the disk meanwhile: how it ended, and the least free space seen. Below
+    /// the floor, or not measured, it is stopped with all it started; nothing of it counts then.
+    fn watch(&self, cargo: &mut Command) -> Result<(Watched<Why>, Option<u64>), String> {
+        let mut least = (self.a.free)(self.target);
         let mut looked = Instant::now();
-        loop {
-            if let Some(st) = child.try_wait().map_err(|_| "cargo was lost")? {
-                return Ok((st.success(), least));
+        let how = run_watched(cargo, || {
+            if (self.a.stopped)() {
+                return Some(Why::Asked);
             }
-            // ADR 0005 names aibd's own waits; this is a developer tool waiting on the cargo it
-            // started, and it ends with it
-            #[allow(clippy::disallowed_methods)]
-            std::thread::sleep(Duration::from_millis(100));
-            if looked.elapsed() >= Duration::from_secs(5) {
-                looked = Instant::now();
-                least = least
-                    .zip(env_check::free(self.target))
-                    .map(|(a, b)| a.min(b));
+            if looked.elapsed() < LOOK_EVERY {
+                return None;
             }
-        }
+            looked = Instant::now();
+            least = least.zip((self.a.free)(self.target)).map(|(a, b)| a.min(b));
+            room::after(least, self.a.floor, "").map(|_| Why::Disk)
+        })
+        .map_err(|_| "cargo could not be started, or was lost")?;
+        Ok((how, least))
     }
 
     /// One cargo call. `true` = the disk was full: nothing of it counts.
@@ -1224,13 +1285,16 @@ impl Suite<'_> {
         // both streams into one file, in the order written: cargo names a program on one, the
         // program prints on the other. A file, not a pipe: a child a test left behind would hold
         // a pipe open for ever.
-        let mut child = cargo(&self.a.root, pick)
-            .args(["--message-format=json", "--", "--show-output"])
+        let mut call = cargo(&self.a.root, pick);
+        call.args(["--message-format=json", "--", "--show-output"])
             .stdout(f.try_clone().map_err(|e| format!("record: {}", e.kind()))?)
-            .stderr(f)
-            .spawn()
-            .map_err(|_| "cargo could not be started")?;
-        let (cargo_ok, least) = self.wait(&mut child)?;
+            .stderr(f);
+        let (how, least) = self.watch(&mut call)?;
+        if how == Watched::Stopped(Why::Asked) {
+            self.record(&json!({"group": n, "pick": pick.args(), "stopped": "asked"}))?;
+            return Err(ASKED.into());
+        }
+        let cargo_ok = how == Watched::Ended(Some(0));
         let text = String::from_utf8_lossy(
             &std::fs::read(&log).map_err(|e| format!("record: {}", e.kind()))?,
         )
@@ -1263,9 +1327,12 @@ impl Suite<'_> {
             }
         }
         let mut deleted = 0;
-        if *pick != Pick::Whole {
+        // all at once: they stay, unless the disk ran short, then what this call built goes
+        let whole = *pick == Pick::Whole;
+        if !whole || full.is_some() {
             let target = self.target;
-            for p in read.programs.keys() {
+            let gone = |p: &&PathBuf| !whole || read.built.contains(*p);
+            for p in read.programs.keys().filter(gone) {
                 if let Some(real) = deletable(p, target, &self.a.root) {
                     deleted += usize::from(std::fs::remove_file(&real).is_ok());
                     if cfg!(windows) {
@@ -1292,7 +1359,7 @@ impl Suite<'_> {
         );
         self.record(
             &json!({"group": n, "pick": pick.args(), "targets": mine.len(),
-            "secs": secs, "cargo_ok": cargo_ok, "least_free": least, "programs": read.programs.len(),
+            "secs": secs, "cargo_ok": cargo_ok, "stopped": how == Watched::Stopped(Why::Disk), "least_free": least, "programs": read.programs.len(),
             "program_bytes": sizes, "deleted": deleted, "free_before": free, "free_after": left,
             "free_then": freed, "void": full}),
         )?;
@@ -1310,12 +1377,16 @@ impl Suite<'_> {
         let docs = if mine.iter().any(|t| t.kind == Kind::Doc) {
             let ask = |ignored: bool| {
                 let log = format!("group-{:03}-list-{ignored}.log", self.groups);
-                doc_lists(&self.a.root, self.all, ignored, &self.out.join(log))
+                let log = self.out.join(log);
+                doc_lists(&self.a.root, self.all, ignored, &log, self.a.stopped)
             };
             ask(false).zip(ask(true))
         } else {
             None
         };
+        if (self.a.stopped)() {
+            return Err(ASKED.into());
+        }
         // targets with a red of their own, or something said about them
         let mut told: BTreeSet<&Target> = BTreeSet::new();
         for t in mine {
@@ -2026,6 +2097,10 @@ note: `-p x --lib` is not one\n";
             start: room::SUITE_START,
             floor: 0,
             budget: None,
+            // other tests run cargo beside this one
+            alone: |_| Ok(()),
+            free: Box::new(env_check::free),
+            stopped: || false,
         };
         (d, a)
     }
@@ -2235,6 +2310,96 @@ note: `-p x --lib` is not one\n";
         let (code, rows, _) = ran(&a);
         assert_eq!(code, 4, "did_not_start");
         assert!(rows.is_empty(), "nothing_ran");
+    }
+
+    #[test]
+    fn beside_another_run_it_does_not_start_early_or_not() {
+        let (_d, mut a) = workspace(&[]);
+        a.alone = |f| {
+            // the other tests' cargo is not what this one is about
+            let mut f = f.clone();
+            f.others = Some(vec![]);
+            env_check::nobody_else(&f)
+        };
+        let theirs = json!({"run_id": "theirs", "expiry_epoch": 1e12});
+        std::fs::write(&a.leases.lease, theirs.to_string()).expect("lease");
+        assert!(a.early, "early");
+        let (code, rows, _) = ran(&a);
+        assert_eq!(code, 4, "did_not_start");
+        assert!(rows.is_empty(), "nothing_ran");
+        assert!(!a.root.join("target").exists(), "nothing_built");
+    }
+
+    /// A test target that writes a little into `at` over and over for a minute.
+    fn beating(at: &Path) -> String {
+        format!(
+            "use std::io::Write;\n#[test] fn beats() {{ for _ in 0..600 {{ \
+             std::fs::OpenOptions::new().create(true).append(true).open({at:?}).unwrap().write_all(b\"x\").unwrap(); \
+             std::thread::sleep(std::time::Duration::from_millis(100)); }} }}\n"
+        )
+    }
+
+    #[allow(clippy::disallowed_methods)] // as a test may: whether a file still grows
+    fn still_beats(at: &Path) -> bool {
+        let size = || std::fs::metadata(at).map_or(0, |m| m.len());
+        let was = size();
+        assert!(was > 0, "it never began");
+        std::thread::sleep(Duration::from_millis(1500));
+        size() != was
+    }
+
+    #[test]
+    fn short_of_disk_on_the_way_cargo_is_stopped_and_what_it_built_is_gone() {
+        let beat = tempfile::tempdir().expect("tempdir");
+        let at = beat.path().join("beat");
+        let (_d, mut a) = workspace(&[("b/tests/other.rs", &beating(&at))]);
+        a.batched = false;
+        a.start = 0;
+        a.floor = 100;
+        let seen = at.clone();
+        a.free = Box::new(move |_| Some(if seen.exists() { 99 } else { room::SUITE_START }));
+        let begun = Instant::now();
+        let (code, rows, end) = ran(&a);
+        assert!(!still_beats(&at), "its test still runs");
+        assert!(begun.elapsed() < Duration::from_secs(50), "waited for it");
+        assert_eq!(code, 5, "stopped");
+        assert!(rows.is_empty(), "nothing_counted");
+        assert_eq!(end["not_run"], 6, "every target is said");
+        let said = std::fs::read_to_string(a.out.join("groups.jsonl")).expect("groups");
+        let group: Value = serde_json::from_str(said.lines().next().expect("row")).expect("row");
+        assert_eq!(group["deleted"], 5, "what it built is deleted {group}");
+    }
+
+    #[test]
+    fn asked_to_stop_it_takes_its_cargo_along_and_settles_nothing() {
+        static BEAT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let beat = tempfile::tempdir().expect("tempdir");
+        let at = BEAT.get_or_init(|| beat.path().join("beat"));
+        let (_d, mut a) = workspace(&[("b/tests/other.rs", &beating(at))]);
+        a.batched = false;
+        a.start = 0;
+        a.stopped = || BEAT.get().is_some_and(|p| p.exists());
+        let out = make_out(&a.out, &a.root).expect("out");
+        let begun = Instant::now();
+        let said = suite(&a, &out);
+        assert!(!still_beats(at), "its test still runs");
+        assert!(begun.elapsed() < Duration::from_secs(50), "waited for it");
+        assert_eq!(said, Err(ASKED.to_owned()), "said");
+        assert!(!out.join("SUITE.json").exists(), "nothing_settled");
+    }
+
+    #[test]
+    fn a_tool_that_is_not_there_makes_it_no_evidence() {
+        let mut f = env_check::tests::fit();
+        assert_eq!(unfit_as_evidence(&f, &[]), Vec::<String>::new(), "fit");
+        f.tools.remove("ssh");
+        assert_eq!(unfit_as_evidence(&f, &[]), ["tools_missing(ssh)"]);
+        let t = Tally {
+            ok: 5,
+            not_evidence: unfit_as_evidence(&f, &[]),
+            ..Tally::default()
+        };
+        assert_eq!(t.exit(), 3, "never_0");
     }
 
     #[test]

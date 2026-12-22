@@ -210,6 +210,35 @@ ks "    text.replace('\\\\', \"/\")" '    text.to_owned()' a_doc_test_has_one_na
 ks '    path.strip_prefix(r"\\?\")' '    path.strip_prefix(r"\\??\")' a_windows_path_is_written_as_cargo_writes_it
 ks '        .filter(|p| !p.starts_with(r"UNC\"))' '        .filter(|p| !p.is_empty())' a_windows_path_is_written_as_cargo_writes_it
 
+# ── beside others, short of disk, asked to stop, a tool not there (review of 12-23) ──
+# M1 --early starts beside another run; M1b a lease that ran out is passed over
+ks '    if let Err(who) = (a.alone)(&before.facts) {' '    if let Some(who) = (a.alone)(&before.facts).err().filter(|_| !a.early) {' \
+   beside_another_run_it_does_not_start_early_or_not
+ke '        Lease::Ours | Lease::None if others == "none" => Ok(()),' \
+   '        Lease::Ours | Lease::None | Lease::RanOut if others == "none" => Ok(()),' \
+   only_a_lease_nobody_wrote_down_may_be_passed_over
+# M2 below the floor cargo goes on to its end; M2b what it built at once stays on the full disk
+ks '            room::after(least, self.a.floor, "").map(|_| Why::Disk)' \
+   '            room::after(least, self.a.floor, "").map(|_| Why::Disk).filter(|_| false)' \
+   short_of_disk_on_the_way_cargo_is_stopped_and_what_it_built_is_gone
+ks '        if !whole || full.is_some() {' '        if !whole {' \
+   short_of_disk_on_the_way_cargo_is_stopped_and_what_it_built_is_gone
+# M3 asked to stop, cargo goes on to its end; M3b the stop ends the program and leaves cargo; M3c only the
+# command itself is stopped, not what it started
+ks '                return Some(Why::Asked);' '                let _ = Why::Asked;' \
+   asked_to_stop_it_takes_its_cargo_along_and_settles_nothing
+python3 -I scripts/knife.py xtask/src/suite_run.rs \
+  '        stop::catch().map_err(|e| format!("a stop could not be listened for: {e}"))?;' '' \
+  --expect-fail a_stop_ends_the_cargo_it_started_and_settles_nothing \
+  -- cargo test -p aib-xtask --locked --test suite_stop
+python3 -I scripts/knife.py crates/aib-sys/src/watched.rs '            stop_group(pid);' \
+  '            let _ = (child.kill(), stop_group as fn(u32));' \
+  --expect-fail a_watched_command_is_stopped_with_its_children_and_nothing_else_is \
+  -- cargo test -p aib-sys --locked --lib watched::tests::a_watched_command_is_stopped_with_its_children_and_nothing_else_is
+# M4 a tool that is not there is not said
+ks '        why.push(format!("tools_missing({})", missing.join(",")));' '        let _ = &missing;' \
+   a_tool_that_is_not_there_makes_it_no_evidence
+
 # ── room and needs ──
 # RM1 the budget adds room; RM2 not measured is enough; RM6 exactly the floor left is enough; EB2 one byte
 # above it is too little
@@ -245,4 +274,4 @@ cargo run -q --locked -p aib-xtask -- knife-control --name ES0 \
   --mark xtask/src/suite_run.rs '/// The most targets of one group.' \
   --named suite_run::tests::a_group_grows_only_with_what_was_measured \
   -- cargo test -p aib-xtask --locked --bin aib-xtask suite_run::tests::a_group_grows_only_with_what_was_measured
-echo "KNIVES-OK env-suite 82"
+echo "KNIVES-OK env-suite 90"

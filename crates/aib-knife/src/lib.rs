@@ -37,6 +37,8 @@ pub use aib_sys::job;
 /// Being asked to stop, for `aib-xtask`, which reaches aib-sys through this crate only
 /// (`xtask/src/deps.rs`, `SYS_VIA`).
 pub use aib_sys::stop;
+/// One command with its whole tree, stopped when the caller says so, for `aib-xtask suite-run`.
+pub use aib_sys::watched::{run_watched, Watched};
 /// What `aib-xtask env-check` asks the system through this crate: the local time on Windows, a
 /// process's priority on macOS, "run as administrator" on Windows.
 pub use aib_sys::{localclock, prio, winrun::elevated};
