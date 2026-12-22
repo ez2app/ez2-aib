@@ -6,8 +6,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 cd "$(git rev-parse --show-toplevel)"
 # pa-more
 python3 -I scripts/knife.py crates/aibd/src/perm_apply.rs \
-  '        .filter(|k| !items.on(k) && !DROPPABLE_NOW.contains(k))' \
-  '        .filter(|k| !items.on(k) && !DROPPABLE_NOW.contains(k) && k.is_empty())' \
+  '        .filter(|k| !items.on(k) && !crate::perm_less::can_drop(provider, base, items, k))' \
+  '        .filter(|k| !items.on(k) && !crate::perm_less::can_drop(provider, base, items, k) && k.is_empty())' \
   --expect-fail 'perm_apply::tests::a_seat_never_holds_more_than_its_template' \
   -- cargo test -p aibd --locked --lib 'perm_apply::tests::a_seat_never_holds_more_than_its_template'
 # pa-drop

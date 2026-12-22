@@ -19,9 +19,7 @@
 //!   applies the row's `from` state by the same rules.
 
 use crate::api::AppState;
-use crate::perm_tpl::{
-    gives_now, needs_owner_change, not_enforceable, turned_on, Items, DROPPABLE_NOW, ITEMS,
-};
+use crate::perm_tpl::{gives_now, needs_owner_change, turned_on, Items, ITEMS};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -87,22 +85,27 @@ impl Expanded {
     }
 }
 
-/// The items `base` gives that this template turns off and aibd cannot take away: a seat would
-/// hold more than the template says, so the template is refused (only less, never more).
-pub fn more_than_given(base: &str, items: &Items) -> Vec<&'static str> {
+/// The items `base` gives that this template turns off and aibd cannot take away from a seat of
+/// `provider` here: the seat would hold more than the template says, so the template is refused
+/// (only less, never more).
+pub fn more_than_given(provider: &str, base: &str, items: &Items) -> Vec<&'static str> {
     gives_now(base)
         .iter()
         .copied()
-        .filter(|k| !items.on(k) && !DROPPABLE_NOW.contains(k))
+        .filter(|k| !items.on(k) && !crate::perm_less::can_drop(provider, base, items, k))
         .collect()
 }
 
 /// The items on that `base` does not give today (shown, never given).
 pub fn not_given(base: &str, items: &Items) -> Vec<String> {
-    let more = more_than_given(base, items);
-    not_enforceable(base, items)
+    if base == "host" {
+        return vec!["base:host".into()];
+    }
+    items
+        .keys_on()
         .into_iter()
-        .filter(|k| !more.contains(&k.as_str()))
+        .filter(|k| !gives_now(base).contains(k))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -192,7 +195,7 @@ async fn held_name(st: &AppState, now: &aib_store::PermState) -> String {
     if let Some(mode) = now.tpl_uid.strip_prefix("mode.") {
         return crate::perm_switch::mode_words(mode).to_owned();
     }
-    match template_at(st, &now.tpl_uid, now.tpl_rev).await {
+    match template_read(st, &now.tpl_uid, now.tpl_rev).await {
         Ok(t) => cut_name(&t.name),
         Err(_) => format!("已刪的模板 · 當時 rev {}", now.tpl_rev),
     }
@@ -300,12 +303,33 @@ pub fn ask(e: &Expanded, seat: Option<&str>, extra: Value, by: String) -> crate:
     }
 }
 
-/// The template `tpl_uid` at revision `rev`, expanded; `Err` is the response.
+/// [`template_read`], for a seat of `provider`: refused when what it turns off cannot be kept from
+/// that brand here. The brand is asked for so that no caller forgets it.
 pub async fn template_at(
     st: &AppState,
     tpl_uid: &str,
     rev: i64,
+    provider: &str,
 ) -> Result<Expanded, Box<Response>> {
+    let e = template_read(st, tpl_uid, rev).await?;
+    let more = more_than_given(provider, &e.base, &e.items);
+    if !more.is_empty() {
+        return Err(Box::new(
+            (
+                StatusCode::CONFLICT,
+                Json(json!({"error": {"code": "template_more_than_given",
+                    "message": "這個模板關掉的項目,這一版關不掉;用它開會比模板寫的多,所以不開",
+                    "items": more,
+                    "why": crate::perm_less::not_droppable_json(provider, &e.base, &e.items)}})),
+            )
+                .into_response(),
+        ));
+    }
+    Ok(e)
+}
+
+/// The template `tpl_uid` at revision `rev`, expanded; `Err` is the response.
+async fn template_read(st: &AppState, tpl_uid: &str, rev: i64) -> Result<Expanded, Box<Response>> {
     if !aib_store::ranks::key_ok(tpl_uid) {
         return Err(Box::new(refuse(
             StatusCode::BAD_REQUEST,
@@ -348,18 +372,6 @@ pub async fn template_at(
             "template items unreadable",
         )));
     };
-    let more = more_than_given(&e.base, &e.items);
-    if !more.is_empty() {
-        return Err(Box::new(
-            (
-                StatusCode::CONFLICT,
-                Json(json!({"error": {"code": "template_more_than_given",
-                    "message": "這個模板關掉的項目,這一版關不掉;用它開會比模板寫的多,所以不開",
-                    "items": more}})),
-            )
-                .into_response(),
-        ));
-    }
     Ok(e)
 }
 
@@ -923,7 +935,8 @@ pub async fn apply(st: AppState, body: Value, by: String) -> Response {
             "body must be {type, seat_id, tpl_uid, rev, ticket?}",
         );
     };
-    let e = match template_at(&st, &tpl, rev).await {
+    let provider = crate::perm_less::provider_of(&st, &seat).await;
+    let e = match template_at(&st, &tpl, rev, &provider).await {
         Ok(e) => e,
         Err(r) => return *r,
     };
@@ -962,7 +975,9 @@ pub async fn seat_log(st: AppState, body: Value) -> Response {
     };
     Json(json!({
         "now": row.as_ref().map(|p| json!({"tpl_uid": p.now.tpl_uid, "rev": p.now.tpl_rev, "base": p.now.base,
-            "items": serde_json::from_str::<Value>(&p.now.items_json).ok()})),
+            "items": serde_json::from_str::<Value>(&p.now.items_json).ok(),
+            "partly": serde_json::from_str::<Value>(&p.now.items_json).ok().and_then(|v| Items::parse(&v))
+                .map(|i| crate::perm_less::partly(&p.now.base, &i))})),
         "pending": row.as_ref().and_then(|p| p.pending.as_ref()).map(|s| json!({"tpl_uid": s.tpl_uid, "rev": s.tpl_rev,
             "base": s.base, "items": serde_json::from_str::<Value>(&s.items_json).ok(), "words": "重開後生效"})),
         "log": log.iter().map(|l| json!({"log_id": l.log_id, "action": l.action, "at": l.at, "by": l.by,
@@ -1049,7 +1064,8 @@ pub async fn revoke(st: AppState, body: Value, by: String) -> Response {
             "這一筆是開的時候給的,沒有可以收回的上一步",
         );
     };
-    if !more_than_given(&e.base, &e.items).is_empty() {
+    let provider = crate::perm_less::provider_of(&st, &seat).await;
+    if !more_than_given(&provider, &e.base, &e.items).is_empty() {
         return refuse(
             StatusCode::CONFLICT,
             "template_more_than_given",
@@ -1206,10 +1222,27 @@ mod tests {
     #[test]
     fn a_seat_never_holds_more_than_its_template() {
         let no_code = items(&["chat", "own", "cmd", "brain"]);
-        assert_eq!(more_than_given("work", &no_code), ["code"]);
+        assert_eq!(more_than_given("claude", "work", &no_code), ["code"]);
+        // off where it cannot be taken away: refused whatever else the template says
+        let no_cmd = items(&["chat", "code", "own", "brain"]);
+        assert_eq!(
+            more_than_given("codex", "work", &no_cmd),
+            ["cmd"],
+            "reason: unmeasured_brand_opened"
+        );
+        assert_eq!(
+            more_than_given("claude", "work", &no_cmd).is_empty(),
+            crate::perm_less::measured("claude", std::env::consts::OS, "cmd")
+        );
+        let dgrs = items(&["chat", "own", "brain", "any", "anycmd", "net", "push"]);
+        assert_eq!(
+            more_than_given("claude", "dgrs", &dgrs),
+            ["code", "cmd"],
+            "reason: taken_from_full_permission"
+        );
         let no_brain = items(&["chat", "code", "own", "cmd"]);
         assert!(
-            more_than_given("work", &no_brain).is_empty(),
+            more_than_given("codex", "work", &no_brain).is_empty(),
             "reason: brain_not_droppable"
         );
         let net = items(&["chat", "code", "own", "cmd", "brain", "net"]);

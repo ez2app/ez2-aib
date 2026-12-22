@@ -359,7 +359,7 @@ fn error_line(why: &str) -> String {
 }
 
 /// The error `result` of a turn aibd stopped, with its fixed `why`.
-fn stopped_line(said: &str, why: &str, ms: u64) -> String {
+pub(crate) fn stopped_line(said: &str, why: &str, ms: u64) -> String {
     json!({"type":"result","subtype":"error","is_error":true,"result":said,"why":why,"duration_ms":ms.max(1)})
         .to_string()
 }

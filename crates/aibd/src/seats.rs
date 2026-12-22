@@ -2881,7 +2881,7 @@ pub async fn page_open(
             .into_response()
         }
         (Some(uid), Some(rev)) => {
-            let e = match crate::perm_apply::template_at(&st, uid, rev).await {
+            let e = match crate::perm_apply::template_at(&st, uid, rev, &req.provider).await {
                 Ok(e) => e,
                 Err(r) => return *r,
             };
@@ -4178,6 +4178,7 @@ async fn open_checked_inner(
                     return internal();
                 }
                 response["not_enforceable"] = crate::perm_apply::not_given_json(&p.base, &p.items);
+                response["partly"] = crate::perm_less::partly(&p.base, &p.items);
                 response["template"] = serde_json::json!({"tpl_uid": p.tpl_uid, "rev": p.rev});
             }
             // FINDING-andy-realrun 1: a seat sharing another's folder is on that seat's items
@@ -5037,6 +5038,9 @@ pub(crate) async fn start_session(
         .first()
         .map(|p| p.to_ascii_lowercase())
         .unwrap_or_default();
+    // what the seat's own row has off is taken out here, where every start comes through (an open,
+    // 重開, 清對話, 換模型, 換帳號, 換品牌 and aibd's own); not read, or not kept from it here ⇒ not started
+    crate::perm_less::before_start(st, seat_id, &relay_family, mode, &mut argv).await?;
     let claude = relay_family == "claude";
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The

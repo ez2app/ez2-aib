@@ -390,6 +390,24 @@ fn grok(args: &[String]) {
     }
 }
 
+/// The tools the init says, as claude does: its `--tools`, and in a folder that has
+/// `fake-more-tools` each name in it too (a program that has more than it was given).
+fn tools_of(args: &[String]) -> Vec<String> {
+    let given = args
+        .iter()
+        .position(|a| a == "--tools")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_default();
+    let more = std::fs::read_to_string("fake-more-tools").unwrap_or_default();
+    given
+        .split(',')
+        .chain(more.lines())
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 fn main() {
     if std::env::var("AIBD_PREVIEW").as_deref() == Ok("1") {
         preview_fake();
@@ -550,7 +568,7 @@ fn main() {
             .unwrap_or(1000);
         for msg in [
             serde_json::json!({"type": "system", "subtype": "init", "pid": pid,
-                "model": "claude-fake"}),
+                "model": "claude-fake", "tools": tools_of(&args)}),
             serde_json::json!({"type": "assistant", "message": {"role": "assistant",
                 "model": "claude-fake", "content": [{"type": "text", "text": text}],
                 "usage": {"input_tokens": tokens, "cache_read_input_tokens": 0,

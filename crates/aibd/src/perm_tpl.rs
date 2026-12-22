@@ -82,7 +82,8 @@ pub fn gives_now(base: &str) -> &'static [&'static str] {
     }
 }
 
-/// Items aibd can take away from what a base gives today (the brain tool is given apart).
+/// Items aibd can take away from what any base gives, on every brand (the brain tool is given
+/// apart). 名單指令 and 寫程式 go from a work seat only, where it was measured: [`crate::perm_less`].
 pub const DROPPABLE_NOW: [&str; 1] = ["brain"];
 
 /// The items, each on or off, in [`ITEMS`] order.
@@ -200,7 +201,8 @@ pub fn needs_owner_change(old_base: &str, old: &Items, new_base: &str, new: &Ite
 }
 
 /// What a seat opened with this base and these items would not get as written, today: an item
-/// on that the base does not give, an item off that the base gives and aibd cannot take away,
+/// on that the base does not give, an item off that the base gives and aibd cannot take away
+/// from any brand here ([`crate::perm_less::drops_somewhere`]; one brand: `brands` in the list),
 /// or `base:host` while that mode is not opened. Empty: it can be held as written.
 pub fn not_enforceable(base: &str, items: &Items) -> Vec<String> {
     if base == "host" {
@@ -213,7 +215,7 @@ pub fn not_enforceable(base: &str, items: &Items) -> Vec<String> {
         .filter(|k| {
             let on = items.on(k);
             let given = gives.contains(k);
-            (on && !given) || (!on && given && !DROPPABLE_NOW.contains(k))
+            (on && !given) || (!on && given && !crate::perm_less::drops_somewhere(base, items, k))
         })
         .map(str::to_string)
         .collect()
@@ -275,6 +277,9 @@ fn shown(t: &aib_store::PermTemplate) -> Value {
         "rev": t.rev,
         "updated_at": t.updated_at,
         "not_enforceable": parsed.map(|i| not_enforceable(&t.base, &i)),
+        // which brand a seat can be opened with from it here, and what is held only in part
+        "brands": parsed.map(|i| crate::perm_less::by_brand(&t.base, &i)),
+        "partly": parsed.map(|i| crate::perm_less::partly(&t.base, &i)),
     })
 }
 
@@ -285,6 +290,7 @@ pub async fn list(st: AppState) -> Response {
         Ok(Ok(v)) => Json(json!({
             "templates": v.iter().map(shown).collect::<Vec<_>>(),
             "items": ITEMS.iter().map(|(k, w)| json!({"key": k, "word": w})).collect::<Vec<_>>(),
+            "turn_off": crate::perm_less::turn_off(),
         }))
         .into_response(),
         _ => refuse(

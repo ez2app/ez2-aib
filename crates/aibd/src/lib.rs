@@ -199,6 +199,7 @@ pub mod passphrase;
 pub mod passphrase_keep;
 pub mod perf_page;
 pub mod perm_apply;
+pub mod perm_less;
 pub mod perm_raise;
 pub mod perm_raise_act;
 pub mod perm_raise_do;
