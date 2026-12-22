@@ -36,22 +36,32 @@ pub fn is_subagents(line: &Value) -> bool {
 }
 
 /// The window a `result` line says `model` has (`None`: it does not say, or not in one voice).
-pub fn said(line: &Value, model: &str) -> Option<u64> {
+/// `asked`: the whole name the seat's own `init` line gave, `[1m]` and all. A subagent on the
+/// same model may have the other window; the entry of that very name is then the seat's.
+pub fn said(line: &Value, model: &str, asked: Option<&str>) -> Option<u64> {
     if line.get("type").and_then(Value::as_str) != Some("result") {
         return None;
     }
-    let mut windows = line
-        .get("modelUsage")?
-        .as_object()?
+    let used = line.get("modelUsage")?.as_object()?;
+    let window = |m: &Value| {
+        m.get("contextWindow")
+            .and_then(Value::as_u64)
+            .filter(|w| SANE.contains(w))
+    };
+    let mut windows = used
         .iter()
         .filter(|(name, m)| {
             let canonical = m.get("canonicalModel").and_then(Value::as_str);
             same_model(name, model) || canonical.is_some_and(|c| same_model(c, model))
         })
-        .map(|(_, m)| m.get("contextWindow").and_then(Value::as_u64))
-        .map(|w| w.filter(|w| SANE.contains(w)));
+        .map(|(_, m)| window(m));
     let first = windows.next()??;
-    windows.all(|w| w == Some(first)).then_some(first)
+    if windows.all(|w| w == Some(first)) {
+        return Some(first);
+    }
+    asked
+        .filter(|a| same_model(a, model))
+        .and_then(|a| window(used.get(a)?))
 }
 
 #[cfg(test)]
@@ -135,6 +145,53 @@ mod tests {
             ]),
         ]);
         assert_eq!(r.window, None, "reason: one_of_two_picked");
+    }
+
+    #[test]
+    fn a_seat_that_said_which_window_it_asked_for_keeps_its_own_beside_a_subagents() {
+        let two = result(&[
+            ("claude-opus-4-6", 200_000),
+            ("claude-opus-4-6[1m]", 1_000_000),
+        ]);
+        for (asked, window) in [
+            ("claude-opus-4-6[1m]", 1_000_000),
+            ("claude-opus-4-6", 200_000),
+        ] {
+            let init = json!({"type": "system", "subtype": "init", "model": asked});
+            let r = row(&[
+                init.to_string(),
+                assistant("claude-opus-4-6", 100_000),
+                two.clone(),
+            ]);
+            assert_eq!(r.window, Some(window), "reason: own_window_not_known");
+        }
+    }
+
+    #[test]
+    fn only_a_turns_end_says_a_window_and_a_name_it_stands_for_counts() {
+        let m = "claude-opus-5-5";
+        let usage = json!({"an-alias": {"contextWindow": 400_000, "canonicalModel": m}});
+        let r = row(&[
+            assistant(m, 100_000),
+            json!({"type": "result", "usage": {}, "modelUsage": usage}).to_string(),
+        ]);
+        assert_eq!(r.pct, Some(25), "reason: canonical_name_unread");
+        let r = row(&[
+            assistant(m, 100_000),
+            json!({"type": "system", "subtype": "status", "usage": {}, "modelUsage": usage})
+                .to_string(),
+        ]);
+        assert_eq!(r.window, None, "reason: another_line_read");
+    }
+
+    #[test]
+    fn a_codex_seat_that_names_another_model_keeps_its_reading() {
+        let named = |m: &str| json!({"id": 1, "result": {"thread": {}, "model": m}}).to_string();
+        let used = json!({"method": "thread/tokenUsage/updated", "params": {"tokenUsage":
+            {"last": {"totalTokens": 100_000}, "modelContextWindow": 212_000}}});
+        let r = row(&[named("gpt-a"), used.to_string(), named("gpt-b")]);
+        assert_eq!(r.model.as_deref(), Some("gpt-b"));
+        assert!(r.window.is_some(), "reason: codex_reading_lost");
     }
 
     #[test]

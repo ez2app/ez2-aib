@@ -132,6 +132,9 @@ pub struct Usage {
     pub at: Option<String>,
     /// When the last stdout line came (any line).
     pub last_output_at: Option<String>,
+    /// The model by the whole name the last `init` line gave ([`crate::usage_window::said`]).
+    #[serde(skip)]
+    asked: Option<String>,
     #[serde(skip)]
     order: u64,
 }
@@ -472,6 +475,9 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             row.window = None;
             row.pct = None;
         }
+        if v.get("type").and_then(Value::as_str) == Some("system") {
+            row.asked = Some(m.clone());
+        }
         row.model = Some(m);
     }
     if let Some((used, w, p)) = codex_context_of(&v) {
@@ -485,7 +491,7 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
     let said = row
         .model
         .as_deref()
-        .and_then(|m| crate::usage_window::said(&v, m));
+        .and_then(|m| crate::usage_window::said(&v, m, row.asked.as_deref()));
     if read.is_none() && said.is_none() {
         return;
     }
@@ -534,6 +540,7 @@ impl Board {
             pct: None,
             at: None,
             last_output_at: None,
+            asked: None,
             order,
         });
         r.order = order;
@@ -1029,6 +1036,7 @@ mod tests {
                 pct: None,
                 at: None,
                 last_output_at: None,
+                asked: None,
                 order: 0,
             };
             crate::account_relay::turn_ended(seat, None);
@@ -1313,6 +1321,7 @@ mod tests {
             pct: None,
             at: None,
             last_output_at: Some("2026-11-20T09:59:00.000Z".to_owned()),
+            asked: None,
             order: 0,
         };
         // newest first, as `list` sorts them
@@ -1502,6 +1511,7 @@ mod tests {
             pct: None,
             at: None,
             last_output_at: None,
+            asked: None,
             order: 0,
         };
         let line = json!({"type":"assistant","message":{"model":"claude-opus-5-5",
@@ -1525,6 +1535,7 @@ mod tests {
             pct: None,
             at: None,
             last_output_at: None,
+            asked: None,
             order: 0,
         };
         apply(&mut r, CLAUDE_LIMIT.as_bytes(), AT);
@@ -1582,6 +1593,7 @@ mod tests {
             pct: None,
             at: None,
             last_output_at: None,
+            asked: None,
             order: 0,
         };
         apply(
@@ -1682,6 +1694,7 @@ mod tests {
             pct: None,
             at: None,
             last_output_at: None,
+            asked: None,
             order: 0,
         };
         apply(

@@ -12690,6 +12690,7 @@
   // ebab8 02:4x「合併面板整段四語,不留中文段」:頁面字以中文原句當鍵,en / ja / ko 查表(測試核每個 mgT 鍵三語都有);後端給代碼(6770f 51384fcd78 kind / code),頁面照代碼出字
   const MG_TX = {
     en: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "The second brain index or a folder couldn't be read, so AIB can't tell which note ids are in use; nothing was merged. Make it readable and try again",
       "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} uses the second brain \"{b}\" next time it opens; one that is open now is not switched midway",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} is not switched because it never reopens; it stays bound to the merged second brain",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} partner(s) will use the second brain you kept the next time they open; ones open now still use the old one",
@@ -12798,6 +12799,7 @@
       "預覽全部合併({n} 組)": "Preview merging all ({n} groups)",
     },
     ja: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "セカンドブレインの索引かフォルダーを読めず、使用中の番号を確認できないため、統合していません。読める状態にしてからやり直してください",
       "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} は次に開くときセカンドブレイン「{b}」を使う。今開いているものは途中で切り替わりません",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} は開き直すことがないため切り替えません。統合された側のセカンドブレインのままです",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} 人は次に開くとき、残したセカンドブレインに切り替わります。今開いているものは元のままです",
@@ -12906,6 +12908,7 @@
       "預覽全部合併({n} 組)": "すべての統合をプレビュー({n} グループ)",
     },
     ko: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "세컨드 브레인의 색인이나 폴더를 읽을 수 없어 어떤 번호가 쓰이는지 알 수 없으므로 병합하지 않았습니다. 읽을 수 있게 한 뒤 다시 시도하세요",
       "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat}은(는) 다음에 열 때 세컨드 브레인 \"{b}\" 사용. 지금 열려 있는 것은 도중에 바뀌지 않습니다",
       "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat}은(는) 다시 열리지 않으므로 바꾸지 않습니다. 병합된 세컨드 브레인에 그대로 연결되어 있습니다",
       "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n}명은 다음에 열 때부터 남긴 세컨드 브레인을 씁니다. 지금 열려 있는 것은 원래 것을 그대로 씁니다",
@@ -13030,7 +13033,7 @@
   };
   MG_WHY.net_allow_unreadable = '讀不到網路授權清單,這次沒做';
   // 6770f 51384fcd78 merge_run 失敗 / 錯誤的 code:照代碼出字;notes_* / brain_* 照前綴;不認得才印後端 message 或代碼
-  Object.assign(MG_WHY, { plan_stale: '預覽已過期,請重新預覽', window_too_long: '這次要改的太多,驗證窗放不下;請分幾次合併', net_revoke_failed: '收回網路授權沒成功', archive_failed: '封存沒成功', alias_failed: '改名沒成功', seat_next_failed: '改夥伴下次開用的人格沒成功', role_rename_failed: '角色改名沒成功', registry_failed: '寫不進人格 / 角色清單', merge_journal: '寫不進合併紀錄', store: 'AIB 讀寫資料失敗', internal: 'AIB 內部出錯' });
+  Object.assign(MG_WHY, { plan_stale: '預覽已過期,請重新預覽', window_too_long: '這次要改的太多,驗證窗放不下;請分幾次合併', net_revoke_failed: '收回網路授權沒成功', archive_failed: '封存沒成功', notes_library_unread: '有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試', alias_failed: '改名沒成功', seat_next_failed: '改夥伴下次開用的人格沒成功', role_rename_failed: '角色改名沒成功', registry_failed: '寫不進人格 / 角色清單', merge_journal: '寫不進合併紀錄', store: 'AIB 讀寫資料失敗', internal: 'AIB 內部出錯' });
   const mgCodeWords = (c) => { const k = String(c || ''), z = MG_WHY[k] || (/^notes_/.test(k) ? '搬筆記沒成功' : /^brain_/.test(k) ? '第二大腦那一步沒成功' : ''); return z ? mgT(z) : ''; }; // 6770f AP23:預覽 / 執行讀不到一直允許清單 ⇒ 500
   // 6770f 3e535ac478:步驟清單的 op 是代碼;net_revoke 給名字(四語),其他代碼等整段四語那顆一起定,先照原字
   const MG_OP = { seat_next_brain: { 'zh-TW': '下次開換第二大腦', en: 'Switch second brain at next open', ja: '次に開くときセカンドブレインを切り替え', ko: '다음에 열 때 세컨드 브레인 바꾸기' }, net_revoke: { 'zh-TW': '收回網路授權', en: 'Take back network permissions', ja: 'ネットワーク許可の取り消し', ko: '네트워크 권한 회수' } };

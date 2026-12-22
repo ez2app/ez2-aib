@@ -9,7 +9,8 @@
 //!   which is not that record (`vault_cli.py` doctor).
 //! - A link from one copied note to another follows to the copy: `[[uid]]` with or without a
 //!   heading or words, `](…/uid.md)`, and the uids listed in [`LINK_KEYS`]. A link to a note that
-//!   was not copied stays as it is.
+//!   was not copied stays as it is, and so does one written another way (`[x]: uid.md`, `<a>`):
+//!   it goes to the note in the merged brain, which is still there.
 //! - All of it happens in the copy's own hidden folder before it is put in place, so the
 //!   manifest's sha256 is the finished file's and an undo works as before.
 //! - Left as they were: a note with no `uid:` in its head (a file name of six letters or digits
@@ -21,16 +22,20 @@ use std::path::Path;
 
 /// 1.x `ez2-note-time-base36-v1`: seconds since 2020-01-01, base 36, six characters.
 const EPOCH_SECS: u64 = 1_577_836_800;
-/// The last number six base-36 characters hold.
-const LAST: u64 = 36u64.pow(6) - 1;
 /// Head keys that list other notes' uids.
-const LINK_KEYS: [&str; 3] = [
+const LINK_KEYS: [&str; 4] = [
+    "custom.aib.overview_sources",
     "custom.aib.related_uids",
     "custom.aib.supersedes",
     "previous_uid",
 ];
 /// Head keys a copy does not take over; `duplicate_of` is written anew.
-const NOT_COPIED: [&str; 3] = ["append_route", "record_id", "duplicate_of"];
+const NOT_COPIED: [&str; 4] = [
+    "append_route",
+    "record_id",
+    "duplicate_of",
+    "custom.aib.note_id",
+];
 
 /// Six of 0-9 a-z.
 pub fn uid_ok(s: &str) -> bool {
@@ -39,12 +44,18 @@ pub fn uid_ok(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// Where a note's head ends (its closing `---` line included), when it has one.
+/// Where a note's head ends (its closing `---` line included), when it has one. As the repo's
+/// other readers take it: a byte order mark before it and spaces after a `---` are nothing.
 fn head_end(text: &str) -> Option<usize> {
     let mut at = 0;
     for (i, line) in text.split_inclusive('\n').enumerate() {
         at += line.len();
-        let is_rule = line.trim_end_matches(['\r', '\n']) == "---";
+        let line = if i == 0 {
+            line.trim_start_matches('\u{feff}')
+        } else {
+            line
+        };
+        let is_rule = line.trim_end() == "---";
         if i == 0 && !is_rule {
             return None;
         }
@@ -60,7 +71,8 @@ fn key_of(line: &str) -> Option<&str> {
     if line.starts_with([' ', '\t', '-', '#']) {
         return None;
     }
-    line.split_once(':').map(|(k, _)| k.trim())
+    line.split_once(':')
+        .map(|(k, _)| k.trim().trim_matches(['"', '\'']))
 }
 
 /// The uid a note's head says.
@@ -69,7 +81,8 @@ pub fn uid_of(text: &str) -> Option<&str> {
         .lines()
         .filter(|l| key_of(l) == Some("uid"))
         .find_map(|l| l.split_once(':'))
-        .map(|(_, v)| v.trim().trim_matches(['"', '\'']))
+        .map(|(_, v)| v.split(" #").next().unwrap_or(v))
+        .map(|v| v.trim().trim_matches(['"', '\'']))
         .filter(|u| uid_ok(u))
 }
 
@@ -92,31 +105,63 @@ fn swap_items<'n>(line: &str, new_of: &dyn Fn(&str) -> Option<&'n str>) -> Strin
     out
 }
 
+/// Where `mark` next is, asked for places that only grow: each byte is looked at once however
+/// many times it is asked, so a note of nothing but open brackets takes no longer than another.
+struct Next<'a> {
+    text: &'a str,
+    mark: &'static str,
+    /// The answer for every place up to it (`None`: no more of them).
+    at: Option<usize>,
+}
+
+impl<'a> Next<'a> {
+    fn new(text: &'a str, mark: &'static str) -> Self {
+        let at = text.find(mark);
+        Next { text, mark, at }
+    }
+
+    fn from(&mut self, place: usize) -> Option<usize> {
+        if self.at.is_some_and(|a| a < place) {
+            self.at = self.text[place..].find(self.mark).map(|i| place + i);
+        }
+        self.at
+    }
+}
+
 /// `text` with every link to a uid in `map` going to the copy.
 fn swap_links(text: &str, map: &BTreeMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    loop {
-        let wiki = rest.find("[[");
-        let plain = rest.find("](");
-        let Some(at) = wiki.into_iter().chain(plain).min() else {
-            out.push_str(rest);
-            return out;
+    let next = |mark| Next::new(text, mark);
+    let (mut wiki, mut plain) = (next("[["), next("]("));
+    let (mut wiki_end, mut plain_end, mut line_end) = (next("]]"), next(")"), next("\n"));
+    let mut done = 0;
+    let mut place = 0;
+    while let Some(at) = wiki.from(place).into_iter().chain(plain.from(place)).min() {
+        let is_wiki = wiki.at == Some(at);
+        let start = at + 2;
+        place = start;
+        let end = if is_wiki {
+            &mut wiki_end
+        } else {
+            &mut plain_end
+        }
+        .from(start);
+        let line = line_end.from(start).unwrap_or(text.len());
+        let Some(end) = end.filter(|e| *e < line) else {
+            continue;
         };
-        let (before, after) = rest.split_at(at + 2);
-        out.push_str(before);
-        let is_wiki = wiki == Some(at);
-        let line = after.split('\n').next().unwrap_or_default();
-        let target = match line.find(if is_wiki { "]]" } else { ")" }) {
-            Some(end) if is_wiki => {
-                let inner = &line[..end];
-                &inner[..inner.find(['|', '#']).unwrap_or(end)]
-            }
-            Some(end) => {
-                let inner = &line[..end];
-                &inner[..inner.find(['#', '?', '>', ' ']).unwrap_or(end)]
-            }
-            None => "",
+        // up to the next opening mark at most: what a link goes to has none in it
+        let open = wiki.from(start).into_iter().chain(plain.from(start)).min();
+        let to = &text[start..end.min(open.unwrap_or(end))];
+        let stops: &[char] = if is_wiki {
+            &['|', '#']
+        } else {
+            &['#', '?', '>', ' ']
+        };
+        let target = match to.find(stops) {
+            Some(i) => &to[..i],
+            None if start + to.len() == end => to,
+            None => continue,
         };
         // a link in a sentence's own brackets goes to a file, not to a site
         let name_at = if is_wiki {
@@ -130,14 +175,16 @@ fn swap_links(text: &str, map: &BTreeMap<String, String>) -> String {
             .or(is_wiki.then_some(name))
             .filter(|_| !target.contains("://"))
             .unwrap_or_default();
-        rest = after;
         if let Some(new) = map.get(uid) {
-            let from = name_at + target[name_at..].find(uid).unwrap_or(0);
-            out.push_str(&after[..from]);
+            let from = start + name_at + target[name_at..].find(uid).unwrap_or(0);
+            out.push_str(&text[done..from]);
             out.push_str(new);
-            rest = &after[from + uid.len()..];
+            done = from + uid.len();
+            place = done;
         }
     }
+    out.push_str(&text[done..]);
+    out
 }
 
 /// A copied note as it is kept: `own` is its uid and the new one (`None`: a note with no uid,
@@ -180,27 +227,34 @@ pub fn renumbered(text: &str, own: Option<(&str, &str)>, map: &BTreeMap<String, 
     out
 }
 
-/// New uids no note of the library has.
+/// New uids no note of the library has. Always of a second gone by, looked for backwards: a uid
+/// is the second its note was written, so one ahead of now would be the next new note's.
 struct Mint {
-    next: u64,
+    /// The last second to give out.
+    last: u64,
     taken: HashSet<String>,
 }
 
+/// The uid of a second since 2020.
+fn uid_at(mut n: u64) -> String {
+    let mut b = [b'0'; 6];
+    for c in b.iter_mut().rev() {
+        *c = b"0123456789abcdefghijklmnopqrstuvwxyz"[usize::try_from(n % 36).unwrap_or(0)];
+        n /= 36;
+    }
+    b.iter().map(|c| char::from(*c)).collect()
+}
+
 impl Mint {
-    fn uid(&mut self) -> Result<String, &'static str> {
-        while self.next <= LAST {
-            let mut n = self.next;
-            self.next += 1;
-            let mut b = [b'0'; 6];
-            for c in b.iter_mut().rev() {
-                *c = b"0123456789abcdefghijklmnopqrstuvwxyz"[usize::try_from(n % 36).unwrap_or(0)];
-                n /= 36;
-            }
+    /// A free uid just before `old`'s second, or before now for one of a time to come.
+    fn uid(&mut self, old: &str) -> Result<String, &'static str> {
+        let near = u64::from_str_radix(old, 36).map_or(self.last, |n| n.min(self.last));
+        for n in (0..=near).rev().chain((near..=self.last).rev()) {
+            let uid = uid_at(n);
             // one YAML would read as a number (`123456`, `12e456`) is passed over
-            if b.iter().all(|c| c.is_ascii_digit() || *c == b'e') {
+            if uid.bytes().all(|c| c.is_ascii_digit() || c == b'e') {
                 continue;
             }
-            let uid: String = b.iter().map(|c| char::from(*c)).collect();
             if self.taken.insert(uid.clone()) {
                 return Ok(uid);
             }
@@ -210,27 +264,34 @@ impl Mint {
 }
 
 /// Every uid the library uses: its `<uid>.md` files (hidden folders and links not entered) and
-/// what 1.x lists in `.ez2/index/uid-index.json`.
-fn taken_in(library: &Path) -> HashSet<String> {
+/// what 1.x lists in `.ez2/index/uid-index.json`. An index or a folder that is there and cannot
+/// be read is not one that uses none: refused.
+fn taken_in(library: &Path) -> Result<HashSet<String>, &'static str> {
+    const UNREAD: &str = "notes_library_unread";
     let mut out: HashSet<String> = HashSet::new();
     let index = library.join(".ez2").join("index").join("uid-index.json");
-    let listed = std::fs::read(index)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-    for i in listed
-        .as_ref()
-        .and_then(|v| v["items"].as_array())
-        .into_iter()
-        .flatten()
-    {
-        out.extend(i["uid"].as_str().map(str::to_owned));
+    match std::fs::read(index) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(UNREAD),
+        Ok(b) => {
+            let listed: serde_json::Value = serde_json::from_slice(&b).map_err(|_| UNREAD)?;
+            for i in listed["items"].as_array().ok_or(UNREAD)? {
+                out.extend(i["uid"].as_str().map(str::to_owned));
+            }
+        }
     }
     let mut dirs = vec![library.to_path_buf()];
     while let Some(d) = dirs.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+        let entries = match std::fs::read_dir(&d) {
+            // gone since its own folder was listed
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && d != library => continue,
+            r => r.map_err(|_| UNREAD)?,
+        };
+        for e in entries {
+            let e = e.map_err(|_| UNREAD)?;
             let name = e.file_name().to_string_lossy().into_owned();
             // of the entry itself, so a link is neither
-            let Ok(kind) = e.file_type() else { continue };
+            let kind = e.file_type().map_err(|_| UNREAD)?;
             if kind.is_dir() && !name.starts_with('.') {
                 dirs.push(e.path());
             } else if let Some(stem) = name.strip_suffix(".md").filter(|s| uid_ok(s)) {
@@ -238,7 +299,7 @@ fn taken_in(library: &Path) -> HashSet<String> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn write_new(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -280,15 +341,15 @@ pub fn renumber(
         return Ok(());
     }
     let mut mint = Mint {
-        next: std::time::SystemTime::now()
+        last: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs())
-            .saturating_sub(EPOCH_SECS),
-        taken: taken_in(library),
+            .saturating_sub(EPOCH_SECS + 1),
+        taken: taken_in(library)?,
     };
     let mut map: BTreeMap<String, String> = BTreeMap::new();
     for (old, new) in notes.iter_mut().filter_map(|n| n.own.as_mut()) {
-        *new = mint.uid()?;
+        *new = mint.uid(old)?;
         // two notes had one uid already: links go to the first, each gets its own
         map.entry(old.clone()).or_insert_with(|| new.clone());
     }
@@ -406,6 +467,129 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 2, "reason: uid_file_name_twice {names:?}");
         assert_eq!(files(&two), before, "reason: merged_brain_changed");
+    }
+
+    fn secs_of(uid: &str) -> u64 {
+        u64::from_str_radix(uid, 36).unwrap()
+    }
+
+    #[test]
+    fn a_copy_never_takes_a_uid_of_the_time_to_come() {
+        let (t, one, two) = library();
+        // fifty notes of this very time, and one dated far ahead
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - EPOCH_SECS;
+        for i in 0..50 {
+            let u = uid_at(now - i);
+            std::fs::write(two.join(format!("{u}.md")), format!("---\nuid: {u}\n---\n")).unwrap();
+        }
+        std::fs::write(two.join("zzzzzz.md"), "---\nuid: zzzzzz\n---\n").unwrap();
+        let c = copy_into(&two, &one, "rk-two", t.path()).unwrap();
+        let made = carriers(&one.join(&c.folder));
+        assert_eq!(made.len(), 53);
+        for (uid, at) in &made {
+            assert!(
+                secs_of(uid) < now,
+                "reason: uid_of_a_note_not_written_yet {uid} {at:?}"
+            );
+        }
+        // a copy sorts near the note it is of
+        let near = files(&one.join(&c.folder))
+            .into_values()
+            .find(|x| x.contains(&format!("duplicate_of: {A}\n")))
+            .unwrap();
+        assert!(secs_of(A) - secs_of(uid_of(&near).unwrap()) < 50);
+    }
+
+    #[test]
+    fn a_head_written_a_little_differently_is_a_head_all_the_same() {
+        let heads = [
+            format!("\u{feff}---\nuid: {A}\n---\n"),
+            format!("--- \nuid: {A}\n---\n"),
+            format!("---\nuid: {A}\n---  \n"),
+            format!("---\nuid: {A} # 官網\n---\n"),
+            format!("---\n\"uid\": {A}\n---\n"),
+        ];
+        for h in heads {
+            assert_eq!(uid_of(&h), Some(A), "reason: uid_twice {h:?}");
+            let map = BTreeMap::from([(A.to_owned(), "3x0000".to_owned())]);
+            let new = renumbered(&h, Some((A, "3x0000")), &map);
+            assert_eq!(uid_of(&new), Some("3x0000"), "reason: uid_twice {new:?}");
+            assert!(
+                new.contains(&format!("\nduplicate_of: {A}\n---")),
+                "{new:?}"
+            );
+        }
+        // a rule inside a note is no head
+        assert_eq!(uid_of(&format!("x\n---\nuid: {A}\n---\n")), None);
+    }
+
+    #[test]
+    fn a_note_of_nothing_but_open_brackets_does_not_hold_the_merge() {
+        let map = BTreeMap::from([(A.to_owned(), "3x0000".to_owned())]);
+        let began = std::time::Instant::now();
+        for piece in ["[[ ", "](", "[[ \n", "[[a|", "](a "] {
+            let mut text = piece.repeat(1_000_000 / piece.len());
+            // the closing marks at the very end, and a true link among them
+            text.push_str(&format!(" [[{A}]] ]] )"));
+            let new = swap_links(&text, &map);
+            assert!(new.ends_with(" [[3x0000]] ]] )"), "reason: link_lost");
+            assert_eq!(new.len(), text.len());
+        }
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(20),
+            "reason: time_grows_with_the_square"
+        );
+    }
+
+    #[test]
+    fn uids_in_use_that_cannot_be_read_stop_the_copy() {
+        let (t, one, two) = library();
+        let index = t.path().join(".ez2").join("index");
+        std::fs::create_dir_all(&index).unwrap();
+        for bad in ["{\"items\": [", "{}"] {
+            std::fs::write(index.join("uid-index.json"), bad).unwrap();
+            assert_eq!(
+                copy_into(&two, &one, "rk-two", t.path()),
+                Err("notes_library_unread"),
+                "reason: unread_as_none_in_use"
+            );
+            assert_eq!(std::fs::read_dir(&one).unwrap().count(), 0);
+        }
+        std::fs::write(index.join("uid-index.json"), "{\"items\": []}").unwrap();
+        assert!(copy_into(&two, &one, "rk-two", t.path()).is_ok());
+    }
+
+    #[test]
+    fn a_note_grown_past_the_limit_by_its_new_head_refuses_the_copy() {
+        let (t, one, two) = library();
+        let head = "---\nuid: 3n1622\n---\n";
+        let max = usize::try_from(crate::merge_notes::MAX_FILE_BYTES).unwrap();
+        let text = format!("{head}{}", "x".repeat(max - head.len()));
+        std::fs::write(two.join("3n1622.md"), text).unwrap();
+        assert_eq!(
+            copy_into(&two, &one, "rk-two", t.path()),
+            Err("notes_over_limit"),
+            "reason: undo_would_not_take_it_back"
+        );
+    }
+
+    #[test]
+    fn a_summarys_sources_follow_and_its_note_id_stays_with_the_first() {
+        let map = BTreeMap::from([(B.to_owned(), "3x0001".to_owned())]);
+        let text = format!(
+            "---\nuid: {A}\ncustom.aib.note_id: n1\ncustom.aib.overview_sources: [{B}]\n---\n"
+        );
+        assert_eq!(
+            renumbered(&text, Some((A, "3x0000")), &map),
+            format!(
+                "---\nuid: 3x0000\ncustom.aib.overview_sources: [3x0001]\nduplicate_of: {A}\n---\n"
+            ),
+            "reason: sources_left_or_note_id_twice"
+        );
     }
 
     #[test]
@@ -528,21 +712,29 @@ mod tests {
         .unwrap();
         std::fs::create_dir_all(d.path().join("Brains")).unwrap();
         std::fs::write(d.path().join("Brains").join("3n000a.md"), "").unwrap();
-        let start = u64::from_str_radix("3n000a", 36).unwrap();
         let mut m = Mint {
-            next: start,
-            taken: taken_in(d.path()),
+            last: secs_of("3n00zz"),
+            taken: taken_in(d.path()).unwrap(),
         };
-        assert_eq!(m.uid().unwrap(), "3n000c", "reason: uid_taken");
+        assert_eq!(m.uid("3n000b").unwrap(), "3n0009", "reason: uid_taken");
+        assert_eq!(m.uid("3n0009").unwrap(), "3n0008");
+        // of a time to come: from now back
+        assert_eq!(m.uid("3n1000").unwrap(), "3n00zz", "reason: uid_ahead");
         let mut m = Mint {
-            next: u64::from_str_radix("120000", 36).unwrap(),
-            taken: HashSet::new(),
+            last: secs_of("12000b"),
+            taken: HashSet::from(["12000b".into(), "12000a".into()]),
         };
-        assert_eq!(m.uid().unwrap(), "12000a", "reason: reads_as_a_number");
+        assert_eq!(
+            m.uid("12000b").unwrap(),
+            "11zzzz",
+            "reason: reads_as_a_number"
+        );
+        // nothing free before the note's own second: any second gone by
         let mut m = Mint {
-            next: LAST + 1,
-            taken: HashSet::new(),
+            last: secs_of("00000b"),
+            taken: HashSet::from(["00000a".into()]),
         };
-        assert!(m.uid().is_err());
+        assert_eq!(m.uid("00000a").unwrap(), "00000b");
+        assert!(m.uid("00000a").is_err());
     }
 }

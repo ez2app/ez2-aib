@@ -39,3 +39,23 @@ mu '        *sha = crate::brain_note::sha_hex(new_text.as_bytes());' \
 mu 'Some(_) if NOT_COPIED.contains(&key) => {}' \
    'Some(_) if NOT_COPIED.contains(&key) && false => {}' \
    merge_uids::tests::a_copy_says_whose_it_is_and_its_links_go_to_the_other_copies
+# MU7 a new uid is of a time to come, so the next new note takes it too
+mu '            .saturating_sub(EPOCH_SECS + 1),' \
+   '            .saturating_sub(EPOCH_SECS) + 1_000,' \
+   merge_uids::tests::a_copy_never_takes_a_uid_of_the_time_to_come
+# MU8 a byte order mark or spaces after the rule hide the head
+mu '        let is_rule = line.trim_end() == "---";' \
+   '        let is_rule = line.trim_end_matches(['"'\\r', '\\n'"']) == "---";' \
+   merge_uids::tests::a_head_written_a_little_differently_is_a_head_all_the_same
+# MU9 an index that cannot be read counts as one that lists nothing
+mu '            let listed: serde_json::Value = serde_json::from_slice(&b).map_err(|_| UNREAD)?;' \
+   '            let listed: serde_json::Value = serde_json::from_slice(&b).unwrap_or(serde_json::json!({"items": []}));' \
+   merge_uids::tests::uids_in_use_that_cannot_be_read_stop_the_copy
+# MU10 a note grown past what an undo takes back is kept
+mu '        if new_text.len() as u64 > crate::merge_notes::MAX_FILE_BYTES {' \
+   '        if new_text.len() as u64 > 2 * crate::merge_notes::MAX_FILE_BYTES {' \
+   merge_uids::tests::a_note_grown_past_the_limit_by_its_new_head_refuses_the_copy
+# MU11 a summary's sources are left behind
+mu '    "custom.aib.overview_sources",' \
+   '    "custom.aib.overview_source",' \
+   merge_uids::tests::a_summarys_sources_follow_and_its_note_id_stays_with_the_first

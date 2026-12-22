@@ -95,8 +95,8 @@ uw 'same_model(name, model) || canonical' \
    'same_model(name, model) || !name.is_empty() || canonical' \
    usage_window::tests::another_models_window_is_not_the_seats
 # UG19 two windows for one model: the first is taken
-uw 'windows.all(|w| w == Some(first)).then_some(first)' \
-   '(windows.all(|w| w == Some(first)) || true).then_some(first)' \
+uw '    if windows.all(|w| w == Some(first)) {' \
+   '    if windows.all(|w| w == Some(first)) || first > 0 {' \
    usage_window::tests::another_models_window_is_not_the_seats
 # UG20 the window a name was asked for makes it another model
 uw '    base(a) == base(b)' \
@@ -178,3 +178,21 @@ uu 'if n(5) > 0 && (t[5] == 0 || n(5) < t[5]) {' \
 uu '.filter(|v| v["nodes"].as_u64().unwrap_or(0) > 0)' \
    '.filter(|v| v["nodes"].as_u64().is_some())' \
    a_subtree_carries_the_curve_and_its_items_ranked
+# UG21 the name a model stands for is not looked at
+uw 'canonical.is_some_and(|c| same_model(c, model))' \
+   'canonical.is_some_and(|c| c.is_empty())' \
+   usage_window::tests::only_a_turns_end_says_a_window_and_a_name_it_stands_for_counts
+# UG22 a line that is no turn's end says a window
+uw '    if line.get("type").and_then(Value::as_str) != Some("result") {' \
+   '    if line.get("type").is_none() {' \
+   usage_window::tests::only_a_turns_end_says_a_window_and_a_name_it_stands_for_counts
+# UG23 the seat's own whole name is not what picks between two windows
+uw '        .filter(|a| same_model(a, model))' \
+   '        .filter(|a| a.is_empty())' \
+   usage_window::tests::a_seat_that_said_which_window_it_asked_for_keeps_its_own_beside_a_subagents
+# UG24 a codex seat that names another model loses its reading
+python3 -I scripts/knife.py crates/aibd/src/usage.rs \
+  '        if v.get("type").is_some() && row.model.as_deref().is_some_and(other) {' \
+  '        if row.model.as_deref().is_some_and(other) {' \
+  --expect-fail usage_window::tests::a_codex_seat_that_names_another_model_keeps_its_reading \
+  -- cargo test -p aibd --locked --lib usage_window::tests::a_codex_seat_that_names_another_model_keeps_its_reading
