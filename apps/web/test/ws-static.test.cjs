@@ -14,6 +14,7 @@ const tzBack = (old) => { if (old !== undefined) process.env.TZ = old; else if (
 /** 在頁面那個 vm 環境裡把 ms 換成本地年月日時分(頁面用的 Date 是哪一個,這裡就用哪一個) */
 const vmLocal = (ctx, ms) => vm.runInContext('(ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), hm: p(d.getHours()) + ":" + p(d.getMinutes()), ymd: d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) }; }', ctx)(ms);
 const ymdL = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }; // 畫面照當地時間寫日期:期望值也照當地算,別寫死(洛杉磯、跨日不紅;9ad07 C9 (f))
+const hmsL = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); }; // 時分秒也照當地:有些地方跟 UTC 差半小時或 45 分(印度、尼泊爾、紐芬蘭)
 
 const root = path.join(__dirname, '..', '..', '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -14918,7 +14919,7 @@ lateChecks.push((async () => {
         { uid: 'old4', title: '四個舊席', last_open_at: null, seats_ever: [{ code: 'a1' }, { code: 'a2' }, { code: '@a3' }, { code: 'a4' }], source: 'card' }];
       const pjD = { projects: [{ id: 'df1', name: '流程專案' }, { id: 'df2', name: '只在流程' }] }, bdD = { projects: [{ id: 'df1', last_at: '2026-12-05T00:00:00Z' }, { id: 'df2' }] };
       const ap = C.allProjects(apE, pjD, bdD), apO = C.allProjects({ projects: apE }, pjD, bdD);
-      ok(JSON.stringify(ap.map((x) => [x.id, x.t, x.k, x.oc || ''])) === '[["pc:proj:abc","官網改版","2","7b2f5"],["pc:proj:x_y","沒開過","",""],["df1","流程專案","1",""],["pc:old4","四個舊席","4","a1、a2、a3 等 4 席"],["df2","只在流程","—",""]]' && new RegExp('^' + ymdL('2026-12-16T01:00:00Z') + ' \\d\\d:00:00$').test(ap[0].d) && ap[0].o === Date.parse('2026-12-16T01:00:00Z') && ap[1].d === '' && ap[1].o === 0 && ap[2].d.startsWith(ymdL('2026-12-01T00:00:00Z') + ' ') && ap[2].o === Date.parse('2026-12-01T00:00:00Z') && JSON.stringify(apO) === JSON.stringify(ap), 'reason: r40_all_projects ' + JSON.stringify(ap));
+      ok(JSON.stringify(ap.map((x) => [x.id, x.t, x.k, x.oc || ''])) === '[["pc:proj:abc","官網改版","2","7b2f5"],["pc:proj:x_y","沒開過","",""],["df1","流程專案","1",""],["pc:old4","四個舊席","4","a1、a2、a3 等 4 席"],["df2","只在流程","—",""]]' && ap[0].d === ymdL('2026-12-16T01:00:00Z') + ' ' + hmsL('2026-12-16T01:00:00Z') && ap[0].o === Date.parse('2026-12-16T01:00:00Z') && ap[1].d === '' && ap[1].o === 0 && ap[2].d.startsWith(ymdL('2026-12-01T00:00:00Z') + ' ') && ap[2].o === Date.parse('2026-12-01T00:00:00Z') && JSON.stringify(apO) === JSON.stringify(ap), 'reason: r40_all_projects ' + JSON.stringify(ap));
       ok(JSON.stringify(C.allProjects(null, pjD, bdD)) === JSON.stringify(C.projects(pjD, bdD)) && JSON.stringify(C.allProjects({ code: 'not_found' }, pjD, null)) === JSON.stringify(C.projects(pjD, null)), 'reason: r40_all_projects_old_aibd');
       const seatsT = { seats: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_cccc3333dddd4444', state: 'open', persona: { uid: 'u2' } }] };
       const pt = C.people({ personas: [{ uid: 'u1' }, { uid: 'u2' }, { uid: 'u3' }] }, seatsT, { sessions: [] }, null, C.apEver(apE)), hT = (u) => JSON.stringify((pt.find((a) => a.u === u) || {}).h.map((h) => [h[0], h[2]]));
@@ -14977,7 +14978,7 @@ lateChecks.push((async () => {
     { const lo = C.people({ personas: [{ uid: 'o1', last_open_at: '2026-12-16T00:07:21Z' }, { uid: 'o2', last_open_at: null }, { uid: 'o3' }] },
         { seats: ['o1', 'o2', 'o3'].map((u, i) => ({ seat_id: 'seat_' + u + '000', state: 'IDLE', persona: { uid: u }, updated_at: '2026-12-1' + i + 'T00:00:00Z' })) }, null);
       const g = (u) => lo.find((x) => x.u === u);
-      ok(g('o1').o === Date.parse('2026-12-16T00:07:21Z') && new RegExp('^' + ymdL('2026-12-16T00:07:21Z') + ' \\d\\d:07:21$').test(g('o1').od) && !g('o1').of && g('o2').o === 0 && g('o2').od === '' && !g('o2').of
+      ok(g('o1').o === Date.parse('2026-12-16T00:07:21Z') && g('o1').od === ymdL('2026-12-16T00:07:21Z') + ' ' + hmsL('2026-12-16T00:07:21Z') && !g('o1').of && g('o2').o === 0 && g('o2').od === '' && !g('o2').of
         && g('o3').o === Date.parse('2026-12-12T00:00:00Z') && g('o3').of === true, 'reason: r40_people_last_open ' + JSON.stringify(lo.map((x) => [x.u, x.o, x.od, x.of]))); }
     // 三區清單在 vm 裡實跑:釘選只佔一行、最近照時間新到舊、其他照名字、每區自己的頁
     { const sh = r('shell.js'), i = sh.indexOf('const ZP={},ZC={}'), j = sh.indexOf('\nconst ZRO=', i);
