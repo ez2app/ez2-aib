@@ -21,7 +21,7 @@ k $'    if keeps_conversation\n        && !back_to_pin' $'    if keeps_conversat
 # PJ2 its own taken back though not usable here (reason: unusable_pin_taken)
 k '&& usable(p) && book.ordered(family_name).contains(p)' '&& (usable(p) || true) && book.ordered(family_name).contains(p)'
 # PJ3 an account not of the family pinned (reason: unknown_pinned)
-k 'if !b.ordered(family_name).iter().any(|x| x == id) {' 'if !b.ordered(family_name).iter().any(|x| x == id) && false {'
+k 'if !ids.iter().all(|i| known.contains(i)) {' 'if !ids.iter().all(|i| known.contains(i)) && false {'
 # PJ4 its own at its limit not said (reason: pin_full_not_said)
 k '} else if self.full(pin, now) {' '} else if self.full(pin, now) && false {'
 # PJ5 the book's account read before the running one (reason: running_not_read)
@@ -29,11 +29,11 @@ k '} else if running.or_else(|| self.seats.get(seat)) == Some(pin) {' '} else if
 # PJ6 快用完 only past 80% (reason: near_not_said)
 k '>= cap * NEAR_CAP)' '> cap * NEAR_CAP)'
 # PJ7 the act's body reads another key (reason: bad_body_read)
-k 'matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket")' 'matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket" | "ids")'
+k '        (Some(Value::String(i)), None) => vec![i.clone()],' '        (Some(Value::String(i)), _) => vec![i.clone()],'
 # PJ8 a ticket for another account lets it through (reason: ticket_for_other_account_passed)
-a crates/aibd/src/account_relay.rs $'        return crate::repos::not_approved();\n    }\n    let (fam, sid, want)' $'        let _ = crate::repos::not_approved();\n    }\n    let (fam, sid, want)'
+a crates/aibd/src/account_relay.rs $'        return crate::repos::not_approved();\n    }\n    // approved, but' $'        let _ = crate::repos::not_approved();\n    }\n    // approved, but'
 # PJ9 a user folder page pins (reason: user_page_pinned)
 a crates/aibd/src/seat_input.rs 'let pin_not_from_this_page = held_as_user_page(&page).await || page.carried;' 'let pin_not_from_this_page = page.carried && held_as_user_page(&page).await;'
 # PJ10 the list does not say it (reason: pin_not_listed)
-a crates/aibd/src/account_relay.rs '"seat_pinned": seat_pins(&book, &run, t),' '"seat_pinned_": seat_pins(&book, &run, t),'
+a crates/aibd/src/account_relay.rs '"seat_pinned": pins_when(on, seat_pins(&book, &run, t)),' '"seat_pinned_": pins_when(on, seat_pins(&book, &run, t)),'
 echo "knives-seat-pin: 全咬"

@@ -297,6 +297,75 @@ pub struct Book {
     /// kept across a restart. An older aibd drops it when it writes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub relay_held: BTreeMap<String, u64>,
+    /// Accounts whose payment or login the provider refused ([`trouble_of`]): not at a limit, so
+    /// no time says when they are good again. Not picked until a turn on one goes well, the
+    /// owner does something for it (signs in again, picks it for a seat, enables it), or
+    /// [`TROUBLE_RETRY_S`] passed. An older aibd drops it when it writes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trouble: BTreeMap<String, Trouble>,
+}
+
+/// The provider refused an account ([`Book::trouble`]): which way, and when it last said so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trouble {
+    /// [`PAYMENT`] or [`LOGIN`].
+    pub kind: String,
+    pub at: u64,
+    /// How many turns said so, with no good one between. One refused login may be a token that
+    /// another program was just renewing.
+    #[serde(default)]
+    pub times: u32,
+    /// The seat it was last said to: it goes on elsewhere also when the plugin was off then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<String>,
+}
+
+impl Trouble {
+    pub(crate) fn lasts(&self) -> u64 {
+        if self.unsure() {
+            LOGIN_FIRST_S
+        } else {
+            TROUBLE_RETRY_S
+        }
+    }
+
+    /// A login refused once: the seat it was said to goes on elsewhere, the others stay.
+    fn unsure(&self) -> bool {
+        self.kind == LOGIN && self.times < 2
+    }
+}
+
+/// [`Trouble::kind`]: its payment is past due, or its subscription is not one to use.
+pub const PAYMENT: &str = "payment";
+/// [`Trouble::kind`]: its login or key is not taken.
+pub const LOGIN: &str = "login";
+/// One turn's refusal comes in several lines, this close together.
+const SAME_TURN_S: u64 = 20;
+/// How long an account in trouble is left alone before one seat may try it again: aibd cannot
+/// see a payment made on the provider's own page.
+pub const TROUBLE_RETRY_S: u64 = 6 * 3600;
+/// The same after a login was refused only once.
+pub const LOGIN_FIRST_S: u64 = 15 * 60;
+/// [`relay_unavailable`]: the plugin is switched off.
+pub const PLUGIN_OFF: &str = "plugin_off";
+
+/// Why no seat is relayed here now, as one code the pages word (`relay_unavailable`); `None`:
+/// relaying is on. The one place it is said: a page shows a code it does not know as "not
+/// available now".
+pub fn relay_unavailable(home: &Path) -> Option<&'static str> {
+    (!crate::plugins_page::builtin_on(home, PLUGIN)).then_some(PLUGIN_OFF)
+}
+
+/// Why aibd never takes an API key on its own (Andy 12-22 「有設上限才自動用」, R50): it has no cap.
+pub const KEY_NO_CAP: &str = "key_no_cap";
+/// Why aibd never takes an API key on its own: nothing its program says is counted as spend, so
+/// its cap would never be reached.
+pub const KEY_NOT_COUNTED: &str = "key_spend_not_counted";
+
+/// Does a seat of `family_name` say what its turns cost ([`turn_cost`])? Only claude's result
+/// lines do; a cap on any other family's key is never reached.
+pub fn spend_counted(family_name: &str) -> bool {
+    family_name == "claude"
 }
 
 /// When the key spend was cleared, and why ([`Book::spend_reset_v2`]).
@@ -432,7 +501,8 @@ impl Book {
         now: u64,
         usable: impl Fn(&str) -> bool,
     ) -> Result<String, u64> {
-        let order = self.ordered_with(family, seat);
+        let mut order = self.ordered_with(family, seat);
+        order.retain(|id| self.may_take(id, seat));
         let free_and_usable = |id: &&String| !self.full(id, now) && usable(id.as_str());
         if let Some(id) = order.iter().find(free_and_usable) {
             return Ok(id.clone());
@@ -444,7 +514,7 @@ impl Book {
         }
         Err(order
             .iter()
-            .filter_map(|id| self.limits.get(id).map(|l| l.until))
+            .filter_map(|id| self.frees_at(id, now))
             .min()
             .unwrap_or(now))
     }
@@ -462,7 +532,12 @@ impl Book {
     ) -> Option<String> {
         self.ordered_with(family, Some(seat))
             .into_iter()
-            .find(|id| id != from && !self.full(id, now) && usable(id.as_str()))
+            .find(|id| {
+                id != from
+                    && self.may_take(id, Some(seat))
+                    && !self.full(id, now)
+                    && usable(id.as_str())
+            })
     }
 
     pub fn account(&self, id: &str) -> Option<&Account> {
@@ -521,11 +596,92 @@ impl Book {
     }
 
     fn full(&self, id: &str, now: u64) -> bool {
+        self.used_up(id, now) || self.trouble_at(id, now).is_some()
+    }
+
+    /// [`Book::full`] apart from trouble, which its owner may say is over by choosing it.
+    fn used_up(&self, id: &str, now: u64) -> bool {
         // a disabled account is never one to go on with (pick, relay, reassign, promote)
         if self.disabled.contains_key(id) {
             return true;
         }
         self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)
+    }
+
+    /// The trouble account `id` is in now ([`Book::trouble`]).
+    pub fn trouble_at(&self, id: &str, now: u64) -> Option<&Trouble> {
+        self.trouble
+            .get(id)
+            .filter(|x| now.saturating_sub(x.at) < x.lasts())
+    }
+
+    /// When `id` is one to try again: its limit's end, or its trouble's next try. `None`: no
+    /// time is known (a cap, disabled), or nothing holds it.
+    fn frees_at(&self, id: &str, now: u64) -> Option<u64> {
+        let limit = self.limits.get(id).map(|l| l.until);
+        let again = self.trouble_at(id, now).map(|x| x.at + x.lasts());
+        limit.max(again)
+    }
+
+    /// Why aibd may not take account `id` on its own: an API key whose spend nothing stops
+    /// ([`KEY_NO_CAP`], [`KEY_NOT_COUNTED`]). `None`: it may.
+    pub fn not_auto(&self, id: &str) -> Option<&'static str> {
+        let a = self.account(id).filter(|a| a.method != "oauth")?;
+        if !self.key_caps_usd.get(id).is_some_and(|cap| *cap > 0.0) {
+            return Some(KEY_NO_CAP);
+        }
+        (!spend_counted(&a.family)).then_some(KEY_NOT_COUNTED)
+    }
+
+    /// May aibd put `seat` (none: a new one) on account `id`? A key it may not take on its own
+    /// ([`Book::not_auto`]) only on the seat its owner chose it for ([`PIN`]). Asked by every
+    /// pick: a new seat, a start, a relay, a move.
+    pub fn may_take(&self, id: &str, seat: Option<&str>) -> bool {
+        self.not_auto(id).is_none()
+            || seat
+                .and_then(|s| self.pinned(s))
+                .is_some_and(|pin| pin == id)
+    }
+
+    /// The accounts `seat` can move to from `cur`, in its order: free, usable, and all of one
+    /// kind, the first's. Moving seats are shared out over them ([`share_out`]), so a paid key
+    /// is no equal of a free subscription; the one its owner chose for it goes alone.
+    fn free_for(
+        &self,
+        family: &str,
+        seat: &str,
+        cur: &str,
+        now: u64,
+        usable: &dyn Fn(&str) -> bool,
+    ) -> Vec<String> {
+        let mut free: Vec<String> = self
+            .ordered_with(family, Some(seat))
+            .into_iter()
+            .filter(|id| {
+                id != cur && self.may_take(id, Some(seat)) && !self.full(id, now) && usable(id)
+            })
+            .collect();
+        if let Some(pin) = self.pinned(seat).filter(|p| free.contains(p)) {
+            return vec![pin.clone()];
+        }
+        // an order its owner laid out for this seat is followed as it stands, not shared out
+        if self.seat_order.get(seat).is_some_and(|o| o.len() > 1) {
+            free.truncate(1);
+        }
+        let is_key = |id: &str| self.account(id).is_some_and(|a| a.method != "oauth");
+        if let Some(kind) = free.first().map(|id| is_key(id)) {
+            free.retain(|id| is_key(id) == kind);
+        }
+        free
+    }
+
+    /// Why a seat on `id` moves, in the words the page knows.
+    fn full_why(&self, id: &str, now: u64) -> &'static str {
+        match self.trouble_at(id, now).map(|x| x.kind.as_str()) {
+            Some(PAYMENT) => "account_payment",
+            Some(_) => "account_login",
+            None => "account_full",
+        }
     }
 
     /// The account a seat put first for itself (its own order's first, [`PIN`]).
@@ -583,13 +739,14 @@ impl Book {
     /// The account a new seat of `family` opens with: the first in order not at its limit;
     /// `Err(until)` when every one is (the earliest it frees).
     pub fn pick(&self, family: &str, now: u64) -> Result<String, u64> {
-        let order = self.ordered(family);
+        let mut order = self.ordered(family);
+        order.retain(|id| self.may_take(id, None));
         if let Some(id) = order.iter().find(|id| !self.full(id, now)) {
             return Ok(id.clone());
         }
         Err(order
             .iter()
-            .filter_map(|id| self.limits.get(id).map(|l| l.until))
+            .filter_map(|id| self.frees_at(id, now))
             .min()
             .unwrap_or(now))
     }
@@ -624,7 +781,7 @@ impl Book {
         let at = order.iter().position(|id| id == from).unwrap_or(0);
         (1..order.len())
             .map(|i| &order[(at + i) % order.len()])
-            .find(|id| !self.full(id, now) && usable(id.as_str()))
+            .find(|id| self.may_take(id, None) && !self.full(id, now) && usable(id.as_str()))
             .cloned()
     }
 }
@@ -764,6 +921,12 @@ pub fn snapshot_of(b: &Book) -> Book {
             .collect(),
         limits: b
             .limits
+            .iter()
+            .filter(|(id, _)| kept(id))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        trouble: b
+            .trouble
             .iter()
             .filter(|(id, _)| kept(id))
             .map(|(k, v)| (k.clone(), v.clone()))
@@ -957,6 +1120,9 @@ pub fn with_book<T>(home: &Path, f: impl FnOnce(&mut Book) -> T) -> std::io::Res
 /// what the model catalogue shows a CLI's list for (r46 afb95 H2); none when all are at it.
 pub fn new_seat_account(family_name: &str) -> Option<String> {
     let home = crate::plugins_page::home_now()?;
+    if relay_unavailable(&home).is_some() {
+        return family(family_name).map(|f| first_id(f.name));
+    }
     read_book(&home).pick(family_name, now()).ok()
 }
 
@@ -1618,20 +1784,29 @@ pub fn record_key_spend(seat_id: &str, total: Option<f64>, this_turn: Option<f64
     let Some(home) = crate::plugins_page::home_now() else {
         return;
     };
-    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
-        return;
+    // counted with the plugin off too: a seat that was on a key runs on it until its next start
+    let run = known_in_use(&read_book(&home), seat_id);
+    if run.is_some_and(|acct| key_spend_in(&home, seat_id, acct, total, this_turn)) {
+        ensure_started(None);
     }
-    let waits = {
+}
+
+/// [`record_key_spend`] of `acct_id` in `home`. Whether the seat waits for the next account now.
+fn key_spend_in(
+    home: &Path,
+    seat_id: &str,
+    acct_id: String,
+    total: Option<f64>,
+    this_turn: Option<f64>,
+) -> bool {
+    {
         let _g = lock();
-        let mut book = read_book(&home);
-        let Some(acct_id) = known_in_use(&book, seat_id) else {
-            return;
-        };
+        let mut book = read_book(home);
         if !book
             .account(&acct_id)
             .is_some_and(|a| a.method == "api_key")
         {
-            return;
+            return false;
         }
         let last = {
             let mut seen = spent_seen()
@@ -1645,14 +1820,16 @@ pub fn record_key_spend(seat_id: &str, total: Option<f64>, this_turn: Option<f64
         let add = spend_of(last, total, this_turn);
         // nothing, or more than one turn could cost: counts nothing
         if !(add > 0.0 && add <= 10_000.0) {
-            return;
+            return false;
         }
+        let waited = book.waiting.contains_key(seat_id);
         let waits = spend_in_book(&mut book, &acct_id, seat_id, add, now());
-        let _ = write_book(&home, &book);
-        waits
-    };
-    if waits {
-        ensure_started(None);
+        let off = relay_unavailable(home).is_some();
+        if off && !waited {
+            book.waiting.remove(seat_id);
+        }
+        let _ = write_book(home, &book);
+        waits && !off
     }
 }
 
@@ -1905,9 +2082,7 @@ pub async fn key_cap_act(_st: AppState, body: Value, by: String) -> Response {
         Ok(h) => h,
         Err(r) => return *r,
     };
-    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
-        return refuse(StatusCode::CONFLICT, "plugin_off");
-    }
+    // the plugin off too: a key is capped before the plugin that would use it is turned on
     let _g = lock();
     let mut book = read_book(&home);
     let Some(acct) = book.account(&id).filter(|a| a.method == "api_key").cloned() else {
@@ -1971,11 +2146,14 @@ pub fn account_at_start(seat_id: &str, family_name: &str, keeps_conversation: bo
     let Some(home) = crate::plugins_page::home_now() else {
         return false;
     };
-    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
-        return false;
-    }
+    let off = relay_unavailable(&home).is_some();
     let _g = lock();
     let mut book = read_book(&home);
+    if off {
+        // Andy 12-22 「沒開只能用主帳號」: what its owner chose for it is kept, not used
+        let moved = back_to_first(&mut book, seat_id, family_name);
+        return moved && write_book(&home, &book).is_ok();
+    }
     if start_in_book(
         &mut book,
         seat_id,
@@ -1990,10 +2168,21 @@ pub fn account_at_start(seat_id: &str, family_name: &str, keeps_conversation: bo
     false
 }
 
+/// No relaying here: `seat_id` starts on its family's first account. The accounts, the order and
+/// each seat's chosen account stay in the book for when it is on again. Whether it moved.
+pub fn back_to_first(book: &mut Book, seat_id: &str, family_name: &str) -> bool {
+    book.waiting.remove(seat_id);
+    book.seats
+        .remove(seat_id)
+        .is_some_and(|id| id != first_id(family_name))
+}
+
 /// [`account_at_start`] on a book: `seat_id` bound to the first account of its order not at
 /// its limit (usable first, as [`Book::pick_for`]); the order as it was. A seat that
 /// `keeps_conversation` stays on its account while that one is in its order, usable and not at
-/// its limit or disabled. Whether it moved.
+/// its limit or disabled. One found on a key aibd may not take ([`Book::may_take`]: a book from
+/// before that rule, or a cap taken off since) goes to another account when one is free; when
+/// none is it stays, as aibd stops no seat for this. Whether it moved.
 pub fn start_in_book(
     book: &mut Book,
     seat_id: &str,
@@ -2014,6 +2203,7 @@ pub fn start_in_book(
     });
     if keeps_conversation
         && !back_to_pin
+        && book.may_take(&cur, Some(seat_id))
         && !book.full(&cur, now)
         && usable(&cur)
         && book.ordered_with(family_name, Some(seat_id)).contains(&cur)
@@ -2073,6 +2263,11 @@ pub fn seat_env_is(home: &Path, book: &Book, seat_id: &str, name: &str, value: &
     if id == first_id(f.name) || book.account(id).is_none() {
         return false;
     }
+    // a queued seat whose account was disabled, or that is to use the first one now, since it
+    // was queued: this pair is no longer its own, and the gate refuses the start
+    if book.disabled.contains_key(id) || relay_unavailable(home).is_some() {
+        return false;
+    }
     let Some(dir) = folder_of(home, id) else {
         return false;
     };
@@ -2102,6 +2297,12 @@ pub fn start_gate(seat_id: &str, family_name: &str) -> Result<(), &'static str> 
     // M1 ②: no home or a book that does not read starts no seat of a relay family
     let home = crate::plugins_page::home_now().ok_or(BOOK_UNREAD)?;
     let parent = parent_home().map(load_book).transpose()?;
+    // off, [`account_at_start`] put it on the first account; still on another: not written
+    let first = first_id(family_name);
+    let elsewhere = |b: &Book| b.seats.get(seat_id).is_some_and(|i| *i != first);
+    if relay_unavailable(&home).is_some() && elsewhere(&load_book(&home)?) {
+        return Err(BOOK_UNREAD);
+    }
     gate_of(&load_book(&home)?, parent.as_ref(), seat_id, family_name)
 }
 
@@ -2358,6 +2559,59 @@ pub fn is_usage_limit_text(text: &str) -> bool {
         || low.contains("exceeded your current quota")
 }
 
+/// What the provider refuses an account for, when that is no limit ([`PAYMENT`], [`LOGIN`]):
+/// nothing says when it is good again. A used-up account's words are never this.
+pub fn trouble_of(line: &str) -> Option<&'static str> {
+    if is_usage_limit_text(line) {
+        return None;
+    }
+    let low = line.to_ascii_lowercase();
+    let any = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    if any(&[
+        "payment is past due",
+        "use your claude subscription",
+        "payment_required",
+        "billing_hard_limit",
+        "insufficient credits",
+        "status 402",
+        "http 402",
+        "error 402",
+    ]) {
+        return Some(PAYMENT);
+    }
+    any(&[
+        "invalid x-api-key",
+        "invalid_api_key",
+        "invalid api key",
+        "authentication_failed",
+        "authentication_error",
+        "please run /login",
+    ])
+    .then_some(LOGIN)
+    // the program's own words at the start of its line; a tool's ("You are not logged into …")
+    // are about something else
+    .or_else(|| {
+        low.trim_start()
+            .starts_with("not logged in")
+            .then_some(LOGIN)
+    })
+}
+
+/// `line` (in lower case) without words that name a limit of something else than the account.
+fn of_the_account(low: &str) -> String {
+    low.replace("not your usage limit", "")
+        .replace("context limit reached", "")
+        .replace("context window limit reached", "")
+}
+
+/// A turn that failed with these words will fail again on this account: it marks the account
+/// ([`saw_rate_limit`]) and the seat goes on on the next one without a handoff
+/// ([`stuck_at_limit`]). One list for both: an account marked while its seat was not counted as
+/// stuck left the seat waiting for a handoff it could not write (Andy 12-22).
+pub fn stops_account(text: &str) -> bool {
+    is_usage_limit_text(text) || is_rate_limit_line(text)
+}
+
 /// A seat's turn that failed on its account's limit: the family and the owner's own name of the
 /// account its program runs (never a mail address or a folder), and when it frees.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2365,14 +2619,19 @@ pub struct LimitSaid {
     pub family: Option<String>,
     pub label: Option<String>,
     pub resets_at: Option<u64>,
+    /// [`PAYMENT`] or [`LOGIN`] when it is no limit ([`trouble_of`]).
+    pub trouble: Option<&'static str>,
+    /// Why no relay moves the seat ([`relay_unavailable`]); `None`: one may.
+    pub relay_off: Option<&'static str>,
 }
 
 /// [`LimitSaid`] of `why` (a failed turn's reason) for `seat_id`; `None` when it is not a
-/// used-up account ([`is_usage_limit_text`]). The account is the one the seat's program started
+/// used-up account ([`is_usage_limit_text`]) nor one in trouble ([`trouble_of`]). The account is the one the seat's program started
 /// with ([`started_with`]); not known (no account-relay book, an older start): no family, no
 /// name.
 pub fn usage_limit_of(seat_id: &str, why: &str, now: u64) -> Option<LimitSaid> {
-    if !is_usage_limit_text(why) {
+    let trouble = trouble_of(why);
+    if trouble.is_none() && !is_usage_limit_text(why) {
         return None;
     }
     let id = running()
@@ -2391,6 +2650,10 @@ pub fn usage_limit_of(seat_id: &str, why: &str, now: u64) -> Option<LimitSaid> {
             .map(str::to_owned),
         label,
         resets_at: reset_from_text(why, now),
+        trouble,
+        relay_off: crate::plugins_page::home_now()
+            .as_deref()
+            .and_then(relay_unavailable),
     })
 }
 
@@ -2470,6 +2733,9 @@ pub const RESET_MAX_S: u64 = 40 * 86_400;
 /// (none read: [`GUESS_S`], replaced by the account's next reading). `said` marks it as words,
 /// not a reading: it never shows as the account's usage and never frees an account.
 pub fn limit_said(line: &str, now: u64) -> Value {
+    if let Some(kind) = trouble_of(line) {
+        return json!({"status": "limited", "windows": [], "said": true, "trouble": kind});
+    }
     let mut w = json!({"status": "limited"});
     if let Some(r) = reset_from_text(line, now) {
         w["resets_at"] = json!(r);
@@ -2479,9 +2745,33 @@ pub fn limit_said(line: &str, now: u64) -> Value {
 
 /// A quota `q` seen for account `id` from `seat`, put in the book: at its limit ⇒ until the time
 /// it says (replacing what was kept, a guess or not) and the seat waits; a reading not at its
-/// limit ⇒ the account is free again. Words ([`limit_said`]) never free one. Whether the book
-/// changed.
+/// limit ⇒ the account is free again. Words ([`limit_said`]) never free one; words of trouble
+/// ([`trouble_of`]) are kept as that, with no time. Whether the book changed.
 pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) -> bool {
+    if let Some(kind) = [PAYMENT, LOGIN]
+        .into_iter()
+        .find(|k| q["trouble"].as_str() == Some(k))
+    {
+        // the same turn says it more than once; a later one counts ([`Trouble::times`])
+        let last = b.trouble.get(id).filter(|x| x.kind == kind);
+        let again = last.is_some_and(|x| x.seat.as_deref() == Some(seat) && t < x.at + SAME_TURN_S);
+        let stands = b.trouble_at(id, t).is_some_and(|x| x.kind == kind);
+        let same = stands && (kind != LOGIN || again) && b.waiting.contains_key(seat);
+        if !same {
+            let times = last.map_or(1, |x| x.times.saturating_add(u32::from(!again)));
+            let kind = kind.to_owned();
+            let seat_said = Some(seat.to_owned());
+            let x = Trouble {
+                kind,
+                at: t,
+                times,
+                seat: seat_said,
+            };
+            b.trouble.insert(id.to_owned(), x);
+            b.waiting.entry(seat.to_owned()).or_insert(t);
+        }
+        return !same;
+    }
     match limit_of(q, t) {
         Some(until) => {
             let same =
@@ -2493,8 +2783,21 @@ pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) ->
         None => {
             let reading = q["said"].as_bool() != Some(true)
                 && q["windows"].as_array().is_some_and(|w| !w.is_empty());
-            reading && b.limits.remove(id).is_some()
+            if !reading {
+                return false;
+            }
+            let limited = b.limits.remove(id).is_some();
+            b.trouble.remove(id).is_some() || limited
         }
+    }
+}
+
+/// [`reading_in_book`] while nothing is relayed: kept, and `seat` not put on the waiting list.
+fn reading_kept(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) {
+    let waited = b.waiting.contains_key(seat);
+    reading_in_book(b, id, seat, q, t);
+    if !waited {
+        b.waiting.remove(seat);
     }
 }
 
@@ -2616,16 +2919,19 @@ fn seen() -> &'static std::sync::Mutex<BTreeMap<String, Value>> {
     S.get_or_init(Default::default)
 }
 
-/// The usage rows `acct_list` shows, by account id. Plugin on: each account only what its own
-/// seats said (no seat yet: none). Off: the first account shows the family's row, as today.
+/// The usage rows `acct_list` shows, by account id: each account only what its own seats said (no
+/// seat yet: none). Plugin off, a family none of whose accounts has a reading of its own: the
+/// first account shows the family's row (with one, that row may be another account's).
 pub fn usage_rows(on: bool, brands: &Value, by_account: &BTreeMap<String, Value>) -> Value {
     let mut out = serde_json::Map::new();
-    if on {
-        for (id, w) in by_account {
-            out.insert(id.clone(), w.clone());
-        }
-    } else {
+    for (id, w) in by_account {
+        out.insert(id.clone(), w.clone());
+    }
+    if !on {
         for b in aib_seatopen::AIB2_BRANDS {
+            if by_account.keys().any(|id| id.split(':').next() == Some(*b)) {
+                continue;
+            }
             if let Some(w) = brands[*b]["quota"]["windows"].as_array() {
                 out.insert(first_id(b), Value::Array(w.clone()));
             }
@@ -2634,9 +2940,13 @@ pub fn usage_rows(on: bool, brands: &Value, by_account: &BTreeMap<String, Value>
     Value::Object(out)
 }
 
-/// Detect rate-limit / quota-exceeded errors in CLI output or stderr (for Grok, Copilot, Agy).
+/// Detect rate-limit / quota-exceeded errors in CLI output or stderr (for Grok, Copilot, Agy),
+/// and an account the provider refuses for its payment or its login ([`trouble_of`]).
 pub fn is_rate_limit_line(line: &str) -> bool {
-    let low = line.to_ascii_lowercase();
+    if trouble_of(line).is_some() {
+        return true;
+    }
+    let low = of_the_account(&line.to_ascii_lowercase());
     low.contains("rate limit")
         || low.contains("rate_limit")
         || low.contains("too many requests")
@@ -2649,16 +2959,7 @@ pub fn is_rate_limit_line(line: &str) -> bool {
         || low.contains("out of usage credits")
         || low.contains("credit balance is too low")
         || low.contains("insufficient_quota")
-        || low.contains("insufficient credits")
         || low.contains("exceeded your current quota")
-        || low.contains("billing_hard_limit")
-        || low.contains("invalid x-api-key")
-        || low.contains("invalid_api_key")
-        || low.contains("authentication_failed")
-        || low.contains("authentication_error")
-        || low.contains("status 402")
-        || low.contains("http 402")
-        || low.contains("error 402")
         || low.contains("status 429")
         || low.contains("http 429")
         || low.contains("error 429")
@@ -2675,6 +2976,14 @@ pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
     saw_quota(seat_id, family_name, &limit_said(line, now()));
 }
 
+/// [`saw_rate_limit`] of a line of a program's stderr: its tools and helpers print there too, so
+/// a login or a payment refused is not read from it (the turn's own result says those).
+pub fn saw_rate_limit_stderr(seat_id: Option<&str>, family_name: &str, line: &str) {
+    if trouble_of(line).is_none() {
+        saw_rate_limit(seat_id, family_name, line);
+    }
+}
+
 /// Record probed quota windows for a specific account id (e.g. secondary Antigravity accounts).
 pub fn record_seen_usage(account_id: &str, rows: Vec<Value>) {
     if rows.is_empty() {
@@ -2687,8 +2996,8 @@ pub fn record_seen_usage(account_id: &str, rows: Vec<Value>) {
 }
 
 /// Variant of [`saw_rate_limit`] when only `seat_id` is known: the family of the account its
-/// program started with, else of the book's (a seat on its family's first account has no book
-/// entry: then nothing is known and nothing is marked).
+/// program started with, else of the book's, else of the seat's own record (a seat on its
+/// family's first account has no book entry).
 pub fn saw_rate_limit_seat(seat_id: &str, line: &str) {
     if !is_rate_limit_line(line) {
         return;
@@ -2698,8 +3007,38 @@ pub fn saw_rate_limit_seat(seat_id: &str, line: &str) {
     };
     if let Some(fam) = known_in_use(&read_book(&home), seat_id)
         .and_then(|id| id.split(':').next().map(str::to_owned))
+        .or_else(|| family_of_record(seat_id))
     {
         saw_rate_limit(Some(seat_id), &fam, line);
+    }
+}
+
+/// The relay family of `seat_id` as the store has it.
+fn family_of_record(seat_id: &str) -> Option<String> {
+    let (st, _) = state_slot().get()?;
+    let meta = st.store.seat_meta(seat_id).ok().flatten()?;
+    family(&meta.provider).map(|f| f.name.to_owned())
+}
+
+/// `seat_id`'s turn went well: the account it runs is in no trouble ([`Book::trouble`]).
+fn trouble_over(home: &Path, seat_id: &str) {
+    let book = read_book(home);
+    if book.trouble.is_empty() {
+        return;
+    }
+    if let Some(id) = known_in_use(&book, seat_id).filter(|id| book.trouble.contains_key(id)) {
+        let _ = with_book(home, |b| b.trouble.remove(&id));
+    }
+}
+
+/// The owner signed account `id` (none: the family's first) in again: it may be used again.
+pub fn signed_in_again(family_name: &str, id: Option<&str>) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    let id = id.map_or_else(|| first_id(family_name), str::to_owned);
+    if read_book(&home).trouble.contains_key(&id) {
+        let _ = with_book(&home, |b| b.trouble.remove(&id));
     }
 }
 
@@ -2714,9 +3053,6 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     let Some(home) = crate::plugins_page::home_now() else {
         return;
     };
-    if !crate::plugins_page::builtin_on(&home, PLUGIN) {
-        return;
-    }
     let t = now();
     let mut probe = read_book(&home);
     let id = in_use(&probe, seat, family_name);
@@ -2728,6 +3064,14 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
             .insert(id.clone(), Value::Array(w.clone()));
         // 9ad07 12-15 A: kept under this account, with when it was seen
         crate::account_usage::seen_for(family_name, &id, q);
+    }
+    // off: what the account said is shown and kept (the seats stopped by it go on once the
+    // plugin is on: [`start_recompute`]), and nothing is moved for it now
+    if relay_unavailable(&home).is_some() {
+        if limit_of(q, t).is_some() || q["trouble"].is_string() || probe.full(&id, t) {
+            let _ = with_book(&home, |b| reading_kept(b, &id, seat, q, t));
+        }
+        return;
     }
     // nothing written when nothing changes (a reading comes with every turn)
     if !reading_in_book(&mut probe, &id, seat, q, t) {
@@ -2750,6 +3094,8 @@ pub enum RelayHow {
     /// its account disabled, the page's 「停完直接換下一個帳號接續」 ticked (afb95
     /// REVIEW-acct-disable-r1-3q §1)
     Disabled,
+    /// the person's 「現在就換」 ([`switch_now`])
+    Chosen,
 }
 
 impl RelayHow {
@@ -2758,6 +3104,7 @@ impl RelayHow {
             RelayHow::Handoff => "handoff",
             RelayHow::Rejoined => "rejoined",
             RelayHow::Disabled => "disabled",
+            RelayHow::Chosen => "chosen",
         }
     }
 
@@ -2767,6 +3114,7 @@ impl RelayHow {
             RelayHow::Handoff => None,
             RelayHow::Rejoined => Some(rejoin_said(to_label)),
             RelayHow::Disabled => Some(disable_rejoin_said(to_label)),
+            RelayHow::Chosen => Some(format!("你選的，換到 {to_label}")),
         }
     }
 }
@@ -2795,7 +3143,8 @@ pub fn relay_pick(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(seat)
-            .filter(|id| *id != from && !b.full(id, t) && usable(home, id));
+            .filter(|id| *id != from && !b.full(id, t) && usable(home, id))
+            .filter(|id| b.may_take(id, Some(seat)));
         let to = match given {
             Some(id) => id,
             None => pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
@@ -2820,6 +3169,27 @@ pub fn relay_pick(
                 "direction": direction, "how": how.word(), "said": how.said(&tl)}),
         );
         Some((fl, tl, direction))
+    })
+    .ok()
+    .flatten()
+}
+
+/// [`relay_pick`] with the plugin off, where a seat starts on the first account and on no other:
+/// that one, unless it is disabled or the one the seat leaves.
+fn first_while_off(
+    home: &Path,
+    seat: &str,
+    family_name: &str,
+) -> Option<(String, String, &'static str)> {
+    let first = first_id(family_name);
+    with_book(home, |b| {
+        let from = in_use(b, seat, family_name);
+        if from == first || b.disabled.contains_key(&first) {
+            return None;
+        }
+        back_to_first(b, seat, family_name);
+        let direction = relay_direction(&b.ordered(family_name), &from, &first);
+        Some((b.label(&from), b.label(&first), direction))
     })
     .ok()
     .flatten()
@@ -2973,11 +3343,14 @@ pub fn seats_to_move(
         if !b.full(&cur, t) {
             continue;
         }
-        let free = b
-            .ordered_with(fam, Some(seat))
-            .into_iter()
-            .any(|id| id != cur && !b.full(&id, t) && !b.disabled.contains_key(&id) && usable(&id));
-        if free {
+        // a login refused once, to another seat: this one has not been refused
+        // (nor does that one, when it would have to begin a new conversation elsewhere)
+        let not_to_it =
+            |x: &Trouble| x.unsure() && (x.seat.as_ref() != Some(seat) || !keeps_conversation(fam));
+        if !b.used_up(&cur, t) && b.trouble_at(&cur, t).is_some_and(not_to_it) {
+            continue;
+        }
+        if !b.free_for(fam, seat, &cur, t, usable).is_empty() {
             out.push(seat.clone());
         }
     }
@@ -3167,6 +3540,9 @@ pub fn choose_act(body: &Value) -> Response {
         return refuse(StatusCode::BAD_REQUEST, "invalid_request");
     };
     let home = crate::plugins_page::home_now();
+    if let Some(why) = home.as_deref().and_then(relay_unavailable) {
+        return refuse(StatusCode::CONFLICT, why);
+    }
     // b58db 12-17 ④: 「改成現在換」 after a stop goes too (the stop is taken off)
     let held = home
         .as_deref()
@@ -3295,6 +3671,29 @@ fn append_event(st: &AppState, kind: &str, payload: Value) {
     let _ = st.store.append(vec![e]);
 }
 
+/// The plugin is off: no countdown runs. Those shown are said over, and one shown after it is on
+/// again starts whole (an old start would be over at once, with nothing to press).
+fn countdowns_off(st: &AppState) {
+    moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pending
+        .clear();
+    crate::relay_wait::counts().clear();
+    let shown = std::mem::take(
+        &mut *said()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for s in shown.keys() {
+        append_event(
+            st,
+            "account.relay_countdown_end",
+            json!({"seat": s, "outcome": "not_needed"}),
+        );
+    }
+}
+
 /// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): every idle running seat whose
 /// account is full and that has a free account in its order is shown a 30 s countdown
 /// (`account.relay_countdown`, the page's card); when it is over and not stopped, every one of
@@ -3311,6 +3710,7 @@ pub fn start_recompute(st: AppState) {
                     continue;
                 };
                 if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+                    countdowns_off(&st);
                     continue;
                 }
                 let t = now();
@@ -3384,7 +3784,7 @@ pub fn start_recompute(st: AppState) {
                         .relay_to(fam, s, &cur, t, |id| usable(&home, id))
                         .map(|id| b.label(&id));
                     let card = json!({"seat": s, "from": b.label(&cur), "to": to,
-                        "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S});
+                        "why": b.full_why(&cur, t), "ends_at": t + MOVE_COUNTDOWN_S});
                     said()
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3401,16 +3801,7 @@ pub fn start_recompute(st: AppState) {
                     .filter_map(|s| {
                         let fam = live.iter().find(|(x, _, _)| *x == s)?.1.clone();
                         let cur = in_use(&b, &s, &fam);
-                        let free: Vec<String> = b
-                            .ordered_with(&fam, Some(&s))
-                            .into_iter()
-                            .filter(|id| {
-                                *id != cur
-                                    && !b.full(id, t)
-                                    && !b.disabled.contains_key(id)
-                                    && usable(&home, id)
-                            })
-                            .collect();
+                        let free = b.free_for(&fam, &s, &cur, t, &|id| usable(&home, id));
                         Some((s, free))
                     })
                     .collect();
@@ -3450,8 +3841,9 @@ pub fn start_recompute(st: AppState) {
                         n = moved,
                         "account relay: idle seats on a full account go on"
                     );
-                    ensure_started(None);
                 }
+                // also for the seats on the list since before the plugin was switched off
+                ensure_started(None);
             }
         });
 }
@@ -3556,7 +3948,7 @@ fn cap_look(
         let cur = in_use(b, s, fam);
         let to = b.relay_to(fam, s, &cur, t, |id| usable(home, id));
         let card = json!({"seat": s, "from": b.label(&cur), "to": to.map(|id| b.label(&id)),
-            "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S, "cap": true,
+            "why": b.full_why(&cur, t), "ends_at": t + MOVE_COUNTDOWN_S, "cap": true,
             "work": waits.get(s).map(|w| w.work.said())});
         said()
             .lock()
@@ -3946,7 +4338,21 @@ fn handoff_read_back(st: &AppState, seat_id: &str, cwd: &str) -> Option<crate::s
 /// the stop and the start ([`relay_go`]) take a `Relayable`, never a seat's record: a seat that
 /// was not judged cannot be stopped for the next account, whatever the code around it does.
 mod judged {
-    use super::{family, in_use_of, may_relay, relay_mode, relay_ready, still_waits, Book};
+    use super::{
+        chain_may_relay, family, in_use_of, may_relay, pick_in_chain, relay_mode, relay_ready,
+        still_waits, Book, Chain,
+    };
+
+    /// What a relay is judged on: the book, the seat's chain of relays and which accounts can be
+    /// used here. The same [`super::relay_pick`] goes by once the seat is stopped: a judge that
+    /// saw less said no to a seat whose last relay bounced, and stopped one that had nowhere
+    /// left to go (Andy 12-22).
+    pub struct Look<'a> {
+        pub book: &'a Book,
+        pub now: u64,
+        pub chain: Option<&'a Chain>,
+        pub usable: &'a dyn Fn(&str) -> bool,
+    }
 
     /// A seat that still waits and whose mode aibd itself may start: never a host seat, never a
     /// seat whose mode is not read ([`relay_mode`]). Made by [`waits`] only.
@@ -4020,8 +4426,8 @@ mod judged {
             &self.cwd
         }
 
-        /// May it be relayed now ([`relay_ready`])? The handoff, the mail and whether a dgrs
-        /// seat takes input here ([`crate::seat_input::dgrs_input_on`]) are the caller's.
+        /// [`Waits::ready_in`] with no chain and every account usable.
+        #[cfg(test)]
         pub fn ready(
             self,
             book: &Book,
@@ -4030,10 +4436,42 @@ mod judged {
             queued: usize,
             dgrs_on: bool,
         ) -> Result<Relayable, &'static str> {
+            let look = Look {
+                book,
+                now,
+                chain: None,
+                usable: &|_| true,
+            };
+            self.ready_in(&look, handoff_ok, queued, dgrs_on)
+        }
+
+        /// May it be relayed now ([`relay_ready`])? The handoff, the mail and whether a dgrs
+        /// seat takes input here ([`crate::seat_input::dgrs_input_on`]) are the caller's.
+        pub fn ready_in(
+            self,
+            look: &Look<'_>,
+            handoff_ok: bool,
+            queued: usize,
+            dgrs_on: bool,
+        ) -> Result<Relayable, &'static str> {
+            let Look {
+                book,
+                now,
+                chain,
+                usable,
+            } = *look;
             relay_ready(
-                may_relay(book, &self.seat_id, now),
-                book.relay_to(self.family, &self.seat_id, &self.from, now, |_| true)
-                    .is_some(),
+                chain_may_relay(chain, may_relay(book, &self.seat_id, now)),
+                pick_in_chain(
+                    book,
+                    self.family,
+                    &self.seat_id,
+                    &self.from,
+                    now,
+                    chain,
+                    usable,
+                )
+                .is_some(),
                 self.dgrs && !dgrs_on,
                 handoff_ok,
                 queued,
@@ -4062,11 +4500,161 @@ mod judged {
     }
 }
 
+/// A waiting seat whose program does not run now. It stays on the list for when its person starts
+/// it again.
+pub const NOT_RUNNING: &str = "seat_not_running";
+
+/// Does `seat_id`'s program run now, its person not stopping it?
+fn seat_runs(st: &AppState, seat_id: &str) -> bool {
+    !person_stopped(seat_id)
+        && st
+            .sessions
+            .list()
+            .iter()
+            .any(|r| r.state == "running" && r.seat_id.as_deref() == Some(seat_id))
+}
+
+/// When its person last stopped each seat, and when each seat last began to start.
+#[derive(Default)]
+struct Stops {
+    stopped: BTreeMap<String, std::time::Instant>,
+    starts: BTreeMap<String, std::time::Instant>,
+    /// The seats aibd is moving to another account now, and since when ([`Moving`]).
+    moving: BTreeMap<String, std::time::Instant>,
+}
+
+fn stops() -> std::sync::MutexGuard<'static, Stops> {
+    static S: std::sync::OnceLock<std::sync::Mutex<Stops>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Did its person stop `seat_id`, with no start begun since? A relay under way gives it up.
+pub fn person_stopped(seat_id: &str) -> bool {
+    let s = stops();
+    let at = s.stopped.get(seat_id);
+    at.is_some() && at >= s.starts.get(seat_id)
+}
+
+/// aibd moves `seat_id` to another account (a stop and a start of its own) while this is held:
+/// from now on a stop by its person wins over that start ([`stopped_while_moving`]).
+struct Moving(String);
+
+impl Moving {
+    fn begins(seat_id: &str) -> Moving {
+        let now = std::time::Instant::now();
+        stops().moving.insert(seat_id.to_owned(), now);
+        Moving(seat_id.to_owned())
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        stops().moving.remove(&self.0);
+    }
+}
+
+/// Did its person stop `seat_id` since aibd began to move it? Asked where every program is
+/// started ([`crate::sessions::Sessions::start_gated`]), and again once it was.
+pub fn stopped_while_moving(seat_id: &str) -> bool {
+    let s = stops();
+    match (s.moving.get(seat_id), s.stopped.get(seat_id)) {
+        (Some(began), Some(at)) => at >= began,
+        _ => false,
+    }
+}
+
+/// [`stopped_while_moving`] right after the seat was started: it is stopped again, and stays so.
+async fn stopped_in_the_start(st: &AppState, seat_id: &str) -> bool {
+    if !stopped_while_moving(seat_id) {
+        return false;
+    }
+    if let Err(why) = stop_seat(st, seat_id, true).await {
+        tracing::warn!(seat = %seat_id, why, "a seat its person stopped was not stopped again after its start");
+    }
+    person_stops_seat(seat_id);
+    true
+}
+
+/// A program of `seat_id` begins to start, whoever asked for it.
+pub fn seat_starts(seat_id: &str) {
+    stops()
+        .starts
+        .insert(seat_id.to_owned(), std::time::Instant::now());
+}
+
+/// The session a stop of `id` is meant for, of `(id, seat, live)`: `id` itself, or, when that is
+/// over and its seat runs in another one now, that one (a page shows the one before for a moment
+/// after aibd moved the seat).
+pub fn session_meant(list: &[(String, Option<String>, bool)], id: &str) -> Option<String> {
+    let (_, seat, live) = list.iter().find(|(x, _, _)| x == id)?;
+    let now = |(x, s, l): &&(String, Option<String>, bool)| x != id && s == seat && *l;
+    if *live || seat.is_none() {
+        return Some(id.to_owned());
+    }
+    let meant = list.iter().find(now).map(|(x, _, _)| x.as_str());
+    Some(meant.unwrap_or(id).to_owned())
+}
+
+/// Its person stops session `id`: said for its seat ([`person_stops_seat`]); the session to stop
+/// ([`session_meant`]).
+pub fn person_stops_session(sessions: &crate::sessions::Sessions, id: &str) -> String {
+    // said first: a start under way is refused or stopped again from here on, and what is live
+    // is read after it
+    if let Some(seat) = sessions.get(id).and_then(|r| r.seat_id) {
+        person_stops_seat(&seat);
+    }
+    session_meant(&seats_live(sessions), id).unwrap_or_else(|| id.to_owned())
+}
+
+/// Session `id`, and no other, is stopped (`DELETE`): said for its seat, unless that one is over
+/// and the seat runs on in another, with no move of it under way.
+pub fn person_stops_only(sessions: &crate::sessions::Sessions, id: &str) {
+    let Some(seat) = sessions.get(id).and_then(|r| r.seat_id) else {
+        return;
+    };
+    let moving = stops().moving.contains_key(&seat);
+    if moving || session_meant(&seats_live(sessions), id).as_deref() == Some(id) {
+        person_stops_seat(&seat);
+    }
+}
+
+/// `(id, seat, live)` of every session.
+fn seats_live(sessions: &crate::sessions::Sessions) -> Vec<(String, Option<String>, bool)> {
+    let of = |r: crate::sessions::Session| {
+        let live = matches!(r.state, "running" | "pending" | "stop_unconfirmed");
+        (r.id, r.seat_id, live)
+    };
+    sessions.list().into_iter().map(of).collect()
+}
+
+/// Its person stops `seat_id` (said before the stop, which may take a while): it is off the
+/// waiting list, and nothing is typed to it or started for it later because of an old limit.
+pub fn person_stops_seat(seat_id: &str) {
+    stops()
+        .stopped
+        .insert(seat_id.to_owned(), std::time::Instant::now());
+    limit_record_gone(seat_id);
+    let _was_moving = book_move_done(seat_id);
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if read_book(&home).waiting.contains_key(seat_id) {
+        let _ = with_book(&home, |b| b.waiting.remove(seat_id));
+    }
+}
+
 /// One waiting seat: relayed to the next account, or why it still waits.
 async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'static str> {
     let Some(_held) = crate::revive::hold(seat_id) else {
         return Err("seat_running");
     };
+    let _moving = Moving::begins(seat_id);
+    // stopped (by its person, or for any other reason): never started from here
+    if !seat_runs(st, seat_id) {
+        return Err(NOT_RUNNING);
+    }
     let (store, id) = (st.store.clone(), seat_id.to_owned());
     let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
         .await
@@ -4120,9 +4708,22 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
     // the cap's countdown ran out (or the person said now): a handoff is good for thirty
     // minutes only, and the wait was as long
     let stuck = stuck || (crate::relay_wait::forced(seat_id, t) && !st.sessions.in_turn(seat_id));
-    let judged = waits.ready(
-        &book,
-        t,
+    // a letter that waits for the seat's next start is written at the start a relay makes: a
+    // stuck seat waits only for one being written now, or the two would wait for each other
+    let queued = if stuck && handoff.is_none() {
+        crate::seat_clear::letters_on_the_way(&rows, t)
+    } else {
+        queued
+    };
+    let chain = chain_of(home, seat_id);
+    let look = judged::Look {
+        book: &book,
+        now: t,
+        chain: chain.as_ref(),
+        usable: &|id| usable(home, id),
+    };
+    let judged = waits.ready_in(
+        &look,
         handoff.is_some() || stuck,
         queued,
         crate::seat_input::dgrs_input_on(),
@@ -4201,10 +4802,37 @@ pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
 /// ([`limit_failed`]); any other end takes it away. Either way the program has read its
 /// context file, which goes.
 pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
+    // a brand that starts anew on another account goes on there only when this one is of no use
+    // for hours: used up, unpaid, or signed out twice. A short refusal (429, one refused login)
+    // is over by itself, and the seat is told to go on where it is
+    let on = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .cloned();
+    let keeps = on
+        .as_deref()
+        .and_then(|id| id.split(':').next().map(keeps_conversation))
+        .unwrap_or(true);
+    let gone_for_long = |s: &str| match trouble_of(s) {
+        Some(PAYMENT) => true,
+        Some(_) => crate::plugins_page::home_now()
+            .zip(on.as_deref())
+            .is_some_and(|(home, id)| {
+                let b = read_book(&home);
+                b.trouble_at(id, now()).is_some_and(|x| !x.unsure())
+            }),
+        None => false,
+    };
+    let stops_account =
+        |s: &str| is_usage_limit_text(s) || gone_for_long(s) || (keeps && is_rate_limit_line(s));
     // a turn that did not fail on a limit: the seat's relay chain is over (r5 F3)
-    if !failed.is_some_and(is_usage_limit_text) {
+    if !failed.is_some_and(stops_account) {
         if let Some(home) = crate::plugins_page::home_now() {
             chain_end(&home, seat_id);
+            if failed.is_none() {
+                trouble_over(&home, seat_id);
+            }
         }
     }
     let at = crate::sessions::now_rfc3339();
@@ -4213,10 +4841,10 @@ pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
         seat_id,
-        failed,
+        failed.map(|f| if stops_account(f) { f } else { "" }),
         &at,
     );
-    if !failed.is_some_and(is_usage_limit_text) {
+    if !failed.is_some_and(stops_account) {
         turns_went()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -4238,7 +4866,7 @@ pub fn record_turn_end(
     failed: Option<&str>,
     at: &str,
 ) {
-    if failed.is_some_and(is_usage_limit_text) {
+    if failed.is_some_and(stops_account) {
         m.insert(seat_id.to_owned(), at.to_owned());
     } else {
         m.remove(seat_id);
@@ -4256,7 +4884,16 @@ pub fn stuck_at_limit(failed_at: Option<&str>, last_input: Option<&str>, in_turn
 /// What a seat that went on on the next account without a handoff is told (no label: nothing
 /// the page wrote goes to a seat).
 pub const REJOIN_LINE: &str =
-    "(aibd)上一個帳號用量到上限，已換到下一個帳號，這是同一個對話，請從剛才中斷的地方接著做。";
+    "(aibd)上一個帳號暫時不能用，已換到下一個帳號，這是同一個對話，請從剛才中斷的地方接著做。";
+
+/// Brands whose conversation goes along to another account (its transcript is carried,
+/// seats.rs); any other starts a new one there.
+pub fn keeps_conversation(family_name: &str) -> bool {
+    REJOIN_ON_DISABLE.contains(&family_name)
+}
+
+/// [`REJOIN_LINE`] and [`SWITCH_LINE`] for a brand that starts anew.
+pub const ANEW_LINE: &str = "(aibd)這一席已換到另一個帳號，這是新的一段對話，前面的對話沒有帶過來。請先看你自己的交接檔、筆記和工作資料夾，再接著做;不確定就先問。";
 
 /// What the page shows of it (afb95 2A N2).
 pub fn rejoin_said(to_label: &str) -> String {
@@ -4274,18 +4911,32 @@ async fn relay_rejoin(
 ) -> Result<(), &'static str> {
     let seat_id = judged.seat_id();
     stop_for_relay(st, seat_id).await?;
+    if person_stopped(seat_id) {
+        return Err(NOT_RUNNING);
+    }
+    let why = {
+        let b = read_book(home);
+        b.full_why(&in_use(&b, seat_id, judged.family()), t)
+    };
     let how = RelayHow::Rejoined;
-    let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
+    let (from_label, to_label, direction) = match relay_pick(home, seat_id, judged.family(), how, t)
+    {
+        Some(p) => p,
+        None => return Err(nowhere_after_stop(st, seat_id).await),
+    };
     // its account disabled while this relay held it: not started on the next one
     if stopped_for_disable(seat_id) {
         return Err(DISABLE_STOPPED);
+    }
+    if person_stopped(seat_id) {
+        return Err(NOT_RUNNING);
     }
     // once: a second relay needs a turn of its own that fails on the next account's limit
     limit_record_gone(judged.seat_id());
     let by_book = book_move_done(seat_id);
     let session = match crate::revive::rejoin_held(st, seat_id).await {
         Ok(s) => s,
+        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),
         Err(e) => {
             say_not_started(st, seat_id, &e, by_book, &to_label, how).await;
             return Err("restart_refused");
@@ -4295,7 +4946,16 @@ async fn relay_rejoin(
         let _ = stop_seat(st, seat_id, true).await;
         return Err(DISABLE_STOPPED);
     }
-    let told = crate::relay_wait::told(seat_id, REJOIN_LINE);
+    // its person stopped it while it was being started
+    if stopped_in_the_start(st, seat_id).await {
+        return Err(NOT_RUNNING);
+    }
+    let line = if keeps_conversation(judged.family()) {
+        REJOIN_LINE
+    } else {
+        ANEW_LINE
+    };
+    let told = crate::relay_wait::told(seat_id, line);
     let typed = match crate::seat_input::user_line(&told) {
         Ok(l) => {
             let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
@@ -4314,7 +4974,8 @@ async fn relay_rejoin(
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
             "handoff": false, "how": how.word(), "said": how.said(&to_label),
             // 9ad07 q_e7fcfb32 ②: an automatic move says so, and why
-            "auto": by_book, "why": if by_book { "account_full" } else { "turn_hit_limit" }}),
+            "auto": by_book,
+            "why": if by_book || why != "account_full" { why } else { "turn_hit_limit" }}),
     )
     .await;
     Ok(())
@@ -4405,6 +5066,7 @@ fn not_started_path(how: RelayHow) -> &'static str {
         RelayHow::Handoff => "handoff",
         RelayHow::Rejoined => "rejoin",
         RelayHow::Disabled => "disabled",
+        RelayHow::Chosen => "chosen",
     }
 }
 
@@ -4463,11 +5125,11 @@ fn waits_word(why: &str) -> &'static str {
 /// refused start, which the relay itself said as `account.relay_not_started` (one event for
 /// one failure; the old one's words, "not switched", would be wrong there).
 fn pass_says_failed(why: &str) -> bool {
-    why != "restart_refused"
+    why != "restart_refused" && why != NOT_RUNNING
 }
 
 /// What a seat whose own account freed is told (9ad07 pv22b A).
-pub const RESUME_LINE: &str = "(aibd)這一席用的帳號額度已解除,請從剛才中斷的地方接著做。";
+pub const RESUME_LINE: &str = "(aibd)這一席用的帳號可以再試了,請從剛才中斷的地方接著做。";
 
 /// Is a seat that comes off the waiting list told to go on? Only one of a relay family
 /// (`own_full` known) whose own account freed, and not while it is in a turn.
@@ -4498,6 +5160,34 @@ async fn resume_freed(st: &AppState, seat_id: &str) {
 }
 
 /// The stop and the start of a relay, for a seat [`judged`] let through and nothing else.
+/// The account a relay was to go to was taken while its seat was being stopped (it filled, was
+/// disabled, lost its cap): the seat runs again where it was, and waits as before.
+async fn nowhere_after_stop(st: &AppState, seat_id: &str) -> &'static str {
+    if !stopped_for_disable(seat_id) && !person_stopped(seat_id) {
+        let started = crate::revive::rejoin_held(st, seat_id).await;
+        if stopped_in_the_start(st, seat_id).await {
+            return NOT_RUNNING;
+        }
+        if let Err(e) = started {
+            let label = crate::plugins_page::home_now().and_then(|home| {
+                let b = read_book(&home);
+                let id = b.seats.get(seat_id).cloned().or_else(|| {
+                    let run = running()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    run.get(seat_id).cloned()
+                })?;
+                Some(b.label(&id))
+            });
+            // no pass starts it now that it does not run: its person is told
+            let label = label.unwrap_or_default();
+            say_not_started(st, seat_id, &e, true, &label, RelayHow::Rejoined).await;
+            return "restart_refused";
+        }
+    }
+    "all_full"
+}
+
 async fn relay_go(
     st: &AppState,
     home: &Path,
@@ -4508,9 +5198,18 @@ async fn relay_go(
 ) -> Result<(), &'static str> {
     let seat_id = judged.seat_id();
     stop_for_relay(st, seat_id).await?;
+    if person_stopped(seat_id) {
+        return Err(NOT_RUNNING);
+    }
     let how = RelayHow::Handoff;
-    let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
+    let (from_label, to_label, direction) = match relay_pick(home, seat_id, judged.family(), how, t)
+    {
+        Some(p) => p,
+        None => {
+            crate::seat_now::board().set_handoff(seat_id, h);
+            return Err(nowhere_after_stop(st, seat_id).await);
+        }
+    };
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
     // its account disabled while this relay held it: not started on the next one
     if stopped_for_disable(seat_id) {
@@ -4519,6 +5218,10 @@ async fn relay_go(
     }
     let session = match crate::revive::start_fresh(st, seat_id, conv.clone()).await {
         Ok(s) => s,
+        Err(_) if stopped_while_moving(seat_id) => {
+            crate::seat_now::board().set_handoff(seat_id, h);
+            return Err(NOT_RUNNING);
+        }
         Err(e) => {
             // stopped, not started: the kept resume id is the old one (重開 goes back to it).
             // The handoff goes back on the board and stays there: no pass takes it up again,
@@ -4532,6 +5235,10 @@ async fn relay_go(
         let _ = stop_seat(st, seat_id, true).await;
         crate::seat_now::board().set_handoff(seat_id, h);
         return Err(DISABLE_STOPPED);
+    }
+    if stopped_in_the_start(st, seat_id).await {
+        crate::seat_now::board().set_handoff(seat_id, h);
+        return Err(NOT_RUNNING);
     }
     let (store, sid, old, new) = (
         st.store.clone(),
@@ -4609,10 +5316,28 @@ pub fn stopped_for_disable(seat_id: &str) -> bool {
         .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(RELAY_EVERY_S))
 }
 
+/// [`stopped_for_disable`] at `began` or later.
+fn disable_stopped_since(seat_id: &str, began: std::time::Instant) -> bool {
+    disable_stops()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .is_some_and(|t| *t >= began)
+}
+
 /// The seat's old conversation stopped for sure before a relay starts another (as seat_clear
 /// does: a stop aibd could not look at keeps its slot, and a process may still run); not while
 /// its own work is under way, unless its wait for that is over ([`stop_forced`]).
 async fn stop_for_relay(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
+    // switched off since this pass began: a running seat is not stopped
+    let home = crate::plugins_page::home_now().ok_or("no_home")?;
+    if let Some(why) = relay_unavailable(&home) {
+        return Err(why);
+    }
+    // its person stopped it since this pass looked at it
+    if !seat_runs(st, seat_id) {
+        return Err(NOT_RUNNING);
+    }
     match crate::relay_wait::force_taken(seat_id, now()) {
         Some(f) => stop_forced(st, seat_id, f).await?,
         None => {
@@ -4712,6 +5437,8 @@ struct SeatWork {
     /// [`crate::relay_wait::wait_why`]: what a relay waits for.
     wait: Option<&'static str>,
     lease: Option<bool>,
+    /// A receipt run it asked for under way (`None`: not read).
+    receipts: Option<bool>,
     work: crate::relay_wait::Work,
     /// The processes of `work`: which of them a forced stop left is told by these.
     progs: Vec<crate::relay_wait::Prog>,
@@ -4777,6 +5504,7 @@ async fn seat_work(st: &AppState, seat_id: &str) -> Result<SeatWork, &'static st
         busy,
         wait,
         lease: known,
+        receipts,
         work: crate::relay_wait::Work::of(kids.as_deref()),
         progs,
     })
@@ -4908,8 +5636,15 @@ pub fn ensure_started(st: Option<AppState>) {
             while waiting(&home) && op.tick() {
                 let seats: Vec<String> = read_book(&home).waiting.keys().cloned().collect();
                 for seat in seats {
+                    if relay_unavailable(&home).is_some() {
+                        break;
+                    }
                     let began = now();
                     let r = rt.block_on(relay_one(&st, &home, &seat));
+                    // switched off while this one was looked at: not a try that failed
+                    if r == Err(PLUGIN_OFF) {
+                        break;
+                    }
                     let spent = crate::relay_wait::spent(&seat);
                     if r.is_ok() {
                         wait_moved(&st, &seat);
@@ -5036,6 +5771,11 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     // SPEC A: the 算力來源 badge's colour (正常 / 快用完 / 到上限)
                     "level": book.level(id, t),
                     // 9ad07 12-15 A: when an account at its limit frees (幾點恢復)
+                    // its payment or its login refused: no time says when it is good again
+                    "trouble": book.trouble_at(id, t).map(|x| x.kind.as_str()),
+                    "retry_at": book.trouble_at(id, t).map(|x| x.at + x.lasts()),
+                    // a key aibd never takes on its own, and why
+                    "not_auto": book.not_auto(id),
                     "limited_until": book.limits.get(id.as_str()).map(|l| l.until).filter(|u| *u > t),
                     // 9ad07 12-15 B, D: a key has no end; its spend is aibd's own count
                     "expires_said": if a.is_some_and(|a| a.method == "api_key") { KEY_NO_END } else { crate::account_usage::RENEWS_UNKNOWN },
@@ -5061,14 +5801,17 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                 })
             })
             .collect();
-        let all_full = order.iter().all(|id| book.full(id, t));
+        // no account a new seat would open with (a key aibd may not take is none)
+        let all_full = order
+            .iter()
+            .all(|id| book.full(id, t) || !book.may_take(id, None));
         // Andy 12-15 (the order is the only rule): when the account a new seat takes now is not
         // the first, the soonest one ranked above it frees; new seats go back to it then
         let ahead_earliest_reset = book.pick(name, t).ok().and_then(|now_on| {
             order
                 .iter()
                 .take_while(|id| **id != now_on)
-                .filter_map(|id| book.limits.get(id.as_str()).map(|l| l.until))
+                .filter_map(|id| book.frees_at(id, t))
                 .filter(|u| *u > t)
                 .min()
         });
@@ -5101,9 +5844,11 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
         );
     }
     json!({"state": "ok", "plugin_on": on, "providers": providers,
+        // why nothing is relayed, as a code the page words; null while it is on
+        "relay_unavailable": (!on).then_some(PLUGIN_OFF),
         "seat_orders": seat_orders,
         // SPEC A: each seat's own 算力來源 and how it stands (the badge's 警告色 is pin_full)
-        "seat_pinned": seat_pins(&book, &run, t),
+        "seat_pinned": pins_when(on, seat_pins(&book, &run, t)),
         "seat_accounts": book.seats,
         // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
         "seat_running": seats_running(live, &run),
@@ -5912,6 +6657,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
             o.retain(|x| *x != id);
         }
         b.limits.remove(&id);
+        b.trouble.remove(&id);
         b.browsers.remove(&id);
         b.disabled.remove(&id);
         b.seats.retain(|_, x| *x != id);
@@ -6268,6 +7014,9 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
     if family(&provider).is_none() {
         return refuse(StatusCode::CONFLICT, "not_supported");
     }
+    if let Some(why) = relay_unavailable(&home) {
+        return refuse(StatusCode::CONFLICT, why);
+    }
     let book = read_book(&home);
     let order = book.ordered(&provider);
     if !order.contains(&id) {
@@ -6276,7 +7025,12 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
     if book.disabled.contains_key(&id) {
         return refuse(StatusCode::CONFLICT, DISABLED);
     }
+    // new seats would not open with it: said, not kept as if they did
+    if let Some(why) = book.not_auto(&id) {
+        return refuse(StatusCode::CONFLICT, why);
+    }
     if order.first() == Some(&id) {
+        let _ = tried_again(&home, Some(&id));
         return crate::repos::nothing_to_do("in_use_already");
     }
     let label = book.label(&id);
@@ -6303,6 +7057,7 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
             return false;
         }
         b.order.insert(provider.clone(), moved_first(&now, &id));
+        b.trouble.remove(&id);
         true
     });
     match done {
@@ -6353,7 +7108,8 @@ pub fn seats_running(live: &[String], run: &BTreeMap<String, String>) -> Value {
 }
 
 /// Each seat that pinned its own 算力來源 (SPEC A): `{seat: {"id", "label", "state"}}`, the
-/// state as [`Book::pin_state`] with the account its program started with.
+/// state as [`Book::pin_state`] with the account its program started with; `"on_pin_full"` when
+/// it still runs on that account and that one is at its limit.
 pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value {
     let mut out = serde_json::Map::new();
     for seat in book.seat_order.keys() {
@@ -6361,6 +7117,13 @@ pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value
             (book.pinned(seat), book.pin_state(seat, run.get(seat), now))
         else {
             continue;
+        };
+        // on the chosen account itself, at its limit: no other is in use for it
+        let on_it = run.get(seat).or_else(|| book.seats.get(seat)) == Some(pin);
+        let state = if state == "pin_full" && on_it {
+            "on_pin_full"
+        } else {
+            state
         };
         out.insert(
             seat.clone(),
@@ -6371,19 +7134,52 @@ pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value
     Value::Object(out)
 }
 
-/// `seat_acct_pin`'s body: `(seat_id, id, ticket)`, `id` `None` = back to the family's order
-/// (「預設(照 AI 登入順序)」). Nothing else is read.
-pub fn asked_pin(body: &Value) -> Option<(String, Option<String>, Option<String>)> {
-    let o = body.as_object()?;
-    if o.keys()
-        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket"))
+/// [`seat_pins`] with the plugin `on` or off: off, a chosen account that the seat does not run on
+/// is only kept (`"pin_kept"`): no start takes it until the plugin is on.
+pub fn pins_when(on: bool, mut pins: Value) -> Value {
+    for p in pins
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|o| o.values_mut())
     {
+        if !on && matches!(p["state"].as_str(), Some("pin_next_start" | "pin_full")) {
+            p["state"] = json!("pin_kept");
+        }
+    }
+    pins
+}
+
+/// `seat_acct_pin`'s body: `(seat_id, order, ticket)`. `id` = that account alone, null = back to
+/// the family's order (「預設(照 AI 登入順序)」, an empty order); or `ids` = the seat's own order,
+/// each account once, the first the one it uses. One of the two; nothing else is read.
+pub fn asked_pin(body: &Value) -> Option<(String, Vec<String>, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "type" | "seat_id" | "id" | "ids" | "ticket" | "now"
+        )
+    }) {
+        return None;
+    }
+    if o.get("now").is_some_and(|v| !v.is_boolean()) {
         return None;
     }
     let seat = o.get("seat_id")?.as_str()?.to_owned();
-    let id = match o.get("id")? {
-        Value::Null => None,
-        Value::String(i) => Some(i.clone()),
+    let order = match (o.get("id"), o.get("ids")) {
+        (Some(Value::Null), None) => Vec::new(),
+        (Some(Value::String(i)), None) => vec![i.clone()],
+        (None, Some(Value::Array(l))) if !l.is_empty() && l.len() <= SEAT_ORDER_MAX => {
+            let mut out: Vec<String> = Vec::with_capacity(l.len());
+            for i in l {
+                let i = i.as_str()?.to_owned();
+                if out.contains(&i) {
+                    return None;
+                }
+                out.push(i);
+            }
+            out
+        }
         _ => return None,
     };
     let ticket = match o.get("ticket") {
@@ -6391,23 +7187,171 @@ pub fn asked_pin(body: &Value) -> Option<(String, Option<String>, Option<String>
         Some(Value::String(t)) => Some(t.clone()),
         Some(_) => return None,
     };
-    Some((seat, id, ticket))
+    Some((seat, order, ticket))
 }
 
-/// [`PIN`] on a book: `seat` put on `id` alone (its own order `[id]`), or back to the family's
-/// order; checked again under the book's lock. `Err` with the fixed reason.
+/// The most accounts a seat's own order lists (a family has fewer).
+const SEAT_ORDER_MAX: usize = 32;
+
+/// Where 「現在就換」 goes: the account's name, and whether work of the seat is stopped for it.
+struct SwitchTo {
+    label: String,
+    stops: bool,
+}
+
+/// What the fingerprint window says of a seat's new accounts: aibd's own words first, an
+/// account's name (its owner's words) after them. A first account that is a key nothing caps
+/// (`uncapped`) is said as spending; the first is always whole (`None`: it does not fit), and of
+/// a long order as many as fit, then how many there are: the page lists them all, and the ticket
+/// binds them all. Only the first can spend past what aibd takes on its own ([`Book::may_take`]).
+fn pin_said(
+    code: &str,
+    provider: &str,
+    labels: &[String],
+    uncapped: bool,
+    at_once: Option<&SwitchTo>,
+) -> Option<String> {
+    // measured as the window shows it: some words of a name get longer there
+    let fits = |s: &String| {
+        crate::owner_ok::object_shown(s).chars().count() <= crate::owner_ok::RESOURCE_MAX
+    };
+    let when = match at_once {
+        Some(s) if s.stops => "停掉手上的工作,現在就",
+        Some(_) => "現在就",
+        None => "",
+    };
+    let Some(first) = labels.first() else {
+        let on = at_once.map_or_else(String::new, |s| format!(",先用「{}」", s.label));
+        return Some(format!("席 {code} {when}回到 {provider} 的預設順序{on}")).filter(fits);
+    };
+    let key = if uncapped {
+        "花費沒有上限的 Key "
+    } else {
+        ""
+    };
+    let head = format!("席 {code} {when}改用 {provider} {key}「{first}」");
+    if labels.len() == 1 {
+        return Some(head).filter(fits);
+    }
+    let whole = format!("{head},再來 {}", labels[1..].join("、"));
+    if fits(&whole) {
+        return Some(whole);
+    }
+    (1..labels.len())
+        .rev()
+        .map(|n| {
+            let more = labels[1..n].join("、");
+            let sep = if n > 1 { "…" } else { "" };
+            format!("{head},再來 {more}{sep}(共 {} 組)", labels.len())
+        })
+        .find(fits)
+}
+
+/// 「現在就換」: the person has the seat stopped and started on the chosen account at once
+/// (`now`, Andy 12-22 「手動換也要」), not at its next start.
+pub fn asked_now(body: &Value) -> bool {
+    body["now"].as_bool() == Some(true)
+}
+
+/// May a seat be stopped for its owner's 「現在就換」 as it was looked at? A test machine it holds
+/// or waits for, or a receipt under way, is never cut, and each of the three looks must have been
+/// read, also of a seat with nothing running here (its work may run on the machine): stricter
+/// than a relay ([`crate::relay_wait::wait_why`]), as the owner may still wait for its next
+/// start. Its own background work and turn are cut; the window names them.
+pub fn may_switch_now(
+    lease: Option<bool>,
+    receipts: Option<bool>,
+    procs: Option<usize>,
+) -> Result<(), &'static str> {
+    match (lease, receipts, procs) {
+        (Some(true), _, _) => Err("lease_held_or_queued"),
+        (_, Some(true), _) => Err("receipt_in_flight"),
+        (None, _, _) => Err("lease_unknown"),
+        (_, None, _) => Err("receipt_unknown"),
+        (_, _, None) => Err("procs_unread"),
+        (Some(false), Some(false), Some(_)) => Ok(()),
+    }
+}
+
+/// What a seat did when its 「現在就換」 was asked: what its owner's yes may stop.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SwitchSeen {
+    in_turn: bool,
+    /// The last text written to it, which began the turn it is in.
+    typed: Option<String>,
+    progs: Vec<crate::relay_wait::Prog>,
+}
+
+impl SwitchSeen {
+    fn of(st: &AppState, seat_id: &str, look: &SeatWork) -> SwitchSeen {
+        SwitchSeen {
+            in_turn: st.sessions.in_turn(seat_id),
+            typed: st.sessions.last_input_at(seat_id),
+            progs: look.progs.clone(),
+        }
+    }
+
+    /// Is `self`, looked at now, no more than the `asked` one its owner said yes to? Nothing
+    /// was written to it since; the turn it was in then, with what that turn ran; else no turn,
+    /// and no process that was not there.
+    fn covered_by(&self, asked: &SwitchSeen) -> bool {
+        self.typed == asked.typed
+            && (asked.in_turn
+                || (!self.in_turn && self.progs.iter().all(|p| asked.progs.contains(p))))
+    }
+}
+
+/// The seat of each 「現在就換」 ticket as it was when it was asked, and when that was.
+fn switch_asked() -> &'static std::sync::Mutex<BTreeMap<String, (u64, SwitchSeen)>> {
+    static A: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, (u64, SwitchSeen)>>> =
+        std::sync::OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+/// A ticket lives two minutes; its look is kept a little longer.
+const SWITCH_ASKED_S: u64 = 600;
+
+/// The refusal when a seat began something its owner was not shown.
+pub const WORK_CHANGED: &str = "seat_work_changed";
+
+/// What the window says is stopped by 「現在就換」 (`runs`: the seat's program runs at all).
+fn switch_work_said(runs: bool, in_turn: bool, work: &crate::relay_wait::Work) -> String {
+    if !runs {
+        return "這一席現在停著，會直接用新帳號開起來".to_owned();
+    }
+    let names = work.names.join("、");
+    let more = if work.kinds > work.names.len() {
+        format!("…共 {} 種", work.kinds)
+    } else {
+        String::new()
+    };
+    match (in_turn, names.is_empty()) {
+        (false, true) => "手上沒有工作".to_owned(),
+        (true, true) => "正在做的這一輪會停掉".to_owned(),
+        (false, false) => format!("背景工作會停掉:{names}{more}"),
+        (true, false) => {
+            format!("正在做的這一輪和背景工作會停掉:{names}{more}")
+        }
+    }
+}
+
+/// [`PIN`] on a book: `seat`'s own order made `ids`, or (none) back to the family's order;
+/// checked again under the book's lock. `Err` with the fixed reason.
 pub fn pin_in_book(
     b: &mut Book,
     seat: &str,
     family_name: &str,
-    id: Option<&str>,
+    ids: &[String],
 ) -> Result<(), &'static str> {
-    match id {
-        Some(id) => {
-            if !b.ordered(family_name).iter().any(|x| x == id) {
+    match ids.first() {
+        Some(first) => {
+            let known = b.ordered(family_name);
+            if !ids.iter().all(|i| known.contains(i)) {
                 return Err("order_changed");
             }
-            b.seat_order.insert(seat.to_owned(), vec![id.to_owned()]);
+            b.seat_order.insert(seat.to_owned(), ids.to_vec());
+            // the person says it is good again (a payment made on the provider's page)
+            b.trouble.remove(first);
         }
         None => {
             b.seat_order.remove(seat);
@@ -6416,12 +7360,14 @@ pub fn pin_in_book(
     Ok(())
 }
 
-/// `act seat_acct_pin {seat_id, id | null, ticket?}` (SPEC-host-plugin-seat-source A): the
-/// account this seat spends, put first for it alone; at its limit the seat goes on with the next
-/// in order and back to it at a start once it frees. The ticket binds the seat, the family and
-/// the id; it takes effect at the seat's next start (its conversation carried).
+/// `act seat_acct_pin {seat_id, id | null | ids, now?, ticket?}` (SPEC-host-plugin-seat-source A;
+/// the order Andy 12-22): the account this seat spends, put first for it alone, and with `ids`
+/// where it goes next; at its limit the seat goes on with the next in order and back to it at a
+/// start once it frees. The ticket binds the seat, the family, the whole order and `now`; it takes
+/// effect at the seat's next start (its conversation carried), or with `now` at once
+/// ([`switch_now`]).
 pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
-    let Some((seat_id, id, ticket)) = asked_pin(&body) else {
+    let Some((seat_id, order, ticket)) = asked_pin(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_pin");
     };
     let (store, sid) = (st.store.clone(), seat_id.clone());
@@ -6447,59 +7393,304 @@ pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
         Err(r) => return *r,
     };
     let book = read_book(&home);
+    // off, only the first account is used: a choice that would do nothing is not taken
+    if let Some(why) = relay_unavailable(&home) {
+        return refuse(StatusCode::CONFLICT, why);
+    }
+    let known = book.ordered(&provider);
+    if !order.iter().all(|i| known.contains(i)) {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    let id = order.first().cloned();
     if let Some(i) = &id {
-        if !book.ordered(&provider).contains(i) {
-            return refuse(StatusCode::NOT_FOUND, "no_account");
-        }
         if book.disabled.contains_key(i) {
             return refuse(StatusCode::CONFLICT, DISABLED);
         }
     }
     let now_pin = book.seat_order.get(&seat_id).cloned();
-    let asked = id.clone().map(|i| vec![i]);
-    if now_pin == asked {
+    let asked = (!order.is_empty()).then(|| order.clone());
+    // 「現在就換」: to the account chosen, or the one a new seat takes; nothing to stop when it
+    // runs there already
+    let t = now();
+    let to = match &id {
+        Some(i) => Ok(i.clone()),
+        None => book.pick_for(&provider, None, t, |id| usable(&home, id)),
+    };
+    let switch_to = match to {
+        _ if !asked_now(&body) => None,
+        Ok(to) if to == in_use(&book, &seat_id, &provider) => None,
+        Ok(to) if book.used_up(&to, t) || !usable(&home, &to) => {
+            return refuse(StatusCode::CONFLICT, "account_full")
+        }
+        Ok(to) => Some(to),
+        Err(_) => return refuse(StatusCode::CONFLICT, "account_full"),
+    };
+    if now_pin == asked && switch_to.is_none() {
+        // chosen again: its owner says the account is good again (a payment made since)
+        let _ = tried_again(&home, id.as_deref());
         return crate::repos::nothing_to_do("pinned_already");
     }
+    let mut stops: Option<(String, SwitchSeen, bool)> = None;
+    if switch_to.is_some() {
+        if relay_needs_owner(Some(&meta), crate::seat_input::dgrs_input_on()) {
+            return refuse(StatusCode::CONFLICT, "waits_for_owner");
+        }
+        let look = match seat_work(&st, &seat_id).await {
+            Ok(l) => l,
+            Err(why) => return refuse(StatusCode::CONFLICT, why),
+        };
+        let procs = look.work.procs;
+        if let Err(why) = may_switch_now(look.lease, look.receipts, procs) {
+            return refuse(StatusCode::CONFLICT, why);
+        }
+        let seen = SwitchSeen::of(&st, &seat_id, &look);
+        let runs = !look.running.is_empty();
+        let work = switch_work_said(runs, seen.in_turn, &look.work);
+        stops = Some((work, seen, runs));
+    }
+    // the owner's own choice of a key nothing caps: allowed, and said in the window
+    let uncapped = id.as_deref().and_then(|i| book.not_auto(i)).is_some();
     let code = crate::seats::seat_code(&seat_id);
-    let label = id.as_deref().map(|i| book.label(i));
-    // the ticket binds the seat, the family and the id
-    let bound = json!({"seat_id": seat_id, "provider": provider, "id": id});
+    let labels: Vec<String> = order.iter().map(|i| book.label(i)).collect();
+    // the ticket binds the seat, the family, the whole order and where it goes now
+    let bound = json!({"seat_id": seat_id, "provider": provider, "ids": order, "now": switch_to});
+    let going = stops.as_ref().zip(switch_to.as_ref());
+    let going = going.map(|((_, seen, _), to)| SwitchTo {
+        label: book.label(to),
+        stops: seen.in_turn || !seen.progs.is_empty(),
+    });
+    let Some(resource) = pin_said(&code, &provider, &labels, uncapped, going.as_ref()) else {
+        return refuse(StatusCode::FORBIDDEN, "window_text_too_long");
+    };
     let ask = crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_PIN,
-        resource: match &label {
-            Some(l) => format!("席 {code} 改用 {provider} 的「{l}」"),
-            None => format!("席 {code} 回到 {provider} 的預設順序"),
-        },
+        resource,
         params: serde_json::to_vec(&bound).unwrap_or_default(),
         by,
     };
     let Some(ticket) = ticket else {
-        let shown = json!([{"k": "席", "v": code}, {"k": "家", "v": provider},
-            {"k": "算力來源", "v": label.clone().unwrap_or_else(|| "預設(照 AI 登入順序)".to_owned())},
-            {"k": "", "v": "這一席下次重開生效，對話照樣帶過去;這一組到上限時照順序暫用下一組，恢復後重開回來"}]);
-        return asked_with_ticket(&ask, shown).0;
+        let mut shown = vec![
+            json!({"k": "席", "v": code}),
+            json!({"k": "家", "v": provider}),
+            json!({"k": "算力來源", "v": labels.first().map_or("預設(照 AI 登入順序)", String::as_str)}),
+        ];
+        if labels.len() > 1 {
+            shown.push(json!({"k": "順序", "v": labels.join(" → ")}));
+        }
+        if uncapped {
+            shown.push(json!({"k": "花費", "v": "這把 Key 沒有能擋住花費的上限，會一直花到你換掉", "c": "no_cap"}));
+        }
+        // each row's `c`: what the page says in its own language beside it
+        match (&stops, &going) {
+            (Some((work, seen, runs)), Some(to)) => {
+                shown.push(json!({"k": "換到", "v": to.label}));
+                let c = json!({"runs": runs, "turn": seen.in_turn, "procs": seen.progs.len()});
+                shown.push(json!({"k": "手上的工作", "v": work, "c": c}));
+                let keeps = keeps_conversation(&provider);
+                let v = if keeps {
+                    "確認後才停下這一席，換好帳號再接著同一段對話"
+                } else {
+                    "確認後才停下這一席;這一家換帳號會開一段新的對話，前面的對話不會帶過去"
+                };
+                shown.push(json!({"k": "", "v": v, "c": {"keeps": keeps}}));
+            }
+            _ => {
+                let v = if keeps_conversation(&provider) {
+                    "這一席下次重開生效，對話照樣帶過去;這一組到上限時照順序暫用下一組，恢復後重開回來"
+                } else {
+                    "這一席下次重開生效;這一組到上限時照順序暫用下一組，恢復後重開回來"
+                };
+                shown.push(json!({"k": "", "v": v}));
+            }
+        }
+        let shown = Value::Array(shown);
+        let (answer, ticket) = asked_with_ticket(&ask, shown);
+        if let (Some(ticket), Some((_, seen, _))) = (ticket, stops) {
+            let mut a = switch_asked()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            a.retain(|_, (at, _)| t.saturating_sub(*at) < SWITCH_ASKED_S);
+            a.insert(ticket, (t, seen));
+        }
+        return answer;
     };
+    let asked_seen = switch_asked()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&ticket);
+    // it began something since that its owner was not shown: asked again, nothing changed
+    if let Some((_, seen, _)) = &stops {
+        if asked_seen
+            .as_ref()
+            .is_some_and(|(_, a)| !seen.covered_by(a))
+        {
+            return refuse(StatusCode::CONFLICT, WORK_CHANGED);
+        }
+    }
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
     }
-    let (fam, sid, want) = (provider.clone(), seat_id.clone(), id.clone());
-    let done = with_book(&home, move |b| pin_in_book(b, &sid, &fam, want.as_deref()));
+    // approved, but what its owner was shown is not known here: nothing is stopped on it
+    if stops.is_some() && asked_seen.is_none() {
+        return refuse(StatusCode::CONFLICT, WORK_CHANGED);
+    }
+    let (fam, sid, want) = (provider.clone(), seat_id.clone(), order.clone());
+    let done = with_book(&home, move |b| pin_in_book(b, &sid, &fam, &want));
     match done {
         Ok(Ok(())) => {}
         Ok(Err(reason)) => return refuse(StatusCode::CONFLICT, reason),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
-    // the person picked an account for this seat: an earlier stop on it ends
-    person_acted(&code);
+    // the person picked an account for this seat: an earlier stop on it ends (by the seat's id,
+    // as the stop was kept: its short code named no seat, and the stop stayed)
+    person_acted(&seat_id);
     crate::seats::side_event(
         &st,
         "account_relay",
         "account.seat_pinned",
-        json!({"seat": code, "provider": provider, "old": now_pin, "new": id}),
+        json!({"seat": code, "provider": provider, "old": now_pin, "new": asked}),
     )
     .await;
-    Json(json!({"done": true, "next_start": true})).into_response()
+    let Some(to) = switch_to else {
+        return Json(json!({"done": true, "next_start": true})).into_response();
+    };
+    let Some(f) = family(&provider) else {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    };
+    // the choice is kept either way: a switch that did not go takes it at the next start
+    let (_, asked_seen) = asked_seen.unwrap_or_default();
+    match switch_now(&st, &home, &seat_id, f.name, &to, &asked_seen).await {
+        Ok(()) => Json(json!({"done": true, "next_start": false, "switched": true})),
+        Err(why) => Json(json!({"done": true, "next_start": true, "switched": false, "why": why})),
+    }
+    .into_response()
+}
+
+/// Its owner chose account `id` again: what refused it is over as far as they say
+/// ([`Book::trouble`]).
+fn tried_again(home: &Path, id: Option<&str>) -> std::io::Result<()> {
+    match id.filter(|i| read_book(home).trouble.contains_key(*i)) {
+        Some(i) => with_book(home, |b| b.trouble.remove(i)).map(|_| ()),
+        None => Ok(()),
+    }
+}
+
+/// What a seat its owner moved now is told, when it had something to go on with.
+pub const SWITCH_LINE: &str =
+    "(aibd)這一席已換到另一個帳號，這是同一個對話，請從剛才中斷的地方接著做。";
+
+/// 「現在就換」 after its owner's yes: `seat_id` stopped, put on `to` and started again in the
+/// same conversation, as a relay does it ([`relay_rejoin`]), but not counted as one. Its work is
+/// read again right before the stop: what the window did not name is never cut.
+async fn switch_now(
+    st: &AppState,
+    home: &Path,
+    seat_id: &str,
+    family_name: &'static str,
+    to: &str,
+    asked: &SwitchSeen,
+) -> Result<(), &'static str> {
+    let began = std::time::Instant::now();
+    let Some(_held) = crate::revive::hold(seat_id) else {
+        return Err("seat_restarting");
+    };
+    let _moving = Moving::begins(seat_id);
+    let look = seat_work(st, seat_id).await?;
+    may_switch_now(look.lease, look.receipts, look.work.procs)?;
+    if let Some(why) = relay_unavailable(home) {
+        return Err(why);
+    }
+    let book = read_book(home);
+    if !book.ordered(family_name).iter().any(|i| i == to) || book.used_up(to, now()) {
+        return Err("account_full");
+    }
+    // nothing awaited between this look and the stop
+    if !SwitchSeen::of(st, seat_id, &look).covered_by(asked) {
+        return Err(WORK_CHANGED);
+    }
+    let goes_on = st.sessions.in_turn(seat_id)
+        || stuck_at_limit(
+            limit_failed_at(seat_id).as_deref(),
+            st.sessions.last_input_at(seat_id).as_deref(),
+            false,
+        );
+    stop_running(st, &look.running).await?;
+    let how = RelayHow::Chosen;
+    let t = now();
+    let put = with_book(home, |b| {
+        let from = in_use(b, seat_id, family_name);
+        if to == first_id(family_name) {
+            b.seats.remove(seat_id);
+        } else {
+            b.seats.insert(seat_id.to_owned(), to.to_owned());
+        }
+        b.waiting.remove(seat_id);
+        let (fl, tl) = (b.label(&from), b.label(to));
+        let (fk, tk) = (b.label_kind(&from), b.label_kind(to));
+        b.last_relay.insert(
+            family_name.to_owned(),
+            json!({"from_label": fl, "to_label": tl, "from_label_kind": fk, "to_label_kind": tk,
+                "seat": seat_id, "at": t, "said": how.said(&tl), "how": how.word()}),
+        );
+        (fl, tl)
+    });
+    // a book not written: started again all the same, on the account it was on
+    let written = put.is_ok();
+    let (from_label, to_label) = put.unwrap_or_default();
+    if written {
+        limit_record_gone(seat_id);
+        let _was_moving = book_move_done(seat_id);
+        chain_end(home, seat_id);
+        wait_moved(st, seat_id);
+        targets()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(seat_id);
+    }
+    // its account disabled while it was moved: that stop stands (an earlier one is over)
+    if disable_stopped_since(seat_id, began) {
+        return Err(DISABLE_STOPPED);
+    }
+    let session = match crate::revive::rejoin_held(st, seat_id).await {
+        Ok(s) => s,
+        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),
+        Err(e) => {
+            say_not_started(st, seat_id, &e, false, &to_label, how).await;
+            return Err("restart_refused");
+        }
+    };
+    if stopped_in_the_start(st, seat_id).await {
+        return Err(NOT_RUNNING);
+    }
+    if !written {
+        return Err("book_not_written");
+    }
+    let line = if keeps_conversation(family_name) {
+        SWITCH_LINE
+    } else {
+        ANEW_LINE
+    };
+    let typed = match crate::seat_input::user_line(line) {
+        Ok(l) if goes_on => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        _ => false,
+    };
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay",
+        json!({"provider": family_name, "from_label": from_label, "to_label": to_label,
+            "seat": seat_id, "session_id": session, "first_line": typed, "handoff": false,
+            "how": how.word(), "said": how.said(&to_label), "auto": false, "why": "person_chose"}),
+    )
+    .await;
+    Ok(())
 }
 
 /// Does a seat's relay wait for the owner's 「立即切換」 (9ad07 12-15 ③)? A dgrs seat while this
@@ -6730,6 +7921,8 @@ async fn disable_stop_one(
     // first: a relay holding the seat now gives it up (afb95 1493ca73d9 (1))
     mark_disable_stop(seat_id);
     let held = crate::revive::hold(seat_id);
+    // (not held: another move of it is under way, and gives it up)
+    let _moving = held.is_some().then(|| Moving::begins(seat_id));
     let stop = stop_seat(st, seat_id, true).await;
     let (s, sid) = (st.clone(), seat_id.to_owned());
     let withdrawn =
@@ -6784,18 +7977,30 @@ async fn disable_rejoin(
     if relay_needs_owner(meta.as_ref(), crate::seat_input::dgrs_input_on()) {
         return Err("waits_for_owner");
     }
+    // its person stopped it, also while the seats before it were gone through
+    if person_stopped(seat_id) {
+        return Err(NOT_RUNNING);
+    }
     let how = RelayHow::Disabled;
-    let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
+    let picked = if relay_unavailable(home).is_some() {
+        first_while_off(home, seat_id, family_name)
+    } else {
+        relay_pick(home, seat_id, family_name, how, t)
+    };
+    let (from_label, to_label, direction) = picked.ok_or("no_next_account")?;
     limit_record_gone(seat_id);
     let _by_book = book_move_done(seat_id);
     let session = match crate::revive::rejoin_held(st, seat_id).await {
         Ok(s) => s,
+        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),
         Err(e) => {
             say_not_started(st, seat_id, &e, false, &to_label, how).await;
             return Err("restart_refused");
         }
     };
+    if stopped_in_the_start(st, seat_id).await {
+        return Err(NOT_RUNNING);
+    }
     let typed = match crate::seat_input::user_line(DISABLE_LINE) {
         Ok(l) => {
             let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
@@ -6858,7 +8063,10 @@ pub async fn enable_act(st: AppState, body: Value, by: String) -> Response {
     if !crate::owner_ok::approved_for(&ticket, &ask) {
         return crate::repos::not_approved();
     }
-    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());
+    let done = with_book(&home, |b| {
+        b.trouble.remove(&id);
+        b.disabled.remove(&id).is_some()
+    });
     match done {
         Ok(true) => {}
         Ok(false) => return crate::repos::nothing_to_do("not_disabled"),
@@ -6920,6 +8128,9 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     };
     if family(&provider).is_none() {
         return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    if let Some(why) = relay_unavailable(&home) {
+        return refuse(StatusCode::CONFLICT, why);
     }
     let book = read_book(&home);
     if !same_set(&book, &provider, &ids) {
@@ -7867,7 +9078,7 @@ mod tests {
         record_turn_end(
             &mut m,
             "seat_a",
-            Some("Not logged in · Please run /login"),
+            Some("API Error: 529 Overloaded. This is a server-side issue"),
             AFTER,
         );
         assert!(
@@ -8243,6 +9454,11 @@ mod tests {
                 "disabled",
             ),
             (
+                "async fn switch_now(",
+                "crate::revive::rejoin_held(st, seat_id)",
+                "chosen",
+            ),
+            (
                 "async fn relay_go(",
                 "crate::revive::start_fresh(st, seat_id, conv.clone())",
                 "handoff",
@@ -8277,12 +9493,12 @@ mod tests {
         // nowhere else is a start refused without a word (aeb5c L1)
         assert_eq!(
             code.matches(refused).count(),
-            3,
+            4,
             "reason: refused_elsewhere"
         );
         assert_eq!(
             code.matches(any_call).count(),
-            4,
+            6, // the definition, the four starts above, and nowhere_after_stop
             "reason: not_started_said_elsewhere"
         );
         let pass = body("pub fn ensure_started(");
@@ -8629,13 +9845,18 @@ mod tests {
                 family: None,
                 label: None,
                 resets_at: Some(1_797_595_200),
+                trouble: None,
+                relay_off: l.relay_off,
             },
             "reason: limit_said_wrong"
         );
         assert_eq!(
-            usage_limit_of("seat_never_started_here", "Not logged in", NOW),
+            usage_limit_of("seat_never_started_here", "API Error: 529 Overloaded.", NOW),
             None
         );
+        // a login refused is said as that, with no time it frees
+        let l = usage_limit_of("seat_never_started_here", "Not logged in", NOW).expect("said");
+        assert_eq!((l.trouble, l.resets_at), (Some(LOGIN), None));
     }
 
     /// 9ad07 pv22b 1: a limit's own words say when it frees; a zone not known, or none, is not
@@ -8765,6 +9986,7 @@ mod tests {
     fn a_seat_s_relay_env_is_its_book_account_s_folder_only() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path();
+        relay_on(home);
         let mut b = Book::default();
         b.accounts.push(acct("claude:a", "A"));
         b.accounts.push(acct("grok:g", "G"));
@@ -8830,6 +10052,7 @@ mod tests {
     fn a_queued_seat_whose_account_moved_is_judged_again() {
         let t = tempfile::tempdir().unwrap();
         let home = t.path();
+        relay_on(home);
         let mut b = Book::default();
         b.accounts.push(acct("claude:a", "A"));
         b.accounts.push(acct("claude:b", "B"));
@@ -8928,6 +10151,7 @@ mod tests {
             ],
         );
         b.key_caps_usd.insert("claude:k1".into(), 0.01);
+        b.key_caps_usd.insert("claude:k2".into(), 5.0);
         assert!(!spend_in_book(&mut b, "claude:k1", "s1", 0.004, 100));
         // the running total grew by 0.002 (a claude that does not say the turn's own): 0.006
         // spent, not 0.010
@@ -10021,6 +11245,8 @@ mod tests {
             "claude:first".to_owned(),
         ];
         b.order.insert("claude".into(), order.clone());
+        // a key is in the order only with a cap (Andy 12-22 「有設上限才自動用」)
+        b.key_caps_usd.insert("claude:app".into(), 1_000.0);
         // APP at its limit until 5_000: a new seat takes GMAIL, the order stays
         b.limits.insert("claude:app".into(), Limit { until: 5_000 });
         assert!(start_in_book(
@@ -10292,12 +11518,12 @@ mod tests {
             ],
         );
         assert_eq!(
-            pin_in_book(&mut b, "s1", "claude", Some("claude:gm")),
+            pin_in_book(&mut b, "s1", "claude", &["claude:gm".into()]),
             Ok(())
         );
         assert_eq!(b.pinned("s1").map(String::as_str), Some("claude:gm"));
         assert_eq!(
-            pin_in_book(&mut b, "s1", "claude", Some("claude:zz")),
+            pin_in_book(&mut b, "s1", "claude", &["claude:zz".into()]),
             Err("order_changed"),
             "reason: unknown_pinned"
         );
@@ -10343,7 +11569,7 @@ mod tests {
             "reason: running_not_read"
         );
         // back to the family's order: no pin, the order again
-        assert_eq!(pin_in_book(&mut b, "s1", "claude", None), Ok(()));
+        assert_eq!(pin_in_book(&mut b, "s1", "claude", &[]), Ok(()));
         assert_eq!(b.pinned("s1"), None, "reason: pin_not_cleared");
         assert_eq!(b.pin_state("s1", None, 6_000), None);
         assert!(start_in_book(&mut b, "s1", "claude", 6_000, false, |_| {
@@ -10386,17 +11612,22 @@ mod tests {
             json!({"type": "seat_acct_pin", "seat_id": "s1", "id": "claude:gm", "ticket": "t"});
         assert_eq!(
             asked_pin(&ok),
-            Some(("s1".into(), Some("claude:gm".into()), Some("t".into())))
+            Some(("s1".into(), vec!["claude:gm".into()], Some("t".into())))
         );
         assert_eq!(
             asked_pin(&json!({"seat_id": "s1", "id": null})),
-            Some(("s1".into(), None, None))
+            Some(("s1".into(), vec![], None))
         );
         for bad in [
             json!({"seat_id": "s1"}),
             json!({"seat_id": "s1", "id": 3}),
             json!({"seat_id": "s1", "id": "claude:gm", "ticket": 1}),
             json!({"seat_id": "s1", "id": "claude:gm", "ids": ["x"]}),
+            json!({"seat_id": "s1", "id": "claude:gm", "now": "yes"}),
+            json!({"seat_id": "s1", "ids": []}),
+            json!({"seat_id": "s1", "ids": ["a", "a"]}),
+            json!({"seat_id": "s1", "ids": ["a", 1]}),
+            json!({"seat_id": "s1", "ids": "a"}),
         ] {
             assert_eq!(asked_pin(&bad), None, "reason: bad_body_read {bad}");
         }
@@ -10788,9 +12019,21 @@ mod tests {
             on.get("codex:first").is_none(),
             "reason: family_row_on_first"
         );
+        assert!(
+            usage_rows(true, &brands, &BTreeMap::new())
+                .get("codex:first")
+                .is_none(),
+            "reason: family_row_on_first"
+        );
+        // off: the same, and the family's row only where no account has one of its own
         let off = usage_rows(false, &brands, &mine);
+        assert_eq!(off["codex:a"], w, "reason: own_reading_hidden_while_off");
+        assert!(
+            off.get("codex:first").is_none(),
+            "reason: another_accounts_row_on_first"
+        );
+        let off = usage_rows(false, &brands, &BTreeMap::new());
         assert_eq!(off["codex:first"][0]["used_pct"], 90);
-        assert!(off.get("codex:a").is_none());
     }
 
     #[cfg(unix)]
@@ -12108,6 +13351,1100 @@ mod tests {
             got.map(|(_, to, _)| to),
             Some("第二組".to_owned()),
             "reason: full_given_account_said"
+        );
+    }
+
+    // ---- Andy 12-22: a seat whose account stops goes on by itself ----
+
+    /// The words of an account whose payment is past due, as the program printed them (Andy's
+    /// screenshot 12-22; the end of the sentence was covered).
+    const PAST_DUE: &str = "Claude Code can't use your Claude subscription, usually because a payment is past due \u{b7} Pay or renew at https://claude.ai/settings/billing";
+
+    fn key_acct(id: &str) -> Account {
+        Account {
+            method: "api_key".into(),
+            family: id.split(':').next().unwrap().into(),
+            ..acct(id, id)
+        }
+    }
+
+    fn sub_acct(id: &str) -> Account {
+        Account {
+            family: id.split(':').next().unwrap().into(),
+            ..acct(id, id)
+        }
+    }
+
+    fn safe_meta() -> aib_store::SeatMeta {
+        aib_store::SeatMeta {
+            seat_id: "s".into(),
+            provider: "claude".into(),
+            role: None,
+            cwd: "/nowhere".into(),
+            model: None,
+            model_pinned: false,
+            resume_id: Some("conv-1".into()),
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: String::new(),
+            mode: Some("safe".into()),
+            axis_id: None,
+            cabin: None,
+        }
+    }
+
+    /// Every line that marks an account counts its seat as stuck, so it never waits for a
+    /// handoff it cannot write; an error that is not the account's does neither.
+    #[test]
+    fn a_line_that_stops_an_account_also_lets_its_seat_go_on() {
+        let stuck = |line: &str| {
+            let mut m = BTreeMap::new();
+            record_turn_end(&mut m, "s", Some(line), "2026-12-22T05:37:23.000Z");
+            stuck_at_limit(
+                m.get("s").map(String::as_str),
+                Some("2026-12-22T05:37:20.000Z"),
+                false,
+            )
+        };
+        for line in [
+            PAST_DUE,
+            "API Error: 429 Too Many Requests",
+            "invalid x-api-key",
+            "authentication_failed",
+            "Not logged in \u{b7} Please run /login",
+            "insufficient credits",
+            "You've hit your weekly limit \u{b7} resets 12pm (Asia/Taipei)",
+        ] {
+            assert!(
+                is_rate_limit_line(line),
+                "reason: account_not_marked {line}"
+            );
+            assert!(stuck(line), "reason: marked_but_waits_for_handoff {line}");
+        }
+        for line in [
+            "API Error: 529 Overloaded. This is a server-side issue",
+            "API Error: Connection refused (ECONNREFUSED)",
+        ] {
+            assert!(
+                !is_rate_limit_line(line),
+                "reason: other_error_marks {line}"
+            );
+            assert!(!stuck(line), "reason: other_error_goes_on {line}");
+        }
+    }
+
+    /// A refused payment or login is no limit: no made-up time, held until a turn goes well, the
+    /// owner acts, or the next try; it is not picked meanwhile.
+    #[test]
+    fn an_account_in_trouble_is_left_alone_and_has_no_recovery_time() {
+        assert_eq!(
+            trouble_of(PAST_DUE),
+            Some(PAYMENT),
+            "reason: past_due_not_told"
+        );
+        assert_eq!(
+            trouble_of("Invalid API key \u{b7} Please run /login"),
+            Some(LOGIN)
+        );
+        assert_eq!(
+            trouble_of("You've hit your limit \u{b7} resets 3pm (Asia/Taipei)"),
+            None,
+            "reason: limit_told_as_trouble"
+        );
+        // a tool's own words, and a limit of something else, are not the account's
+        for other in [
+            "You are not logged into any GitHub hosts. To log in, run: gh auth login",
+            "Context limit reached \u{b7} /compact or /clear to continue",
+            "Server is temporarily limiting requests (not your usage limit)",
+        ] {
+            assert!(
+                trouble_of(other).is_none() && !stops_account(other),
+                "reason: another_limit_moves_the_seat {other}"
+            );
+        }
+        assert_eq!(
+            trouble_of("Not logged in \u{b7} Please run /login"),
+            Some(LOGIN)
+        );
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a")],
+            ..Book::default()
+        };
+        let q = limit_said(PAST_DUE, 1_000);
+        assert!(reading_in_book(&mut b, "claude:first", "s", &q, 1_000));
+        assert!(b.limits.is_empty(), "reason: trouble_given_a_recovery_time");
+        assert!(b.waiting.contains_key("s"), "reason: seat_not_waiting");
+        assert_eq!(b.full_why("claude:first", 1_000), "account_payment");
+        assert_eq!(b.pick("claude", 1_000), Ok("claude:a".into()));
+        assert_eq!(
+            b.relay_to("claude", "s", "claude:first", 1_000, |_| true),
+            Some("claude:a".into())
+        );
+        // the same words again change nothing; a reading not at its limit frees it
+        assert!(!reading_in_book(&mut b, "claude:first", "s", &q, 1_100));
+        assert_eq!(b.trouble["claude:first"].at, 1_000);
+        let fine = json!({"windows": [{"name": "five_hour", "used_pct": 10.0}]});
+        assert!(reading_in_book(&mut b, "claude:first", "s", &fine, 1_200));
+        assert!(b.trouble.is_empty(), "reason: good_reading_kept_trouble");
+        // held up to the next try, not a second longer
+        reading_in_book(&mut b, "claude:first", "s", &q, 2_000);
+        assert!(b.full("claude:first", 2_000 + TROUBLE_RETRY_S - 1));
+        assert!(
+            !b.full("claude:first", 2_000 + TROUBLE_RETRY_S),
+            "reason: never_tried_again"
+        );
+        // every account held: the soonest try is said
+        b.limits.insert("claude:a".into(), Limit { until: 900_000 });
+        assert_eq!(b.pick("claude", 2_100), Err(2_000 + TROUBLE_RETRY_S));
+        // the owner picks it for a seat: tried again at once
+        pin_in_book(&mut b, "s", "claude", &["claude:first".into()]).unwrap();
+        assert!(
+            !b.full("claude:first", 2_100),
+            "reason: owners_choice_did_not_retry"
+        );
+    }
+
+    /// A relay whose next account is stopped too goes on at once: the judge reads the chain the
+    /// pick goes by, not the ten minutes alone.
+    #[test]
+    fn a_bounced_relay_is_judged_ready_at_once() {
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a"), sub_acct("claude:b")],
+            ..Book::default()
+        };
+        b.seats.insert("s".into(), "claude:a".into());
+        for id in ["claude:first", "claude:a"] {
+            b.limits.insert(id.into(), Limit { until: 9_000 });
+        }
+        b.relayed.insert("s".into(), 1_000);
+        let mut c = Chain::default();
+        chain_after_pick(&mut c, "claude:first", "claude:a");
+        let ready = |c: &Chain| {
+            let look = judged::Look {
+                book: &b,
+                now: 1_020,
+                chain: Some(c),
+                usable: &|_| true,
+            };
+            judged::waits("s", Some(&safe_meta()), &b, 1_020)
+                .expect("waits")
+                .ready_in(&look, true, 0, true)
+                .map(|_| ())
+        };
+        assert_eq!(
+            ready(&c),
+            Err("relayed_recently"),
+            "reason: ten_minutes_not_kept"
+        );
+        chain_after_limit(&mut c, "claude:a");
+        assert_eq!(ready(&c), Ok(()), "reason: bounced_relay_waits");
+    }
+
+    /// The judge sees what the pick will: a seat whose chain has nowhere left to go, or whose
+    /// only free account is not usable here, is not stopped.
+    #[test]
+    fn a_seat_with_nowhere_to_go_is_not_stopped() {
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a")],
+            ..Book::default()
+        };
+        b.seats.insert("s".into(), "claude:a".into());
+        b.limits.insert("claude:a".into(), Limit { until: 9_000 });
+        let mut tried = Chain::default();
+        chain_after_pick(&mut tried, "claude:first", "claude:a");
+        let ready = |chain: Option<&Chain>, usable: &dyn Fn(&str) -> bool| {
+            let look = judged::Look {
+                book: &b,
+                now: 5_000,
+                chain,
+                usable,
+            };
+            judged::waits("s", Some(&safe_meta()), &b, 5_000)
+                .expect("waits")
+                .ready_in(&look, true, 0, true)
+                .map(|_| ())
+        };
+        assert_eq!(ready(None, &|_| true), Ok(()));
+        assert_eq!(
+            ready(Some(&tried), &|_| true),
+            Err("all_full"),
+            "reason: stopped_with_every_account_tried"
+        );
+        assert_eq!(
+            ready(None, &|_| false),
+            Err("all_full"),
+            "reason: stopped_for_an_unusable_account"
+        );
+    }
+
+    /// Andy 12-22 「有設上限才自動用」: no pick takes an uncapped key, or one whose spend is not
+    /// counted; the seat its owner chose it for may.
+    #[test]
+    fn a_key_with_no_cap_is_taken_only_where_its_owner_chose_it() {
+        let mut b = Book {
+            accounts: vec![key_acct("claude:k"), key_acct("codex:k")],
+            ..Book::default()
+        };
+        for f in ["claude", "codex"] {
+            b.limits.insert(first_id(f), Limit { until: 9_000 });
+        }
+        let no_pick = |b: &Book, f: &str| {
+            let first = first_id(f);
+            assert!(b.pick(f, 100).is_err(), "reason: new_seat_on_key {f}");
+            assert!(
+                b.pick_for(f, Some("s"), 100, |_| true).is_err(),
+                "reason: start_on_key {f}"
+            );
+            assert_eq!(
+                b.relay_to(f, "s", &first, 100, |_| true),
+                None,
+                "reason: relayed_to_key {f}"
+            );
+            assert_eq!(
+                b.next_after(f, &first, 100),
+                None,
+                "reason: next_is_key {f}"
+            );
+            let live = [("s".to_owned(), f.to_owned(), false)];
+            assert!(
+                seats_to_move(b, &live, 100, &|_, f| first_id(f), &|_| true).is_empty(),
+                "reason: idle_seat_moved_to_key {f}"
+            );
+        };
+        no_pick(&b, "claude");
+        no_pick(&b, "codex");
+        assert_eq!(b.not_auto("claude:k"), Some(KEY_NO_CAP));
+        assert_eq!(b.not_auto("claude:first"), None);
+        // a cap: claude's is counted and is taken; codex's never says a cost, so a cap on it
+        // stops nothing
+        for id in ["claude:k", "codex:k"] {
+            b.key_caps_usd.insert(id.into(), 5.0);
+        }
+        assert_eq!(b.pick("claude", 100), Ok("claude:k".into()));
+        assert_eq!(
+            b.relay_to("claude", "s", "claude:first", 100, |_| true),
+            Some("claude:k".into()),
+            "reason: capped_key_not_taken"
+        );
+        assert_eq!(b.not_auto("codex:k"), Some(KEY_NOT_COUNTED));
+        no_pick(&b, "codex");
+        // a cap that is none
+        b.key_caps_usd.insert("claude:k".into(), 0.0);
+        no_pick(&b, "claude");
+        // the owner chose it for this seat, and for no other
+        pin_in_book(&mut b, "s", "claude", &["claude:k".into()]).unwrap();
+        assert_eq!(
+            b.pick_for("claude", Some("s"), 100, |_| true),
+            Ok("claude:k".into()),
+            "reason: owners_choice_refused"
+        );
+        assert!(
+            b.pick_for("claude", Some("other"), 100, |_| true).is_err(),
+            "reason: one_seats_choice_used_for_another"
+        );
+        assert!(b.pick("claude", 100).is_err());
+    }
+
+    /// A seat found on an uncapped key: it goes to a free account at its next start, and stays
+    /// when none is free (aibd stops no seat for this).
+    #[test]
+    fn a_seat_already_on_an_uncapped_key_leaves_it_at_a_start_and_is_not_stopped() {
+        let mut b = Book {
+            accounts: vec![key_acct("claude:k"), sub_acct("claude:a")],
+            ..Book::default()
+        };
+        b.seats.insert("s".into(), "claude:k".into());
+        for id in ["claude:first", "claude:a"] {
+            b.limits.insert(id.into(), Limit { until: 9_000 });
+        }
+        assert!(!start_in_book(&mut b, "s", "claude", 100, true, |_| true));
+        assert_eq!(b.seats["s"], "claude:k", "reason: seat_stopped_for_the_key");
+        assert!(start_in_book(&mut b, "s", "claude", 9_001, true, |_| true));
+        assert_ne!(b.seats["s"], "claude:k", "reason: stays_on_the_key");
+        // chosen by its owner: it stays
+        b.seats.insert("s".into(), "claude:k".into());
+        pin_in_book(&mut b, "s", "claude", &["claude:k".into()]).unwrap();
+        assert!(!start_in_book(&mut b, "s", "claude", 9_001, true, |_| true));
+        assert_eq!(b.seats["s"], "claude:k");
+    }
+
+    /// Seats that move are shared out over accounts of one kind: a paid key is no equal of a
+    /// free subscription; the account an owner chose goes alone.
+    #[test]
+    fn moving_seats_are_not_spread_onto_a_paid_key() {
+        let mut b = Book {
+            accounts: vec![
+                key_acct("claude:k"),
+                sub_acct("claude:a"),
+                sub_acct("claude:b"),
+            ],
+            ..Book::default()
+        };
+        b.key_caps_usd.insert("claude:k".into(), 5.0);
+        b.limits
+            .insert("claude:first".into(), Limit { until: 9_000 });
+        let order = ["claude:first", "claude:a", "claude:k", "claude:b"];
+        b.order
+            .insert("claude".into(), order.map(str::to_owned).to_vec());
+        let free = |b: &Book| b.free_for("claude", "s", "claude:first", 100, &|_| true);
+        assert_eq!(
+            free(&b),
+            ["claude:a", "claude:b"],
+            "reason: key_shared_with_subscriptions"
+        );
+        for id in ["claude:a", "claude:b"] {
+            b.limits.insert(id.into(), Limit { until: 9_000 });
+        }
+        assert_eq!(free(&b), ["claude:k"], "reason: capped_key_never_used");
+        b.limits.remove("claude:a");
+        b.limits.remove("claude:b");
+        pin_in_book(&mut b, "s", "claude", &["claude:b".into()]).unwrap();
+        assert_eq!(free(&b), ["claude:b"], "reason: chosen_account_not_first");
+    }
+
+    /// The plugin off: a chosen account the seat is not on is only kept, and the list says why
+    /// nothing is relayed, as a code; on the chosen account at its limit no other is in use.
+    #[test]
+    fn the_list_says_what_the_plugin_off_does_not_do() {
+        let t = tempfile::tempdir().unwrap();
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a"), key_acct("claude:k")],
+            ..Book::default()
+        };
+        b.seat_order.insert("s1".into(), vec!["claude:a".into()]);
+        b.seat_order
+            .insert("s2".into(), vec!["claude:first".into()]);
+        b.seats.insert("s2".into(), "claude:first".into());
+        b.limits
+            .insert("claude:first".into(), Limit { until: 9_000 });
+        b.trouble.insert(
+            "claude:a".into(),
+            Trouble {
+                kind: PAYMENT.into(),
+                at: 90,
+                times: 1,
+                seat: None,
+            },
+        );
+        std::fs::create_dir_all(root(t.path())).unwrap();
+        write_book(t.path(), &b).unwrap();
+        let list = |on: bool| list_body(t.path(), on, &[], &json!({}), 100);
+        let off = list(false);
+        assert_eq!(off["relay_unavailable"], PLUGIN_OFF);
+        assert_eq!(
+            off["seat_pinned"]["s1"]["state"], "pin_kept",
+            "reason: kept_choice_said_in_force"
+        );
+        assert_eq!(
+            off["seat_pinned"]["s2"]["state"], "on_pin_full",
+            "reason: another_account_said_in_use"
+        );
+        let on = list(true);
+        assert!(on["relay_unavailable"].is_null());
+        assert_eq!(on["seat_pinned"]["s1"]["state"], "pin_full");
+        let claude = &on["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap()["accounts"];
+        let of = |id: &str| {
+            let all = claude.as_array().unwrap();
+            all.iter().find(|a| a["id"] == id).unwrap().clone()
+        };
+        assert_eq!(of("claude:a")["trouble"], PAYMENT);
+        assert_eq!(of("claude:a")["retry_at"], 90 + TROUBLE_RETRY_S);
+        assert!(
+            of("claude:a")["limited_until"].is_null(),
+            "reason: trouble_said_as_a_limit"
+        );
+        assert_eq!(of("claude:k")["not_auto"], KEY_NO_CAP);
+        assert!(of("claude:first")["not_auto"].is_null());
+    }
+
+    /// One refused login may be a token another program was just renewing: the seat it was said
+    /// to goes on, the others on that account stay, and the account is tried again soon; a second
+    /// one says it is refused.
+    #[test]
+    fn one_refused_login_moves_no_other_seat() {
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a")],
+            ..Book::default()
+        };
+        let q = limit_said("Invalid API key \u{b7} Please run /login", 1_000);
+        reading_in_book(&mut b, "claude:first", "s", &q, 1_000);
+        let live = vec![("other".to_owned(), "claude".to_owned(), false)];
+        let on = |_: &str, _: &str| "claude:first".to_owned();
+        assert!(b.waiting.contains_key("s"));
+        assert!(
+            seats_to_move(&b, &live, 1_010, &on, &|_| true).is_empty(),
+            "reason: moved_for_one_refusal"
+        );
+        assert!(!b.full("claude:first", 1_000 + LOGIN_FIRST_S));
+        reading_in_book(&mut b, "claude:first", "s2", &q, 1_020);
+        assert_eq!(
+            seats_to_move(&b, &live, 1_030, &on, &|_| true),
+            ["other"],
+            "reason: refused_twice_and_kept"
+        );
+        assert!(b.full("claude:first", 1_020 + LOGIN_FIRST_S));
+    }
+
+    /// Off, what an account said is kept and nobody is put on the list: once the plugin is on, the
+    /// seats still running on it are counted down and moved by the resident look, a seat its
+    /// person stopped is not running and is not started, and a key with no cap is not taken.
+    #[test]
+    fn what_was_said_while_off_moves_the_running_seats_once_on() {
+        let mut b = Book {
+            accounts: vec![key_acct("claude:k")],
+            ..Book::default()
+        };
+        let q = limit_said(
+            "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei)",
+            1_000,
+        );
+        reading_kept(&mut b, "claude:first", "s", &q, 1_000);
+        assert!(
+            b.full("claude:first", 1_010),
+            "reason: limit_forgotten_while_off"
+        );
+        assert!(b.waiting.is_empty(), "reason: put_on_the_list_while_off");
+        let live = vec![("s".to_owned(), "claude".to_owned(), false)];
+        let on = |_: &str, _: &str| "claude:first".to_owned();
+        let look = |b: &Book, live: &[(String, String, bool)]| {
+            seats_to_move(b, live, 1_010, &on, &|_| true)
+        };
+        assert!(look(&b, &live).is_empty(), "reason: uncapped_key_taken");
+        b.accounts.push(sub_acct("claude:a"));
+        assert_eq!(look(&b, &live), ["s"], "reason: stuck_seat_left");
+        assert!(look(&b, &[]).is_empty(), "reason: stopped_seat_started");
+        // the resident look asks for running seats only
+        let src = include_str!("account_relay.rs");
+        let f = &src[src.find("pub fn start_recompute(").unwrap()..];
+        assert!(f[..f.find("\n}\n").unwrap()].contains("r.state == \"running\""));
+    }
+
+    /// A seat that is stopped is never started by a relay (its person stopped it, or anything
+    /// else did): asked before anything is read of it, and again right before the stop.
+    #[test]
+    fn a_stopped_seat_on_the_list_is_never_started() {
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let of = |f: &str| {
+            let b = &code[code.find(f).unwrap()..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        let asked = concat!(
+            "if !seat_runs(st, seat_id) {\n",
+            "        return Err(NOT_RUNNING);"
+        );
+        let one = of("async fn relay_one(");
+        let first = one.find(asked).expect("reason: stopped_seat_started");
+        for later in ["resume_freed(", "relay_go(", "relay_rejoin("] {
+            assert!(first < one.find(later).unwrap(), "reason: {later} before");
+        }
+        let stop = of("async fn stop_for_relay(");
+        let again = stop.find(asked).expect("reason: stopped_meanwhile_started");
+        assert!(again < stop.find("stop_forced(").unwrap());
+        let runs = of("fn seat_runs(");
+        assert!(runs.contains("r.state == \"running\" &&") && runs.contains("!person_stopped("));
+        // stopped by its person while the relay stops it, or right after: not started
+        for f in ["async fn relay_rejoin(", "async fn relay_go("] {
+            let b = of(f);
+            let held = concat!(
+                "stop_for_relay(st, seat_id).await?;\n",
+                "    if person_stopped(seat_id) {\n        return Err(NOT_RUNNING);"
+            );
+            assert!(
+                b.contains(held),
+                "reason: started_after_its_persons_stop {f}"
+            );
+        }
+        assert!(of("async fn nowhere_after_stop(").contains("&& !person_stopped(seat_id)"));
+        let input = include_str!("seat_input.rs");
+        let act = &input[input.find("async fn session_stop(").unwrap()..];
+        assert!(
+            act.find("account_relay::person_stops_session(")
+                .expect("reason: persons_stop_not_known")
+                < act
+                    .find("s.stop(&id, crate::sessions::DEFAULT_GRACE)")
+                    .unwrap()
+        );
+        let s = "seat_t_person_stop";
+        assert!(!person_stopped(s));
+        limit_failed()
+            .lock()
+            .unwrap()
+            .insert(s.into(), "2026-12-22T00:00:00Z".into());
+        person_stops_seat(s);
+        assert!(person_stopped(s) && limit_failed_at(s).is_none());
+        seat_starts(s);
+        assert!(!person_stopped(s), "reason: a_new_start_is_a_new_start");
+        // while aibd moves it, a stop wins over the start, whichever comes first; one from
+        // before the move does not, and it is over with the move
+        {
+            let _moving = Moving::begins(s);
+            assert!(!stopped_while_moving(s), "reason: old_stop_holds_a_move");
+            person_stops_seat(s);
+            seat_starts(s);
+            assert!(stopped_while_moving(s), "reason: stop_lost_in_a_start");
+        }
+        assert!(!stopped_while_moving(s), "reason: a_move_never_ends");
+        for f in [
+            "async fn relay_rejoin(",
+            "async fn relay_go(",
+            "async fn switch_now(",
+            "async fn disable_rejoin(",
+            "async fn nowhere_after_stop(",
+        ] {
+            let b = of(f);
+            let start = ["rejoin_held(st, seat_id)", "start_fresh(st, seat_id"];
+            let start = start.iter().find_map(|s| b.find(s)).unwrap();
+            let look = b.find("stopped_in_the_start(st, seat_id).await");
+            let look = look.expect("reason: stop_lost_in_a_start");
+            assert!(start < look && b.find("write_input(").is_none_or(|w| look < w));
+        }
+        for f in [
+            "async fn relay_one(",
+            "async fn switch_now(",
+            "async fn disable_stop_one(",
+        ] {
+            let b = of(f);
+            let held = b.find("crate::revive::hold(seat_id)").unwrap();
+            let moving = b.find("Moving::begins(seat_id)");
+            let moving = moving.expect("reason: move_not_known");
+            let stop = ["stop_seat(", "relay_go(", "stop_running("];
+            let stop = stop.iter().find_map(|s| b.find(s)).unwrap();
+            assert!(held < moving && moving < stop);
+        }
+        // seats of a disabled account are gone through one by one: a stop made meanwhile
+        let b = of("async fn disable_rejoin(");
+        let look = b.find("if person_stopped(seat_id) {");
+        let look = look.expect("reason: stopped_before_its_turn_started");
+        assert!(look < b.find("relay_pick(").unwrap());
+        // both go on to their end when the page is closed, with their look after the start
+        for f in ["pin_act", "disable_act"] {
+            assert!(
+                input.contains(&format!(
+                    "let act = async move {{ crate::account_relay::{f}(st, body, by).await }};"
+                )),
+                "reason: move_dropped_with_the_page {f}"
+            );
+        }
+        let started = include_str!("sessions.rs");
+        assert!(started.contains("account_relay::person_stops_only(&s, &sid);"));
+        let f = &started[started.find("pub fn start_gated(").unwrap()..];
+        let f = &f[..1_500];
+        let refused = f.find("account_relay::stopped_while_moving(s)");
+        let refused = refused.expect("reason: started_after_its_persons_stop");
+        assert!(refused < f.find("account_relay::seat_starts(").unwrap());
+        // a page that still shows the session before: the one that runs now is meant
+        let list = |old: bool, new: bool| {
+            [("s_1", old), ("s_2", new)]
+                .map(|(i, l)| (i.to_owned(), Some("seat_a".to_owned()), l))
+                .to_vec()
+        };
+        let meant = |old, new| session_meant(&list(old, new), "s_1").unwrap();
+        assert_eq!(meant(true, false), "s_1");
+        assert_eq!(meant(false, false), "s_1");
+        assert_eq!(meant(false, true), "s_2", "reason: running_seat_left_on");
+    }
+
+    /// A login refused once moves the seat it was said to, also when that was while off, and no
+    /// other one.
+    #[test]
+    fn a_login_refused_once_moves_only_the_seat_it_was_said_to() {
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a")],
+            ..Book::default()
+        };
+        let q = limit_said("Invalid API key \u{b7} Please run /login", 1_000);
+        reading_kept(&mut b, "claude:first", "s", &q, 1_000);
+        let live: Vec<_> = ["s", "other"]
+            .map(|s| (s.to_owned(), "claude".to_owned(), false))
+            .to_vec();
+        let on = |_: &str, _: &str| "claude:first".to_owned();
+        assert_eq!(
+            seats_to_move(&b, &live, 1_010, &on, &|_| true),
+            ["s"],
+            "reason: refused_seat_left"
+        );
+        // a brand that would begin a new conversation elsewhere waits for the second refusal,
+        // and lines of one turn are one refusal
+        let mut b = Book {
+            accounts: vec![sub_acct("codex:a")],
+            ..Book::default()
+        };
+        let live = [("s".to_owned(), "codex".to_owned(), false)];
+        let on = |_: &str, _: &str| "codex:first".to_owned();
+        let moves = |b: &Book, t: u64| seats_to_move(b, &live, t, &on, &|_| true);
+        b.waiting.insert("w".into(), 1_000);
+        for t in [1_000, 1_001, 1_005] {
+            reading_in_book(&mut b, "codex:first", "w", &q, t);
+        }
+        assert_eq!(b.trouble["codex:first"].times, 1, "reason: one_turn_twice");
+        b.trouble.clear();
+        // off: the seat is not on the list, and one turn is one refusal all the same
+        for t in [1_006, 1_007] {
+            reading_kept(&mut b, "codex:first", "s", &q, t);
+        }
+        assert!(moves(&b, 1_010).is_empty(), "reason: conversation_dropped");
+        reading_kept(&mut b, "codex:first", "s", &q, 1_100);
+        assert_eq!(moves(&b, 1_110), ["s"], "reason: signed_out_seat_left");
+    }
+
+    /// Off, a seat whose account is disabled goes on on the first account, as its start does; it
+    /// is told that one's name, and goes nowhere when that is the disabled one.
+    #[test]
+    fn a_disable_while_off_goes_on_on_the_first_account_only() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root(t.path())).unwrap();
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a"), sub_acct("claude:b")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:a".into(), "claude:b".into(), "claude:first".into()],
+        );
+        for s in ["seat_t_off_1", "seat_t_off_2"] {
+            b.seats.insert(s.into(), "claude:a".into());
+        }
+        let off = |b: &mut Book, id: &str| {
+            b.disabled.insert(
+                id.into(),
+                Disabled {
+                    at: 1,
+                    by: String::new(),
+                    lease_left: Vec::new(),
+                },
+            )
+        };
+        off(&mut b, "claude:a");
+        write_book(t.path(), &b).unwrap();
+        let first = b.label("claude:first");
+        let (_, to, _) = first_while_off(t.path(), "seat_t_off_1", "claude").unwrap();
+        assert_eq!(to, first, "reason: another_account_named");
+        assert!(!read_book(t.path()).seats.contains_key("seat_t_off_1"));
+        off(&mut b, "claude:first");
+        write_book(t.path(), &b).unwrap();
+        assert_eq!(
+            first_while_off(t.path(), "seat_t_off_2", "claude"),
+            None,
+            "reason: goes_to_a_disabled_account"
+        );
+    }
+
+    /// A stop for a disabled account holds only the move it came into: an earlier one is over,
+    /// or a seat switched soon after it would be left stopped.
+    #[test]
+    fn an_earlier_disable_does_not_leave_a_switched_seat_stopped() {
+        let s = "seat_t_dis_switch";
+        mark_disable_stop(s);
+        let marked = std::time::Instant::now();
+        let began = loop {
+            let t = std::time::Instant::now();
+            if t > marked {
+                break t;
+            }
+            std::hint::spin_loop();
+        };
+        assert!(stopped_for_disable(s));
+        assert!(!disable_stopped_since(s, began), "reason: left_stopped");
+        mark_disable_stop(s);
+        assert!(
+            disable_stopped_since(s, began),
+            "reason: disabled_account_started"
+        );
+        let src = include_str!("account_relay.rs");
+        let go = &src[src.find("async fn switch_now(").unwrap()..];
+        assert!(
+            go[..go.find("\n}\n").unwrap()].contains("if disable_stopped_since(seat_id, began) {")
+        );
+    }
+
+    /// 「沒開只能用主帳號」 (Andy 12-22): off, a seat starts on the first account; what its owner
+    /// chose and the order stay for when it is on.
+    #[test]
+    fn the_plugin_off_starts_a_seat_on_the_first_account_and_keeps_the_choices() {
+        let mut b = Book {
+            accounts: vec![sub_acct("claude:a"), key_acct("claude:k")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:a".into(), "claude:first".into(), "claude:k".into()],
+        );
+        b.seat_order.insert("s".into(), vec!["claude:k".into()]);
+        b.seats.insert("s".into(), "claude:k".into());
+        let (order, chosen) = (b.order.clone(), b.seat_order.clone());
+        assert!(back_to_first(&mut b, "s", "claude"), "reason: not_moved");
+        assert!(!b.seats.contains_key("s"), "reason: stays_on_another");
+        assert_eq!(
+            (&b.order, &b.seat_order),
+            (&order, &chosen),
+            "reason: choice_lost"
+        );
+        assert!(!back_to_first(&mut b, "s", "claude"));
+        let src = include_str!("account_relay.rs");
+        let start = &src[src.find("pub fn account_at_start(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(
+            start.contains("    if off {\n")
+                && start.contains("back_to_first(&mut book, seat_id, family_name)"),
+            "reason: off_not_asked_at_a_start"
+        );
+        // 「改用」 of a key nothing would open with is said, not kept as if it did
+        let used = &src[src.find("pub async fn use_act(").unwrap()..];
+        assert!(
+            used.find("if let Some(why) = book.not_auto(&id) {\n        return refuse(StatusCode::CONFLICT, why);")
+                .expect("reason: uncapped_key_put_first")
+                < used.find("crate::owner_ok::Ask {").unwrap()
+        );
+        // choosing, using and ordering are refused with the reason, before any window
+        let choose = &src[src.find("pub fn choose_act(").unwrap()..];
+        assert!(
+            choose[..choose.find("\n}\n").unwrap()]
+                .contains("home.as_deref().and_then(relay_unavailable)"),
+            "reason: moved_by_hand_while_off"
+        );
+        let stop = &src[src.find("async fn stop_for_relay(").unwrap()..];
+        assert!(
+            stop.find("relay_unavailable(&home)").unwrap() < stop.find("stop_forced(").unwrap(),
+            "reason: stopped_after_the_switch_off"
+        );
+        for act in ["pin_act", "use_act", "order_act"] {
+            let a = &src[src.find(&format!("pub async fn {act}(")).unwrap()..];
+            let a = &a[..a.find("\n}\n").unwrap()];
+            let no = a
+                .find("if let Some(why) = relay_unavailable(&home) {\n        return refuse(StatusCode::CONFLICT, why);")
+                .unwrap_or_else(|| panic!("reason: taken_while_off {act}"));
+            assert!(
+                no < a.find("crate::owner_ok::Ask {").unwrap(),
+                "reason: asked_while_off {act}"
+            );
+        }
+    }
+
+    /// The switch of this plugin, on in `home` (never the machine's own).
+    fn relay_on(home: &Path) {
+        aib_plugin::set_switch(&aib_plugin::switches_file(home), PLUGIN, true).unwrap();
+        assert_eq!(relay_unavailable(home), None);
+    }
+
+    /// A key's spend is counted with the plugin off too: a seat runs on its key until its next
+    /// start.
+    #[test]
+    fn a_keys_spend_is_counted_with_the_plugin_off() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root(t.path())).unwrap();
+        let b = Book {
+            accounts: vec![key_acct("claude:k")],
+            ..Book::default()
+        };
+        write_book(t.path(), &b).unwrap();
+        assert_eq!(
+            relay_unavailable(t.path()),
+            Some(PLUGIN_OFF),
+            "the case: a home where the plugin was never turned on"
+        );
+        let spent = |acct: &str| {
+            key_spend_in(t.path(), "seat_spend_off", acct.into(), None, Some(1.5));
+            read_book(t.path()).spent_at("claude:k", now())
+        };
+        assert_eq!(spent("claude:k"), 1.5, "reason: spend_lost_while_off");
+        assert_eq!(spent("claude:first"), 1.5, "reason: subscription_charged");
+        // its cap reached while off: counted, and the seat is not put on the list
+        with_book(t.path(), |b| b.key_caps_usd.insert("claude:k".into(), 2.0)).unwrap();
+        assert!(!key_spend_in(
+            t.path(),
+            "seat_spend_off",
+            "claude:k".into(),
+            None,
+            Some(1.0)
+        ));
+        let b = read_book(t.path());
+        assert!(
+            b.cap_reached_at("claude:k", now()) && b.waiting.is_empty(),
+            "reason: waits_while_off"
+        );
+        // a seat queued on another account is not let start there while off
+        with_book(t.path(), |b| b.seats.insert("q".into(), "claude:k".into())).unwrap();
+        let dir = folder_of(t.path(), "claude:k").unwrap();
+        assert!(
+            !seat_env_is(
+                t.path(),
+                &read_book(t.path()),
+                "q",
+                "CLAUDE_CONFIG_DIR",
+                &dir.to_string_lossy()
+            ),
+            "reason: queued_seat_starts_elsewhere"
+        );
+        let src = include_str!("account_relay.rs");
+        let f = &src[src.find("pub fn record_key_spend(").unwrap()..];
+        assert!(
+            !f[..f.find("\n}\n").unwrap()].contains("builtin_on"),
+            "reason: spend_asks_the_plugin"
+        );
+    }
+
+    /// A seat's own order (Andy 12-22 「都能用拖曳調整」): the first is the one it uses, the rest
+    /// where it goes next, in that order and nowhere else; a key with no cap goes on its own only
+    /// when it is the first there.
+    #[test]
+    fn a_seats_own_order_is_followed_and_only_its_first_may_be_an_uncapped_key() {
+        let mut b = Book {
+            accounts: vec![
+                sub_acct("claude:a"),
+                sub_acct("claude:b"),
+                key_acct("claude:k"),
+            ],
+            ..Book::default()
+        };
+        let ids = |l: &[&str]| l.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let body = json!({"type": "seat_acct_pin", "seat_id": "s",
+            "ids": ["claude:b", "claude:k", "claude:a", "claude:first"]});
+        let order = ids(&["claude:b", "claude:k", "claude:a", "claude:first"]);
+        assert_eq!(
+            asked_pin(&body),
+            Some(("s".into(), order.clone(), None)),
+            "reason: order_not_read"
+        );
+        pin_in_book(&mut b, "s", "claude", &order).unwrap();
+        assert_eq!(b.ordered_with("claude", Some("s")), order);
+        // its first is full: the key is passed over, then the next one alone (no sharing out)
+        b.limits.insert("claude:b".into(), Limit { until: 9_000 });
+        assert_eq!(
+            b.relay_to("claude", "s", "claude:b", 100, |_| true)
+                .as_deref(),
+            Some("claude:a"),
+            "reason: uncapped_key_taken"
+        );
+        assert_eq!(
+            b.free_for("claude", "s", "claude:b", 100, &|_| true),
+            ids(&["claude:a"]),
+            "reason: own_order_shared_out"
+        );
+        // the key put first by its owner is used
+        pin_in_book(&mut b, "s", "claude", &ids(&["claude:k", "claude:a"])).unwrap();
+        assert_eq!(
+            b.pick_for("claude", Some("s"), 100, |_| true),
+            Ok("claude:k".into()),
+            "reason: owners_first_not_used"
+        );
+        // first in the family's order it is not: that would be aibd's own doing
+        b.order.insert(
+            "claude".into(),
+            ids(&["claude:k", "claude:a", "claude:b", "claude:first"]),
+        );
+        assert_eq!(b.pick("claude", 100), Ok("claude:a".into()));
+        // an account that is gone: nothing written
+        assert_eq!(
+            pin_in_book(&mut b, "s", "claude", &ids(&["claude:a", "claude:zz"])),
+            Err("order_changed"),
+            "reason: gone_account_written"
+        );
+        assert_eq!(b.pinned("s").map(String::as_str), Some("claude:k"));
+    }
+
+    /// The fingerprint window of a seat's accounts: aibd's words before the owner's, the first
+    /// whole, an uncapped key said as spending, a long order counted and never cut in silence.
+    #[test]
+    fn the_window_says_the_first_account_and_an_uncapped_keys_spending() {
+        let l = |n: &[&str]| n.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+        let now = |stops: bool| SwitchTo {
+            label: "K".to_owned(),
+            stops,
+        };
+        let one = pin_said("abcde", "claude", &l(&["K"]), true, None).unwrap();
+        assert!(
+            one.contains("花費沒有上限的 Key"),
+            "reason: spend_not_said {one}"
+        );
+        assert!(
+            one.find("花費沒有上限").unwrap() < one.find("「K」").unwrap(),
+            "reason: name_first {one}"
+        );
+        let capped = pin_said("abcde", "claude", &l(&["K", "A"]), false, Some(&now(true))).unwrap();
+        assert!(
+            capped.contains("停掉手上的工作,現在就")
+                && capped.contains("「K」,再來 A")
+                && !capped.contains("上限"),
+            "{capped}"
+        );
+        let long: Vec<String> = (0..8).map(|i| format!("account-name-{i}")).collect();
+        let s = pin_said("abcde", "claude", &long, true, Some(&now(false))).unwrap();
+        assert!(
+            s.chars().count() <= crate::owner_ok::RESOURCE_MAX
+                && s.contains("「account-name-0」")
+                && s.ends_with("(共 8 組)"),
+            "reason: long_order_cut {s}"
+        );
+        assert_eq!(
+            crate::owner_ok::object_shown(&s).chars().count(),
+            s.chars().count()
+        );
+        assert_eq!(
+            pin_said("abcde", "claude", &["x".repeat(80)], false, None),
+            None,
+            "reason: first_name_cut"
+        );
+        assert!(pin_said("abcde", "claude", &[], false, None)
+            .unwrap()
+            .contains("預設順序"));
+        // back to the family's order at once: the account it goes to is named
+        let back = pin_said("abcde", "claude", &[], false, Some(&now(false))).unwrap();
+        assert!(
+            back.contains("先用「K」"),
+            "reason: target_not_named {back}"
+        );
+        // measured as the window shows it: words that get longer there are not cut in silence
+        let swells = ["參數".repeat(28)];
+        assert_eq!(
+            pin_said("abcde", "claude", &swells, true, None),
+            None,
+            "reason: window_cut_in_silence"
+        );
+        // the ticket binds the whole order, not what the window had room for
+        let src = include_str!("account_relay.rs");
+        let act = &src[src.find("pub async fn pin_act(").unwrap()..];
+        assert!(
+            act[..act.find("\n}\n").unwrap()].contains(
+                "json!({\"seat_id\": seat_id, \"provider\": provider, \"ids\": order, \"now\": switch_to})"
+            ),
+            "reason: order_not_bound"
+        );
+    }
+
+    /// 「現在就換」 cuts only work its window named: a test machine, a receipt or a look that could
+    /// not be read keeps the seat running, also when nothing runs here (its work may run on the
+    /// machine); and nothing begun since the window was shown is cut.
+    #[test]
+    fn switching_now_never_cuts_a_test_machine_or_unread_work() {
+        let free = Some(false);
+        for procs in [Some(0), Some(3)] {
+            assert_eq!(may_switch_now(free, free, procs), Ok(()));
+            assert_eq!(
+                may_switch_now(Some(true), free, procs),
+                Err("lease_held_or_queued"),
+                "reason: cut_a_held_machine"
+            );
+            assert_eq!(
+                may_switch_now(free, Some(true), procs),
+                Err("receipt_in_flight"),
+                "reason: cut_a_receipt"
+            );
+            assert_eq!(
+                may_switch_now(None, free, procs),
+                Err("lease_unknown"),
+                "reason: unread_machine_taken_for_free"
+            );
+            assert_eq!(
+                may_switch_now(free, None, procs),
+                Err("receipt_unknown"),
+                "reason: unread_receipt_taken_for_none"
+            );
+        }
+        assert_eq!(may_switch_now(free, free, None), Err("procs_unread"));
+        // what its owner was shown, and what it does when it is stopped
+        let prog = |pid| crate::relay_wait::Prog {
+            pid,
+            start: 7,
+            name: "cargo".into(),
+        };
+        let seen = |typed: Option<&str>, in_turn, pids: &[u32]| SwitchSeen {
+            in_turn,
+            typed: typed.map(str::to_owned),
+            progs: pids.iter().map(|p| prog(*p)).collect(),
+        };
+        let idle = seen(Some("t1"), false, &[1]);
+        assert!(seen(Some("t1"), false, &[1]).covered_by(&idle));
+        assert!(seen(Some("t1"), false, &[]).covered_by(&idle));
+        assert!(
+            !seen(Some("t2"), true, &[1]).covered_by(&idle),
+            "reason: new_turn_cut"
+        );
+        assert!(
+            !seen(Some("t1"), false, &[1, 2]).covered_by(&idle),
+            "reason: new_work_cut"
+        );
+        let turn = seen(Some("t1"), true, &[1]);
+        assert!(seen(Some("t1"), true, &[1, 2]).covered_by(&turn));
+        assert!(
+            !seen(Some("t2"), true, &[1]).covered_by(&turn),
+            "reason: next_turn_cut"
+        );
+        // that turn ended, and what it left; another one came and went, and left a build
+        assert!(seen(Some("t1"), false, &[1, 2]).covered_by(&turn));
+        assert!(
+            !seen(Some("t2"), false, &[9]).covered_by(&turn),
+            "reason: next_turns_work_cut"
+        );
+        assert!(asked_now(&json!({"now": true})));
+        assert!(!asked_now(&json!({"now": false})) && !asked_now(&json!({})));
+        let work = crate::relay_wait::Work::of(Some(&["cargo".to_owned()]));
+        assert!(switch_work_said(true, true, &work).contains("cargo"));
+        assert!(switch_work_said(false, false, &work).contains("停著"));
+        // asked before the window and again right before the stop
+        let src = include_str!("account_relay.rs");
+        let of = |f: &str| {
+            let a = &src[src.find(f).unwrap()..];
+            a[..a.find("\n}\n").unwrap()].to_owned()
+        };
+        let act = of("pub async fn pin_act(");
+        assert!(
+            act.find("may_switch_now(look.lease, look.receipts, procs)")
+                .expect("reason: not_looked_at")
+                < act.find("asked_with_ticket(").unwrap(),
+            "reason: window_before_the_look"
+        );
+        let go = of("async fn switch_now(");
+        assert!(
+            go.find("may_switch_now(look.lease, look.receipts, look.work.procs)?;")
+                .expect("reason: not_read_again")
+                < go.find("stop_running(st, &look.running)").unwrap(),
+            "reason: stopped_before_the_look"
+        );
+        // the last look and the stop: nothing awaited between
+        let last = go
+            .find("if !SwitchSeen::of(st, seat_id, &look).covered_by(asked) {")
+            .expect("reason: new_work_not_looked_at");
+        let stop = go.find("stop_running(st, &look.running)").unwrap();
+        assert!(
+            last < stop && !go[last..stop].contains(".await"),
+            "reason: new_work_not_looked_at"
+        );
+        assert!(
+            act.find("seen.covered_by(a)")
+                .expect("reason: new_work_not_looked_at")
+                < act.find("crate::owner_ok::approved_for(").unwrap(),
+            "reason: ticket_used_for_a_refusal"
+        );
+        assert!(
+            act.contains("person_acted(&seat_id);"),
+            "reason: an_earlier_stop_stays"
+        );
+    }
+
+    /// A stuck seat waits only for a letter that is being written now: one that waits for the
+    /// seat's next start would wait for the relay that waits for it.
+    #[test]
+    fn an_old_queued_letter_does_not_hold_a_stuck_seat() {
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let one = &code[code.find("async fn relay_one(").unwrap()..];
+        let one = &one[..one.find("\n}\n").unwrap()];
+        assert!(
+            one.contains("    let queued = if stuck && handoff.is_none() {\n        crate::seat_clear::letters_on_the_way(&rows, t)\n"),
+            "reason: old_letter_holds_a_stuck_seat"
+        );
+        assert!(
+            one.contains(
+                "        chain: chain.as_ref(),\n        usable: &|id| usable(home, id),\n"
+            ),
+            "reason: judged_without_the_chain"
         );
     }
 }

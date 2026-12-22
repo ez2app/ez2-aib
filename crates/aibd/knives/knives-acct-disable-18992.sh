@@ -64,7 +64,7 @@ page crates/aibd/src/seat_input.rs '            if disable_not_from_this_page {'
 # AD12 a user page or a carried pairing uses an account again (reason: a_user_page_or_a_carried_pairing_disables)
 page crates/aibd/src/seat_input.rs '            if enable_not_from_this_page {' '            if enable_not_from_this_page && false {'
 # AD13 used again without the owner's fingerprint (reason: enabled_without_the_fingerprint)
-page crates/aibd/src/account_relay.rs $'    if !crate::owner_ok::approved_for(&ticket, &ask) {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());' $'    if !crate::owner_ok::approved_for(&ticket, &ask) && false {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());'
+page crates/aibd/src/account_relay.rs $'    if !crate::owner_ok::approved_for(&ticket, &ask) {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| {\n        b.trouble.remove(&id);' $'    if !crate::owner_ok::approved_for(&ticket, &ask) && false {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| {\n        b.trouble.remove(&id);'
 # AD14 a preview disables its parent's account (reason: a_preview_disables_its_parents)
 page crates/aibd/src/account_relay.rs $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {'
 # AD15 沒勾接續卻接上了: unticked goes on (reason: rejoined_unticked)
@@ -80,7 +80,7 @@ dis crates/aibd/src/account_relay.rs '    let stop = stop_seat(st, seat_id, true
 # AD20 a relay stops a seat with work under way (reason: relay_stops_busy)
 dis crates/aibd/src/account_relay.rs '    if let Some(why) = busy.filter(|_| !emergency) {' '    if let Some(why) = busy.filter(|_| !emergency && false) {'
 # AD21 told to go on before the next account took it (reason: line_before_next)
-dis crates/aibd/src/account_relay.rs $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;' $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account").unwrap_or_default();'
+dis crates/aibd/src/account_relay.rs 'picked.ok_or("no_next_account")?;' 'picked.ok_or("no_next_account").unwrap_or_default();'
 # AD22 a stopped seat left waiting is relayed on its own (reason: stopped_seat_left_waiting)
 dis crates/aibd/src/account_relay.rs $'            for s in &on {\n                b.waiting.remove(s);' $'            for s in &on {\n                b.waiting.remove(&format!("{s}-x"));'
 # AD23 a receipt under way left to go green (reason: run_under_way_not_withdrawn)

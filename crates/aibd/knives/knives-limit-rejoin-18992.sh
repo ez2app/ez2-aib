@@ -26,9 +26,9 @@ carry() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation \
   -- cargo test -p aibd --locked --lib seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation; }
 # RJ1 a limit failure not kept (reason: limit_needs_handoff)
-gate '    if failed.is_some_and(is_usage_limit_text) {' '    if failed.is_some_and(is_usage_limit_text) && failed.is_none() {'
+gate '    if failed.is_some_and(stops_account) {' '    if failed.is_some_and(stops_account) && failed.is_none() {'
 # RJ2 any failure kept as a limit (reason: other_failure_taken_as_limit)
-gate '    if failed.is_some_and(is_usage_limit_text) {' '    if failed.is_some_and(is_usage_limit_text) || failed.is_some() {'
+gate '    if failed.is_some_and(stops_account) {' '    if failed.is_some_and(stops_account) || failed.is_some() {'
 # RJ3 a turn that went well clears nothing (reason: success_did_not_clear)
 gate $'    } else {\n        m.remove(seat_id);\n    }' $'    } else if failed.is_some() {\n        m.remove(seat_id);\n    }'
 # RJ4 a seat in a turn rejoined (reason: rejoined_in_a_turn)
@@ -54,7 +54,7 @@ went crates/aibd/src/account_relay.rs '    moved.remove(seat_id)' '    moved.rem
 # RJ23 every seat's book move taken (reason: another_seats_book_move_taken)
 went crates/aibd/src/account_relay.rs '    moved.remove(seat_id)' '    { let had = moved.contains(seat_id); moved.retain(|_| seat_id.is_empty()); had }'
 # RJ24 the account-disabled relay keeps the limit record (reason: disabled_record_kept_after_relay)
-went crates/aibd/src/account_relay.rs '    limit_record_gone(seat_id);' '    limit_record_gone(&seat_id[..0]);'
+went crates/aibd/src/account_relay.rs $'    limit_record_gone(seat_id);\n    let _by_book' $'    limit_record_gone(&seat_id[..0]);\n    let _by_book'
 # RJ25 the account-disabled relay takes the record before its pick (reason: disabled_record_gone_before_pick)
 went crates/aibd/src/account_relay.rs '    let how = RelayHow::Disabled;' '    let how = RelayHow::Disabled; limit_record_gone(seat_id);'
 # RJ26 the account-disabled relay keeps the book move: the seat still counts as stuck (reason: disabled_book_move_kept_after_relay)
@@ -70,9 +70,9 @@ once crates/aibd/src/account_relay.rs '    if let Some(p) = ctx {' '    if let S
 # RJ11 a turn that went well not read (reason: turn_end_not_read)
 once crates/aibd/src/usage.rs '                        crate::account_relay::turn_ended(sid, None);' '                        crate::account_relay::turn_ended(sid, Some(""));'
 # RJ12 the transcript not carried (reason: transcript_not_carried)
-carry '    crate::platform::write_private_file(&dest, &bytes).is_ok()' '    crate::platform::write_private_file(&dest, &bytes).is_ok() && bytes.is_empty()'
+carry $'            Ok(()) => Carried::Copied,\n            Err(_) => drop_new(),' $'            Ok(()) => drop_new(),\n            Err(_) => drop_new(),'
 # RJ13 the transcript written others may read (reason: transcript_not_owner_only)
-carry '    crate::platform::write_private_file(&dest, &bytes).is_ok()' '    std::fs::write(&dest, &bytes).is_ok()'
+carry '        || crate::platform::write_private_file(&new, &bytes).is_err()' '        || std::fs::write(&new, &bytes).is_err()'
 # RJ14 a newer transcript there written over (reason: written_over)
 carry 'if s > d)' 'if s > d || d >= s)'
 # RJ15 a link followed (reason: link_carried)

@@ -736,7 +736,7 @@ fn run_turn(
             if let Some((id, why)) = crate::model_seen::parse_unavailable(&line) {
                 crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
-            crate::account_relay::saw_rate_limit(err_seat_bg.as_deref(), err_brand, &line);
+            crate::account_relay::saw_rate_limit_stderr(err_seat_bg.as_deref(), err_brand, &line);
             if let Some(w) = ew.as_mut() {
                 let _ = w.write_all(line.as_bytes());
                 let _ = w.flush();

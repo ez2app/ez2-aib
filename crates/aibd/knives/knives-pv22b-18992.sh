@@ -32,7 +32,7 @@ words $'        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),\n        _ => Non
 # PV6 a reading keeps the later of the kept time and its own (reason: reading_kept_later_guess)
 reading '        Some(until) => {' $'        Some(until) => {\n            let until = until.max(b.limits.get(id).map_or(0, |l| l.until));'
 # PV7 a reading not at its limit frees nothing (reason: reading_did_not_free)
-reading '            reading && b.limits.remove(id).is_some()' '            reading && b.limits.get(id).is_none() && b.limits.remove(id).is_some()'
+reading '            let limited = b.limits.remove(id).is_some();' '            let limited = b.limits.get(id).is_none() && b.limits.remove(id).is_some();'
 # PV8 words free an account (reason: words_freed_account)
 reading '            let reading = q["said"].as_bool() != Some(true)' '            let reading = q["said"].as_bool() != Some(true) || q["said"].is_boolean()'
 # PV9 the book's next account taken over the program's (reason: book_taken_over_program)

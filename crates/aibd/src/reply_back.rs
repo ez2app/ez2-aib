@@ -356,7 +356,8 @@ pub const USAGE_LIMIT: &str = "usage_limit";
 /// What a post and an event carry of a limit: `{family, account, resets_at}`, each `null` when
 /// not known (the account is the owner's own name for it, never a mail address or a folder).
 pub fn limit_item(l: &crate::account_relay::LimitSaid) -> Value {
-    json!({"family": l.family, "account": l.label, "resets_at": l.resets_at})
+    json!({"family": l.family, "account": l.label, "resets_at": l.resets_at,
+        "trouble": l.trouble, "relay_unavailable": l.relay_off})
 }
 
 fn unix_now() -> u64 {
@@ -406,7 +407,19 @@ pub fn limit_words(l: &crate::account_relay::LimitSaid, tz: &Value) -> String {
             d.trim_start_matches('0')
         ))
     });
-    format!("{who}用量到上限{}。", when.unwrap_or_default())
+    let what = match l.trouble {
+        Some(crate::account_relay::PAYMENT) => {
+            "付款或訂閱有問題,先不能用。請到那一家的帳單頁處理".to_owned()
+        }
+        Some(_) => "登入失效,先不能用。請到「AI 登入」重綁".to_owned(),
+        None => format!("用量到上限{}", when.unwrap_or_default()),
+    };
+    let stays = if l.relay_off.is_some() {
+        "目前沒有開「多帳號接力」,這一席會停在這裡,不會自動換帳號;到「外掛」打開才會換。"
+    } else {
+        ""
+    };
+    format!("{who}{what}。{stays}")
 }
 
 /// C18: what aibd posts where a host seat's turn answer would have gone.
@@ -429,6 +442,8 @@ mod tests {
             family: Some("claude".into()),
             label: Some("主帳號".into()),
             resets_at: Some(1_797_595_200), // 2026-12-18 12:00 UTC
+            trouble: None,
+            relay_off: None,
         };
         assert_eq!(
             limit_words(&full, &tz),
@@ -445,6 +460,8 @@ mod tests {
             family: None,
             label: None,
             resets_at: None,
+            trouble: None,
+            relay_off: None,
         };
         assert_eq!(
             limit_words(&bare, &tz),
@@ -455,6 +472,8 @@ mod tests {
             family: Some("codex".into()),
             label: Some(String::new()),
             resets_at: None,
+            trouble: None,
+            relay_off: None,
         };
         assert_eq!(
             limit_words(&unnamed, &tz),
@@ -463,12 +482,29 @@ mod tests {
         );
         assert_eq!(
             limit_item(&full),
-            json!({"family": "claude", "account": "主帳號", "resets_at": 1_797_595_200_u64})
+            json!({"family": "claude", "account": "主帳號", "resets_at": 1_797_595_200_u64,
+                "trouble": null, "relay_unavailable": null})
         );
         assert_eq!(
             limit_item(&bare),
-            json!({"family": null, "account": null, "resets_at": null})
+            json!({"family": null, "account": null, "resets_at": null,
+                "trouble": null, "relay_unavailable": null})
         );
+        // refused for its payment while nothing moves the seat: no time is made up, and it says
+        // that the seat stays
+        let refused = LimitSaid {
+            trouble: Some(crate::account_relay::PAYMENT),
+            relay_off: Some(crate::account_relay::PLUGIN_OFF),
+            ..full
+        };
+        let said = limit_words(&refused, &tz);
+        assert!(
+            said.contains("付款或訂閱有問題")
+                && said.contains("不會自動換帳號")
+                && !said.contains("重置"),
+            "reason: refused_said_as_a_limit {said}"
+        );
+        assert_eq!(limit_item(&refused)["relay_unavailable"], "plugin_off");
     }
 
     #[test]

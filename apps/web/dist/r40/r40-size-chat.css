@@ -1063,6 +1063,13 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .r40bdg i:not(#r40fz){font-size:calc(9px*var(--fz,1));line-height:1}
 .r40srco:not(#r40fz){font-size:inherit;line-height:inherit}
 .r40srco em:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40srcb:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40srcm2 button:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40tip:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.r40srco .order:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40q:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.lb9 .it .r40q>b:not(#r40fz),.r40srco .r40q>b:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.lb9 .it .r40q>small:not(#r40fz),.r40srco .r40q>small:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
 .cd .pjt:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1.4}
 .r40setm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .r40nan input:not(#r40fz){font-size:inherit;line-height:inherit}

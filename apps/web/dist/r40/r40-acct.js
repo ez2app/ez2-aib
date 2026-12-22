@@ -46,6 +46,7 @@
     bz_procs_unread: ['有程式的輸出還沒讀', 'Program output not read yet', '未読のプログラム出力があります', '아직 읽지 않은 프로그램 출력이 있음'],
     sep: ['、', ', ', '、', ', '], semi: [';', '; ', '。', '; '],
     dzStop: ['一併停下正在用它的席', 'Also stop the seats using it', '使っている席も止める', '이 계정을 쓰는 자리도 함께 중지'],
+    dzReOff: ['停完直接用主帳號接續', 'After stopping, continue on the main account', '止めたらメインアカウントで続ける', '중지 후 기본 계정으로 이어서 진행'],
     dzRe: ['停完直接換下一個帳號接續', 'After stopping, continue on the next account', '止めたら次のアカウントで続ける', '중지 후 다음 계정으로 이어서 진행'],
     dzLater: ['之後要再用,按「重新啟用」(要本人驗證)。', 'To use it again later, press “Re-enable” (confirm it is you).', 'また使うときは「再有効化」を押します(本人確認あり)。', '다시 쓰려면 「다시 사용」을 누르세요(본인 확인 필요).'],
     dzOk: ['停用', 'Stop', '停止', '중지'],
@@ -64,7 +65,7 @@
     enDone: ['已重新啟用 {p}「{l}」', 'Re-enabled {p} “{l}”', '{p}「{l}」を再有効化しました', '{p} 「{l}」을(를) 다시 사용하도록 했습니다'],
     enNo: ['沒重新啟用「{l}」:{w}', 'Not re-enabled “{l}”: {w}', '「{l}」を再有効化していません:{w}', '「{l}」을(를) 다시 사용하지 않았습니다: {w}'],
     offline: ['連不上', 'Cannot connect', '接続できません', '연결할 수 없음'],
-    drag: ['拖曳或按往前 / 往後改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Drag, or use Move up / Move down, to reorder within one provider; when the first reaches its limit, new seats use the next', 'ドラッグか「上へ / 下へ」で同じ会社の中の順番を変えます。1 番目が上限に達したら、新しく開く席は次のものを使います', '끌거나 위로 / 아래로로 같은 회사 안의 순서를 바꿉니다. 1번째가 한도에 닿으면 새로 여는 자리는 다음 것을 씁니다'],
+    drag: ['按住左邊的 ⠿ 上下拖，或按往前 / 往後，改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Hold ⠿ on the left and drag, or use Move up / Move down, to reorder within one provider; when account 1 hits its limit, new seats use the next one', '左の ⠿ を押したまま上下に動かすか「上へ / 下へ」で、同じ会社の中で並べ替えます。1 番が上限になると、新しい席は次のアカウントを使います', '왼쪽 ⠿를 누른 채 위아래로 끌거나 「위로 / 아래로」로 같은 회사 안에서 순서를 바꿉니다. 1번이 한도에 도달하면 새 자리는 다음 계정을 씁니다'],
     ordWhat: ['改 {p} 帳號接替順序:{x}', 'Change the {p} account order: {x}', '{p} のアカウントの順番を変更:{x}', '{p} 계정 순서 변경: {x}'],
     ordDone: ['已存 {p} 的順序', 'Saved the {p} order', '{p} の順番を保存しました', '{p} 순서를 저장했습니다'],
     ordSame: ['跟原本一樣，沒有改', 'Same as before, nothing changed', '前と同じなので変更していません', '전과 같아서 바꾸지 않았습니다'],
@@ -72,6 +73,20 @@
     order_changed: ['帳號剛有變動，順序重新讀過了，再排一次', 'The accounts just changed; the order was reloaded, arrange it again', 'アカウントが変わったので順番を読み直しました。もう一度並べてください', '계정이 방금 바뀌어 순서를 다시 읽었습니다. 다시 정렬하세요'],
     bad_acct_order: ['送出的順序不對，重新讀過再排', 'The order sent was not valid; reload and arrange again', '送った順番が正しくありません。読み直してから並べてください', '보낸 순서가 올바르지 않습니다. 다시 읽은 뒤 정렬하세요'],
     page_only: ['只有這台 AIB 的內建頁能改', 'Only this AIB\'s built-in page can change this', 'この AIB の内蔵ページでしか変更できません', '이 AIB의 내장 페이지에서만 바꿀 수 있습니다'],
+    // 為什麼現在不接力(aibd acct_list.relay_unavailable 給代碼，字在這裡寫;不認得的代碼用 rlOther);沒開時人還能做什麼一起說(Andy 12-22)
+    rlOff: ['目前沒有開「多帳號接力」，只能用主帳號;到上限會停下來，不會自動換。正在用別組的席，下次重開會回到主帳號。排順序和替席選帳號要打開後才能用;以前存的都留著。', 'Multi-account relay is off right now, so only the main account is used: a seat stops at the limit instead of switching, and a seat on another account goes back to the main one at its next restart. Arranging the order and choosing a seat’s account need the relay on; what you saved before is kept.', '今は「アカウントリレー」がオフなので、使えるのはメインアカウントだけです。上限になると止まり、自動では切り替わりません。ほかのアカウントを使っている席は、次の再起動でメインに戻ります。順番の変更と席のアカウント選択はオンにすると使えます。以前の保存は残っています。', '지금은 「계정 릴레이」가 꺼져 있어 기본 계정만 쓸 수 있습니다. 한도에 도달하면 멈추고 자동으로 바뀌지 않으며, 다른 계정을 쓰는 자리는 다음에 다시 열 때 기본 계정으로 돌아갑니다. 순서 정하기와 자리의 계정 고르기는 켜야 쓸 수 있고, 전에 저장한 것은 남아 있습니다.'],
+    rlOther: ['目前沒有多帳號接力，只能用主帳號;到上限會停下來，不會自動換。正在用別組的席，下次重開會回到主帳號。', 'Multi-account relay is not available right now, so only the main account is used: a seat stops at the limit instead of switching, and a seat on another account goes back to the main one at its next restart.', '今は「アカウントリレー」を使えないため、使えるのはメインアカウントだけです。上限になると止まり、自動では切り替わりません。ほかのアカウントを使っている席は、次の再起動でメインに戻ります。', '지금은 「계정 릴레이」를 쓸 수 없어 기본 계정만 쓸 수 있습니다. 한도에 도달하면 멈추고 자동으로 바뀌지 않으며, 다른 계정을 쓰는 자리는 다음에 다시 열 때 기본 계정으로 돌아갑니다.'],
+    rlGo: ['到「外掛」打開', 'Turn it on under Plugins', '「プラグイン」でオンにする', '「플러그인」에서 켜기'],
+    // 付款 / 登入被那一家拒絕(aibd accounts[].trouble):不是用完，沒有恢復時間
+    trPay: ['付款有問題', 'Payment problem', '支払いに問題があります', '결제 문제'], trLogin: ['登入失效', 'Login no longer valid', 'ログインが無効です', '로그인 무효'],
+    trPayDo: ['請到那一家的帳單頁處理;{t} 會自動再試，要馬上再試就在一席的帳號順序裡再選它一次', 'Fix it on the provider’s billing page; it is tried again at {t}, or choose it again in a seat’s account order to try at once', 'その会社の請求ページで解決してください。{t} に自動で再試行します。すぐ試すには席のアカウント順でもう一度選んでください', '해당 회사의 결제 페이지에서 해결하세요. {t}에 자동으로 다시 시도하며, 바로 시도하려면 자리의 계정 순서에서 다시 고르세요'],
+    trPayOff: ['請到那一家的帳單頁處理，好了就可以再用', 'Fix it on the provider’s billing page, then it can be used again', 'その会社の請求ページで解決すると、また使えるようになります', '해당 회사의 결제 페이지에서 해결하면 다시 쓸 수 있습니다'],
+    trLoginOwn: ['請在那一家自己的程式裡重新登入', 'Sign in again in the provider’s own program', 'その会社のプログラムで再ログインしてください', '해당 회사의 프로그램에서 다시 로그인하세요'],
+    trKeyDo: ['那一家不收這把 Key;請加一把新的，再刪掉這把', 'The provider does not accept this key; add a new one, then delete this one', 'この会社がこのキーを受け付けません。新しいキーを追加してから、これを削除してください', '해당 회사가 이 키를 받지 않습니다. 새 키를 추가한 뒤 이것을 삭제하세요'],
+    trLoginDo: ['按「重綁」重新登入就會再用', 'Press “Re-link” to sign in again and it is used again', '「再連携」で再ログインすると、また使えるようになります', '「다시 연결」로 다시 로그인하면 다시 사용합니다'],
+    // API Key 不會自動用的原因(aibd accounts[].not_auto)
+    naCap: ['不會自動用;設了上限，或在一席上指定才用', 'Never used automatically; set a cap, or choose it for a seat', '自動では使いません。上限を設定するか、席で指定したときだけ使います', '자동으로 쓰지 않습니다. 한도를 정하거나 자리에서 지정할 때만 씁니다'],
+    naCount: ['不會自動用:這一家的 Key 算不出花費，上限擋不住;在一席上指定才用', 'Never used automatically: this provider’s key does not report its cost, so a cap cannot stop it; choose it for a seat', '自動では使いません。この会社のキーは費用が分からず、上限で止められません。席で指定したときだけ使います', '자동으로 쓰지 않습니다. 이 회사의 키는 비용을 알 수 없어 한도로 막을 수 없습니다. 자리에서 지정할 때만 씁니다'],
     plugin_off: ['要先到「外掛」打開「多帳號接力」', 'Turn on the account relay plugin under Plugins first', '先に「プラグイン」で「アカウントリレー」をオンにしてください', '먼저 「플러그인」에서 「계정 릴레이」를 켜세요'],
     capT: ['額度上限', 'Budget cap', '上限額', '한도'], noCap: ['未設上限', 'No cap', '上限なし', '한도 없음'],
     cap: ['設額度', 'Set cap', '上限を設定', '한도 설정'], capUsd: ['上限 USD $', 'Cap USD $', '上限 USD $', '한도 USD $'], capEg: ['例:10', 'e.g. 10', '例:10', '예: 10'],
@@ -115,6 +130,8 @@
   const SAID = { '本機累計，不是帳單': 'spentLocal' };
   const lgI = () => { const l = String((document.documentElement && document.documentElement.lang) || '').toLowerCase(); return l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0; };
   const w = (k, v) => { const e = W[k]; let s = e ? e[lgI()] || e[0] : k; if (v) s = s.replace(/\{(\w)\}/g, (m, x) => (x in v ? String(v[x]) : m)); return s; };
+  const words = (k, v) => w(k, v); // row() 裡的 w 是每週用量
+  const offWhy = () => (ST.d && ST.d.relay_unavailable) || '';
   const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
   const week = (a) => (Array.isArray(a.usage) ? a.usage : []).find((x) => x && (x.name === 'seven_day' || x.window === '7d') && typeof x.used_pct === 'number') || null;
 
@@ -137,6 +154,11 @@
     // 緊急停用(18992 42e4ee1177):停用的 aibd 也報 state limit,先看 disabled_at
     const dz = { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), key: a.method === 'api_key', using: usingN(pv, a, SR), off: Number(a.disabled_at) > 0 };
     if (dz.off) return { n, s: '已停用 · ' + when(Number(a.disabled_at), nowS), c: 'bad', p: 0, note: notes.join(' · '), rl, del, dz };
+    if (a.trouble) { // 不寫「用完了」:沒有恢復時間，要人處理
+      const pay = a.trouble === 'payment', ra = Number(a.retry_at);
+      notes.push(pay ? words(ST.d && ST.d.relay_unavailable ? 'trPayOff' : 'trPayDo', { t: ra > nowS ? when(ra, nowS) : '—' }) : words(a.method === 'api_key' ? 'trKeyDo' : rl ? 'trLoginDo' : 'trLoginOwn'));
+      return { n, s: words(pay ? 'trPay' : 'trLogin'), c: 'bad', p: 0, note: notes.join(' · '), rl, del, dz };
+    }
     if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · '), rl, del, dz };
     // 9ad07 12-15(Andy):limited_until 還沒到 = 到上限(含 18992 讀到 regain 到 2027-01-01 的),aibd 的 state 還寫 ok 也一樣
     if (a.state === 'limit' || left === 0 || Number(a.limited_until) > nowS) {
@@ -154,15 +176,15 @@
       const all = P.accounts.filter((a) => a && typeof a.id === 'string'), ord = ST.ord[P.provider];
       const list = ord ? ord.map((id) => all.find((a) => a.id === id)).filter(Boolean) : all;
       // 排序 / 額度(r42):pv、id、這一家第幾組 / 共幾組;Key 才有 cap(cap_usd 沒有 = 未設上限;spent_usd 本機累計)
-      list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
-        r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '', code: 'spent_code' in a ? a.spent_code : undefined } : null;
+      list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.a = a; r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
+        r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '', code: 'spent_code' in a ? a.spent_code : undefined, na: typeof a.not_auto === 'string' ? a.not_auto : '' } : null;
         r.ed = { name: shownLabel(a) || '', br: typeof a.browser === 'string' ? a.browser : '', dfl: a.label_kind === 'default' }; // r46 編輯框的起點:列上看到的名字、aibd 記的瀏覽器
         L.push(r); });
     }
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false, edAt: '', edV: '', edV0: '', edB: '', edB0: '', edErr: '', busyEd: false, brs: null }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', saving: false, edAt: '', edV: '', edV0: '', edB: '', edB0: '', edErr: '', busyEd: false, brs: null }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -172,8 +194,8 @@
     if (Date.now() - ST.at > 15000) load();
     if (!ST.d) return `<p class="demo">${ST.err ? '帳號清單讀不到(' + esc(ST.err) + ')' : '讀取中…'}</p>`;
     // 外掛沒開:每家照樣列這台原本的登入(aibd 也回這份),上面一句說要去「外掛」打開才會到上限自動換
-    const off = ST.d.plugin_on ? '' : '<p class="demo">沒開「多帳號接力」:到「外掛」打開,才能登入多組帳號、到上限自動換下一組</p>';
-    const R = rows(ST.d, Math.floor(Date.now() / 1000));
+    const why = offWhy(), off = why ? `<p class="demo bad" role="status" data-r40rloff="${esc(why)}">${esc(w(why === 'plugin_off' ? 'rlOff' : 'rlOther'))}</p>${why === 'plugin_off' ? `<button type="button" class="add" data-lbk="plug">${esc(w('rlGo'))}</button>` : ''}` : '';
+    const R = rows(ST.d, Math.floor(Date.now() / 1000)), so = window.r40sort;
     ST.rows = R;
     const allOff = (ST.d.providers || []).filter((P) => P && P.all_disabled).map((P) => `<p class="demo bad">${esc(NAME[P.provider] || P.provider)} 的帳號都停用了;要開新席,先重新啟用一組</p>`).join('');
     const busy = LG.cur && !LG.cur.done;
@@ -187,23 +209,27 @@
       const L = brOk(r) ? ST.brs.slice() : null; if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push({ id: ST.edB, name: ST.edB }); // aibd 記的那個這台找不到了:照代號列著,不偷偷換掉
       const br = L ? `<label>${esc(w('edBr'))}<select class="pick" data-r40edb="${k}"${dis}><option value=""${ST.edB ? '' : ' selected'}>${esc(w('edBrPage'))}</option>${L.map((x) => `<option value="${esc(x.id)}"${x.id === ST.edB ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
       return `<div class="capin" data-r40edbox>${nm}${br} <button type="button" class="s g" data-r40edok="${k}"${dis}>${esc(w('edSave'))}</button> <button type="button" class="s" data-r40edx${dis}>${esc(w('cancel'))}</button></div>`; };
-    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', edOk(r) ? `<button type="button" data-r40ed="${k}" data-st="${RLB}">${esc(w('edit'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
+    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${why || r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${why || r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', edOk(r) ? `<button type="button" data-r40ed="${k}" data-st="${RLB}">${esc(w('edit'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
     // r42(18992 195e17085b spent_code):"local_count" ⇒ 這一頁的語言自己寫;null ⇒ 不寫;沒這欄(舊 aibd)或不認得的代碼 ⇒ 退回 SAID 認句子，再認不出照 spent_said 原字
+    const naLine = (r) => (r.cap && r.cap.na ? `<small class="capl" data-r40na>${esc(w(r.cap.na === 'key_spend_not_counted' ? 'naCount' : 'naCap'))}</small>` : '');
     const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sw = c.code === 'local_count' ? w('spentLocal') : c.code === null ? '' : SAID[c.said] ? w(SAID[c.said]) : c.said, sd = sw ? ' · ' + esc(sw) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
       return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
     const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
-    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) ? ` draggable="true" data-r40drag="${k}"` : ''}><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${capLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}${edBox(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    // 品牌 = LOGO(Andy 12-22),名字只留帳號自己的;用量 = 格子。r40-sort.js 還沒載好就照舊寫字、畫一條
+    const nm = (r) => (so ? so.logo(r.mv.pv) + ' ' + esc(r.n.startsWith((NAME[r.mv.pv] || r.mv.pv) + ' ') ? r.n.slice((NAME[r.mv.pv] || r.mv.pv).length + 1) : r.n) : esc(r.n));
+    const bars = (r) => (so ? so.cells(r.mv.pv, r.a, Math.floor(Date.now() / 1000)) : `<div class="meter"><i data-st="width:${r.p}%"></i></div>`);
+    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) && !why ? ` data-r40drag="${k}"` : ''}><span class="r40on">${mvOk(r) && !why && so ? so.grip('') : ''}<span class="order">${k + 1}</span></span><b>${nm(r)}</b><span class="st ${r.c}">${esc(r.s)}</span>${bars(r)}${capLine(r)}${naLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}${edBox(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
     // 改過順序的那幾家:存(要本人驗證)/ 還原;沒改就不出(照 ws.js arHtml 的 save)
-    const saveBar = Object.keys(ST.ord).filter((pv) => has('acct_order')).map((pv) => `<div class="acts" data-r40ordbar="${esc(pv)}"><button type="button" class="s g" data-r40ordsave="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('save', { p: NAME[pv] || pv }))}</button><button type="button" class="s" data-r40ordundo="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('undo'))}</button></div>`).join('');
-    const dragHint = has('acct_order') && R.some((r) => r.mv && r.mv.n > 1) ? `<p class="demo" data-r40draghint>${esc(w('drag'))}</p>` : '';
+    const saveBar = Object.keys(ST.ord).filter((pv) => has('acct_order') && !why).map((pv) => `<div class="acts" data-r40ordbar="${esc(pv)}"><button type="button" class="s g" data-r40ordsave="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${so ? esc(w('save', { p: '\u0001' })).replace('\u0001', () => so.logo(pv, true)) : esc(w('save', { p: NAME[pv] || pv }))}</button><button type="button" class="s" data-r40ordundo="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('undo'))}</button></div>`).join('');
+    const dragHint = !why && has('acct_order') && R.some((r) => r.mv && r.mv.n > 1) ? `<p class="demo" data-r40draghint>${esc(w('drag'))}</p>` : '';
     return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${dragHint}${list}${saveBar}${ST.lease && ST.lease.length ? `<div class="demo bad" role="alert"><b>還有測試機被拿著</b>${ST.lease.map((l) => `<div>${esc(l)}</div>`).join('')}<button type="button" data-r40leaseok>知道了</button></div>` : ''}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
     if (ST.busy || !ST.act) return;
     ST.busy = true;
-    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; ordKeep(); }
+    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), relay_unavailable: r && typeof r.relay_unavailable === 'string' ? r.relay_unavailable : r && r.plugin_on ? '' : 'plugin_off', providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; ordKeep(); }
     catch (e) { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; }
     ST.busy = false; ST.at = Date.now();
     const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('[data-r40capv],[data-r40edv],[data-r40edb]'))) repaint(); // 正在打額度 / 名稱、選瀏覽器就先不重畫(游標不跳)
@@ -230,7 +256,7 @@
   }
   /* ---------- 順序(acct_order,本人驗證)與 Key 額度(acct_key_cap)---------- r42,照 ws.js arMove / arWrite / arKeyCap */
   function mvTo(k, to) { // k = 面板第幾列;to = 這一家裡的新位置(0 起);拖曳與往前 / 往後共用
-    const r = ST.rows[k]; if (!r || !r.mv || ST.saving || !has('acct_order')) return;
+    const r = ST.rows[k]; if (!r || !r.mv || ST.saving || offWhy() || !has('acct_order')) return; // 沒開多帳號接力:只用主帳號，順序不能改(aibd 也擋)
     const pv = r.mv.pv, ids = ST.rows.filter((x) => x.mv && x.mv.pv === pv).map((x) => x.mv.id), i = ids.indexOf(r.mv.id);
     if (i < 0 || to < 0 || to >= ids.length || to === i) return;
     ids.splice(to, 0, ids.splice(i, 1)[0]);
@@ -239,7 +265,7 @@
     ST.msg = ''; repaint();
   }
   async function ordSave(pv) {
-    const ids = ST.ord[pv]; if (!ids || ST.saving || !window.r40owner || !has('acct_order')) return;
+    const ids = ST.ord[pv]; if (!ids || ST.saving || offWhy() || !window.r40owner || !has('acct_order')) return;
     const N = NAME[pv] || pv, lab = ids.map((id) => { const r = ST.rows.find((x) => x.mv && x.mv.pv === pv && x.mv.id === id); return r ? r.n.replace(N + ' ', '') : id; });
     ST.saving = true; ST.msg = ''; repaint();
     try { const x = await window.r40owner.act('acct_order', { provider: pv, ids: ids.slice() }, w('ordWhat', { p: N, x: lab.join(' → ') })); delete ST.ord[pv]; ST.msg = x && x.nothing ? w('ordSame') : w('ordDone', { p: N }); ST.bad = false; }
@@ -299,7 +325,7 @@
   // 面板開著才重畫面板內容(shell.js 的 #lbp .pb;跟佈景那頁一樣的重畫法)
   function repaint() {
     const p = document.querySelector('#lbp.up');
-    if (!p || !lbIs(p)) return;
+    if (!p || !lbIs(p) || (window.r40sort && window.r40sort.dragging())) return; // 正在拖:放開後再重畫
     const b = p.querySelector('.pb'), h = body();
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
@@ -493,7 +519,7 @@
       : said.map((l) => `<p>${esc(l)}</p>`).join('')
         + (seats.length ? `<ul>${seats.map((x) => { const b = (Array.isArray(x.busy) ? x.busy : []).map((k) => BUSY(k)).filter(Boolean); return `<li>${esc(sc(x.seat))}${x.in_turn ? esc(w('inTurn')) : ''}${b.length ? ' · ' + esc(b.join(w('sep'))) : ''}</li>`; }).join('')}</ul>` : '')
         + `<label class="ck"><input type="checkbox" data-r40dzstop${z.stop ? ' checked' : ''}> ${esc(w('dzStop'))}</label>`
-        + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> ${esc(w('dzRe'))}</label>`;
+        + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> ${esc(w(ST.d && ST.d.relay_unavailable ? 'dzReOff' : 'dzRe'))}</label>`;
     box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">${esc(w('dzT', { n: z.n }))}</h2>${mid}`
       + `<p><small>${esc(w('dzLater'))}</small></p>`
       + `<div class="acts"><button class="s" type="button" data-r40dzno>${esc(w('cancel'))}</button><button class="s red" type="button" data-r40dzok${z.loading || z.err ? ' disabled' : ''}>${esc(w('dzOk'))}</button></div></div></div>`;
@@ -602,11 +628,12 @@
   document.addEventListener('input', edIn, true); document.addEventListener('change', edIn, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.target && e.target.matches && e.target.matches('[data-r40edv]')) { e.preventDefault(); const b = document.querySelector('[data-r40edok]'); if (b) b.click(); } }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('[data-r40capv]')) { e.preventDefault(); const b = document.querySelector('[data-r40capok]'); if (b) b.click(); } }, true);
-  // 拖曳:只在同一家裡排(放到別家的列上不動)
-  document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-r40drag]'); if (!r) return; ST.drag = { k: +r.dataset.r40drag }; try { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { /* 舊瀏覽器 */ } }, true);
-  document.addEventListener('dragover', (e) => { const r = ST.drag && e.target.closest && e.target.closest('[data-r40drag]'); if (!r) return; const a = ST.rows[ST.drag.k], b = ST.rows[+r.dataset.r40drag]; if (a && b && a.mv && b.mv && a.mv.pv === b.mv.pv) e.preventDefault(); }, true);
-  document.addEventListener('drop', (e) => { const r = ST.drag && e.target.closest && e.target.closest('[data-r40drag]'), f = ST.drag; ST.drag = null; if (!r || !f) return; const a = ST.rows[f.k], b = ST.rows[+r.dataset.r40drag]; if (!a || !b || !a.mv || !b.mv || a.mv.pv !== b.mv.pv) return; e.preventDefault(); mvTo(f.k, b.mv.i); }, true);
-  document.addEventListener('dragend', () => { ST.drag = null; }, true);
+  // 拖曳(r40-sort.js):只在同一家裡排(放到別家的列上不動);放開 = 往前 / 往後同一條路,還是要按「存順序」、本人驗證才算
+  const sortOn = () => { if (sortOn.done || !window.r40sort) return; sortOn.done = true;
+    window.r40sort.drag({ sel: '[data-r40drag]', n: (el) => +el.dataset.r40drag, can: (k) => !!(ST.rows[k] && ST.rows[k].mv) && !ST.saving && !offWhy(), key: (k) => (ST.rows[k] && ST.rows[k].mv ? ST.rows[k].mv.pv + ':' + ST.rows[k].mv.id : ''),
+      same: (x, y) => { const p = ST.rows[x], q = ST.rows[y]; return !!(p && q && p.mv && q.mv && p.mv.pv === q.mv.pv); }, done: (x, y) => mvTo(x, ST.rows[y].mv.i), busy: (on) => { if (!on) repaint(); } });
+    repaint(); };
+  sortOn();
   // 換語系(<html lang> 改了)就重畫面板，新加的字跟著換
   try { new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (_) { /* 沒有 MutationObserver 就等下一次重畫 */ }
 
@@ -624,7 +651,7 @@
     const el = /^r40[a-z]{1,8}$/.test(String(id || '')) ? document.getElementById(id) : null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
     return true;
   }
-  window.r40acct = { _lbIs: lbIs, _repaint: repaint, openLb, openSet,
+  window.r40acct = { _sort: sortOn, _lbIs: lbIs, _repaint: repaint, openLb, openSet,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = o.ver || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
     body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _edOpen: edOpen, _edGo: edGo, _brLoad: brLoad, _w: w, // ws-static 在 vm 裡實跑
   };

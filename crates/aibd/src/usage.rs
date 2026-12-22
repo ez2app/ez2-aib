@@ -411,10 +411,11 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             .as_ref()
             .and_then(quota_of);
         if let Some((brand, mut q)) = limit {
+            // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers);
+            // before the account's own row is kept, which is told apart by it
+            q["seen_at"] = json!(seen_secs());
             // account-relay: an account at its limit is skipped by new seats (6770f IFACE r1)
             crate::account_relay::saw_quota(row.seat_id.as_deref(), brand, &q);
-            // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers)
-            q["seen_at"] = json!(seen_secs());
             // 丙: kept in aibd's own store too, so the page's usage outlives a restart
             crate::account_usage::seen(brand, &q);
             quotas().insert_from(brand, q, row.seat_id.as_deref());
@@ -431,7 +432,10 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                     let this_turn = crate::account_relay::turn_cost(&v);
                     crate::account_relay::record_key_spend(sid, total, this_turn);
                     if v.get("is_error").and_then(Value::as_bool) == Some(true) {
-                        let txt = v.get("result").and_then(Value::as_str);
+                        // a brand whose error line carries the answer so far says so
+                        let answer =
+                            v.get("result_is_answer").and_then(Value::as_bool) == Some(true);
+                        let txt = v.get("result").and_then(Value::as_str).filter(|_| !answer);
                         if let Some(txt) = txt {
                             crate::account_relay::saw_rate_limit_seat(sid, txt);
                         }

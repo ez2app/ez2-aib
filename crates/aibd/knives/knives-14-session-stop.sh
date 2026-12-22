@@ -16,8 +16,8 @@ si '        Some(STOP) => return session_stop(st, page, body).await,' \
    '        Some("session_stop_knife") => return session_stop(st, page, body).await, // knife' \
    a_built_in_page_stops_a_seat_and_then_it_takes_nothing
 # ST2 the stop is answered but nothing is stopped
-si '        Some(_) => s.stop(&id, crate::sessions::DEFAULT_GRACE),' \
-   '        Some(_) => s.get(&id).ok_or_else(|| crate::sessions::ApiError::new(aib_core::ErrorCode::SessionNotFound, "x")), // knife' \
+si '            s.stop(&id, crate::sessions::DEFAULT_GRACE)' \
+   '            s.get(&id).ok_or_else(|| crate::sessions::ApiError::new(aib_core::ErrorCode::SessionNotFound, "x")) // knife' \
    a_built_in_page_stops_a_seat_and_then_it_takes_nothing
 # ST4 a page stops a session no seat owns
 si '    let seat_session = move || match s.get(&id).and_then(|r| r.seat_id) {' \

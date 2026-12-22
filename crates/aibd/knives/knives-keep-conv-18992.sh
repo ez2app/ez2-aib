@@ -34,7 +34,7 @@ s 'std::fs::rename(&dest, &kept).is_err()' 'std::fs::remove_file(&dest).map(|_| 
 # KV7 the oldest of the other folders is carried (reason: older_folder_carried)
 s '.max_by_key(|(_, p)| std::fs::metadata(p).and_then(|m| m.modified()).ok())' '.min_by_key(|(_, p)| std::fs::metadata(p).and_then(|m| m.modified()).ok())'
 # KV8 a copy there is written over whatever its age (reason: written_over)
-s $'            if !older {\n                return false;' $'            if !older && false {\n                return false;'
+s '    if let Some(dm) = there.as_ref().filter(|_| !older) {' '    if let Some(dm) = there.as_ref().filter(|_| false) {'
 # KV9 the card does not say a seat with a conversation stays (reason: kept_conversation_not_said)
 w 'running ones and ones with a conversation stay' 'running ones stay'
 # KV10 (afb95 REVIEW-limitrejoin N) a folder made through a link out of the new account written into (reason: carried_through_a_link)

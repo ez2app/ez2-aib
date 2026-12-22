@@ -346,7 +346,7 @@ k r40/r40-src.js 'if (!x) return `<span class="r40src" data-r40src="${esc(id)}" 
 # CK172 指定那組到上限、暫用下一組不出警告色(r40_src_pinned_away)
 k r40/r40-src.js "const away = !!P && (P.state === 'pin_full' || P.state === 'pin_gone');" "const away = false;"
 # CK173 選「預設」不送 id:null(r40_src_pin_act;18992 seat_acct_pin)
-k r40/r40-src.js "act: (key, id) => ['seat_acct_pin', { seat_id: key, id: id || null }]," "act: (key, id) => ['seat_acct_pin', { seat_id: key, id }],"
+k r40/r40-src.js "ids ? { ids } : { id: id || null }" "ids ? { ids } : { id }"
 # CK176 aibd 說 level full 還畫成能用(r40_src_level)
 k r40/r40-src.js "const atLimit = (a) => a.level ? a.level === 'full' || " "const atLimit = (a) => a.level ? false || "
 # CK185 有 level 還自己用 % 算顏色(r40_src_level_only;9ad07 12-15「有 level 就用 level」)
@@ -946,7 +946,7 @@ k r40/r40-src.js "? tr('主帳號') : o && o.label);" "? tr('主帳號') : '');"
 # CK469 指定的那組(seat_pinned)不看 label_kind(r42_src_label_kind)
 k r40/r40-src.js "pn = P ? lbOf(P) ||" "pn = P ? P.label ||"
 # CK470 四語表少了「主帳號」(en 還是中文;r42_src_label_kind)
-k r40/r40-src.js "en: { '主帳號': 'Main account', " "en: { "
+k r40/r40-src.js "'主帳號': 'Main account', " ""
 # CK475 刪除確認窗標題寫死中文(r42 第 3 項 9ad07 12-17;r42_acct_rm_dialog_lang)
 k r40/r40-acct.js $'${esc(w(\'rmT\', { n: r.n }))}' $'刪除 ${esc(r.n)}'
 # CK476 停用確認窗「一併停下」寫死中文(r42_acct_dz_dialog_lang)
