@@ -104,8 +104,9 @@ fn tools() -> Value {
     ])
 }
 
-/// The request for `lines`; `None`: too large, or its cost cannot be counted.
-pub fn body(model: &Model, lines: &[Line], with_tools: bool) -> Option<Body> {
+/// The request for `lines`; `None`: too large, or its cost cannot be counted. `last`: it has to
+/// answer now. The tools are named all the same: a conversation that used them has to.
+pub fn body(model: &Model, lines: &[Line], last: bool) -> Option<Body> {
     let mut b = json!({
         "model": model.id,
         "messages": lines.iter().map(Line::json).collect::<Vec<_>>(),
@@ -117,15 +118,16 @@ pub fn body(model: &Model, lines: &[Line], with_tools: bool) -> Option<Body> {
             "require_parameters": true,
         },
     });
-    if with_tools {
+    if model.tools {
         b["tools"] = tools();
+        b["tool_choice"] = json!(if last { "none" } else { "auto" });
         b["parallel_tool_calls"] = json!(false);
     }
     let bytes = serde_json::to_vec(&b).ok()?;
     if bytes.len() > BODY_MAX {
         return None;
     }
-    let hold_micro = model.most_micro(bytes.len(), lines.len(), with_tools, MAX_TOKENS)?;
+    let hold_micro = model.most_micro(bytes.len(), lines.len(), MAX_TOKENS)?;
     Some(Body { bytes, hold_micro })
 }
 
@@ -194,7 +196,10 @@ pub fn read(exit: Option<i32>, status: u16, body: &[u8], paid: bool) -> Read {
     let v = (body.len() <= ANSWER_MAX)
         .then(|| serde_json::from_slice::<Value>(body).ok())
         .flatten();
-    let usage = v.as_ref().and_then(|v| v.get("usage"));
+    let usage = v
+        .as_ref()
+        .and_then(|v| v.get("usage"))
+        .filter(|u| !u.is_null());
     // turned away before a model got it, unless it says what that cost
     let turned = |why| {
         let end = usage.map_or(End::NotSent, |u| end_of(Some(u), paid));
@@ -213,13 +218,19 @@ pub fn read(exit: Option<i32>, status: u16, body: &[u8], paid: bool) -> Read {
     };
     let end = end_of(usage, paid);
     let there = |p: &str| v.pointer(p).is_some_and(|e| !e.is_null());
-    if there("/error") || there("/choices/0/error") {
+    let ended = v
+        .pointer("/choices/0/finish_reason")
+        .and_then(Value::as_str);
+    if there("/error") || there("/choices/0/error") || ended == Some("error") {
         return no(Why::Error, end);
     }
-    Read { said: said(v), end }
+    Read {
+        said: said(v, ended),
+        end,
+    }
 }
 
-fn said(v: &Value) -> Said {
+fn said(v: &Value, ended: Option<&str>) -> Said {
     let Some(m) = v.pointer("/choices/0/message") else {
         return Said::No(Why::Empty);
     };
@@ -234,16 +245,14 @@ fn said(v: &Value) -> Said {
         return Said::No(Why::Empty);
     }
     let text: String = all.chars().take(TEXT_MAX).collect();
-    let more = v
-        .pointer("/choices/0/finish_reason")
-        .and_then(Value::as_str)
-        == Some("length");
     Said::Text {
-        cut: more || text.len() < all.len(),
+        cut: ended == Some("length") || text.len() < all.len(),
         text,
     }
 }
 
+/// `None`: not a call. Arguments that are too long are not kept: what stands for them is not what
+/// any tool takes.
 fn call(c: &Value) -> Option<Call> {
     let text = |p: &str, max: usize| {
         c.pointer(p)
@@ -254,7 +263,9 @@ fn call(c: &Value) -> Option<Call> {
     Some(Call {
         id: text("/id", 200).filter(|s| !s.is_empty())?,
         name: text("/function/name", 64)?,
-        args: text("/function/arguments", ARGS_MAX)?,
+        args: Some(text("/function/arguments", ANSWER_MAX)?)
+            .filter(|a| a.len() <= ARGS_MAX)
+            .unwrap_or_else(|| json!({"too_long": true}).to_string()),
     })
 }
 
@@ -270,7 +281,9 @@ mod tests {
             in_pico: 3_000_000,
             out_pico: 15_000_000,
             request_pico: 0,
+            search_pico: 0,
             context: None,
+            tools: true,
         }
     }
 
@@ -285,11 +298,15 @@ mod tests {
             Line::To("hi".into()),
             Line::From("yes".into()),
         ];
-        let b = body(&model(), &lines, false).unwrap();
+        let plain = Model {
+            tools: false,
+            ..model()
+        };
+        let b = body(&plain, &lines, false).unwrap();
         let v: Value = serde_json::from_slice(b.bytes()).unwrap();
         assert_eq!(
             v["provider"],
-            json!({"max_price": {"prompt": 3.0, "completion": 15.0},
+            json!({"max_price": {"prompt": 3.0, "completion": 15.0, "request": 0.0},
                 "data_collection": "deny", "require_parameters": true}),
             "reason: any_price"
         );
@@ -298,17 +315,18 @@ mod tests {
         assert_eq!(v["messages"][0]["role"], "system");
         assert_eq!(v["messages"][2]["role"], "assistant");
         assert!(v.get("tools").is_none());
-        let most = |b: &Body, tools| {
-            model()
-                .most_micro(b.bytes().len(), 3, tools, 4_096)
-                .unwrap()
-        };
-        assert_eq!(b.hold_micro(), most(&b, false), "reason: held_for_another");
-        let t = body(&model(), &lines, true).unwrap();
-        assert_eq!(t.hold_micro(), most(&t, true));
+        let most = |m: &Model, b: &Body| m.most_micro(b.bytes().len(), 3, 4_096).unwrap();
+        assert_eq!(b.hold_micro(), most(&plain, &b), "reason: held_for_another");
+        let t = body(&model(), &lines, false).unwrap();
+        assert_eq!(t.hold_micro(), most(&model(), &t));
         let v: Value = serde_json::from_slice(t.bytes()).unwrap();
         assert_eq!(v["tools"].as_array().unwrap().len(), 2);
         assert_eq!(v["parallel_tool_calls"], false);
+        assert_eq!(v["tool_choice"], "auto");
+        let last = body(&model(), &lines, true).unwrap();
+        let v: Value = serde_json::from_slice(last.bytes()).unwrap();
+        assert_eq!(v["tool_choice"], "none", "reason: tools_to_the_last");
+        assert_eq!(v["tools"].as_array().unwrap().len(), 2);
         let long = Line::To("a".repeat(BODY_MAX));
         assert_eq!(body(&model(), &[long], false), None, "reason: too_large");
     }
@@ -324,7 +342,7 @@ mod tests {
             id: "c1".into(),
             text: "x".into(),
         };
-        let b = body(&model(), &[Line::Asked(vec![c.clone()]), gave], true).unwrap();
+        let b = body(&model(), &[Line::Asked(vec![c.clone()]), gave], false).unwrap();
         let v: Value = serde_json::from_slice(b.bytes()).unwrap();
         assert_eq!(v["messages"][1]["tool_call_id"], "c1");
         let back = json!({"choices": [{"message": v["messages"][0]}],
@@ -333,11 +351,16 @@ mod tests {
         for bad in [
             json!([{"id": "", "function": {"name": "a", "arguments": ""}}]),
             json!([{"id": "c", "function": {"name": "a"}}]),
-            json!([{"id": "c", "function": {"name": "a", "arguments": "a".repeat(4_097)}}]),
         ] {
             let v = json!({"choices": [{"message": {"tool_calls": bad}}]});
             assert_eq!(ok(&v).said, Said::No(Why::Error));
         }
+        let long = json!([{"id": "c", "function": {"name": "a", "arguments": "a".repeat(4_097)}}]);
+        let v = json!({"choices": [{"message": {"tool_calls": long}}]});
+        let Said::Calls(c) = ok(&v).said else {
+            panic!("reason: the_whole_answer_is_lost")
+        };
+        assert_eq!(c[0].args, "{\"too_long\":true}");
     }
 
     #[test]
@@ -370,6 +393,8 @@ mod tests {
             );
             assert!(!r.may_again(), "reason: sent_twice");
         }
+        let r = read(Some(0), 502, b"{\"usage\":{\"cost\":0.5}}", true);
+        assert_eq!(r.end, End::Reported(500_000));
     }
 
     #[test]
@@ -387,6 +412,8 @@ mod tests {
             let r = read(Some(0), status, b"{\"usage\":{\"cost\":0.5}}", true);
             assert_eq!(r.end, End::Reported(500_000), "reason: cost_not_counted");
             assert!(!r.may_again(), "reason: paid_twice");
+            let r = read(Some(0), status, b"{\"usage\":null}", true);
+            assert_eq!(r.end, End::NotSent);
         }
     }
 
@@ -396,6 +423,8 @@ mod tests {
         for v in [
             json!({"error": {"code": 502, "message": "x"}, "usage": usage}),
             json!({"choices": [{"error": {"code": 429}, "message": {"content": "half"}}],
+                "usage": usage}),
+            json!({"choices": [{"finish_reason": "error", "message": {"content": "half"}}],
                 "usage": usage}),
         ] {
             let r = ok(&v);

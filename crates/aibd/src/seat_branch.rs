@@ -255,13 +255,9 @@ fn plain(text: &str) -> String {
         }
         let line: String = line
             .chars()
+            // the two separators that end a line where `lines` does not are among these
             .filter(|c| !crate::skills_page::is_invisible(*c))
-            // the two separators end a line too, where `lines` does not
-            .map(|c| match c {
-                '\u{2028}' | '\u{2029}' => ' ',
-                c if c.is_control() => ' ',
-                c => c,
-            })
+            .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
         for word in crate::secret_mask::mask(&line).split_inclusive(' ') {
             if crate::chat_keep::secretish(word) && !no_key(word) {

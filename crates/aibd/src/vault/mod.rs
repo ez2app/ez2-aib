@@ -187,12 +187,15 @@ impl Index {
             return Ok(None);
         };
         let i: Index = serde_json::from_slice(&bytes).map_err(|_| VaultError::IndexUnread)?;
-        i.check()?;
+        i.check().map_err(|_| VaultError::IndexUnread)?;
         Ok(Some(i))
     }
 
+    /// Write it at `p`, where there is none yet or one that is whole. Reading, changing and
+    /// writing it is one step for the caller to keep others out of.
     pub fn write(&self, p: &Path) -> Result<(), VaultError> {
         self.check()?;
+        Index::read(p)?;
         let bytes = serde_json::to_vec(self).map_err(|_| VaultError::Store)?;
         crate::platform::write_private_file(p, &bytes).map_err(|_| VaultError::Store)
     }
@@ -275,7 +278,7 @@ mod tests {
             crate::platform::write_private_file(&p, t.as_bytes()).unwrap();
             assert_eq!(
                 Index::read(&p),
-                Err(VaultError::NoCap),
+                Err(VaultError::IndexUnread),
                 "reason: used_without_cap"
             );
         }
@@ -300,13 +303,22 @@ mod tests {
             ("0123456789abcdef", "x"),
             ("\"backend\":\"file\"", "\"backend\":\"/tmp/x\""),
             ("}]}", "}]"),
+            ("主要", ""),
+            ("a1b2", "a1b"),
         ] {
             let bad = good.replacen(from, to, 1);
             assert_ne!(bad, good, "{from}");
             crate::platform::write_private_file(&p, bad.as_bytes()).unwrap();
             assert!(Index::read(&p).is_err(), "reason: read_anyway {to}");
+            assert!(
+                index(Vec::new()).write(&p).is_err(),
+                "reason: written_over {to}"
+            );
             assert_eq!(std::fs::read_to_string(&p).unwrap(), bad);
         }
+        let long = format!("{good}{}", " ".repeat(INDEX_MAX as usize));
+        crate::platform::write_private_file(&p, long.as_bytes()).unwrap();
+        assert!(Index::read(&p).is_err(), "reason: any_size");
         let twice = index(vec![entry('a', Some(5)), entry('a', Some(9))]);
         assert_eq!(twice.check(), Err(VaultError::Row), "reason: one_id_twice");
     }

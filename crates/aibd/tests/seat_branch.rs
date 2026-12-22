@@ -454,7 +454,7 @@ async fn the_brain_and_model_go_along_and_what_is_gone_is_said() {
         let l = read_log(Path::new(cwd));
         l.iter()
             // in aibd's own voice, never as another seat's letter
-            .filter(|(_, l)| String::from_utf8_lossy(l).contains("從另一席分出來"))
+            .filter(|(_, l)| String::from_utf8_lossy(l).contains(aibd::seat_send::BRANCH_MARKER))
             .count()
     };
     for _ in 0..100 {

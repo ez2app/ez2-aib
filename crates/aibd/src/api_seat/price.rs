@@ -7,7 +7,7 @@
 use serde_json::{json, Map, Value};
 
 /// Held for each message beside its bytes (role words and separators), for the request, and for
-/// the tools' own description.
+/// what a company writes around the tools.
 const PER_MESSAGE: u64 = 64;
 const PER_REQUEST: u64 = 1_024;
 const TOOLS: u64 = 2_048;
@@ -20,25 +20,30 @@ pub struct Model {
     /// The dearest a token in, or out, can be.
     pub in_pico: u64,
     pub out_pico: u64,
-    /// The fee of one request, in millionths of a millionth of a dollar.
+    /// The fee of one request, and of a web search, which some do for each one unasked.
     pub request_pico: u64,
+    pub search_pico: u64,
     pub context: Option<u64>,
+    /// It can ask for tools.
+    pub tools: bool,
 }
 
 /// Fees for a token in and a token out: the dearest of each is taken.
-const IN: [&str; 3] = ["prompt", "input_cache_write", "input_cache_write_1h"];
+const IN: [&str; 4] = [
+    "prompt",
+    "input_cache_read",
+    "input_cache_write",
+    "input_cache_write_1h",
+];
 const OUT: [&str; 2] = ["completion", "internal_reasoning"];
-/// Fees of what is never asked for here (pictures, sound, a web search), and what only makes it
-/// cheaper.
-const NOT_ASKED: [&str; 9] = [
+/// Fees of what is never asked for here (pictures, sound), and where another price begins.
+const NOT_ASKED: [&str; 7] = [
     "image",
     "image_token",
     "image_output",
     "audio",
     "audio_output",
     "input_audio_cache",
-    "web_search",
-    "input_cache_read",
     "min_prompt_tokens",
 ];
 
@@ -71,6 +76,8 @@ fn dearest(p: &Map<String, Value>, m: &mut Model) -> Option<()> {
             m.out_pico = m.out_pico.max(fee?);
         } else if k == "request" {
             m.request_pico = m.request_pico.max(fee?);
+        } else if k == "web_search" {
+            m.search_pico = m.search_pico.max(fee?);
         } else if k == "overrides" {
             for o in v.as_array()? {
                 dearest(o.as_object()?, m)?;
@@ -104,7 +111,12 @@ pub fn model(row: &Value) -> Option<Model> {
         in_pico: 0,
         out_pico: 0,
         request_pico: 0,
+        search_pico: 0,
         context: row.get("context_length").and_then(Value::as_u64),
+        tools: row
+            .get("supported_parameters")
+            .and_then(Value::as_array)
+            .is_some_and(|p| p.iter().any(|p| p == "tools")),
     };
     dearest(p, &mut m)?;
     Some(m)
@@ -124,36 +136,36 @@ pub fn models(list: &Value) -> Option<Vec<Model>> {
 impl Model {
     /// Whether anything of it costs money.
     pub fn paid(&self) -> bool {
-        self.in_pico > 0 || self.out_pico > 0 || self.request_pico > 0
+        self.in_pico > 0 || self.out_pico > 0 || self.request_pico > 0 || self.search_pico > 0
     }
 
-    /// The most a request can cost, in millionths of a dollar, rounded up: a token is at least a
-    /// byte, so its bytes are the most tokens it can be. `None`: too large to count.
-    pub fn most_micro(
-        &self,
-        body_bytes: usize,
-        messages: usize,
-        tools: bool,
-        max_tokens: u32,
-    ) -> Option<u64> {
+    /// The most a request can cost, in millionths of a dollar, rounded up. A token is taken to be
+    /// at least a byte: writing is far from that, and where a rare sign breaks it the cost is
+    /// above the hold, which is counted and stops the key. `None`: too large to count.
+    pub fn most_micro(&self, body_bytes: usize, messages: usize, max_tokens: u32) -> Option<u64> {
         let tokens = u64::try_from(body_bytes)
             .ok()?
             .checked_add(PER_MESSAGE.checked_mul(u64::try_from(messages).ok()?)?)?
-            .checked_add(PER_REQUEST + if tools { TOOLS } else { 0 })?;
+            .checked_add(PER_REQUEST + if self.tools { TOOLS } else { 0 })?;
         let pico = (u128::from(tokens) * u128::from(self.in_pico))
             .checked_add(u128::from(max_tokens) * u128::from(self.out_pico))?
-            .checked_add(u128::from(self.request_pico))?;
+            .checked_add(u128::from(self.request_pico))?
+            .checked_add(u128::from(self.search_pico))?;
         u64::try_from(pico.div_ceil(1_000_000)).ok()
     }
 
-    /// The same prices as the request states them (dollars for a million tokens): a company that
-    /// asks more is not used.
+    /// The same prices as the request states them (dollars for a million tokens, and for one
+    /// request): a company that asks more is not used. A search has no such limit there.
     pub fn max_price(&self) -> Value {
-        let per_million = |pico: u64| {
-            let text = format!("{}.{:06}", pico / 1_000_000, pico % 1_000_000);
+        let dollars = |n: u64, one: u64, places: usize| {
+            let text = format!("{}.{:0places$}", n / one, n % one);
             serde_json::from_str::<Value>(&text).unwrap_or(Value::Null)
         };
-        json!({"prompt": per_million(self.in_pico), "completion": per_million(self.out_pico)})
+        json!({
+            "prompt": dollars(self.in_pico, 1_000_000, 6),
+            "completion": dollars(self.out_pico, 1_000_000, 6),
+            "request": dollars(self.request_pico, 1_000_000_000_000, 12),
+        })
     }
 }
 
@@ -193,11 +205,14 @@ mod tests {
     #[test]
     fn the_dearest_of_each_fee_is_what_counts() {
         let m = model(&row(json!({"prompt": "0.000003", "completion": "0.000015",
-            "input_cache_read": "0.0000003", "input_cache_write": "0.00000375",
-            "image": "0.0048", "web_search": "0.01", "request": "0", "new_thing": "0", "discount": 0})))
+            "input_cache_read": "0.0000003", "input_cache_write": "0.0000031",
+            "input_cache_write_1h": "0.00000375", "image": "0.0048", "web_search": "0.01", "request": "0", "new_thing": "0", "discount": 0})))
         .unwrap();
         assert_eq!((m.in_pico, m.out_pico), (3_750_000, 15_000_000));
         assert!(m.paid());
+        assert_eq!(m.search_pico, 10_000_000_000, "reason: search_not_held_for");
+        let read = json!({"prompt": "0", "completion": "0", "input_cache_read": "0.5"});
+        assert_eq!(model(&row(read)).unwrap().in_pico, 500_000_000_000);
         let m = model(&row(json!({"prompt": "0.000001", "completion": "0.000002",
             "internal_reasoning": "0.000009",
             "overrides": [{"min_prompt_tokens": 200_000, "prompt": "0.000004"}]})))
@@ -220,6 +235,8 @@ mod tests {
             json!({"prompt": "0.000001", "completion": "0", "per_minute": "0.1"}),
             json!({"prompt": "0.000001", "completion": "0", "tiers": {"a": 1}}),
             json!({"prompt": "0.000001", "completion": "0", "discount": -0.5}),
+            json!({"prompt": "0.000001", "completion": "0", "web_search": "?"}),
+            json!({"prompt": "0.000001", "completion": "0", "input_cache_read": "-1"}),
             json!({"prompt": "0", "completion": "0", "overrides": [{"prompt": "?"}]}),
             json!({"prompt": "0", "completion": "0", "overrides": {"prompt": "1"}}),
         ] {
@@ -242,38 +259,44 @@ mod tests {
             in_pico: i,
             out_pico: o,
             request_pico: 0,
+            search_pico: 0,
             context: None,
+            tools: false,
         };
         // SPEC-4 §5.2's own example: 60 000 bytes, 12 messages, $3 / $15, 4096 out
         let d = m(3_000_000, 15_000_000);
-        assert_eq!(d.most_micro(60_000, 12, false, 4_096), Some(246_816));
+        assert_eq!(d.most_micro(60_000, 12, 4_096), Some(246_816));
+        let with = Model { tools: true, ..d };
         assert_eq!(
-            d.most_micro(60_000, 12, true, 4_096),
+            with.most_micro(60_000, 12, 4_096),
             Some(246_816 + 2_048 * 3),
             "reason: tools_not_held_for"
         );
-        assert_eq!(m(1, 0).most_micro(0, 0, false, 0), Some(1), "reason: down");
-        assert_eq!(m(0, 0).most_micro(9_999, 9, true, 99), Some(0));
+        assert_eq!(m(1, 0).most_micro(0, 0, 0), Some(1), "reason: down");
+        assert_eq!(m(0, 0).most_micro(9_999, 9, 99), Some(0));
         let fee = Model {
             request_pico: 5_000_000_000,
+            search_pico: 10_000_000_000,
             ..m(0, 0)
         };
-        assert_eq!(fee.most_micro(1, 1, false, 1), Some(5_000));
+        assert!(fee.paid());
+        assert_eq!(fee.most_micro(1, 1, 1), Some(15_000));
         let huge = m(u64::MAX, u64::MAX);
-        assert_eq!(huge.most_micro(usize::MAX, 1, false, 1), None);
-        assert_eq!(huge.most_micro(1 << 30, 1, false, u32::MAX), None);
+        assert_eq!(huge.most_micro(usize::MAX, 1, 1), None);
+        assert_eq!(huge.most_micro(1 << 30, 1, u32::MAX), None);
     }
 
     /// The price sent along is the one held for: a dearer company is turned away.
     #[test]
     fn the_price_sent_is_the_price_held() {
         let m = model(&row(
-            json!({"prompt": "0.000003", "completion": "0.0000150001"}),
+            json!({"prompt": "0.000003", "completion": "0.0000150001", "request": "0.005"}),
         ))
         .unwrap();
         assert_eq!(
-            m.max_price().to_string(),
-            r#"{"completion":15.0001,"prompt":3.0}"#
+            m.max_price(),
+            json!({"completion": 15.0001, "prompt": 3.0, "request": 0.005}),
+            "reason: a_dearer_one_may_take_it"
         );
     }
 }

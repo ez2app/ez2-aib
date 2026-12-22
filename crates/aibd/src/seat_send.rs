@@ -334,6 +334,9 @@ pub enum Caller<'a> {
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
 fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+    if by_branch(r) {
+        return branch_line(text);
+    }
     // r46 reply-once M1: an answer is never typed; the notice only
     if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
         return answer_line(r.from_key.trim_start_matches("seat:"), letter);
@@ -2043,8 +2046,6 @@ pub async fn redeliver(st: AppState, seat: String) {
             flow_line(&text)
         } else if by_perm(&r) {
             perm_line(&text)
-        } else if by_branch(&r) {
-            branch_line(&text)
         } else if by_system(&r) {
             system_line(&text)
         } else {
@@ -4338,6 +4339,14 @@ mod tests {
         assert!(
             b.len() == 1 && b[0].starts_with("[aibd] 來自 用戶頁"),
             "reason: user_page_row_as_owner {b:?}"
+        );
+        // the first words to a branched seat, given late, are aibd's own
+        let mut late = row(super::BRANCH_FROM, false);
+        late.item.insert("sender_kind".into(), json!("system"));
+        let h = head(line_for(&late, "請審", "x").unwrap());
+        assert!(
+            h.contains(super::BRANCH_MARKER),
+            "reason: anothers_letter {h}"
         );
         let h = head(line_for(&row("seat:a", false), "請審", "寫程式席@a").unwrap());
         assert!(

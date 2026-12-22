@@ -52,7 +52,7 @@ u '    if !tail {' '    if !tail || max < 200 {' a_cut_is_whole_characters_and_s
 # SB18 only the first line is quoted
 u '        out.push_str(BAR);' '        out.push_str(if out.is_empty() { BAR } else { "" });' no_line_of_the_old_seat_stands_outside_the_quote
 # SB19 another line end is left in the quote
-u "'\\u{2028}' | '\\u{2029}' => ' '," "'\\u{2029}' => ' '," no_line_of_the_old_seat_stands_outside_the_quote
+u '.filter(|c| !crate::skills_page::is_invisible(*c))' '.filter(|c| *c == '"'\\u{2028}'"' || !crate::skills_page::is_invisible(*c))' no_line_of_the_old_seat_stands_outside_the_quote
 # SB20 it grows past what one line takes
 u 'sum::<usize>() > QUOTED_MAX' 'sum::<usize>() > QUOTED_MAX * 9' the_oldest_turns_give_way_and_it_is_said
 # SB21 turns that did not fit are not said
@@ -90,7 +90,9 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs \
   'Some(b) => ([carry, b.carry].concat(), perm.or(b.perm)),' 'Some(b) => (carry, perm.or(b.perm)),' \
   --expect-fail "$OFF" -- cargo test -p aibd --locked --test seat_branch "$OFF"
 # SB36 given late, the first line comes as another seat's letter
-s '        } else if by_branch(&r) {' '        } else if by_branch(&r) && by_flow(&r) {' $ALONG
+python3 -I scripts/knife.py crates/aibd/src/seat_send.rs \
+  '    if by_branch(r) {' '    if by_branch(r) && by_flow(r) {' \
+  --expect-fail seat_send::tests::a_call_in_a_thread_says_where_and_how_to_answer -- cargo test -p aibd --locked --lib seat_send::tests::a_call_in_a_thread_says_where_and_how_to_answer
 # SB37 words that could not be written are never written again
 s '        if !never_written(&r) {' '        if !never_written(&r) || n > 0 {' $ONE
 # SB38 a seat raised for a time gives on what it had off
