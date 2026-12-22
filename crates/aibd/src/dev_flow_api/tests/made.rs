@@ -301,6 +301,10 @@ fn what_is_not_known_is_not_sent_again_and_a_press_says_what_it_did() {
     let v = ok(h.page(&again(A, "a1")));
     let did = (&v["sent"], &v["queued"], &v["left"]);
     assert_eq!(did, (&json!(1), &json!(1), &json!(0)));
+    // it waits for its seat still: not said to have reached it (second review F1)
+    let v = ok(h.page(&again(A, "a1b")));
+    let had = (&v["sent"], &v["queued"], &v["before"]);
+    assert_eq!(had, (&json!(0), &json!(1), &json!(1)), "reason: said_had");
     let v = ok(h.page(&again(C, "a2")));
     let none = json!({ "seat": C, "judged": true, "sent": 0, "queued": 0, "before": 0,
         "left": 0, "why": null });
@@ -327,7 +331,7 @@ fn what_lay_while_the_plugin_was_off_waits_for_the_person() {
     assert_eq!(untold(&h, &p), [pair(A, "was_off")]);
     // aibd started again, and the seat: neither is the person's word
     h.machine(None).made_again();
-    assert_eq!(h.steps.desk().called_back(A).expect("back"), 0);
+    assert_eq!(h.steps.desk().called_back(A).expect("back").sent, 0);
     assert_eq!(h.called(DO_CLAIM), [A], "reason: a_start_is_their_word");
     assert_eq!(untold(&h, &p), [pair(A, "was_off")]);
     let v = ok(h.page(&again(A, "a1")));
@@ -554,6 +558,197 @@ fn a_seat_that_does_not_begin_is_said() {
     assert_eq!(row(&queued), (json!("no_place"), places));
     assert_eq!(row(&off).0, json!("not_running"));
     assert_eq!(row(&Places::default()), (Value::Null, Value::Null));
+}
+
+// DNW72 (gap 37) two reviewers are called at once: the first sends the task back, and what the
+// second found is kept beside it all the same. It moves nothing, counts as no second time sent
+// back, and the writer is told it is there; said once a seat, by a seat that reviews it, of what
+// is the latest
+#[test]
+fn a_review_that_comes_after_the_task_went_back_is_kept() {
+    let h = here();
+    let (p, t) = made_task(&h, D);
+    h.quiet_book(&p, GENERAL);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    for s in [B, C] {
+        ok(h.page(&assign(&t, "review", s, &format!("mr-{s}"))));
+    }
+    let late = |v: &Value| v["late"] == json!(true);
+    let told = || h.notes.to(crate::dev_flow_steps::LATE_KEY_PREFIX);
+    let reviews = |seat: &str| {
+        let v = ok(h.seat(seat, &read_of(&t)));
+        v["reviews"].as_array().expect("reviews").len()
+    };
+    // its plan
+    ok(h.seat(A, &file(&t, "claim", "mine", "c1")));
+    let first = ok(h.seat(B, &fail(&t, "f1")));
+    assert!(!late(&first), "reason: the_first_is_late");
+    assert_eq!(h.cell(&t).as_deref(), Some(PLAN));
+    let r = h.seat(D, &fail(&t, "x1"));
+    assert_eq!(code(&r).1, "not_assigned", "reason: anyones");
+    let second = ok(h.seat(C, &fail(&t, "f2")));
+    assert!(late(&second), "reason: not_said_late");
+    assert_eq!(h.cell(&t).as_deref(), Some(PLAN), "reason: moved");
+    assert_eq!(told(), [A], "reason: writer_not_told");
+    let said = h.notes.texts().pop().expect("text");
+    assert!(said.contains(&t) && said.contains(&ticket_id(&second)));
+    assert!(!said.contains("two pears"), "reason: anothers_words {said}");
+    assert_eq!(reviews(A), 2, "reason: writer_does_not_see_both");
+    let r = h.seat(C, &fail(&t, "f3"));
+    assert_ne!(code(&r).0, StatusCode::OK, "reason: said_without_end");
+    // a line two found wrong at once was sent back once
+    let back = crate::dev_flow_steps::sent_back(&h.db, &t).expect("read");
+    assert_eq!(back, [(1, 1)], "reason: counted_twice");
+    // the plan passed by one: the other's word on it is kept too, and the work goes on
+    ok(h.seat(A, &file(&t, "claim", "mine again", "c2")));
+    ok(h.seat(B, &file(&t, "review", "a plan", "p1")));
+    assert_eq!(h.cell(&t).as_deref(), Some(CODE), "precondition: in_code");
+    assert!(late(&ok(h.seat(C, &file(&t, "review", "a plan", "p2")))));
+    assert_eq!(h.cell(&t).as_deref(), Some(CODE), "reason: moved");
+    assert_eq!(told(), [A], "reason: a_pass_told");
+    // the work
+    let d1 = ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &fail(&t, "f4")));
+    // its writer has begun to change it: what C read is the head the done keeps
+    *h.repo.head.lock().expect("head") = "f".repeat(40);
+    assert!(late(&ok(h.seat(C, &fail(&t, "f5")))), "reason: not_kept");
+    assert_eq!(h.cell(&t).as_deref(), Some(CODE), "reason: moved");
+    assert_eq!(told(), [A, A], "reason: writer_not_told");
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d2")));
+    // of one handed in again since: that one is to be read
+    let old = about(fail(&t, "f6"), &ticket_id(&d1));
+    assert_eq!(code(&h.seat(C, &old)).1, "ticket_changed");
+    for (s, k) in [(B, "q1"), (C, "q2")] {
+        assert!(!late(&ok(h.seat(s, &file(&t, "review", "fine", k)))));
+    }
+    assert_eq!(
+        h.cell(&t).as_deref(),
+        Some(LOOKBACK),
+        "reason: two_passes_move_nothing"
+    );
+}
+
+// DNW73 (gap 37) a late pass is a pass of the head it read and of no other: with one that failed
+// it, the merge is as far off as before
+#[test]
+fn a_late_pass_lights_no_merge() {
+    let h = here();
+    let (_, t) = made_task(&h, D);
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    for s in [B, C] {
+        ok(h.page(&assign(&t, "review", s, &format!("mr-{s}"))));
+    }
+    ok(h.seat(A, &file(&t, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d1")));
+    ok(h.seat(B, &fail(&t, "f1")));
+    let v = ok(h.seat(C, &file(&t, "review", "fine", "q1")));
+    assert_eq!(v["late"], json!(true));
+    assert!(h
+        .notes
+        .to(crate::dev_flow_steps::LATE_KEY_PREFIX)
+        .is_empty());
+    let lit = || {
+        crate::dev_flow_steps::merge_state(&h.db, &t, None)
+            .expect("state")
+            .lit
+    };
+    assert!(!lit(), "reason: lit_with_a_fail");
+    *h.repo.head.lock().expect("head") = "f".repeat(40);
+    ok(h.seat(A, &file(&t, "done", DONE_TEXT, "d2")));
+    ok(h.seat(B, &file(&t, "review", "fine", "q2")));
+    assert!(!lit(), "reason: a_pass_of_another_head_counts");
+    assert_eq!(h.cell(&t).as_deref(), Some(REVIEW));
+}
+
+/// The letters `seat` got to begin its task, by their keys.
+fn begins(h: &Here, seat: &str) -> Vec<String> {
+    let all = h.letters(DO_CLAIM).into_iter();
+    all.filter(|(s, _, _)| s == seat)
+        .map(|(_, _, k)| k)
+        .collect()
+}
+
+// DNW74 (second review E1) a letter that waits for its stopped seat goes with the seat's start,
+// and no second one beside it, whichever of the two comes first; one the seat had in a session
+// before is told again, in words that say so
+#[test]
+fn a_seat_that_starts_is_told_once() {
+    let h = here();
+    let (_, t) = made_task(&h, D);
+    h.notes.queues.lock().expect("queues").push(A.to_owned());
+    ok(h.page(&assign(&t, "write", A, "mw")));
+    let one = begins(&h, A);
+    assert_eq!(one.len(), 1, "precondition: one waits");
+    let back = || h.steps.desk().called_back(A).expect("back");
+    let told = back();
+    assert_eq!((told.sent, told.queued), (0, 1), "reason: waiting_not_said");
+    assert_eq!(begins(&h, A), one, "reason: two_letters");
+    // the start wrote it into the new session before this looked
+    h.notes.queues.lock().expect("queues").clear();
+    let live = |k: &str, s: &str| {
+        let mut all = h.notes.live.lock().expect("live");
+        all.insert(k.to_owned(), s.to_owned());
+    };
+    live(A, "s1");
+    live(&one[0], "s1");
+    assert_eq!(back().sent, 0);
+    assert_eq!(begins(&h, A), one, "reason: two_letters_after_the_write");
+    // stopped and started again: that session is gone, and what it was told with it
+    live(A, "s2");
+    assert_eq!(back().sent, 1, "reason: never_told_again");
+    assert_eq!(begins(&h, A).len(), 2);
+    let again = h.last_letter(DO_CLAIM);
+    assert!(
+        again.contains("做完的不要重做"),
+        "reason: looks_new {again}"
+    );
+    let first = h.letters(DO_CLAIM).remove(0).1;
+    assert!(!first.contains("做完的不要重做"), "reason: new_said_old");
+}
+
+// DNW75 (second review F2, F3) a letter that waits is written only while what it asks for holds:
+// not once the task is another's, nor when a later one of the same call reached the seat
+#[test]
+fn a_letter_that_waited_is_let_go_when_its_task_is_anothers() {
+    let h = here();
+    let (_, t) = made_task(&h, D);
+    refused(&h, &t, A, "seat_swapping");
+    *h.notes.refuse.lock().expect("refuse") = None;
+    let still = |k: &str| h.steps.desk().still(k);
+    let one = h.notes.failed.lock().expect("failed")[0].1.clone();
+    assert!(still(&one), "precondition: nothing else went");
+    h.steps.desk().everyone();
+    let two = begins(&h, A);
+    assert_eq!(two.len(), 1, "precondition: a_second_went");
+    assert!(!still(&one), "reason: the_older_goes_too");
+    assert!(still(&two[0]), "reason: its_own_is_another");
+    ok(h.page(&cancel(&t, "write", A, "x1")));
+    assert!(!still(&two[0]), "reason: of_nobodys_task");
+    assert!(still("flow-late:dft_1"), "reason: another_key_is_a_calls");
+    // with the plugin off none is written, whatever it was for
+    let on = crate::dev_flow::plugin_on();
+    assert_eq!(crate::dev_flow_desk::still_to_go("flow-now:dfw_1"), on);
+}
+
+// DNW76 (second review E2) what the person did after a weekend moved the project: who has the
+// turn now is told by itself
+#[test]
+fn what_the_person_brings_back_after_days_is_told() {
+    let h = here();
+    let msgs = crate::messages::scratch_db();
+    let t = h.item(&[A], &[B]);
+    let p = h.project();
+    ok(h.page(&add(&p, "Plum", "o1")));
+    super::called::put(&h, &msgs, crate::dev_flow_split::ITEM_DEFER, &t, "d1");
+    h.steps.desk().everyone();
+    let before = h.called(DO_CLAIM).len();
+    let monday = "2026-12-14T09:00:00.000Z".to_owned();
+    *h.notes.clock.lock().expect("clock") = Some(monday);
+    super::called::put(&h, &msgs, crate::dev_flow_split::ITEM_UNDEFER, &t, "u1");
+    h.steps.desk().everyone();
+    let after = h.called(DO_CLAIM).len();
+    assert_eq!(untold(&h, &p), [], "reason: held_as_old");
+    assert_eq!(after, before + 1, "reason: not_told");
 }
 
 // DNW63 what an older aibd left unsent goes at the next start, once

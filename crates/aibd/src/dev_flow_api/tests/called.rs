@@ -1739,6 +1739,31 @@ fn a_task_another_seat_waits_for_is_reviewed_by_itself() {
     );
 }
 
+// DNW77 (second review E2) the first merged after a weekend: the one that waited for it is told by
+// itself
+#[test]
+fn a_merge_after_days_gives_the_next_its_turn() {
+    let h = here();
+    *h.repo.merged.lock().expect("merged") = true;
+    let t = read_by_two(&h, "Fruit", &[C, A]);
+    let msgs = crate::messages::scratch_db();
+    hands_in(&h, C, &t[0]);
+    ok(h.split(&msgs, &need(&t[1], &t[0], true, "n1")));
+    for (s, k) in [(B, "r1"), (D, "r2")] {
+        ok(h.seat(s, &file(&t[0], "review", "fine", k)));
+    }
+    let told = || {
+        let all = h.letters(DO_CLAIM).into_iter();
+        all.filter(|(s, x, _)| s == A && x.contains(&t[1])).count()
+    };
+    let before = told();
+    let monday = "2026-12-14T09:00:00.000Z".to_owned();
+    *h.notes.clock.lock().expect("clock") = Some(monday);
+    assert!(h.steps.record_merged(&t[0]).expect("merged"));
+    h.steps.desk().everyone();
+    assert_eq!(told(), before + 1, "reason: held_as_old");
+}
+
 // DNW37 the calls go when nobody waits any more: the waiting task is the same seat's, put aside,
 // not named to a seat, or claimed; a review already written is taken all the same
 #[test]

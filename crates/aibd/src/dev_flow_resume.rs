@@ -503,7 +503,7 @@ async fn tell_back(seat: String, notes: Vec<Note>) {
     };
     let told = tokio::task::spawn_blocking(move || {
         match steps.desk().called_back(&seat) {
-            Ok(0) => return,
+            Ok(t) if t.sent + t.before == 0 => return,
             Ok(_) => {}
             Err(e) => {
                 tracing::warn!(error = %e, seat = %seat, "dev-flow: the seat back is not told");

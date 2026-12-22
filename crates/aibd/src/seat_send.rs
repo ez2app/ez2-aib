@@ -1895,6 +1895,15 @@ pub async fn redeliver(st: AppState, seat: String) {
             Ok(Ok(Some(now))) if waits_to_be_written(&now) => now,
             _ => continue,
         };
+        // AI Dev Flow: the task moved on, or the plugin went off, while its letter waited
+        if by_flow(&r) {
+            let key = r.idem_key.clone().unwrap_or_default();
+            let go = move || crate::dev_flow_desk::still_to_go(&key);
+            if !tokio::task::spawn_blocking(go).await.unwrap_or(true) {
+                settle(&st, &r.message_id, Settled::Failed("call_over")).await;
+                continue;
+            }
+        }
         let from = r.from_key.trim_start_matches("seat:").to_owned();
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)

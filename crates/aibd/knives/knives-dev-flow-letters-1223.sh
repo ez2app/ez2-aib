@@ -23,6 +23,8 @@ kp() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_seats.rs "$1" "$2" \
 kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_waiting.rs "$1" "$2" \
          --expect-fail a_seat_that_does_not_begin_is_said \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
+kt2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_steps.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
 kc() { python3 -I scripts/knife.py crates/aib-store/src/flow/calls.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::; }
 
@@ -80,11 +82,11 @@ kd '                    let by_itself = n < TRIES_BY_ITSELF && last != NOT_KNOWN
    '                    let by_itself = n < TRIES_BY_ITSELF;' \
    what_is_not_known_is_not_sent_again_and_a_press_says_what_it_did
 # DLT18 (DNW67) the person presses, and one that went goes again
-kd '                Letter::There { .. } => return Next::Went,' \
-   '                Letter::There { .. } if !by_person => return Next::Went, Letter::There { .. } => last = "x",' \
+kd '                Letter::There { .. } => return Next::Went { waits: false },' \
+   '                Letter::There { .. } if !by_person => return Next::Went { waits: false }, Letter::There { .. } => last = "x",' \
    a_letter_the_seat_could_not_be_given_did_not_go
 # DLT19 (DNW68) one that waits for its seat is said to have reached it
-kd '                        n.queued += 1;' '                        n.queued += 0;' \
+kd '                    n.queued += usize::from(self.call.letter(&key) == Letter::Waits);' '                    n.queued += 0;' \
    what_is_not_known_is_not_sent_again_and_a_press_says_what_it_did
 # DLT20 (DNW69) switched on again, what lay there goes at once
 kc '        let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF) else {' \
@@ -117,9 +119,46 @@ kp '        (!self.up.contains(seat)).then_some(Idle::Stopped)' '        (!self.
 kp '            v.insert("idle".to_owned(), json!(i.as_str()));' '            let _ = i.as_str();'
 # DLT30 (DNW66) one that was not told is on the list twice
 kw '        if said.contains(&seat) {' '        if said.contains(&seat) && seat.is_empty() {'
+# DLT31 (DNW74) a letter waits for its seat, and the seat's start sends another
+kd '                } else if c.how == CALL_LETTER && self.goes_with(&c, live.as_deref()) {' \
+   '                } else if c.how == CALL_LETTER && c.id.is_empty() {' \
+   a_seat_that_starts_is_told_once
+# DLT32 (DNW74) what the seat had before it stopped is taken for told: it sits there
+kd 'live.is_some() && session.as_deref() == live,' 'live.is_some() || session.as_deref() == live,' \
+   a_seat_that_starts_is_told_once
+# DLT33 (DNW67) one written and not confirmed is taken for one that waits: nobody writes it again
+kt '    if crate::seat_send::waits_to_be_written(row) {' \
+   '    if item.get("status").and_then(Value::as_str) == Some("queued") {' \
+   what_became_of_a_letter_is_read_off_its_row
+# DLT34 (DNW74) told again, it looks like new work
+kd '        text.push_str(AGAIN_WORDS);' '        let _ = AGAIN_WORDS;' \
+   a_seat_that_starts_is_told_once
+# DLT35 (DNW75) a letter that waited is written though its task is another's now
+kd '            Ok(None) => return false,' '            Ok(None) => {}' \
+   a_letter_that_waited_is_let_go_when_its_task_is_anothers
+# DLT36 (DNW75) let go by the person, the one that failed reaches the seat a second time
+kd '            .any(|l| matches!(l, Letter::There { .. }))' '            .any(|l| matches!(l, Letter::Unread))' \
+   a_letter_that_waited_is_let_go_when_its_task_is_anothers
+# DLT37 (DNW76) what the person brings back is no move: its writer is not told
+kc 'SELECT MAX(at) FROM defers WHERE item {of}' "SELECT MAX(at) FROM defers WHERE at = '' AND item {of}" \
+   what_the_person_brings_back_after_days_is_told
+# DLT38 (DNW72) the second of two reviewers is turned away
+kt2 '        Ok(by_another.then_some(if plan { ReviewOf::Plan } else { ReviewOf::Done }))' \
+   '        Ok((by_another && plan && !plan).then_some(ReviewOf::Plan))' \
+   a_review_that_comes_after_the_task_went_back_is_kept
+# DLT39 (DNW72) and one seat may say it without end
+kt2 '            if who == Some(seat) {' '            if who == Some(seat) && seat.is_empty() {' \
+   a_review_that_comes_after_the_task_went_back_is_kept
+# DLT40 (DNW72) two at once count as sent back twice
+kt2 '            if about.is_some() && !said.insert((about.clone(), n)) {' \
+   '            if about.is_none() && !said.insert((about.clone(), n)) {' \
+   a_review_that_comes_after_the_task_went_back_is_kept
+# DLT41 (DNW72) its writer is not told there is another
+kt2 '                self.call.note(to, &text, &key);' '                let _ = (to, &text, &key);' \
+   a_review_that_comes_after_the_task_went_back_is_kept
 
 # DLT0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DLT0 \
   --mark crates/aibd/src/dev_flow_desk.rs '/// second try changes that.' \
-  --run 'test dev_flow_api::tests::made::=12' \
+  --run 'test dev_flow_api::tests::made::=17' \
   -- cargo test -p aibd --locked --lib dev_flow_api::tests::made::

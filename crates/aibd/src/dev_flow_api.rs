@@ -2076,8 +2076,18 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         body: b.body,
         at: fresh.now.clone(),
     };
+    // another review had moved the task: this one is kept beside it (`late`), and moved nothing
+    let late = after.late();
+    let answer = move |row: &TicketRow| {
+        let mut v = json!({ "ticket": ticket_json(row) });
+        if late {
+            v["late"] = json!(true);
+        }
+        v
+    };
+    let said = move |row: &TicketRow| kept_text(StatusCode::OK, &answer(row));
     let w = db
-        .file_ticket_with(t, filer, extra, key, kept, ticket_done)
+        .file_ticket_with(t, filer, extra, key, kept, said)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         if let Some(l) = listed {
@@ -2089,7 +2099,7 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         // 席交單時 (甲段其餘 §C): a task held for space is looked at again
         crate::dev_flow_resource::ticket_filed(&row.item);
     }
-    wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
+    wrote(w, |row| answer(&row))
 }
 
 /// 合回 (3.1 §5): lit for the item now (`dev_flow_steps::merge_state`, the review list read at
@@ -4973,9 +4983,10 @@ mod tests {
         /// A new id with the prefix aibd gives the act's row (the flow's notes take those only).
         fn fresh_as(&self, prefix: &str) -> Fresh {
             let n = self.n.fetch_add(1, Ordering::SeqCst);
+            let clock = self.notes.clock.lock().expect("clock").clone();
             Fresh {
                 id: format!("{prefix}{n}"),
-                now: AT.to_owned(),
+                now: clock.unwrap_or_else(|| AT.to_owned()),
             }
         }
 

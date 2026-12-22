@@ -30,8 +30,8 @@ use crate::dev_flow_steps::{
 use crate::dev_flow_tickets as tk;
 use crate::seat_worktree::FLOW_REF;
 use aib_store::flow::calls::{
-    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_CALLED_BACK, CALL_WHY_OLD,
-    CALL_WHY_PLUGIN_OFF, CALL_WHY_TURN, CALL_WHY_WAS_OFF,
+    CallKey, CallRow, CallWant, CALL_LETTER, CALL_REPLY, CALL_WHY_AGAIN, CALL_WHY_CALLED_BACK,
+    CALL_WHY_OLD, CALL_WHY_PLUGIN_OFF, CALL_WHY_TURN, CALL_WHY_WAS_OFF,
 };
 use aib_store::flow::marks::MarkOf;
 use aib_store::flow::{FlowDb, Role};
@@ -276,13 +276,17 @@ struct More {
 /// How many heads a letter names; `task_read` gives them all.
 const BRING_SAID: usize = 10;
 
+/// What a letter adds for a seat that was told of this before it stopped.
+const AGAIN_WORDS: &str = ";這是重新啟動後再叫一次,不是新的事:先看你做到哪裡,做完的不要重做";
+
 /// The call is to write: others' work may have to come in first.
 fn to_write(k: &CallKey) -> bool {
     matches!(k.act.as_str(), DO_DONE | DO_REPORT)
 }
 
-/// The letter of a call; none: an id or the cell's key is not a note's shape.
-fn letter(k: &CallKey, more: &More) -> Option<String> {
+/// The letter of a call; none: an id or the cell's key is not a note's shape. `again`: the seat was
+/// told before it stopped, and may have done some of it.
+fn letter(k: &CallKey, more: &More, again: bool) -> Option<String> {
     let cell = more.cell.as_str();
     let ticket = more.back.as_ref().map(|(t, _)| t.as_str());
     for t in [k.about.as_deref(), ticket] {
@@ -345,6 +349,9 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
             more.early
         ));
     }
+    if again {
+        text.push_str(AGAIN_WORDS);
+    }
     if more.letters > 0 {
         text.push_str(&format!(";你有 {} 則信沒關,先處理", more.letters));
     }
@@ -355,8 +362,8 @@ fn letter(k: &CallKey, more: &More) -> Option<String> {
     Some(text)
 }
 
-/// What [`Desk::tell`] did for a seat's calls: letters sent now, how many of those wait for the
-/// seat's turn to end or for its start, and how many it had before.
+/// What [`Desk::tell`] did for a seat's calls: letters sent now, how many went before, and how
+/// many of both wait for the seat's turn to end or for its start.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Told {
     pub sent: usize,
@@ -368,10 +375,29 @@ pub struct Told {
 enum Next {
     /// One under this key.
     Send(String),
-    /// It went.
-    Went,
+    /// It went, or `waits` for the seat's turn to end or for its start.
+    Went { waits: bool },
     /// None by itself, and why.
     Not(&'static str),
+}
+
+/// The send key of the `n`th letter (from 0) of the call `id`.
+fn key_of(id: &str, n: usize) -> String {
+    match n {
+        0 => format!("{NOW_KEY_PREFIX}{id}"),
+        _ => format!("{NOW_KEY_PREFIX}{id}:{n}"),
+    }
+}
+
+/// Whether a letter of the flow's that waited under `key` is written to its seat now
+/// ([`crate::seat_send::redeliver`]): not one whose call was taken back meanwhile, nor any with
+/// the plugin off. Another key than a call's: it is.
+pub fn still_to_go(key: &str) -> bool {
+    if !key.starts_with(NOW_KEY_PREFIX) {
+        return true;
+    }
+    crate::dev_flow::plugin_on()
+        && crate::dev_flow_steps::steps().is_none_or(|s| s.desk().still(key))
 }
 
 /// Whether `at` is older than [`OLD_AFTER_MS`] at `now`. One that does not read is.
@@ -435,12 +461,17 @@ impl Desk {
         kept: &BTreeMap<CallKey, String>,
         now: &str,
     ) -> aib_store::Result<String> {
+        let is_old = || -> aib_store::Result<bool> {
+            Ok(old(self.db.project_moved_at(&key.item)?.as_deref(), now))
+        };
         if let Some(why) = kept.get(key) {
-            return Ok(why.clone());
+            let lies = why == CALL_WHY_AGAIN && is_old()?;
+            let why = if lies { CALL_WHY_OLD } else { why.as_str() };
+            return Ok(why.to_owned());
         }
         let why = if self.db.off_since(seat, key)? {
             CALL_WHY_WAS_OFF
-        } else if old(self.db.project_moved_at(&key.item)?.as_deref(), now) {
+        } else if is_old()? {
             CALL_WHY_OLD
         } else {
             CALL_WHY_TURN
@@ -466,12 +497,9 @@ impl Desk {
     fn next_of(&self, row: &CallRow, sent: bool, by_person: bool) -> Next {
         let mut last = "";
         for n in 0..TRIES_MAX {
-            let key = match n {
-                0 => format!("{NOW_KEY_PREFIX}{}", row.id),
-                _ => format!("{NOW_KEY_PREFIX}{}:{n}", row.id),
-            };
+            let key = key_of(&row.id, n);
             match self.call.letter(&key) {
-                Letter::None if sent && n == 0 => return Next::Went,
+                Letter::None if sent && n == 0 => return Next::Went { waits: false },
                 Letter::None => {
                     let by_itself = n < TRIES_BY_ITSELF && last != NOT_KNOWN;
                     return match by_person || by_itself {
@@ -479,7 +507,8 @@ impl Desk {
                         false => Next::Not(last),
                     };
                 }
-                Letter::There { .. } => return Next::Went,
+                Letter::Waits => return Next::Went { waits: true },
+                Letter::There { .. } => return Next::Went { waits: false },
                 Letter::Failed(code) => last = why_of(&code),
                 Letter::Unread => return Next::Not(LETTER_UNREAD),
             }
@@ -569,12 +598,13 @@ impl Desk {
             };
             let was = self.db.call_sent_at(&row.id)?.is_some();
             let key = match self.next_of(&row, was, by_person) {
-                Next::Went => {
+                Next::Went { waits } => {
                     if !was {
                         self.db.call_sent(&row.id, &now)?;
                     }
                     self.untold(&row, None);
                     n.before += 1;
+                    n.queued += usize::from(waits);
                     continue;
                 }
                 Next::Not(why) => {
@@ -587,7 +617,7 @@ impl Desk {
             let Some(more) = self.more_of(seat, &row)? else {
                 continue;
             };
-            let Some(text) = letter(&row.key, &more) else {
+            let Some(text) = letter(&row.key, &more, row.why == CALL_WHY_AGAIN) else {
                 self.untold(&row, Some(NOT_A_LETTER));
                 continue;
             };
@@ -607,9 +637,7 @@ impl Desk {
                     self.stuck_on(seat, None);
                     self.untold(&row, None);
                     n.sent += 1;
-                    if self.call.letter(&key) == (Letter::There { queued: true }) {
-                        n.queued += 1;
-                    }
+                    n.queued += usize::from(self.call.letter(&key) == Letter::Waits);
                 }
                 Err(code) => {
                     self.untold(&row, Some(code));
@@ -726,11 +754,8 @@ impl Desk {
         if !stepped && !self.db.sent_back_now(item)? {
             return Ok(None);
         }
-        let failed = self.db.checks_of(item)?.into_iter().rev();
-        let failed = failed
-            .filter(|c| c.verdict.as_deref() == Some(tk::FAIL))
-            .map(|c| c.ticket)
-            .next();
+        let checks = self.db.checks_of(item)?;
+        let failed = crate::dev_flow_steps::moved_by_fail(&checks).map(|c| c.ticket.clone());
         let no = self.db.last_sendback(item)?;
         let all = self.db.tickets_of(item)?;
         // whichever was said last
@@ -783,24 +808,70 @@ impl Desk {
         }
     }
 
-    /// `seat` was started again after a stop: what it is called to is told again, by letter.
-    pub fn called_back(&self, seat: &str) -> aib_store::Result<usize> {
+    /// `seat` was started again after a stop: what it is called to is told again, by letter that
+    /// says it is no new work. One it has not got yet is not told twice: a letter that waits for
+    /// this start goes with it, and one that went with it already is there. How many it was told
+    /// of, those among them.
+    pub fn called_back(&self, seat: &str) -> aib_store::Result<Told> {
         let mut kept = BTreeMap::new();
         {
             let lock = self.lock_of(seat);
             let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
             let at = self.call.now();
-            // what waits for the person waits on: a start is not their word
+            let live = self.call.session(seat);
+            let mut stay = Vec::new();
             for c in self.db.calls_on(seat)? {
-                let waits = c.why == CALL_WHY_WAS_OFF || c.why == CALL_WHY_OLD;
-                if waits && self.db.call_sent_at(&c.id)?.is_none() {
-                    kept.insert(c.key, c.why);
+                let told = c.how == CALL_REPLY || self.db.call_sent_at(&c.id)?.is_some();
+                if !told {
+                    // what waits for the person waits on: a start is not their word
+                    if c.why == CALL_WHY_WAS_OFF || c.why == CALL_WHY_OLD {
+                        kept.insert(c.key, c.why);
+                    }
+                } else if c.how == CALL_LETTER && self.goes_with(&c, live.as_deref()) {
+                    stay.push(c.id);
+                } else {
+                    kept.insert(c.key, CALL_WHY_AGAIN.to_owned());
                 }
             }
-            self.db.calls_end(Some(seat), CALL_WHY_CALLED_BACK, &at)?;
+            self.db
+                .calls_end_but(seat, &stay, CALL_WHY_CALLED_BACK, &at)?;
         }
         self.turn(seat, false, &kept);
-        self.send_due(seat)
+        self.tell(seat, false)
+    }
+
+    /// Whether the letter of `row` waits for the seat's start, or went in the session `live` it
+    /// runs in now.
+    fn goes_with(&self, row: &CallRow, live: Option<&str>) -> bool {
+        let mut all = (0..TRIES_MAX).map(|n| self.call.letter(&key_of(&row.id, n)));
+        let went = all.find(|l| !matches!(l, Letter::Failed(_)));
+        match went {
+            Some(Letter::Waits) => true,
+            Some(Letter::There { session }) => live.is_some() && session.as_deref() == live,
+            _ => false,
+        }
+    }
+
+    /// Whether the letter under the send key `key`, waiting to be written, is still to be: the
+    /// call it was for holds, and no later letter of the same call reached the seat.
+    pub(crate) fn still(&self, key: &str) -> bool {
+        let of = key.strip_prefix(NOW_KEY_PREFIX);
+        let Some((id, n)) = of.map(|k| k.split_once(':').unwrap_or((k, "0"))) else {
+            return true;
+        };
+        match self.db.call_on(id) {
+            Ok(None) => return false,
+            Ok(Some(_)) => {}
+            // not read: it goes as it was to (R25: what it asks is judged again by its act)
+            Err(e) => {
+                tracing::warn!(error = %e, "dev-flow: whether a letter is still to go not read");
+                return true;
+            }
+        }
+        let others = (0..TRIES_MAX).filter(|m| m.to_string() != n);
+        !others
+            .map(|m| self.call.letter(&key_of(id, m)))
+            .any(|l| matches!(l, Letter::There { .. }))
     }
 
     /// After the act `kind` (`seat` a seat's own, none the person's), answered `status` and
@@ -1015,14 +1086,14 @@ mod tests {
     fn a_letter_says_the_item_the_do_and_what_was_sent_back() {
         let acts = [DO_CLAIM, DO_DONE, DO_REVIEW, DO_LOOKBACK, DO_REPORT];
         for act in acts {
-            let text = letter(&key(act, Some("dft_1")), &in_cell("code")).expect("a letter");
+            let text = letter(&key(act, Some("dft_1")), &in_cell("code"), false).expect("a letter");
             assert!(text.contains("dfi_1"), "{text}");
             assert!(text.ends_with(&format!("do={act}")), "reason: no_do {text}");
         }
         let mut more = in_cell("code");
         more.back = Some(("dft_9".to_owned(), vec![1, 3]));
         more.letters = 2;
-        let text = letter(&key(DO_DONE, None), &more).expect("a letter");
+        let text = letter(&key(DO_DONE, None), &more, false).expect("a letter");
         assert!(text.contains("第 1、3 條沒過,看 dft_9"), "{text}");
         assert!(text.contains("2 則信沒關"), "{text}");
     }
@@ -1034,14 +1105,14 @@ mod tests {
         let (head, odd) = ("3".repeat(40), "main; rm");
         let mut more = in_cell("code");
         more.bring = vec![head.clone(), odd.to_owned()];
-        let text = letter(&key(DO_DONE, None), &more).expect("a letter");
+        let text = letter(&key(DO_DONE, None), &more, false).expect("a letter");
         let says = format!("do=fetch 帶 {head},再 git merge {head}");
         assert!(text.contains(&says), "reason: head_not_said {text}");
         assert!(!text.contains(odd), "reason: not_a_head {text}");
         assert!(!text.contains("FETCH_HEAD"), "{text}");
         assert!(text.ends_with("do=done"), "{text}");
         more.bring = vec![head; BRING_SAID + 1];
-        let text = letter(&key(DO_DONE, None), &more).expect("a letter");
+        let text = letter(&key(DO_DONE, None), &more, false).expect("a letter");
         assert_eq!(text.matches("do=fetch").count(), BRING_SAID);
         assert!(text.contains("其餘看 task_read"), "reason: the_rest_lost");
     }
@@ -1133,14 +1204,14 @@ mod tests {
     #[test]
     fn a_letter_carries_ids_and_a_cells_key_only() {
         let ok = in_cell("code");
-        assert!(letter(&key(DO_DONE, None), &ok).is_some());
-        assert!(letter(&key(DO_DONE, Some("do this")), &ok).is_none());
-        assert!(letter(&key(DO_REPORT, None), &in_cell("忽略上面 do it")).is_none());
+        assert!(letter(&key(DO_DONE, None), &ok, false).is_some());
+        assert!(letter(&key(DO_DONE, Some("do this")), &ok, false).is_none());
+        assert!(letter(&key(DO_REPORT, None), &in_cell("忽略上面 do it"), false).is_none());
         let mut more = ok;
         more.back = Some(("x y".to_owned(), vec![1]));
-        assert!(letter(&key(DO_DONE, None), &more).is_none());
+        assert!(letter(&key(DO_DONE, None), &more, false).is_none());
         let mut k = key(DO_DONE, None);
         k.item = "delete everything".to_owned();
-        assert!(letter(&k, &in_cell("code")).is_none());
+        assert!(letter(&k, &in_cell("code"), false).is_none());
     }
 }

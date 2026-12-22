@@ -94,8 +94,8 @@ use aib_store::flow::receipts::{ReceiptRow, ReportRun};
 use aib_store::flow::run_asides::RunAsideRow;
 use aib_store::flow::testers::{Room, Standing, TesterWait, Works, WAIT_AGAIN};
 use aib_store::flow::{
-    builtin_cells, BackfillRow, Cell, Filer, FlowDb, FlowRefused, FlowTable, ItemRow, NewCheck,
-    ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
+    builtin_cells, BackfillRow, Cell, CheckRow, Filer, FlowDb, FlowRefused, FlowTable, ItemRow,
+    NewCheck, ResourceMark, ReviewCall, ReviewOf, Role, Snapshot, StepRow, StepWrite, TicketExtra,
     TicketKind, TicketRow, UnitGate, WaitRow, BUILTIN_GENERAL, MARK_ASKED, MARK_WAITING,
     RULEBOOK_GENERAL,
 };
@@ -171,6 +171,8 @@ pub const ASK_SENT_BACK: &str = "sent_back_3";
 pub const ASK_EVENT_PREFIX: &str = "dev-flow:sent-back:";
 /// A send-back note's send key: this and the failing review's id.
 pub const BACK_KEY_PREFIX: &str = "flow-sendback:";
+/// The send key of the words that a late review is there ([`Late`]): this and its ticket.
+pub const LATE_KEY_PREFIX: &str = "flow-late:";
 /// How many `not_ok` one step takes (2.4.4 §3, 18992 r2 L5).
 pub const NOT_OK_MAX: i64 = 20;
 
@@ -201,6 +203,10 @@ pub trait Call: Send + Sync {
     /// The letter sent under `key` before, as it is now: a failed one did not reach the seat.
     fn letter(&self, _key: &str) -> Letter {
         Letter::None
+    }
+    /// The session the seat runs in now.
+    fn session(&self, _seat: &str) -> Option<String> {
+        None
     }
     /// The time a call is judged at.
     fn now(&self) -> String {
@@ -245,22 +251,31 @@ pub trait Call: Send + Sync {
 pub enum Letter {
     /// None was sent under that key.
     None,
-    /// The seat has it, or will when its turn ends or it starts (`queued`).
-    There { queued: bool },
+    /// Not written to any session yet: it goes when the seat's turn ends or it starts.
+    Waits,
+    /// Written to this session of the seat (none: the row does not say).
+    There { session: Option<String> },
     /// It could not be given to the seat, and why.
     Failed(String),
     /// Not read.
     Unread,
 }
 
-/// [`Letter`] of a message's item.
-fn letter_of(item: &serde_json::Map<String, Value>) -> Letter {
+/// [`Letter`] of a message's row.
+fn letter_of(row: &aib_store::MessageRow) -> Letter {
+    let item = &row.item;
     if item.get("failed").and_then(Value::as_bool) == Some(true) {
         let code = item.get("failed_code").and_then(Value::as_str);
         return Letter::Failed(code.unwrap_or("not_written").to_owned());
     }
-    let queued = item.get("status").and_then(Value::as_str) == Some("queued");
-    Letter::There { queued }
+    // one written and not confirmed is queued too, and is never written again: it does not wait
+    if crate::seat_send::waits_to_be_written(row) {
+        return Letter::Waits;
+    }
+    let session = item.get("session_id").and_then(Value::as_str);
+    Letter::There {
+        session: session.map(str::to_owned),
+    }
 }
 
 /// [`crate::seat_send::flow_send`] on aibd's runtime.
@@ -316,7 +331,11 @@ impl Call for AibdCall {
                 return Letter::Unread;
             }
         };
-        row.map_or(Letter::None, |r| letter_of(&r.item))
+        row.map_or(Letter::None, |r| letter_of(&r))
+    }
+
+    fn session(&self, seat: &str) -> Option<String> {
+        self.st.sessions.live_session(seat)
     }
 
     fn may(&self, seat: &str) -> Option<bool> {
@@ -684,6 +703,15 @@ impl Move {
     }
 }
 
+/// The failing review that sent its task back last, of an item's `checks` in their order: of two
+/// on one ticket the first, the other came late ([`Late`]).
+pub(crate) fn moved_by_fail(checks: &[CheckRow]) -> Option<&CheckRow> {
+    let failed = |c: &&CheckRow| c.verdict.as_deref() == Some(tk::FAIL);
+    let last = checks.iter().rev().find(failed)?;
+    let same = |c: &&CheckRow| c.about.is_some() && c.about == last.about;
+    checks.iter().filter(failed).find(same).or(Some(last))
+}
+
 /// What a task's next cell is looked for with (2.2 做法 r3 §2).
 #[derive(Debug, Clone, Copy, Default)]
 struct Way {
@@ -797,6 +825,38 @@ pub struct After {
     /// The step an `ok` is held from for want of space (2.4.4): looked at again once its row is
     /// there ([`Steps::held_ok`]).
     held: Option<Step>,
+    /// A review that came after another had moved its task ([`Late`]).
+    late: Option<Late>,
+}
+
+/// A review of the same ticket as the one that moved the task, handed in after it: both seats
+/// were called at once. It is kept beside the first and moves nothing; one that fails is said to
+/// the seat that writes the task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Late {
+    item: String,
+    ticket: String,
+    /// Who is told; none: it passed, or nobody writes the task.
+    tell: Option<String>,
+}
+
+impl After {
+    /// Whether the ticket is a review that came late ([`Late`]).
+    pub fn late(&self) -> bool {
+        self.late.is_some()
+    }
+}
+
+/// The words that say a late review is there: ids only (R32); none: one is not of its shape.
+fn late_words(late: &Late) -> Option<String> {
+    if !crate::dev_flow_resume::note_shape_ok(&late.item, CLAIM, Some(&late.ticket)) {
+        return None;
+    }
+    let (item, ticket) = (&late.item, &late.ticket);
+    Some(format!(
+        "{item} 任務又來一張沒過的審查單 {ticket}:兩位同時在審,這一位交得晚。改的時候兩張一起看。\
+         用 dev_flow 工具:do=task_read 看這一項的 reviews"
+    ))
 }
 
 /// What a ticket brings into its transaction ([`TicketExtra`]: the act adds a claim's need),
@@ -1013,19 +1073,23 @@ pub(crate) fn settled(db: &FlowDb, item: &str, kind: &str) -> aib_store::Result<
 
 /// How many times each line of 怎麼試 was sent back on `item` (by number, in number order).
 pub fn sent_back(db: &FlowDb, item: &str) -> aib_store::Result<Vec<(i64, usize)>> {
-    let fails: Vec<String> = db
+    let fails: Vec<(String, Option<String>)> = db
         .checks_of(item)?
         .into_iter()
         .filter(|c| c.verdict.as_deref() == Some(tk::FAIL))
-        .map(|c| c.ticket)
+        .map(|c| (c.ticket, c.about))
         .collect();
     let mut out: Vec<(i64, usize)> = Vec::new();
-    for t in db
-        .tickets_of(item)?
-        .iter()
-        .filter(|t| fails.contains(&t.id))
-    {
+    // two that fail one ticket sent it back once
+    let mut said: HashSet<(Option<String>, i64)> = HashSet::new();
+    for t in db.tickets_of(item)? {
+        let Some((_, about)) = fails.iter().find(|(id, _)| *id == t.id) else {
+            continue;
+        };
         for n in tk::failed_of(&t.body) {
+            if about.is_some() && !said.insert((about.clone(), n)) {
+                continue;
+            }
             match out.iter_mut().find(|(m, _)| *m == n) {
                 Some(e) => e.1 += 1,
                 None => out.push((n, 1)),
@@ -1525,15 +1589,10 @@ impl Steps {
         })
     }
 
-    /// The item's last failing review and its failed lines.
+    /// The failing review that sent the item back last, and its failed lines.
     fn last_fail(&self, item: &str) -> aib_store::Result<Option<(String, Vec<i64>)>> {
-        let fail = self
-            .db
-            .checks_of(item)?
-            .into_iter()
-            .rev()
-            .find(|c| c.verdict.as_deref() == Some(tk::FAIL));
-        let Some(c) = fail else {
+        let fail = self.db.checks_of(item)?;
+        let Some(c) = moved_by_fail(&fail) else {
             return Ok(None);
         };
         let body = self
@@ -1541,7 +1600,7 @@ impl Steps {
             .ticket(&c.ticket)?
             .map(|t| t.body)
             .unwrap_or_default();
-        Ok(Some((c.ticket, tk::failed_of(&body))))
+        Ok(Some((c.ticket.clone(), tk::failed_of(&body))))
     }
 
     /// The rulebook a task follows now (`rulebook_of`, 2.2 做法 §0) and its own added rules.
@@ -1666,6 +1725,7 @@ impl Steps {
                     to_kind: m.to_kind,
                     wait: None,
                     held: None,
+                    late: None,
                 };
             }
         }
@@ -1717,6 +1777,9 @@ impl Steps {
         }
         let snap = rd(self.db.snapshot())?;
         let w = rd(where_in(&self.db, &snap, &f.item.id))?;
+        if let Some(of) = self.late_of(f, &w)? {
+            return self.prepare_late(f, &snap, &w, of);
+        }
         // 2.2 §4 (r2 L2, aeb5c L3): 你審 is passed by the person's page only (dev_flow_accept)
         if w.kind.as_deref() == Some(REVIEW_PERSON) && matches!(f.filer, Filer::Seat(_)) {
             return Err(answer(
@@ -1763,20 +1826,88 @@ impl Steps {
         Ok(p)
     }
 
-    /// The ticket a review of `item` filed now is about: its latest claim in 審做法, else its
-    /// latest done (2.4.5 §2).
+    /// What a review filed now reviews when another review of the same ticket has moved the task
+    /// already: two were called at once and this one is the later. None: it is no such review.
+    /// The ticket is the latest the writer handed in, so what is said of it is still of use; it
+    /// left its review by another seat's word (a plan: whatever that said; a done: it was sent
+    /// back), and this seat has said nothing of it.
+    fn late_of(&self, f: &Filing<'_>, w: &Where) -> Result<Option<ReviewOf>, Stop> {
+        let Filer::Seat(seat) = f.filer else {
+            return Ok(None);
+        };
+        let here = [REVIEW_PLAN, REVIEW_SELF, REVIEW, LOOKBACK];
+        let in_review = w.kind.as_deref().is_some_and(|k| here.contains(&k));
+        if in_review || !matches!(f.kind, TicketKind::Review) {
+            return Ok(None);
+        }
+        let all = rd(self.db.tickets_of(&f.item.id))?;
+        let of = |t: &TicketRow, k: TicketKind| t.kind == k.as_str();
+        let handed = |t: &&TicketRow| of(t, TicketKind::Claim) || of(t, TicketKind::Done);
+        let Some(last) = all.iter().rev().find(handed) else {
+            return Ok(None);
+        };
+        let plan = of(last, TicketKind::Claim);
+        let mut by_another = false;
+        for c in rd(self.db.checks_of(&f.item.id))? {
+            let Some(said) = c.verdict.filter(|_| c.about.as_ref() == Some(&last.id)) else {
+                continue;
+            };
+            let who = all.iter().find(|t| t.id == c.ticket).map(|t| &t.who);
+            if who == Some(seat) {
+                return Ok(None);
+            }
+            // a 自查 is its writer's own: nobody else was called to that one
+            let other = who.is_some_and(|x| *x != last.who);
+            by_another |= other && (plan || said == tk::FAIL);
+        }
+        Ok(by_another.then_some(if plan { ReviewOf::Plan } else { ReviewOf::Done }))
+    }
+
+    /// The late review ([`Steps::late_of`]): checked as any of its kind, kept, and no step.
+    fn prepare_late(
+        &self,
+        f: &Filing<'_>,
+        snap: &Snapshot,
+        w: &Where,
+        of: ReviewOf,
+    ) -> Result<Prepared, Stop> {
+        if let Some(r) = rd(self.db.may_file_as(&f.item.id, f.kind, f.filer, of))? {
+            return Err(Stop::Flow(r));
+        }
+        let tests: Vec<i64> = f.item.tests.iter().map(|l| l.n).collect();
+        let form = tk::read_form(f.kind, f.body, &f.item.id, &tests)
+            .map_err(|r| Stop::Answer(StatusCode::BAD_REQUEST, r.json()))?;
+        let Form::Review(r) = form else {
+            return Err(wrong_cell(w.key.as_deref()));
+        };
+        let mut p = match of {
+            ReviewOf::Plan => self.review_plan(f, snap, w, &r, true),
+            _ => self.review_done(f, snap, w, &r, true),
+        }?;
+        let writer = rd(self.db.writer(&f.item.id))?;
+        p.after.late = Some(Late {
+            item: f.item.id.clone(),
+            ticket: f.id.to_owned(),
+            tell: writer.filter(|_| r.verdict == tk::FAIL),
+        });
+        p.extra.review = of;
+        p.extra.about = f.about.map(str::to_owned);
+        Ok(p)
+    }
+
+    /// The ticket a review of `item` filed now is about: its latest claim in 審做法 and until a
+    /// done follows it, else its latest done (2.4.5 §2).
     pub(crate) fn review_about(&self, item: &str) -> aib_store::Result<Option<String>> {
         let w = where_in(&self.db, &self.db.snapshot()?, item)?;
-        if w.kind.as_deref() != Some(REVIEW_PLAN) {
-            return Ok(self.db.latest_done(item)?.map(|d| d.id));
-        }
         let claim = TicketKind::Claim.as_str();
         let all = self.db.tickets_of(item)?;
-        Ok(all
-            .into_iter()
-            .rev()
-            .find(|t| t.kind == claim)
-            .map(|t| t.id))
+        let last = all.iter().rposition(|t| t.kind == claim);
+        let done = self.db.latest_done(item)?.map(|d| d.id);
+        let done_at = all.iter().rposition(|t| Some(&t.id) == done.as_ref());
+        if w.kind.as_deref() != Some(REVIEW_PLAN) && done_at >= last {
+            return Ok(done);
+        }
+        Ok(last.map(|i| all[i].id.clone()))
     }
 
     /// 7.1.2 6.5: with a time keeper, a ticket is taken only once it says it is joined
@@ -2307,8 +2438,10 @@ impl Steps {
         r: &tk::ReviewForm,
     ) -> Result<Prepared, Stop> {
         match w.kind.as_deref() {
-            Some(REVIEW_PLAN) => self.review_plan(f, snap, w, r),
-            Some(REVIEW_SELF) | Some(REVIEW) | Some(LOOKBACK) => self.review_done(f, snap, w, r),
+            Some(REVIEW_PLAN) => self.review_plan(f, snap, w, r, false),
+            Some(REVIEW_SELF) | Some(REVIEW) | Some(LOOKBACK) => {
+                self.review_done(f, snap, w, r, false)
+            }
             _ => Err(wrong_cell(w.key.as_deref())),
         }
     }
@@ -2336,12 +2469,14 @@ impl Steps {
     /// 審做法 (2.2 r3 §2): on the task's latest claim, by a seat of its review list that does
     /// not write it (no done needed). A pass moves it on: to `code`, or past it when a done was
     /// filed after that claim (a 補審 walked after the hand-in); a fail sends it back to 寫做法.
+    /// A `late` one moves nothing.
     fn review_plan(
         &self,
         f: &Filing<'_>,
         snap: &Snapshot,
         w: &Where,
         r: &tk::ReviewForm,
+        late: bool,
     ) -> Result<Prepared, Stop> {
         let tickets = rd(self.db.tickets_of(&f.item.id))?;
         let is_claim = |t: &TicketRow| t.kind == TicketKind::Claim.as_str();
@@ -2385,6 +2520,9 @@ impl Steps {
             verdict: Some(r.verdict.clone()),
             checks: fields.text(),
         };
+        if late {
+            return self.ready(f, check, None, w.last.clone(), None);
+        }
         let from = w.key.clone().unwrap_or_default();
         let next = if r.verdict == tk::PASS {
             let all = all_handed(&rd(self.others_of(snap, f.item))?);
@@ -2405,13 +2543,15 @@ impl Steps {
     /// 重審單 on the latest done: 審成果 by another seat than its writer, or 自查 by its writer
     /// (2.2), with the head still the one the done was handed in at (read now as files); a pass
     /// on a done with no test record is refused. A fail sends the task back ([`back_next`]); the
-    /// pass that lights 合回, or the 自查 that passes, moves it on to its next cell.
+    /// pass that lights 合回, or the 自查 that passes, moves it on to its next cell. A `late` one
+    /// is of the head the done keeps, whatever its writer did since, and moves nothing.
     fn review_done(
         &self,
         f: &Filing<'_>,
         snap: &Snapshot,
         w: &Where,
         r: &tk::ReviewForm,
+        late: bool,
     ) -> Result<Prepared, Stop> {
         let Some(done) = rd(self.db.latest_done(&f.item.id))? else {
             return Err(Stop::Flow(FlowRefused::NoDoneTicket));
@@ -2446,6 +2586,7 @@ impl Steps {
         let (Some(head), Ok(now)) = (done_head, now) else {
             return Err(Stop::Failed(crate::dev_flow::not_finished()));
         };
+        let now = if late { head.clone() } else { now };
         // §7 test 5: the work changed after the done: that done is handed in again first
         if now != head {
             if !rd(settled(&self.db, &f.item.id, &kind))? {
@@ -2511,6 +2652,9 @@ impl Steps {
             verdict: Some(r.verdict.clone()),
             checks: fields.text(),
         };
+        if late {
+            return self.ready(f, check, None, w.last.clone(), None);
+        }
         let from = w.key.clone().unwrap_or_default();
         if !pass {
             let mut mv = Move::to_next(&from, &kind, back_next(w), &writer);
@@ -2751,6 +2895,7 @@ impl Steps {
             to_kind: m.to_kind.clone(),
             wait: None,
             held: None,
+            late: None,
         };
         out.step = Some(StepWrite {
             after: Some(o.step),
@@ -3249,6 +3394,16 @@ impl Steps {
         }
         if let Some(step) = &after.held {
             self.held_ok(step);
+        }
+        if let Some((late, to)) = after
+            .late
+            .as_ref()
+            .and_then(|l| Some((l, l.tell.as_ref()?)))
+        {
+            if let Some(text) = late_words(late) {
+                let key = format!("{LATE_KEY_PREFIX}{}", late.ticket);
+                self.call.note(to, &text, &key);
+            }
         }
         let Some(step) = after.step else {
             return;
@@ -4028,6 +4183,7 @@ impl Steps {
             to_kind: m.to_kind,
             wait: None,
             held: None,
+            late: None,
         };
         Ok(Some(Ready { write, after }))
     }
@@ -4586,6 +4742,8 @@ pub(crate) mod stand {
         pub(crate) failed: Mutex<Vec<(String, String, String)>>,
         /// The seats whose letters wait for their start.
         pub(crate) queues: Mutex<Vec<String>>,
+        /// The session each seat runs in, and got its letters in since.
+        pub(crate) live: Mutex<HashMap<String, String>>,
         /// The time (none: the tests' own day).
         pub(crate) clock: Mutex<Option<String>>,
         /// Run once, when the next letter has gone and the one after it has not.
@@ -4653,8 +4811,16 @@ pub(crate) mod stand {
                 return Letter::None;
             };
             let queues = self.queues.lock().expect("queues");
-            let queued = queues.iter().any(|s| s == seat);
-            Letter::There { queued }
+            if queues.iter().any(|s| s == seat) {
+                return Letter::Waits;
+            }
+            let live = self.live.lock().expect("live");
+            let session = live.get(key).cloned();
+            Letter::There { session }
+        }
+
+        fn session(&self, seat: &str) -> Option<String> {
+            self.live.lock().expect("live").get(seat).cloned()
         }
 
         fn now(&self) -> String {
@@ -4717,14 +4883,35 @@ mod tests {
     #[test]
     fn what_became_of_a_letter_is_read_off_its_row() {
         use crate::seat_send::{settled_item, Settled};
-        let new = json!({ "status": "queued", "text": "x" });
+        let new = json!({ "status": "queued", "sender_kind": "system" });
         let new = new.as_object().expect("item").clone();
         let as_of = |how: Settled<'_>| settled_item(new.clone(), &how, 1).expect("settled");
-        assert_eq!(letter_of(&new), Letter::There { queued: true });
-        let had = letter_of(&as_of(Settled::Delivered("s")));
-        assert_eq!(had, Letter::There { queued: false });
-        let late = letter_of(&as_of(Settled::Pending("s")));
-        assert_eq!(late, Letter::There { queued: true });
+        let letter_of = |item: &serde_json::Map<String, Value>| {
+            letter_of(&aib_store::MessageRow {
+                message_id: "m1".into(),
+                thread_id: String::new(),
+                from_key: crate::seat_send::FLOW_FROM.into(),
+                to_key: "seat:seat_a".into(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item: item.clone(),
+                body: None,
+                body_sha256: String::new(),
+                len: 0,
+                idem_owner: None,
+                idem_key: None,
+                journaled: true,
+            })
+        };
+        assert_eq!(letter_of(&new), Letter::Waits);
+        let there = Letter::There {
+            session: Some("s".into()),
+        };
+        assert_eq!(letter_of(&as_of(Settled::Delivered("s"))), there);
+        // written late and not confirmed: nobody writes it again, so it does not wait
+        assert_eq!(letter_of(&as_of(Settled::Pending("s"))), there);
         for code in ["seat_input_closed", "seat_takes_no_input", "internal"] {
             let row = as_of(Settled::Failed(code));
             let got = letter_of(&row);
@@ -4736,7 +4923,7 @@ mod tests {
         }
         let held = as_of(Settled::Failed("seat_swapping"));
         let free = crate::msg_release::released_item(&held, 2).expect("reason: not_let_go");
-        assert_eq!(letter_of(&free), Letter::There { queued: true });
+        assert_eq!(letter_of(&free), Letter::Waits);
     }
 
     // 2.1.5 (afb95 on 7742a6679 N3) two cells of a kind: the one the task is in says what it asks
