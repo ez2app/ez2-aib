@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SGO1–SGO79 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO86 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -148,13 +148,13 @@ k a_second_seat_refused_shortly_on_a_full_account_goes_on 'is_some_and(|l| l.unt
 # SGO60 a second seat refused shortly on a full account waits there (reason: second_seat_waits_in_vain)
 k a_second_seat_refused_shortly_on_a_full_account_goes_on '        None => is_rate_limit_line(s) && known(' '        None => is_rate_limit_line(s) && !known('
 # SGO61 words that say no time shorten the end that is known (reason: known_end_shortened)
-k a_second_seat_refused_shortly_on_a_full_account_goes_on 'true => until.max(known),' 'true => until,'
+k a_second_seat_refused_shortly_on_a_full_account_goes_on 'let mut until = if guess { until.max(known) } else { until };' 'let mut until = if guess { until } else { until };'
 # SGO62 what was said before an empty result is lost (reason: words_before_the_result_lost)
 k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'Some(said) if !stops_account(f) => said,' 'Some(said) if stops_account(f) && false => said,'
 # SGO63 words of an old turn stay (reason: an_old_turns_words_count)
 k every_brands_words_of_a_used_up_account_let_its_seats_go_on $'        .remove(seat_id);\n    let failed = failed.map(' $'        .get(seat_id)\n        .cloned();\n    let failed = failed.map('
 # SGO64 a tool's words on stderr move the seat (reason: a_tools_words_move_the_seat)
-k a_tools_words_on_stderr_never_move_a_seat 'own_used_up(family_name, line) || far(seat)' 'is_usage_limit_text(line) || far(seat)'
+k a_tools_words_on_stderr_never_move_a_seat 'seat_id.filter(|seat| own || far(seat));' 'seat_id.filter(|seat| own || true || far(seat));'
 # SGO65 another brand's words count too (reason: a_tools_words_move_the_seat)
 k a_tools_words_on_stderr_never_move_a_seat '*f == family_name && low.contains(w)' '(*f == family_name || true) && low.contains(w)'
 # SGO66 a seat goes to a new conversation with no countdown (reason: moved_with_no_warning)
@@ -186,11 +186,25 @@ k an_idle_seat_waits_out_a_short_limit 'out.retain(|s| carried.contains(s) || !w
 # SGO76 a seat refused itself is not moved within the hour (reason: refused_seat_left)
 k an_idle_seat_waits_out_a_short_limit 'out.retain(|s| carried.contains(s) || !waits_it_out(s));' 'out.retain(|s| !waits_it_out(s));'
 # SGO77 a used-up account with no time is tried every hour (reason: tried_every_hour)
-k a_used_up_account_with_no_time_is_not_tried_every_hour 'true if again => t + TROUBLE_RETRY_S,' 'true if again => t + GUESS_S,'
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'until = until.max(t + TROUBLE_RETRY_S);' 'until = until.max(t + GUESS_S);'
 # SGO78 a bare 429 at the end hides the words before it (reason: words_before_the_result_lost)
 k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'Some(said) if is_usage_limit_text(said) && !is_usage_limit_text(f) => said,' 'Some(said) if is_usage_limit_text(said) && false => said,'
 # SGO79 a seat refused soon after aibd started is not counted down (reason: refused_seat_waits_for_the_start)
 python3 -I scripts/knife.py crates/aibd/src/relay_wait.rs 'return self.since.clone();' 'return BTreeSet::new();' \
   --expect-fail "account_relay::tests::a_move_to_a_new_conversation_is_counted_down_first" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::a_move_to_a_new_conversation_is_counted_down_first"
+# SGO80 a tool's words on stderr say that the account is used up (reason: a_tools_words_hold_the_account)
+k a_tools_words_on_stderr_never_move_a_seat '    if own_used_up(family_name, line) {' '    if own_used_up(family_name, line) || true {'
+# SGO81 a seat refused while the plugin was off is left there (reason: refused_while_off_left)
+k an_idle_seat_waits_out_a_short_limit '                (true, listed) => !listed,' '                (true, _) => false,'
+# SGO82 a seat waits out a 429 on an account that is full for a day (reason: waits_for_a_day)
+k an_idle_seat_waits_out_a_short_limit '                (false, listed) => listed && used_up_for_long(' '                (false, listed) => !listed && used_up_for_long('
+# SGO83 an idle seat stays on a disabled account (reason: seat_left_on_a_disabled_account)
+k an_idle_seat_waits_out_a_short_limit '                    && !b.disabled.contains_key(&cur)' '                    && true'
+# SGO84 a turn that went well leaves the hold (reason: held_after_it_went_well)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guessed.is_some_and(|until| b.limits' 'if guessed.is_some_and(|until| until == 0 && b.limits'
+# SGO85 it drops an end that was named (reason: named_end_dropped)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'b.limits.get(&id).is_some_and(|l| l.until == until)' 'b.limits.get(&id).is_some_and(|l| l.until == until || true)'
+# SGO86 a bare 429 counts as used up before (reason: tried_every_hour by a 429's own end)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guess && q["used_up"].as_bool() == Some(true) && !keeps_going(Some(id)) {' 'if guess && !keeps_going(Some(id)) {'
 echo "knives-relay-goes-on: 全咬"

@@ -270,6 +270,10 @@ pub struct Book {
     /// Each family's last relay `{from_label, to_label, seat, at}`.
     #[serde(default)]
     pub last_relay: BTreeMap<String, Value>,
+    /// Accounts whose own words said they are used up and named no time: until when that was
+    /// taken so ([`reading_in_book`]). Kept past its end, to tell the next time from the first.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub said_used_up: BTreeMap<String, u64>,
     /// Seats at their limit that could not relay yet (`等接替`).
     #[serde(default)]
     pub waiting: BTreeMap<String, u64>,
@@ -2433,6 +2437,11 @@ fn assign_in(
 
 /// Is a quota `q` ([`crate::usage::quota_of`]) one at its limit, and until when?
 pub fn limit_of(q: &Value, now: u64) -> Option<u64> {
+    limit_end(q, now).map(|end| end.unwrap_or(now + GUESS_S))
+}
+
+/// Is `q` at its limit, and until when it says so itself (`None` in it: it names no time)?
+fn limit_end(q: &Value, now: u64) -> Option<Option<u64>> {
     let wins = q["windows"].as_array()?;
     let status_full = q["status"]
         .as_str()
@@ -2458,8 +2467,7 @@ pub fn limit_of(q: &Value, now: u64) -> Option<u64> {
         pick.iter()
             .filter_map(|w| w["resets_at"].as_u64())
             .filter(|r| *r > now)
-            .max()
-            .unwrap_or(now + GUESS_S),
+            .max(),
     )
 }
 
@@ -2812,23 +2820,22 @@ pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) ->
     }
     match limit_of(q, t) {
         Some(until) => {
-            // what says no time never shortens the end that is known
-            let told = |w: &Vec<Value>| {
-                let ends = |w: &Value| w["resets_at"].as_u64().is_some_and(|r| r > t);
-                w.iter().any(ends)
-            };
-            let guess = !q["windows"].as_array().is_some_and(told);
+            // what names no time never shortens the end that is known
+            let guess = limit_end(q, t) == Some(None);
             let known = b.limits.get(id).map_or(0, |l| l.until);
-            // used up again right after the last guess ran out: not tried every hour, or its
-            // seats would go round their accounts all day, each time in a new conversation
-            let again = q["used_up"].as_bool() == Some(true)
-                && !keeps_going(Some(id))
-                && (known..known.saturating_add(GUESS_S)).contains(&t);
-            let until = match guess {
-                true if again => t + TROUBLE_RETRY_S,
-                true => until.max(known),
-                false => until,
-            };
+            let mut until = if guess { until.max(known) } else { until };
+            if guess && q["used_up"].as_bool() == Some(true) && !keeps_going(Some(id)) {
+                // used up again within the hour after it was last taken so: not tried every
+                // hour, or its seats would go round their accounts all day, each time in a new
+                // conversation
+                let last = b.said_used_up.get(id).copied().unwrap_or(0);
+                if (last..last.saturating_add(GUESS_S)).contains(&t) {
+                    until = until.max(t + TROUBLE_RETRY_S);
+                } else {
+                    until = until.max(last);
+                }
+                b.said_used_up.insert(id.to_owned(), until);
+            }
             let same =
                 b.limits.get(id).is_some_and(|l| l.until == until) && b.waiting.contains_key(seat);
             b.limits.insert(id.to_owned(), Limit { until });
@@ -3085,6 +3092,17 @@ fn stderr_said(b: &Book, by: &str, on: Option<&str>, line: &str, t: u64) -> Opti
     })
 }
 
+/// What a limit on a program's stderr says of its account: the brand's own words as they are;
+/// any other line may be a tool's, so it names no time of this account's and never says that it
+/// is used up.
+fn stderr_words<'a>(family_name: &str, line: &'a str) -> &'a str {
+    if own_used_up(family_name, line) {
+        line
+    } else {
+        "429 too many requests"
+    }
+}
+
 /// [`saw_rate_limit`] of a line of a failed turn's stderr ([`stderr_limit`]), said by a program
 /// started on account `by` ([`crate::turn_wire`]); nothing is in a turn that went well.
 pub fn saw_rate_limit_stderr(
@@ -3096,6 +3114,8 @@ pub fn saw_rate_limit_stderr(
     #[cfg(test)]
     stderr_marks().extend(seat_id.map(str::to_owned));
     let t = now();
+    let own = own_used_up(family_name, line);
+    let line = stderr_words(family_name, line);
     let q = match (crate::plugins_page::home_now(), by, seat_id) {
         (Some(home), Some(by), Some(seat)) => {
             let b = read_book(&home);
@@ -3113,7 +3133,7 @@ pub fn saw_rate_limit_stderr(
             by.is_some_and(|by| used_up_for_long(&read_book(&home), by, t)) && !person_stopped(seat)
         })
     };
-    let goes = seat_id.filter(|seat| own_used_up(family_name, line) || far(seat));
+    let goes = seat_id.filter(|seat| own || far(seat));
     if let Some(seat) = goes {
         said_in_turn(seat, line);
     }
@@ -3186,11 +3206,19 @@ fn family_of_record(seat_id: &str) -> Option<String> {
 /// `seat_id`'s turn went well: the account it runs is in no trouble ([`Book::trouble`]).
 fn trouble_over(home: &Path, seat_id: &str) {
     let book = read_book(home);
-    if book.trouble.is_empty() {
+    if book.trouble.is_empty() && book.said_used_up.is_empty() {
         return;
     }
-    if let Some(id) = known_in_use(&book, seat_id).filter(|id| book.trouble.contains_key(id)) {
-        let _ = with_book(home, |b| b.trouble.remove(&id));
+    let held = |b: &Book, id: &str| b.trouble.contains_key(id) || b.said_used_up.contains_key(id);
+    if let Some(id) = known_in_use(&book, seat_id).filter(|id| held(&book, id)) {
+        let _ = with_book(home, |b| {
+            b.trouble.remove(&id);
+            // (only a time guessed from its words: one that was named stands)
+            let guessed = b.said_used_up.remove(&id);
+            if guessed.is_some_and(|until| b.limits.get(&id).is_some_and(|l| l.until == until)) {
+                b.limits.remove(&id);
+            }
+        });
     }
 }
 
@@ -3544,6 +3572,7 @@ pub fn seats_movable(
             .is_some_and(|(_, fam, _)| {
                 let cur = in_use_of_seat(seat, fam);
                 !keeps_conversation(fam)
+                    && !b.disabled.contains_key(&cur)
                     && !b.cap_reached_at(&cur, t)
                     && b.trouble_at(&cur, t).is_none()
                     && !used_up_for_long(b, &cur, t)
@@ -3552,6 +3581,30 @@ pub fn seats_movable(
     let mut out = seats_to_move(&seen, live, t, in_use_of_seat, usable);
     out.retain(|s| carried.contains(s) || !waits_it_out(s));
     out
+}
+
+/// The seats that count as [`crate::relay_wait::Carried`] with no mark there, of brands that
+/// begin anew elsewhere: one refused on its account while nothing was relayed (it is on no
+/// list), and one that waits out a short refusal while its account turned out to be full for
+/// hours. `failed`: its last turn failed on its account ([`limit_failed_at`]); on the list too,
+/// [`relay_one`] has it.
+fn counted_too(
+    b: &Book,
+    live: &[(String, String, bool)],
+    t: u64,
+    in_use_of_seat: &dyn Fn(&str, &str) -> String,
+    failed: &dyn Fn(&str) -> bool,
+) -> std::collections::BTreeSet<String> {
+    live.iter()
+        .filter(|(_, fam, _)| !keeps_conversation(fam))
+        .filter(
+            |(seat, fam, _)| match (failed(seat), b.waiting.contains_key(seat)) {
+                (true, listed) => !listed,
+                (false, listed) => listed && used_up_for_long(b, &in_use_of_seat(seat, fam), t),
+            },
+        )
+        .map(|(seat, _, _)| seat.clone())
+        .collect()
 }
 
 /// How long a move is shown before it goes (Andy 12-17: automatic, no confirmation, but a
@@ -3916,7 +3969,11 @@ pub fn start_recompute(st: AppState) {
                     f.keys().cloned().collect()
                 };
                 end_waits(&st, &b, t);
-                let carried = crate::relay_wait::carried().due(t, &|s| b.waiting.contains_key(s));
+                let mut carried =
+                    crate::relay_wait::carried().due(t, &|s| b.waiting.contains_key(s));
+                let runs_on = |s: &str, f: &str| in_use(&b, s, f);
+                let failed = |s: &str| limit_failed_at(s).is_some();
+                carried.extend(counted_too(&b, &live, t, &runs_on, &failed));
                 let look = |b: &Book, at: u64| {
                     let on = |s: &str, f: &str| in_use(b, s, f);
                     seats_movable(b, &carried, &live, at, &on, &|id| usable(&home, id))
@@ -13923,8 +13980,33 @@ mod tests {
                 "reason: idle_seat_moved_by_one_429 {fam}"
             );
             assert!(moves(&b, &["idle"]), "reason: refused_seat_left {fam}");
+            let failed = |s: &str| s == "failed";
+            let too = |b: &Book, seat: &str| {
+                let live = [(seat.to_owned(), fam.to_owned(), false)];
+                !counted_too(b, &live, t, &on, &failed).is_empty()
+            };
+            assert!(!too(&b, "idle") && !too(&b, "refused"));
+            // refused while the plugin was off: on no list, and nothing else tells it to go on
+            assert_eq!(
+                too(&b, "failed"),
+                waits,
+                "reason: refused_while_off_left {fam}"
+            );
+            let mut off = b.clone();
+            off.limits.clear();
+            let by = Disabled {
+                at: t,
+                by: "owner".into(),
+                lease_left: Vec::new(),
+            };
+            off.disabled.insert(id.clone(), by);
+            assert!(moves(&off, &[]), "reason: seat_left_on_a_disabled_account");
             b.limits.insert(id, Limit { until: t + 90_000 });
             assert!(moves(&b, &[]), "reason: idle_seat_left {fam}");
+            // it waited out a 429, and then the account was found to be full for a day
+            assert_eq!(too(&b, "refused"), waits, "reason: waits_for_a_day {fam}");
+            b.waiting.insert("failed".into(), t);
+            assert!(!too(&b, "failed"), "reason: counted_twice");
         }
     }
 
@@ -13948,10 +14030,44 @@ mod tests {
             "reason: tried_every_hour"
         );
         assert_eq!(refused(&mut b, line, t + 5), TROUBLE_RETRY_S - 5);
-        // a bare 429 is over by itself, and long after it is a new limit
+        // a reading that frees it in between, or one with no time first, changes nothing
         let t = t + TROUBLE_RETRY_S + 60;
+        b.limits.clear();
         assert_eq!(refused(&mut b, "HTTP 429", t), GUESS_S);
-        assert_eq!(refused(&mut b, line, t + 3 * GUESS_S), GUESS_S);
+        assert_eq!(
+            refused(&mut b, line, t),
+            TROUBLE_RETRY_S,
+            "reason: tried_every_hour"
+        );
+        // long after it is a new limit; a bare 429 before it does not count
+        let t = t + 9 * GUESS_S;
+        assert_eq!(refused(&mut b, "HTTP 429", t), GUESS_S);
+        assert_eq!(refused(&mut b, line, t + GUESS_S + 60), GUESS_S);
+        // a turn that goes well there frees it; an end that was named stands
+        let d = tempfile::tempdir().unwrap();
+        let id = "copilot:first".to_owned();
+        with_book(d.path(), |x| *x = b.clone()).unwrap();
+        trouble_over(d.path(), "seat_of_copilot_that_went_well");
+        assert!(read_book(d.path()).limits.contains_key(&id));
+        running()
+            .lock()
+            .unwrap()
+            .insert("seat_of_copilot_that_went_well".into(), id.clone());
+        trouble_over(d.path(), "seat_of_copilot_that_went_well");
+        assert!(
+            !read_book(d.path()).limits.contains_key(&id),
+            "reason: held_after_it_went_well"
+        );
+        with_book(d.path(), |x| {
+            x.limits.insert(id.clone(), Limit { until: 9 });
+            x.said_used_up.insert(id.clone(), 5);
+        })
+        .unwrap();
+        trouble_over(d.path(), "seat_of_copilot_that_went_well");
+        assert!(
+            read_book(d.path()).limits.contains_key(&id),
+            "reason: named_end_dropped"
+        );
     }
 
     /// On stderr a tool prints too: only the brand's own words let the seat go on at once.
@@ -13975,6 +14091,16 @@ mod tests {
                 goes("grok", tools),
                 (false, false),
                 "reason: a_tools_words_move_the_seat {tools}"
+            );
+        }
+        for tools in [
+            "You exceeded your current quota, please check your plan",
+            "usage limit reached, resets 3pm (Asia/Taipei)",
+        ] {
+            let q = limit_said(stderr_words("copilot", tools), 1_000);
+            assert!(
+                q["used_up"] == false && limit_end(&q, 1_000) == Some(None),
+                "reason: a_tools_words_hold_the_account {q}"
             );
         }
         assert_eq!(
