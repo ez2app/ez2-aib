@@ -90,8 +90,16 @@ impl Repo {
 
     /// The check as the hook runs it, on main going from `there` to HEAD.
     fn check_from(&self, there: &str, remote: &str) -> (i32, String) {
-        use std::io::Write as _;
         let head = self.git(&["rev-parse", "HEAD"]);
+        self.check_row(
+            &format!("refs/heads/main {head} refs/heads/main {there}"),
+            remote,
+        )
+    }
+
+    /// The same with the row that git gives the hook.
+    fn check_row(&self, row: &str, remote: &str) -> (i32, String) {
+        use std::io::Write as _;
         let mut p = self
             .cmd(EXE)
             .args(["--hide-words", "--pre-push", remote, "somewhere"])
@@ -101,10 +109,7 @@ impl Repo {
             .spawn()
             .unwrap();
         // a run that refuses before it reads the refs closes the pipe first
-        let _ = writeln!(
-            p.stdin.take().unwrap(),
-            "refs/heads/main {head} refs/heads/main {there}"
-        );
+        let _ = writeln!(p.stdin.take().unwrap(), "{row}");
         let o = p.wait_with_output().unwrap();
         let text = said(&o);
         for s in ["vendor-x", "xyz-cloud"] {
@@ -195,6 +200,51 @@ fn bad_usage_is_not_a_pass() {
 #[cfg(unix)]
 mod unix {
     use super::*;
+
+    #[test]
+    fn a_ref_with_a_space_in_it_is_read_all_the_same() {
+        let b = Repo::new();
+        let head = b.commit("e.txt", "vendor-x\n", "change");
+        let there = "0".repeat(40);
+        for (local, remote) in [
+            ("refs/heads/a\u{3000}b", "refs/heads/a\u{3000}b"),
+            ("refs/heads/a\u{2028}b", "refs/heads/x"),
+            ("refs/heads/a\u{a0}b", "refs/heads/a\u{85}b"),
+            ("HEAD@{0 seconds ago}", "refs/heads/x"),
+        ] {
+            let (rc, out) = b.check_row(&format!("{local} {head} {remote} {there}"), "origin");
+            assert_eq!(rc, 1, "reason: ref_with_a_space_passed {local:?} {out}");
+        }
+        for row in [
+            "x",
+            "a b c d",
+            &format!("a {head} b"),
+            &format!("a {head} b c"),
+        ] {
+            let (rc, out) = b.check_row(row, "origin");
+            assert_ne!(rc, 0, "reason: unread_row_passed {row:?} {out}");
+        }
+    }
+
+    #[test]
+    fn a_list_saved_with_a_mark_in_front_keeps_its_first_entry() {
+        let b = Repo::new();
+        b.private("words", "\u{feff}vendor-x\n", 0o600);
+        b.commit("e.txt", "vendor-x\n", "change");
+        assert_eq!(b.check().0, 1, "reason: first_entry_lost");
+    }
+
+    #[test]
+    fn a_list_in_somebody_else_s_home_is_refused_and_not_skipped() {
+        let b = Repo::new();
+        let o = b
+            .cmd(EXE)
+            .args(["--hide-words", "--range", "HEAD~0..HEAD"])
+            .env("EZ2_HIDE_WORDS", "~nobody/words")
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(2), "reason: other_home_skipped");
+    }
 
     #[test]
     fn a_hit_blocks_and_names_only_file_line_and_entry_number() {

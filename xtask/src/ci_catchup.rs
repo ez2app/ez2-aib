@@ -496,7 +496,9 @@ mod tests {
             "workflow_run.event == 'push'",
             "head_branch == 'main'",
             "head_repository.full_name == github.repository",
-            "cargo run -q --locked -p aib-xtask -- ci-catchup --repo",
+            "cargo build -q --locked -p aib-xtask || {",
+            "timeout-minutes: 3 ",
+            "target/debug/aib-xtask ci-catchup --repo",
             "--max-reruns 2",
             "--workflow-path .github/workflows/ci.yml",
             // what judges is the default branch's, not the one of the run that woke it

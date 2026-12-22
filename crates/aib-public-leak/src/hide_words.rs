@@ -122,6 +122,7 @@ fn read_private(path: &Path, kind: &str) -> Result<Option<Vec<Term>>, String> {
 }
 
 fn entries(text: &str) -> Vec<Term> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text); // as some editors save it
     text.replace("\r\n", "\n")
         .split(['\n', '\r'])
         .enumerate()
@@ -294,10 +295,12 @@ fn commits_to_push(repo: &Path, refs: &str, remote: &str) -> Result<Vec<Commit>,
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     let remotes = format!("--remotes={remote}");
-    for row in refs.lines() {
-        let f: Vec<&str> = row.split_whitespace().collect();
-        let [_, local, _, there] = f[..] else {
-            continue;
+    for row in refs.split('\n').filter(|r| !r.is_empty()) {
+        // the local name can be anything that leads to a commit (`HEAD@{1 day ago}`), and a name on
+        // either side can hold a space that is not ASCII: only the last three are cut off
+        let f: Vec<&str> = row.rsplitn(4, ' ').collect();
+        let (Some(&there), Some(&local), 4) = (f.first(), f.get(2), f.len()) else {
+            return Err("看不懂 git 給的推送清單".to_owned());
         };
         if zero(local) {
             continue; // deleting a remote ref adds nothing
@@ -414,13 +417,17 @@ fn list_path(var: &str, name: &str) -> Result<PathBuf, String> {
     let given = std::env::var_os(var).filter(|v| !v.is_empty());
     let home = || {
         std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
+            .or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows)))
             .map(PathBuf::from)
             .ok_or_else(|| "找不到家目錄".to_owned())
     };
     match given.map(PathBuf::from) {
         Some(p) => match p.strip_prefix("~") {
             Ok(rest) => Ok(home()?.join(rest)),
+            // somebody else's home: not looked up, and not taken for a list that is not there
+            Err(_) if p.to_string_lossy().starts_with('~') => {
+                Err(format!("{var} 不能用 ~名字，請寫完整路徑"))
+            }
             Err(_) => Ok(p),
         },
         None => Ok(home()?.join(".ez2-aib").join("private").join(name)),

@@ -463,7 +463,17 @@ pub fn run(args: &[String]) -> u8 {
             return 2;
         }
     };
-    match check(Path::new(root)) {
+    // the whole repo, wherever in it this is started
+    let top = Command::new("git")
+        .args(["-C", root, "rev-parse", "--show-toplevel"])
+        .output();
+    let root = match top {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_owned(),
+        _ => root.to_owned(), // `check` says what is wrong
+    };
+    match check(Path::new(&root)) {
         Ok((text, rc)) => {
             print!("{text}");
             rc
@@ -542,6 +552,18 @@ mod tests {
             "{out}"
         );
         assert!(out.ends_with("test ip_literals ... FAILED\n"), "{out}");
+    }
+
+    #[test]
+    fn started_in_a_folder_it_checks_the_whole_repo() {
+        let t = repo(&[("a.txt", OUT.as_bytes())]);
+        let sub = t.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("b.txt"), "x").unwrap();
+        let add = ["-C", sub.to_str().unwrap(), "add", "b.txt"];
+        assert!(Command::new("git").args(add).status().unwrap().success());
+        let rc = run(&[sub.to_str().unwrap().to_owned()]);
+        assert_eq!(rc, 1, "reason: only_the_folder_was_read");
     }
 
     #[test]

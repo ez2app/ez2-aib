@@ -194,7 +194,7 @@ ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && ro
 # AT93 a release takes the window's settings away
 ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_takes_no_setting_away
 # AT94 what a test had left there is told as somebody's work
-ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| (copy' what_tests_make_themselves_is_not_told
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| (h == is && false) || (copy' what_tests_make_themselves_is_not_told
 # AT95 the same bytes are kept and told each time
 ko crates/aib-test/src/run.rs '                if had.is_some() && !followed {' '                if false {' what_tests_make_themselves_is_not_told
 # AT96 a green release makes the red one before it forgotten
@@ -222,7 +222,7 @@ ko crates/aib-test/hook/record.cjs "this.a = real !== a && inRoot(real) ? real :
 # AT107 a folder that is moved out of the project is not kept
 ko crates/aib-test/hook/record.cjs "      if (kind(from) === 'dir' && !inRoot(to)) writeAll(from); // out of the project" "" work_that_gets_into_its_own_folder_is_kept
 # AT108 what other programs write is told every time
-ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| h == is)' output_is_not_told_each_time
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| h == is || (copy && false' output_is_not_told_each_time
 # AT109 what goes in by a handle is told every time
 ko crates/aib-test/hook/record.cjs "look(() => (own ? wrote(w, h.fd) : ends(w)));" "look(() => ends(w));" output_is_not_told_each_time
 # AT110 what was read first and is put back is output from then on

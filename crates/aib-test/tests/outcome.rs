@@ -1770,6 +1770,10 @@ fn a_followed_file_put_back_through_a_link_is_no_red() {
             "{go}: {said:?} {:?}",
             r.fails
         );
+        let copies = walk(&b.state())
+            .into_iter()
+            .filter(|p| p.to_string_lossy().contains("output-before"));
+        assert_eq!(copies.count(), 0, "{go}: the test's own was copied");
     }
 }
 

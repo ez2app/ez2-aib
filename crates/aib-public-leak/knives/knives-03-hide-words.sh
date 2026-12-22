@@ -31,3 +31,11 @@ hw '                "--diff-filter=d",' '                "--no-renames",' deleti
 hw '        args.push(&remotes);' '        let _ = &remotes;' only_commits_the_remote_lacks_are_read
 # HW11 a hit is printed but the push goes on
 hw 'const HIT: u8 = 1;' 'const HIT: u8 = 0;' a_hit_blocks_and_names_only_file_line_and_entry_number
+# HW12 a row that cannot be read adds nothing and the push goes on
+hw '            return Err("看不懂 git 給的推送清單".to_owned());' '            continue;' a_ref_with_a_space_in_it_is_read_all_the_same
+# HW13 a name with a space in it moves the numbers along
+hw "row.rsplitn(4, ' ').collect();" "row.splitn(4, ' ').collect::<Vec<_>>().into_iter().rev().collect();" a_ref_with_a_space_in_it_is_read_all_the_same
+# HW14 the mark in front of a list goes with its first entry
+hw "text.strip_prefix('\u{feff}').unwrap_or(text);" "text;" a_list_saved_with_a_mark_in_front_keeps_its_first_entry
+# HW15 a list in another home is one that is not there
+hw "Err(_) if p.to_string_lossy().starts_with('~')" "Err(_) if p.to_string_lossy().starts_with('~') && false" a_list_in_somebody_else_s_home_is_refused_and_not_skipped

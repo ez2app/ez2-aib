@@ -26,3 +26,5 @@ ip '        let marked = line.contains(MARKER);' '        let marked = false && 
 ip '    Ok((out, u8::from(!bad.is_empty())))' '    Ok((out, u8::from(!bad.is_empty() && false)))' a_tree_with_an_address_outside_is_red_and_says_where
 # IP10 a tree where git lists nothing passes
 ip '    if files.is_empty() {' '    if files.is_empty() && false {' nothing_listed_is_not_green
+# IP11 started in a folder it reads that folder only
+ip '    match check(Path::new(&root)) {' '    match check(Path::new(&args[0])) {' started_in_a_folder_it_checks_the_whole_repo

@@ -219,11 +219,11 @@ pub fn changed_files(root: &Path, base: &str, head: &str) -> Option<Vec<String>>
         return None;
     }
     let range = format!("{base}...{head}");
-    let out = git(root, &["diff", "--no-renames", "--name-only", &range])?;
+    // `-z`: else git puts a name with a letter that is not ASCII in quotes, and it starts with `"`
+    let out = git(root, &["diff", "--no-renames", "--name-only", "-z", &range])?;
     Some(
-        lines(&out)
-            .into_iter()
-            .filter(|l| !l.trim().is_empty())
+        out.split('\0')
+            .filter(|f| !f.is_empty())
             .map(str::to_owned)
             .collect(),
     )
@@ -313,6 +313,9 @@ fn flat(p: &Path) -> PathBuf {
             Component::ParentDir if out.has_root() => {}
             c => out.push(c),
         }
+    }
+    if out.as_os_str().is_empty() {
+        out.push("."); // the root itself: an empty path is nowhere
     }
     out
 }
@@ -545,6 +548,27 @@ mod tests {
         assert!(rust_ci("push", Some(&md)).0);
     }
 
+    /// Git puts such a name in quotes when it is asked for lines.
+    #[test]
+    fn a_name_that_is_not_ascii_is_what_it_is() {
+        let t = tempfile::tempdir().unwrap();
+        let g = |args: &[&str]| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+            let mut c = Command::new("git");
+            let c = c.arg("-C").arg(t.path()).args(who).args(args);
+            assert!(c.output().unwrap().status.success(), "{args:?}");
+        };
+        g(&["init", "-q"]);
+        g(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        std::fs::create_dir_all(t.path().join("crates/a")).unwrap();
+        std::fs::write(t.path().join("crates/a/é.rs"), "").unwrap();
+        g(&["add", "-A"]);
+        g(&["commit", "-q", "-m", "b"]);
+        let files = changed_files(t.path(), "HEAD~1", "HEAD").unwrap();
+        assert_eq!(files, ["crates/a/é.rs"]);
+        assert!(rust_ci("pull_request", Some(&files)).0);
+    }
+
     #[test]
     fn lines_have_python_s_numbers() {
         for (text, want) in [
@@ -578,6 +602,7 @@ mod tests {
         assert_eq!(flat(Path::new("/r/a/../b/./c")), Path::new("/r/b/c"));
         assert_eq!(flat(Path::new("a/../../b")), Path::new("../b"));
         assert_eq!(flat(Path::new("/../b")), Path::new("/b"));
+        assert_eq!(flat(Path::new("./docs/..")), Path::new("."));
     }
 
     #[test]

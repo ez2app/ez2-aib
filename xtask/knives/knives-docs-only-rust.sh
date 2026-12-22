@@ -88,3 +88,7 @@ pp '            if r.timed_out {' '            if false {' a_command_over_its_li
 wc_ 'if ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then' 'if false; then' without_the_target_it_is_not_checked_and_never_green
 # WC2 a change to shared code is skipped
 wc_ '^crates/(aibd|aib-sys|' '^crates/(aibx|aib-sys|' a_change_is_skipped_only_outside_what_aibd_builds
+# DO20 a name that is not ASCII is read in the quotes git puts round it
+du_ '"--name-only", "-z", &range' '"--name-only", &range' a_name_that_is_not_ascii_is_what_it_is
+# DO21 a link to the root of the repo leads nowhere
+du_ '    if out.as_os_str().is_empty() {' '    if false {' schemes_and_flat_paths
