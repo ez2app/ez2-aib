@@ -1157,6 +1157,10 @@ fn output_is_not_told_each_time() {
         ("fs.writeFileSync(j('out'), NOW); fs.utimesSync(j('out'), 5, 5);", 0),
         ("fs.writeFileSync(j('out'), NOW); cp.execFileSync(process.execPath, ['-e', `fs.appendFileSync('out', 'c')`], { cwd: j('.') });", 0),
         ("fs.rmSync(j('d'), { recursive: true, force: true }); fs.mkdirSync(j('new')); fs.writeFileSync(j('new/out'), NOW); fs.renameSync(j('new'), j('d'));", 0),
+        ("fs.appendFileSync(j('out'), NOW); fs.createWriteStream(j('out'), { flags: 'a' }).write(NOW); await new Promise((r) => setTimeout(r, 50));", 0),
+        ("fs.appendFileSync(j('out'), NOW); fs.writeSync(fs.openSync(j('out'), 'a'), NOW);", 0),
+        ("const d = fs.mkdtempSync(j('t-')); cp.execFileSync(process.execPath, ['-e', `fs.writeFileSync('out', '${NOW}')`], { cwd: d }); fs.rmSync(j('d'), { recursive: true, force: true }); fs.renameSync(d, j('d'));", 0),
+        ("const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); fs.writeFileSync(d + '/out', NOW); fs.rmSync(j('d'), { recursive: true, force: true }); fs.cpSync(d, j('d'), { recursive: true });", 0),
         ("fs.rmSync(j('out'), { force: true }); cp.execFileSync('git', ['config', '-f', 'out', 'a.b', NOW], { cwd: j('.') });", 2),
     ] {
         let b = Bench::new();
@@ -1171,4 +1175,116 @@ fn output_is_not_told_each_time() {
         assert_eq!(said.len(), 1, "{body}: {said:?}");
         assert_eq!(in_aside(&said[0]), "MY WORK", "{body}");
     }
+}
+
+// ── only how people's files are kept, looked at once more (2026-12-22) ──
+
+/// Run it twice, the second time with `../second` there, and say what each round told.
+fn twice(b: &Bench) -> [Vec<String>; 2] {
+    let one = heard(b, "t.test.mjs").1;
+    std::fs::write(b.dir.path().join("second"), "").unwrap();
+    [one, heard(b, "t.test.mjs").1]
+}
+
+/// A test that puts the person's file back as it was has not made it its own output.
+#[test]
+fn what_is_put_back_is_still_theirs() {
+    let red = "if (fs.existsSync(j('../second'))) throw Error('red');";
+    for body in [
+        format!("const o = fs.readFileSync(j('.env')); fs.writeFileSync(j('.env'), 'T'); {red} fs.writeFileSync(j('.env'), o);"),
+        format!("const o = await fs.promises.readFile(j('.env')); await fs.promises.writeFile(j('.env'), 'T'); {red} await fs.promises.writeFile(j('.env'), o);"),
+        format!("fs.copyFileSync(j('.env'), j('.b')); fs.writeFileSync(j('.env'), 'T'); if (fs.existsSync(j('../second'))) fs.rmSync(j('.b')); {red} fs.copyFileSync(j('.b'), j('.env')); fs.rmSync(j('.b'));"),
+        "fs.renameSync(j('.env'), j('.b')); fs.writeFileSync(j('.env'), 'T'); if (fs.existsSync(j('../second'))) fs.rmSync(j('.b')); else fs.renameSync(j('.b'), j('.env'));".to_owned(),
+        "const o = fs.readFileSync(j('.env')); fs.writeFileSync(j('.env'), 'T'); if (fs.existsSync(j('../second'))) process.kill(process.pid, 'SIGKILL'); fs.writeFileSync(j('.env'), o);".to_owned(),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &body);
+        b.put(".env", "MY WORK");
+        let [one, two] = twice(&b);
+        assert!(one.is_empty(), "{body}: {one:?}");
+        assert!(two.iter().any(|t| in_aside(t) == "MY WORK"), "{body}: {two:?}");
+    }
+}
+
+/// Moved away, something else put in its place, moved back, and only then changed.
+#[test]
+fn what_was_swapped_away_and_back_is_still_theirs() {
+    let swap = "fs.renameSync(j('d'), j('d2')); fs.mkdirSync(j('d')); fs.writeFileSync(j('d/n'), 'X'); fs.rmSync(j('d'), { recursive: true }); fs.renameSync(j('d2'), j('d'));";
+    for end in [
+        "fs.writeFileSync(j('d/n'), 'Y');",
+        "fs.rmSync(j('d'), { recursive: true });",
+        "cp.execFileSync(process.execPath, ['-e', `fs.rmSync('d', { recursive: true })`], { cwd: j('.') });",
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("{swap} {end}"));
+        b.put("d/n", "MY WORK");
+        let said = heard(&b, "t.test.mjs").1;
+        assert!(said.iter().any(|t| in_aside(t) == "MY WORK"), "{end}: {said:?}");
+    }
+}
+
+/// The test writes, somebody saves, the test writes again.
+#[test]
+fn what_is_saved_between_two_writes_is_kept() {
+    let b = Bench::new();
+    // another program saves it, which is what an editor is
+    b.case("t.test.mjs", "fs.writeFileSync(j('a.b'), 'X'); cp.execFileSync('git', ['config', '-f', 'a.b', 'my.work', '1'], { cwd: j('.') }); fs.writeFileSync(j('a.b'), 'Y');");
+    let said = heard(&b, "t.test.mjs").1;
+    assert!(
+        said.iter().any(|t| in_aside(t).contains("[my]")),
+        "{said:?}"
+    );
+}
+
+/// A program that a test left running writes after the round is over.
+#[test]
+fn what_goes_on_after_the_test_is_kept_too() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('f'), 'X'); cp.spawn(process.execPath, ['-e', `setTimeout(() => fs.writeFileSync('.env', 'T'), 900)`], { cwd: j('.'), detached: true, stdio: 'ignore' }).unref(); await new Promise((r) => setTimeout(r, 300));");
+    b.put(".env", "MY WORK");
+    b.put("f", "MORE WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    assert_eq!(said.len(), 1, "{said:?}");
+    until(&|| b.text(".env") == "T");
+    until(&|| {
+        let p = Project::open(&b.root(), &b.state()).unwrap();
+        let n = p.notes();
+        assert!(n.iter().all(|t| !t.contains(" f: ")), "told already: {n:?}");
+        n.iter()
+            .any(|t| t.contains("left running") && in_aside(t) == "MY WORK")
+    });
+}
+
+/// Nobody is sent to a copy that is not there, or that is not what stood there.
+#[test]
+fn a_place_that_is_told_holds_what_it_says() {
+    let b = Bench::new();
+    b.case(
+        "t.test.mjs",
+        "for (const f of fs.readdirSync(j('.'))) if (f.startsWith('big')) fs.rmSync(j(f));",
+    );
+    for n in 0..6 {
+        let big = std::fs::File::create(b.root().join(format!("big{n}"))).unwrap();
+        big.set_len(250 * 1024 * 1024 + n).unwrap(); // a hole: no room is taken
+    }
+    let said = heard(&b, "t.test.mjs").1;
+    for t in said.iter().filter(|t| t.contains(" is in ")) {
+        assert!(
+            Path::new(t.rsplit(" is in ").next().unwrap()).exists(),
+            "{t}"
+        );
+    }
+    assert!(
+        said.last().unwrap().contains("could not be kept"),
+        "{said:?}"
+    );
+    // somebody wrote in the copy
+    let b = Bench::new();
+    b.case("t.test.mjs", "fs.writeFileSync(j('f'), 'LOST');");
+    b.put("f", "MY WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    std::fs::write(said[0].rsplit(" is in ").next().unwrap(), "NOTES").unwrap();
+    b.put("f", "MY WORK");
+    let said = heard(&b, "t.test.mjs").1;
+    assert_eq!(in_aside(&said[0]), "MY WORK");
 }

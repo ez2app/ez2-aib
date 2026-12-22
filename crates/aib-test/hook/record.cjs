@@ -17,9 +17,9 @@
 //   link l         on the way to what was asked: a link and what it says; '' = no link
 //   stem h         the names in a folder that begin like the module asked for (foo, foo.js, foo/)
 //   made           a folder this run has made; what is in it from here on is its own
-//   write k was    about to be written, moved or removed; k = where the first bytes were kept (null: not)
-//   moved n        a whole folder that was n is here now
-//   left z t       at the end: a file of the project as this process last wrote it, size and time
+//   write k was z t about to be written, moved or removed; k = where the bytes it had were kept (null: not)
+//   moved n        what was n is here now
+//   left z t       a file of the project as this process last wrote it, size and time
 //   cannot         something this file cannot see through: the test is run every time
 //
 // A function of `fs` that is not in the tables below is wrapped as `cannot`, so a new Node with a
@@ -216,34 +216,54 @@ function record() {
     emit({ e: 'stem', p: d, n: name, h: sum(names.join('\n')) });
   }
   let kept = 0;
+  const MOST = 256 * 1024 * 1024; // what is bigger takes seconds to copy
   const keptOf = new Map();
+  const busy = new Map(); // how often this process has it open to write, or is about to write it
+  /// What this process itself just wrote, by size and time: later it can be told from what a person put there.
+  const last = new Map();
   const inRoot = (a) => ROOT && a.startsWith(ROOT + path.sep);
+  /// Where it is in the project, when it is reached by a link above it.
+  const placed = (a) => { const at = path.join(realOf(path.dirname(a)), path.basename(a)); return at !== a && inRoot(at) ? at : a; };
+  const like = (a) => { try { const s = R.statSync(a, { bigint: true }); return [String(s.size), String(s.mtimeNs)]; } catch { return null; } };
+  const same = (x, y) => !!x && !!y && x[0] === y[0] && x[1] === y[1];
   function write(p, itself) { // `itself`: the name goes or is taken; else a link is written through
-    const a = abs(p);
-    if (a === null || ours(a) || a === '/dev/null' || keptOf.has(a)) return;
-    const at = path.join(realOf(path.dirname(a)), path.basename(a)); // where it is, when a folder above it is a link
-    if (at !== a && inRoot(at)) return write(at, itself);
+    let a = abs(p);
+    if (a === null || ours(a) || a === '/dev/null') return;
+    a = placed(a);
+    const is = like(a);
+    // once, and again when somebody else has written it since this process did
+    if (keptOf.has(a) && (busy.get(a) || !is || !last.has(a) || same(last.get(a), is))) return;
     let k = null;
     let was = 'none';
+    // a name that is no UTF-8 is asked as it was given: the text of it leads nowhere
+    const real = p instanceof Uint8Array && a.includes('\ufffd') ? p : a;
     try {
-      const s = R.lstatSync(a);
-      if (s.isSymbolicLink() && !itself) { const real = realOf(a); if (real !== a && exists(real)) write(real); }
+      const s = R.lstatSync(real);
+      if (s.isSymbolicLink() && !itself) { const to = realOf(a); if (to !== a && exists(to)) write(to); }
       was = s.isDirectory() ? 'dir' : s.isFile() ? 'file' : 'other';
-      if (was === 'file' && KEEP && inRoot(a)) {
+      if (was === 'file' && same(last.get(a), is)) was = 'none'; // its own, under another name before
+      if (was === 'file' && KEEP && inRoot(a) && s.size <= MOST) {
         k = path.join(KEEP, process.pid + '-' + kept++);
-        R.copyFileSync(a, k);
+        R.copyFileSync(real, k, fs.constants.COPYFILE_FICLONE);
       }
     } catch { k = null; }
     keptOf.set(a, k);
-    emit({ e: 'write', p: a, k, was });
+    emit({ e: 'write', p: a, k, was, ...(is && { z: is[0], t: is[1] }) });
   }
+  function begins(p) { const a = abs(p); if (a !== null) busy.set(placed(a), (busy.get(placed(a)) || 0) + 1); }
   /// Before a whole folder of the project goes, or files are put over the ones in it: each file there
   /// is, with `from` only those that have one of the same name in that folder.
   function writeAll(p, from) {
-    const top = abs(p);
-    if (top === null || !(inRoot(top) || top === ROOT) || !exists(top)) return;
+    let top = abs(p);
+    if (top === null) return;
+    top = from ? realOf(top) : placed(top); // what is put over it goes through a link, and what goes is the link
+    if (!(inRoot(top) || top === ROOT) || !exists(top)) return;
     const all = [[top, from ? abs(from) : null]];
-    const not = (a, was) => emit({ e: 'write', p: a, k: null, was }); // said, not kept
+    const not = (a, was) => { // said, not kept
+      const is = like(a);
+      keptOf.set(a, null);
+      emit({ e: 'write', p: a, k: null, was, ...(is && { z: is[0], t: is[1] }) });
+    };
     let size = 0;
     for (let n = 0; n < all.length; n++) {
       const [a, f] = all[n];
@@ -254,7 +274,7 @@ function record() {
       let s;
       try { s = from ? R.statSync(a) : R.lstatSync(a); } catch { continue; } // what is put there goes through links
       if (!s.isDirectory()) {
-        if (size + s.size > 256 * 1024 * 1024) not(a, 'file');
+        if (size + s.size > MOST) not(a, 'file');
         else { size += s.size; write(a, !from); }
         continue;
       }
@@ -263,27 +283,35 @@ function record() {
       for (const e of names) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
     }
   }
-  /// What the test itself just wrote, by size and time: later it can be told from what a person put there.
-  const last = new Map();
   function wrote(p) {
     const a = abs(p);
-    if (a === null || !inRoot(a)) return;
-    try { const s = R.statSync(realOf(a), { bigint: true }); last.set(realOf(a), [String(s.size), String(s.mtimeNs)]); } catch { last.delete(a); }
+    if (a === null) return;
+    const [here, at] = [placed(a), realOf(a)];
+    if (busy.get(here) > 0) busy.set(here, busy.get(here) - 1);
+    const is = like(at);
+    if (is) last.set(at, is); else last.delete(at);
   }
   // it came with its folder, and nothing was there that would have been kept
-  const isNew = (a) => { if (!keptOf.has(a) && !keptOf.has(realOf(a))) emit({ e: 'write', p: a, k: null, was: 'none' }); };
-  const wroteAll = (p, from, left = [5000]) => { // what was put over it, file by file
-    const a = abs(p);
-    if (a === null || !(inRoot(a) || a === ROOT) || left[0]-- <= 0) return;
+  const isNew = (a) => { if (inRoot(a) && !keptOf.has(a)) emit({ e: 'write', p: a, k: null, was: 'none' }); };
+  const wroteAll = (a, from, left = [5000]) => { // what was put over it, file by file
+    if (!(inRoot(a) || a === ROOT) || left[0]-- <= 0) return;
     let names;
     try { names = R.statSync(from).isDirectory() ? R.readdirSync(from) : null; } catch { return; }
     if (!names) { isNew(a); return wrote(a); }
     for (const n of names) wroteAll(path.join(a, n), path.join(from, n), left);
   };
-  function moved(from, to) { // a whole folder has another name now: what it holds is whose it was
+  function moved(from, to) { // it has another name now: what it holds is whose it was
     for (const p of new Set([to, realOf(to)])) emit({ e: 'moved', p, n: from });
-    const was = path.join(realOf(path.dirname(from)), path.basename(from)) + path.sep;
-    for (const [p, w] of [...last]) if (p.startsWith(was)) { const q = path.join(realOf(to), p.slice(was.length)); last.delete(p); last.set(q, w); isNew(q); }
+    const below = (p, d) => p === d || p.startsWith(d + path.sep);
+    for (const p of [...keptOf.keys()]) if (below(p, from) || below(p, to)) keptOf.delete(p);
+    const all = [...last];
+    for (const [p] of all) if (below(p, to)) last.delete(p);
+    for (const [p, w] of all) if (below(p, from)) { const q = to + p.slice(from.length); last.delete(p); last.set(q, w); isNew(q); }
+  }
+  /// What it has written is told before another process can come upon it, and at the end.
+  const toldOf = new Map();
+  function tell() {
+    for (const [p, w] of last) if (inRoot(p) && !same(toldOf.get(p), w)) { toldOf.set(p, w); emit({ e: 'left', p, z: w[0], t: w[1] }); }
   }
   function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
     const a = abs(p, true);
@@ -370,6 +398,7 @@ function record() {
     if (reads(f)) return file(p);
     if (typeof f !== 'string' || f.includes('r') || f.includes('+')) file(p);
     write(p);
+    begins(p);
   }
   const isFd = (x) => typeof x === 'number' || (x && typeof x === 'object' && typeof x.fd === 'number');
   const deep = (a) => { // the options of a listing or a removal
@@ -385,6 +414,7 @@ function record() {
     for (const n of [base, base + 'Sync']) wrap(o, n, before, after);
   }
   // Numbers this process opened itself; any other came from whoever started it.
+  const openToo = new Set(); // what a FileHandle that is not closed yet writes to
   const opened = new Map(); // and what it was opened for, when that was to write
   // (0 to 2 are ours to give, and 0 holds nothing.)
   const fromOutside = (n) => { if (typeof n === 'number' && n > 2 && !opened.has(n)) cannot('fd'); };
@@ -409,25 +439,26 @@ function record() {
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
     each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
     for (const n of ['writeFile', 'appendFile', 'truncate'])
-      each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); }, (a) => { if (!isFd(a[0])) wrote(a[0]); });
+      each(o, n, (a) => { if (!isFd(a[0])) { write(a[0]); begins(a[0]); } }, (a) => { if (!isFd(a[0])) wrote(a[0]); });
     each(o, 'unlink', (a) => write(a[0], true));
     for (const n of ['rm', 'rmdir'])
       each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0], true); });
     for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes'])
       each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }), (a) => { if (last.has(realOf(abs(a[0])))) wrote(a[0]); });
     each(o, 'rename', (a) => {
-      const [from, to] = [abs(a[0]), abs(a[1])];
-      file(a[0]);
-      const folder = from !== null && to !== null && kind(from) === 'dir';
-      if (folder && !inRoot(to)) writeAll(from); // out of the project
+      there(a[0]); // what it holds is not read by this, and a test that moves things is never used again
       write(a[0], true);
       write(a[1], true);
-      return folder ? [from, to] : null;
-    }, (a, r, f) => { if (f) moved(...f); else wrote(a[1]); });
-    each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); }, (a) => wrote(a[1]));
+      let [from, to] = [abs(a[0]), abs(a[1])];
+      if (from === null || to === null) return null;
+      [from, to] = [placed(from), placed(to)];
+      if (kind(from) === 'dir' && !inRoot(to)) writeAll(from); // out of the project
+      return [from, to];
+    }, (a, r, f) => { if (f) moved(...f); });
+    each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); begins(a[1]); }, (a) => wrote(a[1]));
     // what was there before is asked first: a folder left by an earlier run is not its own
     each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) { writeAll(to, a[0]); emit({ e: 'gone', p: to }); } },
-      (a) => wroteAll(a[1], abs(a[0])));
+      (a) => { const to = abs(a[1]); if (to !== null) wroteAll(realOf(to), abs(a[0])); });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
@@ -476,9 +507,10 @@ function record() {
   function toWrite(h, p) { // each has a `close` of its own
     const close = h.close;
     if (typeof close !== 'function') return;
+    openToo.add(p);
     const g = function () {
       const r = call(close, h, []);
-      return r && typeof r.then === 'function' ? r.then((x) => { look(() => wrote(p)); return x; }) : r;
+      return r && typeof r.then === 'function' ? r.then((x) => { look(() => { openToo.delete(p); wrote(p); }); return x; }) : r;
     };
     copyProps(close, g);
     Object.defineProperty(h, 'close', { value: g, configurable: true, writable: true, enumerable: Object.prototype.propertyIsEnumerable.call(h, 'close') });
@@ -676,7 +708,7 @@ function record() {
   }
   const inNew = vm.Script.prototype.runInNewContext;
   vm.Script.prototype.runInNewContext = { runInNewContext(...a) { if (byTest()) cannot('vm-context'); return Reflect.apply(inNew, this, a); } }.runInNewContext;
-  wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
+  wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); look(tell); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
   wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');
   for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'setFlagsFromString', 'takeCoverage', 'getHeapCodeStatistics',
@@ -777,6 +809,7 @@ function record() {
   }
   const spawn = cp.ChildProcess.prototype.spawn;
   cp.ChildProcess.prototype.spawn = function (o) {
+    look(tell);
     const r = Reflect.apply(spawn, this, [o]);
     if (this.pid) mine.add(this.pid);
     look(() => child(o && o.file, ((o && o.args) || []).slice(1), o || {}, this.pid));
@@ -784,17 +817,19 @@ function record() {
   };
   const spawnSync = cp.spawnSync;
   cp.spawnSync = function (...a) {
+    look(tell);
     const r = Reflect.apply(spawnSync, this, a);
     const o = (Array.isArray(a[1]) ? a[2] : a[1]) || {};
     look(() => child(o.shell ? 'sh' : a[0], Array.isArray(a[1]) ? a[1] : [], o, r && r.pid));
     return r;
   };
   copyProps(spawnSync, cp.spawnSync);
-  wrap(cp, 'execSync', () => cannot('program:sh'));
+  wrap(cp, 'execSync', () => { tell(); cannot('program:sh'); });
   const execFileSync = cp.execFileSync;
   cp.execFileSync = function (...a) { // no number of the process to be had: Rust counts the begins
     const args = Array.isArray(a[1]) ? a[1] : [];
     const o = (Array.isArray(a[1]) || a[1] == null ? a[2] : a[1]) || {};
+    look(tell);
     try { return call(execFileSync, this, a); } finally { look(() => child(o.shell ? 'sh' : a[0], args, o, 0)); }
   };
   copyProps(execFileSync, cp.execFileSync);
@@ -962,7 +997,7 @@ function record() {
   const kill = process.reallyExit;
   if (typeof kill === 'function') process.reallyExit = function (...a) { bye(); return Reflect.apply(kill, this, a); };
   let gone = false;
-  function bye() { if (gone) return; gone = true; for (const [p, [z, t]] of last) emit({ e: 'left', p, z, t }); if (!broken) emit({ e: 'end' }); }
+  function bye() { if (gone) return; gone = true; look(() => { for (const p of [...opened.values(), ...openToo]) if (p) wrote(p); tell(); }); if (!broken) emit({ e: 'end' }); }
   emit({ e: 'begin', node: process.version, of: process.ppid });
   // after the test's own `exit` listeners, which may still read
   const say = process.emit;

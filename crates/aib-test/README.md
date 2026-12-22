@@ -129,12 +129,21 @@ made (that is output, not somebody's work), and bytes of that file that are kept
 is removed or copied over at once is kept file by file, up to 5,000 files or 256 MB a call; one that is
 too big does not take the others with it, and what could not be kept is told, though nobody has it then.
 
-`aside/` holds 1 GiB at most: over that the oldest copies go early, those over 1 MiB first, and their
-names are told. Bytes that are met again begin their two weeks anew, in the same place.
+`aside/` holds 1 GiB at most: over that the oldest copies go early, those over 1 MiB first, and that is
+told with their names (the first twenty). Bytes that are met again begin their two weeks anew, in the
+same place.
 
-Not kept: what somebody saves between two writes of one test, since only the first bytes of a file are.
-And what another program writes is not seen: a file that programs started by the tests leave changed
-twice running is output from the third time on, so a save during such a round goes untold.
+Not looked after:
+
+- **`--level release`:** it runs the tests with nothing put in, so nothing is kept and nothing is told
+  of files git does not follow.
+- **Outside the project:** also where a link in the project leads out.
+- **What another program writes:** it is not seen. A copy made after that holds what the program left.
+  A file that programs, workers or native code in a test leave changed twice running is output from the
+  third time on, so a save during such a round goes untold.
+- **A file over 256 MB:** no copy, which would take seconds; that is told.
+
+After a release, or a plain `node` run, output that differs is told once more: nobody knows whose it is.
 
 A change to a followed file that was not seen being made (another program, a worker, a database) is
 `tree-changed`: no green, and nothing could be kept. Of an unseen change to a file git does not follow

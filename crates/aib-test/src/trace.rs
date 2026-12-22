@@ -40,19 +40,36 @@ struct Line {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wrote {
     pub file: String,
-    /// Where its first bytes are; `None` = they could not be kept.
+    /// Where the bytes it had are; `None` = they could not be kept.
     pub kept: Option<PathBuf>,
-    /// It was not there before.
+    /// It was not there before, or the test itself had written it.
     pub new: bool,
+    /// Nothing had this name when the test began.
+    pub born: bool,
+    /// Size and time it had.
+    pub was: Option<(String, String)>,
+    /// The line of the trace that says so.
+    pub line: usize,
     /// Size and time when a process of the test itself last wrote it, one for each that did.
     pub left: Vec<(String, String)>,
 }
 
+/// What stands for the sum of a file that is too big to be read each time.
+pub fn big_sum(size: &str, time: &str) -> String {
+    format!("{size} bytes of {time}")
+}
+
 impl Wrote {
-    /// The sum of its first bytes.
+    /// The sum of the bytes it had.
     pub fn sum(&self) -> Option<String> {
         let b = std::fs::read(self.kept.as_ref()?).ok()?;
         Some(crate::print::sum(&b))
+    }
+
+    /// The same for one that was too big to be copied: its size and time.
+    pub fn sum_or_size(&self) -> Option<String> {
+        let big = |(z, t): &(String, String)| big_sum(z, t);
+        self.sum().or_else(|| self.was.as_ref().map(big))
     }
 }
 
@@ -82,7 +99,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     whole(&lines, &mut t.cannot);
     t.nodes = lines.iter().filter_map(|l| l.node.clone()).collect();
     let mut stems = BTreeMap::new();
-    let mut wrote: BTreeMap<String, Wrote> = BTreeMap::new();
+    let mut wrote: BTreeMap<String, Vec<Wrote>> = BTreeMap::new();
     // folders this run made for itself outside the project: from then on what is in them is its
     // own. What it asked there before is an input like any other.
     let mut made: Vec<PathBuf> = Vec::new();
@@ -96,8 +113,9 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             .find(|(m, _)| Path::new(p).starts_with(m));
         of.is_some_and(|(_, own)| *own)
     };
+    let mut born = BTreeSet::new();
     let mut left: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-    for l in &lines {
+    for (line, l) in lines.iter().enumerate() {
         if l.e == "cannot" {
             t.cannot
                 .insert(l.why.clone().unwrap_or_else(|| "recorder".into()));
@@ -167,13 +185,30 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                 t.cannot.insert("writes-outside".into());
                 let inside = Path::new(p).starts_with(tree.root());
                 if let (true, Some(was @ ("file" | "none" | "many"))) = (inside, l.was.as_deref()) {
+                    let is = l.z.clone().zip(l.t.clone());
+                    // another process of this test may have written it just so
+                    let left = left.get(&name);
+                    if was == "none" && !wrote.contains_key(&name) {
+                        born.insert(name.clone());
+                    }
+                    let known = left.zip(is.as_ref()).is_some_and(|(l, i)| l.contains(i));
                     let w = Wrote {
                         file: name.clone(),
                         kept: l.k.as_ref().map(PathBuf::from),
-                        new: was == "none" || its_own(&whose, p),
+                        born: false,
+                        new: was == "none" || known || its_own(&whose, p),
+                        was: is,
+                        line,
                         left: Vec::new(),
                     };
-                    wrote.entry(name).or_insert(w);
+                    let all = wrote.entry(name).or_default();
+                    // somebody's bytes count more than that there were none, whichever came first
+                    if !w.new {
+                        all.retain(|w| !w.new);
+                    }
+                    if !w.new || all.is_empty() {
+                        all.push(w);
+                    }
                 }
                 true
             }
@@ -192,6 +227,38 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                 let mut now = vec![(to.to_path_buf(), its_own(&whose, from))];
                 now.extend(below);
                 whose.extend(now);
+                // what was written there under its old name is output here
+                let (from, to) = (tree.name(from), tree.name(p));
+                let old: Vec<String> = left.keys().cloned().collect();
+                for was in old {
+                    let Ok(rest) = Path::new(&was).strip_prefix(&from) else {
+                        continue;
+                    };
+                    let now = if rest.as_os_str().is_empty() {
+                        to.clone()
+                    } else {
+                        tree.name(&Path::new(p).join(rest).to_string_lossy())
+                    };
+                    let sizes = left.remove(&was).unwrap_or_default();
+                    left.entry(now.clone()).or_default().extend(sizes);
+                    if Path::new(p).starts_with(tree.root()) {
+                        let new = || {
+                            vec![Wrote {
+                                file: now.clone(),
+                                kept: None,
+                                new: true,
+                                born: false,
+                                was: None,
+                                line,
+                                left: Vec::new(),
+                            }]
+                        };
+                        if !wrote.contains_key(&now) {
+                            born.insert(now.clone());
+                        }
+                        wrote.entry(now.clone()).or_insert_with(new);
+                    }
+                }
                 true
             }
             "gone" => {
@@ -205,9 +272,10 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
         }
     }
     t.seen.stems = stems.into_iter().map(|((p, n), h)| (p, n, h)).collect();
-    t.wrote = wrote.into_values().collect();
+    t.wrote = wrote.into_values().flatten().collect();
     for w in &mut t.wrote {
-        w.left = left.remove(&w.file).unwrap_or_default();
+        w.left = left.get(&w.file).cloned().unwrap_or_default();
+        w.born = born.contains(&w.file);
     }
     // a file that was read is not also asked about
     let read: Vec<String> = t.seen.files.keys().cloned().collect();
