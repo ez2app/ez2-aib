@@ -53,6 +53,12 @@ const PAGES: &[Page] = &[
         result: "3e68da4f2bf182ff5d89f9ac623ab945859f8a6fcd75b879a6f67ce5f0e61ae3",
         rules: FRAME,
     },
+    Page {
+        file: "apps/web/dist/r40/chat-group40.js",
+        base: "29d9c501f1d63d41c4bbc8014f330f01acdc343b5dd1f68fc316b3ba3756a152",
+        result: "a38e9947cc79e5c255bc02faa1f9fb3c8d4091a0ac7d0e3d4f549db3d75c3784",
+        rules: GROUP,
+    },
 ];
 
 struct Rule {
@@ -137,8 +143,8 @@ const srt=(p,L,f)=>{"#,
     },
     Rule {
         id: "Q2 a closed one is seen as closed",
-        old: r#"if(o.stop==='ing')return['load','停止中…'];if(o.stop==='ed')return['idle','已停止'];if(o.stop==='dirty')return['warn','還沒停乾淨'];const w=CW?.f.contentWindow?.__seatState?.[o.code];"#,
-        new: r#"const rk=o.stop==='ed'?'off':o.stop||globalThis.r40stop?.run?.(o.code).k;if(rk==='ing')return['load','停止中…'];if(rk==='off')return['off','已關閉'];if(rk==='dirty')return['warn','還沒停乾淨'];if(rk==='unk'&&!CW?.f.contentWindow?.__act?.[o.code])return['unk','還不知道'];const w=CW?.f.contentWindow?.__seatState?.[o.code];"#,
+        old: "if(o.stop==='ing')return['load','停止中\u{2026}'];if(o.stop==='ed')return['idle','已停止'];if(o.stop==='dirty')return['warn','還沒停乾淨'];const w=CW?.f.contentWindow?.__seatState?.[o.code];",
+        new: "const rk=o.stop==='ed'?'off':o.stop||globalThis.r40stop?.run?.(o.code).k;if(rk==='ing')return['load','停止中\u{2026}'];if(rk==='off')return['off','已關閉'];if(rk==='dirty')return['warn','還沒停乾淨'];if(rk==='unk'&&!CW?.f.contentWindow?.__act?.[o.code])return['unk','還不知道'];const w=CW?.f.contentWindow?.__seatState?.[o.code];",
     },
     Rule {
         id: "Q3 its picture",
@@ -230,8 +236,7 @@ const airow=(o,p)=>{const[r,t]=sst(o);return `<div class="tn">${rw('a:'+o.code,p
     Rule {
         id: "A6 which projects have logos",
         old: r#"function proj(){"#,
-        new: r#"const pjL=p=>!!(window.r40card&&p.id!=='aiflow'&&p.k!=='—'&&!p.isNew);
-function proj(){"#,
+        new: "const pjL=p=>!!(window.r40card&&p.id!=='aiflow'&&p.k!=='\u{2014}'&&!p.isNew);\nfunction proj(){",
     },
     Rule {
         id: "Q14 a drag keeps their own order",
@@ -306,7 +311,7 @@ const RUN=(id)=>window.__seatRun?window.__seatRun(id):'on',OPN=new Set;"#,
     Rule {
         id: "N2 what it does",
         old: r#"if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id];"#,
-        new: r#"if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id],z=window.__seatRun?.(s.id);if(z==='off')return ['off','已關閉'];if(z==='ing')return ['idle','停止中…'];if(z==='dirty')return ['idle','還沒停乾淨'];if(z==='unk'&&!a)return ['unk','還不知道'];"#,
+        new: "if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id],z=window.__seatRun?.(s.id);if(z==='off')return ['off','已關閉'];if(z==='ing')return ['idle','停止中\u{2026}'];if(z==='dirty')return ['idle','還沒停乾淨'];if(z==='unk'&&!a)return ['unk','還不知道'];",
     },
     Rule {
         id: "N3 at once",
@@ -396,6 +401,13 @@ const FRAME: &[Rule] = &[
         new: r#"SE.filter((x)=>window.__seatRun?.(x.id)!=='off').length+' 位 AI')"#,
     },
 ];
+
+/// No invisible character stands in the source as itself.
+const GROUP: &[Rule] = &[Rule {
+    id: "G1 the invisible mark after the @ is written as an escape",
+    old: "\">@\u{2060}${E(s.n)}</b>`",
+    new: r#"">@\u2060${E(s.n)}</b>`"#,
+}];
 
 fn sha(text: &str) -> String {
     use std::fmt::Write as _;

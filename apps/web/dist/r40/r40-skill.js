@@ -184,7 +184,7 @@
      名字 / 說明 / 內文是使用者打的字 ⇒ 只放 .value / textContent。頁面先算內文 sha256 前 8,驗證窗上寫出來跟 aibd 的對照(不一樣就叫人取消)。
      等本人驗證時 r40owner 的窗會蓋掉這個窗:字留在 ED,沒存成就把窗開回來、字還在、寫原因。 */
   const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/, RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/, MAX = 256 * 1024;
-  const INVIS = /[​-‏‪-‮⁠-⁤⁦-⁩]|(?!^)﻿|\uDB40[\uDC00-\uDC7F]/; // 同 ws.js SK_INVIS
+  const INVIS = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]|(?!^)\uFEFF|\uDB40[\uDC00-\uDC7F]/; // 同 ws.js SK_INVIS
   const SAVE_ERR = { exists: '已經有同名的技能或東西,沒有蓋掉', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號', too_big: '內文超過 256 KB', front_matter_key: '開頭有不准的設定(例 allowed-tools、hooks),會讓技能拿到額外權限,沒有存', card: '開頭 metadata 底下的卡片欄位有不收的字', invisible: '有看不見的控制字元,整份不收', description_too_long: '說明最多 1024 字', root_is_link: '技能資料夾本身是連結,為了安全不寫', page_only: '只有這台 AIB 的內建頁能改技能', skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', ticket: '這次驗證單過期或用過了,再按一次' };
   const ED = { open: false, name: '', desc: '', body: '', busy: false, err: '', seq: 0 };
   const edText = (name, desc, body) => '---\nname: ' + name + '\ndescription: ' + JSON.stringify(desc) + '\n---\n\n' + body; // 同 ws.js skDlgVal:說明一律 JSON 字串
