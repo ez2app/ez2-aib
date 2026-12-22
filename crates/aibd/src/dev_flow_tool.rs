@@ -756,6 +756,7 @@ mod tests {
             include_str!("dev_flow_summary.rs"),
             include_str!("dev_flow_talk.rs"),
             include_str!("dev_flow_team.rs"),
+            include_str!("dev_flow_try.rs"),
         ];
         let mut known: BTreeSet<&str> = DOS.iter().filter_map(|d| d.act).collect();
         known.extend(NOT_GIVEN.iter().map(|(a, _)| *a));

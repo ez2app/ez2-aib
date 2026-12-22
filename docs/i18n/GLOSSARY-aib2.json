@@ -911,6 +911,138 @@
       "scope_note": "按同意時有一位開不起來的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.team.try_now",
+      "zh-TW": "先試這台能不能在沙盒裡跑測試…",
+      "en": "Checking whether tests can run in the sandbox on this computer…",
+      "ja": "このコンピューターのサンドボックスでテストを実行できるか確認しています…",
+      "ko": "이 컴퓨터의 샌드박스에서 테스트를 실행할 수 있는지 확인하는 중…",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_no_start",
+      "zh-TW": "這台的沙盒裡跑不起來 {tool}。AI 寫得出程式,但測不了,做到最後審不過。",
+      "en": "{tool} does not start in the sandbox on this computer. The AIs can write code but not test it, so the work will not pass review.",
+      "ja": "このコンピューターのサンドボックスでは {tool} が起動しません。AI はコードを書けてもテストできず、最後のレビューを通りません。",
+      "ko": "이 컴퓨터의 샌드박스에서는 {tool}이(가) 시작되지 않습니다. AI가 코드를 써도 테스트할 수 없어 마지막 검토를 통과하지 못합니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_may_not",
+      "zh-TW": "{tool} 在這台的沙盒裡很可能跑不起來。AI 寫得出程式,但可能測不了,做到最後審不過。",
+      "en": "{tool} will probably not start in the sandbox on this computer. The AIs can write code but may not be able to test it, so the work may not pass review.",
+      "ja": "このコンピューターのサンドボックスでは {tool} が起動しない可能性が高いです。AI はコードを書けてもテストできず、最後のレビューを通らないかもしれません。",
+      "ko": "이 컴퓨터의 샌드박스에서는 {tool}이(가) 시작되지 않을 가능성이 큽니다. AI가 코드를 써도 테스트하지 못해 마지막 검토를 통과하지 못할 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_found",
+      "zh-TW": "這台找不到 {tool},AI 沒辦法跑測試。先裝好,再按一次。",
+      "en": "{tool} was not found on this computer, so the AIs cannot run the tests. Install it, then press again.",
+      "ja": "このコンピューターに {tool} が見つからないため、AI はテストを実行できません。入れてから、もう一度押してください。",
+      "ko": "이 컴퓨터에서 {tool}을(를) 찾지 못해 AI가 테스트를 실행할 수 없습니다. 설치한 뒤 다시 누르세요.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_allowed",
+      "zh-TW": "沙盒裡的 AI 現在還不能跑 {tool} 的測試,做到最後審不過。",
+      "en": "AIs in the sandbox cannot run {tool} tests yet, so the work will not pass review.",
+      "ja": "サンドボックスの AI はまだ {tool} のテストを実行できないため、最後のレビューを通りません。",
+      "ko": "샌드박스의 AI는 아직 {tool} 테스트를 실행할 수 없어 마지막 검토를 통과하지 못합니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_in_home",
+      "zh-TW": "{tool} 裝在你的個人資料夾,沙盒裡的 AI 讀不到那裡,可能跑不了測試。",
+      "en": "{tool} is installed in your home folder, which AIs in the sandbox cannot read, so they may not be able to run the tests.",
+      "ja": "{tool} はあなたのホームフォルダーに入っています。サンドボックスの AI はそこを読めないため、テストを実行できないかもしれません。",
+      "ko": "{tool}이(가) 내 홈 폴더에 설치되어 있습니다. 샌드박스의 AI는 그곳을 읽을 수 없어 테스트를 실행하지 못할 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_tried",
+      "zh-TW": "這台的沙盒現在試不起來,不知道能不能跑測試。",
+      "en": "The sandbox could not be tried on this computer just now, so it is not known whether tests can run.",
+      "ja": "このコンピューターのサンドボックスを今は試せず、テストを実行できるか分かりません。",
+      "ko": "지금 이 컴퓨터의 샌드박스를 시험할 수 없어 테스트를 실행할 수 있는지 알 수 없습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_windows",
+      "zh-TW": "Windows 上還不能開在沙盒裡寫程式的 AI,現在按會開不起來。可以改用 WSL2。",
+      "en": "AIs that write code in a sandbox cannot be opened on Windows yet, so opening them now will fail. You can use WSL2 instead.",
+      "ja": "サンドボックスでコードを書く AI は、Windows ではまだ開けません。今開いても失敗します。代わりに WSL2 を使えます。",
+      "ko": "샌드박스에서 코드를 쓰는 AI는 아직 Windows에서 열 수 없어 지금 열면 실패합니다. 대신 WSL2를 쓸 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_linux",
+      "zh-TW": "這台少了 bubblewrap 或 socat,在沙盒裡寫程式的 AI 開不起來。裝好再按一次。",
+      "en": "bubblewrap or socat is missing on this computer, so AIs that write code in a sandbox cannot be opened. Install both, then press again.",
+      "ja": "このコンピューターには bubblewrap か socat がないため、サンドボックスでコードを書く AI を開けません。両方を入れてから、もう一度押してください。",
+      "ko": "이 컴퓨터에 bubblewrap 또는 socat이 없어 샌드박스에서 코드를 쓰는 AI를 열 수 없습니다. 둘 다 설치한 뒤 다시 누르세요.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_none",
+      "zh-TW": "AIB 在這台找不到能用的沙盒,在沙盒裡寫程式的 AI 可能開不起來。",
+      "en": "AIB found no usable sandbox on this computer, so AIs that write code in a sandbox may not open.",
+      "ja": "このコンピューターで使えるサンドボックスが見つからないため、サンドボックスでコードを書く AI は開けないかもしれません。",
+      "ko": "이 컴퓨터에서 쓸 수 있는 샌드박스를 찾지 못해 샌드박스에서 코드를 쓰는 AI가 열리지 않을 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_unread",
+      "zh-TW": "沒問到這台能不能跑測試。",
+      "en": "Whether tests can run on this computer could not be read.",
+      "ja": "このコンピューターでテストを実行できるか確認できませんでした。",
+      "ko": "이 컴퓨터에서 테스트를 실행할 수 있는지 확인하지 못했습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_go",
+      "zh-TW": "還是照開",
+      "en": "Open them anyway",
+      "ja": "それでも開く",
+      "ko": "그래도 열기",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
       "key": "ui.devflow.team.cant_setup",
       "zh-TW": "「{name}」({brand})現在不能開:{why}。先在這台裝好或更新它再按一次,或換一個品牌存好再按。",
       "en": "“{name}” ({brand}) cannot be opened now: {why}. Install or update it on this computer and press again, or choose another brand and save.",
@@ -13350,6 +13482,94 @@
       "date": "2026-12-23",
       "status": "pending_andy",
       "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.held",
+      "zh-TW": "在等你按「再叫一次」",
+      "en": "Waiting for you to press “Call again”",
+      "ja": "「もう一度呼ぶ」が押されるのを待っています",
+      "ko": "“다시 부르기”를 누르기를 기다립니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_was_off",
+      "zh-TW": "專案功能關掉過,重新打開後不會自己叫它接著做",
+      "en": "Projects was turned off. After it is turned back on, AIB does not call it by itself",
+      "ja": "プロジェクト機能が一度オフになりました。オンに戻しても、自動では呼びません",
+      "ko": "프로젝트 기능이 꺼진 적이 있습니다. 다시 켜도 AIB가 스스로 부르지 않습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_old",
+      "zh-TW": "這個專案很久沒有動靜,所以沒有自己叫它",
+      "en": "Nothing has happened in this project for a long time, so AIB did not call it by itself",
+      "ja": "このプロジェクトは長い間動きがなかったため、自動では呼びませんでした",
+      "ko": "이 프로젝트는 오랫동안 움직임이 없어서 AIB가 스스로 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_not_known",
+      "zh-TW": "不確定它收到了沒有,所以沒有自己再叫",
+      "en": "It is not known whether it got the message, so AIB did not call it again by itself",
+      "ja": "届いたかどうか分からないため、自動ではもう一度呼びませんでした",
+      "ko": "받았는지 알 수 없어서 AIB가 스스로 다시 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_wait",
+      "zh-TW": "已經排進去了,它一啟動或做完手上這一段就會收到",
+      "en": "The message is waiting. It gets it when it starts or finishes what it is doing",
+      "ja": "メッセージは待機中です。起動するか、今の作業が終わると届きます",
+      "ko": "메시지가 대기 중입니다. 시작하거나 지금 하는 일을 마치면 받습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_had",
+      "zh-TW": "它早就收到了,沒有再寄第二次",
+      "en": "It already has the message; it was not sent twice",
+      "ja": "すでに届いています。二度は送っていません",
+      "ko": "이미 받았습니다. 두 번 보내지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_none",
+      "zh-TW": "現在沒有要叫它做的事",
+      "en": "There is nothing to call it for now",
+      "ja": "今は呼ぶ用件がありません",
+      "ko": "지금은 부를 일이 없습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_unread",
+      "zh-TW": "這次讀不到它該做什麼,請再按一次",
+      "en": "What it is to do could not be read this time; press again",
+      "ja": "今回は、何をするのかを読み取れませんでした。もう一度押してください",
+      "ko": "이번에는 무엇을 해야 하는지 읽지 못했습니다. 다시 누르세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
     },
     {
       "key": "ui.devflow.rulepage.t_rb_pick",

@@ -2610,7 +2610,7 @@
     try { v = JSON.parse(localStorage.getItem(SIDE_KEY) || 'null'); } catch (e) { v = null; }
     if (!v || typeof v !== 'object') return;
     SIDE.fold = v.fold === true;
-    for (const id of Array.isArray(v.open) ? v.open : []) if (typeof id === 'string' && /^dfi_\w{1,64}$/.test(id)) SIDE.open[id] = true;
+    for (const id of Array.isArray(v.open) ? v.open : []) if (typeof id === 'string' && /^df(i_\w{1,64}|b_[0-9a-f]{16}-\d{1,3})$/.test(id)) SIDE.open[id] = true; // dfb_:AI 拆出來的
   }
   const sideRows = () => (SIDE.got && Array.isArray(SIDE.got.rows) ? SIDE.got.rows.filter((r) => r && typeof r === 'object' && typeof r.id === 'string') : []);
   // R23:不認得的品牌只寫「未知品牌」,不寫 id

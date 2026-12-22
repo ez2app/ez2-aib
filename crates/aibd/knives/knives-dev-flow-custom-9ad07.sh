@@ -304,8 +304,8 @@ kn '            KIND_CUSTOM if s.handed => Ask::After(DO_REPORT, done),' \
    '            KIND_CUSTOM if s.handed => Ask::Rest,' \
    a_guarded_cell_asks_again_when_the_work_changed
 # DFO20 (item 4g) a letter a stop lost stays lost
-kk '        for due in self.db.calls_unsent(seat)? {' \
-   '        for due in self.db.calls_unsent(seat)?.into_iter().take(0) {' \
+kk '        for due in on.filter(|c| c.how == CALL_LETTER) {' \
+   '        for due in on.filter(|c| c.how == CALL_LETTER).take(0) {' \
    a_lost_call_to_an_own_cell_is_made_again_once
 # DFO21 (item 5a) a held move goes on with no ok kept
 kt '            if !m.back && !to_guard {' '            if !m.back && !to_guard && m.to.is_empty() {' \

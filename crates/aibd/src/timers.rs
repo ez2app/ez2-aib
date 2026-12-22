@@ -796,6 +796,14 @@ pub static DEV_FLOW_DIFF_WAIT: Timer = Timer::operation(
     "only while a seat reads what a commit it reviews changed (do=diff): wait for its turn (two at a time), then re-check the git being read until it ends, end it at 15 s (FLOW 2.4.5 B r12b, afb95 12-12)",
 );
 
+/// 開工前試跑: a program's trial in the sandbox (crate::dev_flow_try).
+pub static DEV_FLOW_TRY_WAIT: Timer = Timer::operation(
+    "dev_flow.try_wait",
+    ms(20),
+    secs(10),
+    "only while the page asks, before it opens a team, whether what its tests are run with starts in the sandbox: re-check the program being tried until it ends, end it at 10 s",
+);
+
 /// FLOW 3.3.4: a seat's program ended in the middle of a turn.
 pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
     "dev_flow.turn_left",
@@ -830,6 +838,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_COUNCIL_WAIT,
     &DEV_FLOW_TURN_LEFT,
     &DEV_FLOW_DIFF_WAIT,
+    &DEV_FLOW_TRY_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

@@ -28,6 +28,11 @@ pub const CALL_WHY_TURN: &str = "turn";
 pub const CALL_WHY_PLUGIN_OFF: &str = "plugin_off";
 /// Why a row was written: the seat was started again and is told again.
 pub const CALL_WHY_CALLED_BACK: &str = "called_back";
+/// Why a row was written: the plugin was switched off and on since. Its letter waits for the
+/// person: what a plugin that was off let lie is not made up for.
+pub const CALL_WHY_WAS_OFF: &str = "was_off";
+/// Why a row was written: its project had not moved for long. Its letter waits for the person.
+pub const CALL_WHY_OLD: &str = "old";
 
 /// What a seat is called to do: the act on the item, the ticket it is about (none: no ticket
 /// yet) and the item's last step (none: not claimed yet).
@@ -57,6 +62,7 @@ pub struct CallWant {
     pub id: String,
     pub key: CallKey,
     pub how: String,
+    pub why: String,
 }
 
 /// What a turn left: the seat's calls on now (oldest first), and the rows this turn wrote.
@@ -118,6 +124,26 @@ pub(super) fn calls_on_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<Ca
     rows.collect()
 }
 
+/// The task itself, and the tasks of its project.
+const OF_ITEM: &str = "= ?1";
+const OF_PROJECT: &str = "IN (SELECT id FROM items WHERE project =
+    (SELECT project FROM items WHERE id = ?1))";
+
+/// When one of the items `of` (with `item`) last moved.
+fn moved_in(c: &Connection, of: &str, item: &str) -> rusqlite::Result<Option<String>> {
+    let sql = format!(
+        "SELECT MAX(at) FROM (
+             SELECT MAX(at) AS at FROM steps WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM tickets WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_roles WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_testers WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_sendbacks WHERE item {of}
+             UNION ALL SELECT MAX(last_alive) FROM spans WHERE kind = 'work'
+                 AND run IN (SELECT 'task:' || id FROM items WHERE id {of}))"
+    );
+    c.query_row(&sql, params![item], |r| r.get(0))
+}
+
 fn insert_call(tx: &Transaction<'_>, r: &CallRow) -> rusqlite::Result<usize> {
     tx.execute(
         "INSERT INTO seat_calls (id, seat, item, act, about, step, state, how, why, at)
@@ -176,7 +202,7 @@ fn turn_in(
             key: w.key,
             state: CALL_ON.to_owned(),
             how: w.how,
-            why: CALL_WHY_TURN.to_owned(),
+            why: w.why,
             at: at.to_owned(),
         };
         insert_call(tx, &row)?;
@@ -288,6 +314,40 @@ impl FlowDb {
         let mut st = c.prepare(&sql)?;
         let rows = st.query_map(params![seat], call_from)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Whether the call `key` of `seat` would be on for the first time since the plugin was
+    /// switched off: the call's own last row is that end, or the seat's is and the task has not
+    /// moved since.
+    pub fn off_since(&self, seat: &str, key: &CallKey) -> Result<bool> {
+        let c = self.read()?;
+        let sql = format!(
+            "{CALL_SELECT} WHERE c.seat = ?1 AND c.item = ?2 AND c.act = ?3
+               AND c.about IS ?4 AND c.step IS ?5 ORDER BY c.rowid DESC LIMIT 1"
+        );
+        let of = params![seat, key.item, key.act, key.about, key.step];
+        let last = c.query_row(&sql, of, call_from).optional()?;
+        if last.is_some_and(|r| r.why == CALL_WHY_PLUGIN_OFF) {
+            return Ok(true);
+        }
+        let sql = format!("{CALL_SELECT} WHERE c.seat = ?1 ORDER BY c.rowid DESC LIMIT 1");
+        let last = c.query_row(&sql, params![seat], call_from).optional()?;
+        let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF) else {
+            return Ok(false);
+        };
+        let moved = moved_in(&c, OF_ITEM, &key.item)?;
+        Ok(moved.is_none_or(|at| at <= off.at))
+    }
+
+    /// When the task last moved: a step, a ticket, a seat named or taken off, a 不對, a seat at
+    /// work on it. None: never.
+    pub fn moved_at(&self, item: &str) -> Result<Option<String>> {
+        Ok(moved_in(&*self.read()?, OF_ITEM, item)?)
+    }
+
+    /// [`FlowDb::moved_at`] of whichever task of `item`'s project moved last.
+    pub fn project_moved_at(&self, item: &str) -> Result<Option<String>> {
+        Ok(moved_in(&*self.read()?, OF_PROJECT, item)?)
     }
 
     /// The letter of the call row `call` is in the message library (said once; again is nothing).

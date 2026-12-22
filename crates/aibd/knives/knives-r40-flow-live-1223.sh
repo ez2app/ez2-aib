@@ -39,4 +39,32 @@ f "  let tm = 0, busy = null, dirty = false;" "  let tm = 0, busy = null, dirty 
 f "      '這位 AI': 'この AI'," "" the_words_are_there_in_four_languages
 # FL14 拆解出來的大項被標成小項
 c "n.kids.every((x) => x.k !== '任務')) n.k = '大項';" "n.kids.every((x) => x.k !== '任務')) n.k = '小項';" a_big_item_of_a_breakdown_is_not_a_small_one
+# FL15 有人格卡的電腦,自動停在第一張(或寫死內建那張)
+f "  const onlyCard = () => (LV.noCards ? 'aib000' : LV.personas.length === 1 && LV.personas[0].builtin === true ? LV.personas[0].uid : '');" "  const onlyCard = () => (LV.noCards ? 'aib000' : LV.personas[0] ? LV.personas[0].uid : '');" a_computer_with_cards_has_the_person_choose_one
+# FL16 新專案自動拉走正在做別的事的 AI
+f "    LV.pick = []; LV.auto =" "    LV.pick = LV.seats.filter(canNote).slice(0, 1).map((s) => s.seat_id); LV.auto =" a_new_project_takes_no_ai_that_is_at_other_work
+# FL17 剛請來的那一位沒有接著開始
+f "if (mine && LV.auto &&" "if (false && LV.auto &&" the_one_invited_here_starts_the_talk_by_itself
+# FL18 停著的也勾得到
+f "c.disabled = LV.talking || off(s);" "c.disabled = LV.talking;" a_stopped_ai_cannot_be_chosen_and_can_be_started_again
+# FL19 拆解沒動,沒有「再請它拆」
+f "    if (x.kind === 'ask_breaker') return [t, tr('再請它拆'), askBreaker];" "" a_breaker_that_did_not_start_can_be_asked_again
+# FL20 沒有拆解也帶人去「確認怎麼試」(焦點落在「先不做」)
+f "!!(LV.split && LV.split.breakdown && arr(" "!!(LV.split && arr(" confirm_them_leads_only_to_its_own_button
+# FL21 任務沒交成,再按一次又開一位
+f "let id = X.left && X.left.seat, T1" "let id = '', T1" tasks_not_given_are_given_to_the_same_reviewer
+# FL22 勾了第二位,不在組隊站就不開
+f "if (!X.armed || !X.want || X.busy) return;" "if (!X.armed || !X.want || X.busy || pg !== 3) return;" the_second_reviewer_is_opened_on_whatever_station
+# FL23 認不得的原因,把後端的英文原句放出來
+f "return tr('原因 AIB 沒說清楚'); };" "return LV.code; };" a_reason_it_does_not_know_is_said_plainly
+# FL24 用 API Key 說成訂閱
+f "a.method === 'api_key' ? " "a.method === 'x' ? " it_is_said_which_account_the_new_one_runs_on
+# FL25 沒讀到,把舊的當成現在的
+f "LV.stale = !x && !!LV.next;" "LV.stale = false;" what_could_not_be_read_now_is_said_to_be_old
+# FL26 新專案打第一句時,別的 AI 有動靜就整塊重畫,字不見
+f "if (LV.on && stay && !must && typing()) {" "if (LV.on && stay && !must && !demo && typing()) {" what_is_being_typed_is_not_drawn_over
+# FL27 單行的格子不算在打字
+f "|| (a.tagName === 'INPUT' && " "|| (false && " what_is_being_typed_is_not_drawn_over
+# FL28 選了人格卡,畫面沒有跟著換
+f "function drawNow() { LV.must = true; draw(1); }" "function drawNow() { draw(1); }" what_is_being_typed_is_not_drawn_over
 echo "knives-r40-flow-live-1223: 全咬"

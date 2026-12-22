@@ -77,3 +77,6 @@ textarea.lvin{resize:vertical;min-height:64px}
   .sk{height:auto;min-height:44px}
 }
 .nav[hidden],.rule[hidden]{display:none}
+.lvseats>.sk{justify-self:start}
+.lvcode summary{color:var(--dim);font-size:12px;cursor:pointer}
+@media (max-width:640px){.lvseats>.sk,.lvcode summary{min-height:44px}}

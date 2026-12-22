@@ -9989,6 +9989,84 @@ const shortcutChecks = (async () => {
   })());
   ok(sum.includes("if (x.role === 'write') { body.with_seat = place.owner; body.own_tree = true; }") && sum.indexOf('window.dfFolder.ready()') < sum.indexOf("type: 'role_add'") && main.includes('body.with_seat = place.owner; body.own_tree = true;'), 'reason: writer_not_in_the_projects_folder');
 }
+// 15f-3. 開工前試跑(dev_flow_try.rs;R13、R15、R16、R25):按「照這樣開」先問 AIB 測試在沙盒裡跑不跑得起來;跑不起來、讀不到都先說,
+//      一位都不開,真人按「還是照開」才往下。只是提醒,不擋;AIB 會回的每一種結果都有自己的話,四語同一組字
+{
+  const js = read('apps/web/dist/dev-flow-summary.js'), rs = read('crates/aibd/src/dev_flow_try.rs').split('#[cfg(test)]')[0];
+  const langs = ['zh-TW', 'en', 'ja', 'ko'];
+  const L = vm.runInNewContext('(' + js.slice(js.indexOf('const W_ALL = ') + 14, js.indexOf('\n  };', js.indexOf('const W_ALL = ')) + 4) + ')', {});
+  const keys = Object.keys(L['zh-TW']).filter((k) => k.startsWith('t_try_'));
+  const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.team.try_'));
+  ok(keys.length === 12 && terms.length === 12 && terms.every((t) => langs.every((l) => L[l]['t_' + t.key.slice(16)] === t[l])), 'reason: try_glossary_differs');
+  // AIB 會回的代號,頁面兩張表都有
+  const codes = (rs.match(/^\s*pub const \w+: &str = "([a-z_]+)";/gm) || []).map((x) => x.match(/"([a-z_]+)"/)[1]);
+  const [sb, sd] = ['TRY_SANDBOX', 'TRY_SAID'].map((k) => vm.runInNewContext('(' + js.split('const ' + k + ' = ')[1].split(';')[0] + ')', {}));
+  const want = codes.filter((c) => c !== 'starts' && c !== 'dev_flow_try_tools');
+  ok(want.length === 9 && want.every((c) => (c in sb) !== (c in sd)) && Object.values(sb).concat(Object.values(sd)).every((k) => langs.every((l) => L[l][k])), 'reason: try_code_with_no_words ' + want.filter((c) => !(c in sb) && !(c in sd)).join());
+  const node = (tag) => {
+    const o = { tag: tag || 'div', hidden: false, value: '', dataset: {}, kids: [], on: {}, _t: '' };
+    Object.defineProperty(o, 'textContent', { get() { return this._t; }, set(v) { this._t = String(v); this.kids = []; } });
+    Object.defineProperty(o, 'childNodes', { get() { return this.kids; } });
+    o.classList = { add: () => {}, remove: () => {}, toggle: () => {} };
+    o.appendChild = function (c) { this.kids.push(c); return c; }; o.append = function (...c) { this.kids.push(...c); }; o.setAttribute = () => {}; o.addEventListener = function (t, f) { this.on[t] = f; };
+    return o;
+  };
+  const all = (x, f, out = []) => { if (f(x)) out.push(x); for (const k of x.kids) all(k, f, out); return out; };
+  const W = L['zh-TW'];
+  const mk = (tries) => {
+    const c = { ids: {}, L: {}, posts: [], keys: 0, encodeURIComponent, hold: null };
+    c.window = c; c.dfFolder = { ready: async () => ({ owner: 'seat_a' }) };
+    c.document = { hidden: false, getElementById: (id) => c.ids[id] || (c.ids[id] = node()), createElement: node, addEventListener: (t, f) => { (c.L[t] = c.L[t] || []).push(f); }, dispatchEvent: () => {} };
+    c.CustomEvent = class {}; c.localStorage = { getItem: () => 'zh-TW' }; c.sessionStorage = { getItem: () => 'tok' }; c.navigator = { language: 'zh-TW' };
+    c.crypto = { randomUUID: () => 'key' + (++c.keys) };
+    const brand = { brand: 'claude', read: true, write: true, review: true, models: [] };
+    const team = { version: 1, from_ai: true, at: '2026-12-23T00:00:00Z', plan: { seats: [{ name: '小明', brand: 'claude', model: '', role: 'author', persona: 'p1', brain: '', minors: [] }], reviewer: null, adds: { roles: [], personas: [], brains: [] } } };
+    c.fetch = async (u, i) => {
+      const yes = (body) => ({ ok: true, status: 200, json: async () => body });
+      if (i.method === 'POST') {
+        const b = JSON.parse(i.body); c.posts.push(b);
+        if (b.type !== 'dev_flow_try_tools') return { ok: false, status: 409, json: async () => ({ code: 'x' }) };
+        if (c.hold) await c.hold;
+        const a = tries.shift(); if (!a) throw new Error('offline');
+        return a.status ? { ok: false, status: a.status, json: async () => ({ code: 'page_only' }) } : yes(a);
+      }
+      if (u.endsWith('/summary')) return yes({ summaries: [], brands: [brand], tree_rev: 1, chars: 1 });
+      if (u.endsWith('/team')) return yes({ versions: [team], team, brands: [brand], personas: [{ uid: 'p1', name: 'P' }], brains: [], roles: [], breakdown_version: 1, ai_version: 1 });
+      if (u.endsWith('/breakdown')) return yes({ items: [] });
+      return yes({ seats: [] });
+    };
+    vm.createContext(c); vm.runInContext(js, c);
+    c.fire = (t, detail) => { for (const f of c.L[t] || []) f({ detail }); };
+    c.text = () => all(c.document.getElementById('dfTeamBody'), () => true).map((x) => x.textContent).join('\n');
+    c.btn = (t) => all(c.document.getElementById('dfTeamBody'), (x) => x.tag === 'button' && x.textContent === t)[0];
+    c.opened = () => c.posts.filter((b) => b.type === 'seat_open').length;
+    return c;
+  };
+  const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res)); };
+  const press = async (c, t) => { c.btn(t).on.click(); await tick(); };
+  lateChecks.push((async () => {
+    const open = async (tries) => { const c = mk(tries); c.fire('dfw:open', { id: 'dfp_1' }); await tick(); return c; };
+    // 跑得起來:問一次,接著開人
+    const good = await open([{ go: true, sandbox: '', tools: [{ tool: 'node', said: 'starts', exit: 0 }] }]);
+    await press(good, W.t_go);
+    ok(good.posts[0].type === 'dev_flow_try_tools' && good.posts[0].project === 'dfp_1' && Object.keys(good.posts[0]).length === 2 && good.opened() === 1, 'reason: try_good_and_nobody_opened ' + JSON.stringify(good.posts));
+    // 跑不起來:先說是哪一個,一位都不開;按「還是照開」才開,不再問一次
+    const bad = await open([{ go: false, sandbox: '', tools: [{ tool: 'cargo', said: 'starts', exit: 0 }, { tool: '<b>node', said: 'no_start', exit: 134 }] }]);
+    await press(bad, W.t_go);
+    ok(bad.opened() === 0 && bad.text().includes(W.t_try_no_start.replace('{tool}', '<b>node')) && !bad.text().includes('cargo') && !bad.text().includes('no_start'), 'reason: try_opened_before_it_said ' + bad.text());
+    await press(bad, W.t_try_go);
+    ok(bad.opened() === 1 && bad.posts.filter((b) => b.type === 'dev_flow_try_tools').length === 1 && !bad.btn(W.t_try_go), 'reason: try_kept_the_person_out');
+    // Windows、缺工具、沒見過的代號、問不到、不能問:各有一句話,都不當成跑得起來
+    for (const [said, w] of [[{ go: false, sandbox: 'sandbox_not_on_windows', tools: [] }, W.t_try_windows], [{ go: false, sandbox: 'sandbox_tools_missing', tools: [] }, W.t_try_linux], [{ go: false, sandbox: 'odd_code', tools: [] }, W.t_try_unread], [{ go: false, sandbox: '', tools: [] }, W.t_try_unread], [{}, W.t_try_unread], [{ status: 403 }, W.t_try_unread], [null, W.t_try_unread]]) {
+      const c = await open([said]); await press(c, W.t_go);
+      ok(c.opened() === 0 && c.text().includes(w) && c.btn(W.t_try_go) && !c.text().includes('odd_code'), 'reason: try_unread_taken_as_good ' + JSON.stringify(said));
+    }
+    // 等的時候換了專案:原來那一個不開人
+    let go; const gone = await open([{ go: true, sandbox: '', tools: [] }]); gone.hold = new Promise((r) => { go = r; });
+    await press(gone, W.t_go); gone.fire('dfw:open', { id: 'dfp_2' }); await tick(); go(); await tick();
+    ok(gone.opened() === 0 && !gone.text().includes(W.t_try_now), 'reason: try_opened_for_another_project');
+  })());
+}
 // 15g. 乙段 6.2 四個功能(dev-flow-four.js,做法 r2;R2、R13、R15、R16、R22、R23、R24):等你、用量、小事、一鍵退回;名稱、檔名只走 textContent;
 //      不輪詢、不計時,只在 dev_flow.wait.* / dev_flow.rollback.* / dev_flow.step.moved 事件與回到前景時重讀;回答等你帶看到的內容雜湊;
 //      退回先列出、帶清單雜湊與三個頭確認,202 等 owner.answer 才帶單用同一把鑰匙重送(等你不是同意);四語同一組字、畫面不出現內部名字
@@ -10873,7 +10951,7 @@ const shortcutChecks = (async () => {
       dfCdActs: 'item_edit item_move item_defer item_undefer task_rules_set rulebook_assign', dfSideRows: 'task_propose task_accept', dfRb: 'rulebook_create rulebook_edit rulebook_rename rulebook_delete rulebook_undelete ai_lang_set' },
     'dev-flow-talk.js': { dfTalk: 'talk_open point_put collector_set draft_make', dfDraft: 'draft_confirm' },
     'dev-flow-split.js': { dfSplit: 'breaker_set breakdown_ask how_to_test_confirm item_needs_set item_defer item_undefer item_move' },
-    'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign' },
+    'dev-flow-summary.js': { dfSum: 'summary_start summary_seat summary_go item_undefer item_move', dfTeam: 'team_edit team_restore item_assign try_tools' },
     'dev-flow-folder.js': { dfPlace: 'project_folder' },
     'dev-flow-four.js': { dfWaitList: 'waiting_answer', dfSmallGo: 'small_add', dfUsageSet: 'usage_limit_set', dfRbPick: 'rollback rollback_undo snapshot_restore' },
     'dev-flow-custom.js': { dfCuGuards: 'custom_guard_ok', dfCuProps: 'custom_proposal_decline', dfCuNew: 'custom_cell_create custom_cell_edit', dfCuIn: 'receipt_again' },
@@ -11219,8 +11297,18 @@ const shortcutChecks = (async () => {
     ok(c.posts.length === 1 && c.posts[0].type === 'dev_flow_call_again' && c.posts[0].seat === 'seat_a' && knob('seat_a').disabled, 'reason: untold_called_twice');
     done({ sent: 0, left: 1, why: 'not_written' }); await tick(); ok(of('seat_a').textContent.includes(SW.again_no), 'reason: untold_still_untold_unsaid');
     c.act = null; knob('seat_a').click(); await tick(); ok(of('seat_a').textContent.includes(SW.again_bad), 'reason: untold_not_sent_unsaid');
-    rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { sent: 1, left: 0, why: null }; knob('seat_a').click(); await tick();
+    // 說的是真的發生的事:排著、早就有了、沒有要叫的、讀不到,都不是「叫到了」
+    for (const [ans, say] of [[{ judged: true, sent: 1, queued: 1, before: 0, left: 0 }, 'again_wait'], [{ judged: true, sent: 0, queued: 0, before: 1, left: 0 }, 'again_had'], [{ judged: true, sent: 0, queued: 0, before: 0, left: 0 }, 'again_none'], [{ judged: false, sent: 0, queued: 0, before: 0, left: 0 }, 'again_unread']]) {
+      c.act = ans; knob('seat_a').click(); await tick(); ok(of('seat_a').textContent.includes(SW[say]) && !of('seat_a').textContent.includes(SW.again_ok), 'reason: untold_said_told_when_it_was_not ' + say); }
+    // 外掛關過、專案很久沒動靜:不是沒叫到,是等人按
+    rows = rows.map((r) => (r.seat === 'seat_b' ? Object.assign({}, r, { untold: 'was_off' }) : r.seat === 'seat_c' ? Object.assign({}, r, { untold: 'old' }) : r.seat === 'seat_d' ? Object.assign({}, r, { untold: 'internal' }) : r)); c.act = null; knob('seat_a').click(); await tick();
+    ok([['seat_b', SW.u_was_off], ['seat_c', SW.u_old]].every(([k, why]) => of(k).textContent.includes(SW.held) && of(k).textContent.includes(why) && !of(k).textContent.includes(SW.untold) && knob(k)) && of('seat_d').textContent.includes(SW.u_not_known), 'reason: held_not_said_to_wait_for_the_person');
+    rows = rows.map((r) => (r.seat === 'seat_a' ? Object.assign({}, r, { untold: undefined }) : r)); c.act = { judged: true, sent: 1, queued: 0, left: 0, why: null }; knob('seat_a').click(); await tick();
     ok(of('seat_a').textContent.includes(SW.again_ok) && !knob('seat_a'), 'reason: untold_told_unsaid');
+    // 左邊的樹:人加的和 AI 拆的,重開頁面都還展開著;別種字不收
+    { const main = read('apps/web/dist/dev-flow.js'), x = { SIDE: { open: {} }, SIDE_KEY: 'k', localStorage: { getItem: () => JSON.stringify({ open: ['dfi_ab12', 'dfb_0123456789abcdef-12', 'dfb_x-1', 'zz', 7] }) } };
+      vm.createContext(x); vm.runInContext((main.match(/  function sideRestore\(\) \{[\s\S]*?\n  \}/) || [''])[0] + '\nsideRestore();', x);
+      ok(Object.keys(x.SIDE.open).join() === 'dfi_ab12,dfb_0123456789abcdef-12', 'reason: side_forgets_what_an_ai_broke_down ' + Object.keys(x.SIDE.open)); }
   })());
   // 2.1.4 流程規章頁(dev-flow-rules.js;做法 r3 乙、補 r3):六塊都收著、都說得出一句;1、2、6 開著才讀數字,共用一份;點一格 3、4 打開;沒數字寫「—」
   const rj = read('apps/web/dist/dev-flow-rules.js');
