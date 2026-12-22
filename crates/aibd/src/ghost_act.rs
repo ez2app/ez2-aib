@@ -93,6 +93,8 @@ async fn check_now(st: &AppState, seat_id: &str) -> Option<crate::ghost::Check> 
 /// began since the check: then nothing is stopped (`changed`).
 async fn stop_seat(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
     let Some(sid) = st.sessions.live_session(seat_id) else {
+        // (aibd may be moving it: it is not started again)
+        crate::account_relay::person_stops_seat(seat_id);
         return Err("not_running");
     };
     let (s, seat) = (st.sessions.clone(), seat_id.to_owned());

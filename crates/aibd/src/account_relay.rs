@@ -2976,15 +2976,36 @@ pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
     saw_quota(seat_id, family_name, &limit_said(line, now()));
 }
 
-/// [`saw_rate_limit`] of a line of a failed turn's stderr: the program's tools and helpers print
-/// there too, so a login or a payment refused is not read from it (the turn's own result says
-/// those), and nothing is in a turn that went well ([`crate::turn_wire`]).
-pub fn saw_rate_limit_stderr(seat_id: Option<&str>, family_name: &str, line: &str) {
-    if trouble_of(line).is_none() {
-        #[cfg(test)]
-        stderr_marks().extend(seat_id.map(str::to_owned));
-        saw_rate_limit(seat_id, family_name, line);
+/// Does a line of a program's stderr say a limit? Its tools and helpers print there too, so a
+/// login or a payment refused is not read from it (the turn's own result says those).
+pub fn stderr_limit(line: &str) -> bool {
+    trouble_of(line).is_none() && is_rate_limit_line(line)
+}
+
+/// May a limit on stderr of a program started on account `by` be put in the book now? Not when
+/// that account is at its limit already (the turn's own result said until when, and stderr's
+/// guess would shorten it), nor when its seat is on another account (`on`) by now.
+fn stderr_counts(b: &Book, by: &str, on: Option<&str>, t: u64) -> bool {
+    on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)
+}
+
+/// [`saw_rate_limit`] of a line of a failed turn's stderr ([`stderr_limit`]), said by a program
+/// started on account `by` ([`crate::turn_wire`]); nothing is in a turn that went well.
+pub fn saw_rate_limit_stderr(
+    seat_id: Option<&str>,
+    family_name: &str,
+    by: Option<&str>,
+    line: &str,
+) {
+    if let (Some(home), Some(by), Some(seat)) = (crate::plugins_page::home_now(), by, seat_id) {
+        let b = read_book(&home);
+        if !stderr_counts(&b, by, known_in_use(&b, seat).as_deref(), now()) {
+            return;
+        }
     }
+    #[cfg(test)]
+    stderr_marks().extend(seat_id.map(str::to_owned));
+    saw_rate_limit(seat_id, family_name, line);
 }
 
 /// The seats whose stderr marked their account ([`saw_rate_limit_stderr`]).
@@ -13423,6 +13444,29 @@ mod tests {
             axis_id: None,
             cabin: None,
         }
+    }
+
+    /// A limit on stderr never shortens the one the turn's own result said, nor marks the
+    /// account its seat was moved to, and a refused login there is none.
+    #[test]
+    fn a_limit_on_stderr_shortens_none_and_marks_no_other_account() {
+        let t = 1_000;
+        let mut b = Book::default();
+        let (by, other) = ("agy:first", Some("agy:b"));
+        assert!(stderr_counts(&b, by, Some(by), t));
+        assert!(
+            !stderr_counts(&b, by, other, t),
+            "reason: another_account_marked"
+        );
+        b.limits.insert(by.to_owned(), Limit { until: t + 400_000 });
+        assert!(
+            !stderr_counts(&b, by, Some(by), t),
+            "reason: said_time_shortened"
+        );
+        assert!(stderr_counts(&b, by, Some(by), t + 400_000));
+        assert!(stderr_limit("npm error 429 Too Many Requests"));
+        assert!(!stderr_limit("authentication_failed"));
+        assert!(!stderr_limit("npm notice done"));
     }
 
     /// Every line that marks an account counts its seat as stuck, so it never waits for a

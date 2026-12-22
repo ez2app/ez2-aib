@@ -729,6 +729,7 @@ fn run_turn(
         .as_deref()
         .and_then(crate::account_relay::seat_account_id);
     brand.opened_on(err_by.clone());
+    let limit_by = err_by.clone();
     // the last limit its stderr said: a tool prints there too (`gh`, `npm`), so it is the
     // account's only when the turn itself failed (read after the turn's exit)
     let limit_on_err = Arc::new(Mutex::new(None::<String>));
@@ -740,7 +741,7 @@ fn run_turn(
             if let Some((id, why)) = crate::model_seen::parse_unavailable(&line) {
                 crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
-            if crate::account_relay::is_rate_limit_line(&line) {
+            if crate::account_relay::stderr_limit(&line) {
                 *locked(&limit_heard) = Some(line.clone());
             }
             if let Some(w) = ew.as_mut() {
@@ -893,11 +894,16 @@ fn run_turn(
         }
         None => false,
     };
-    if let Some(l) = locked(&limit_on_err)
-        .take()
-        .filter(|_| failed || (!emitted_result && !exit_ok))
-    {
-        crate::account_relay::saw_rate_limit_stderr(limit_seat.as_deref(), err_brand, &l);
+    let limit_said = locked(&limit_on_err).take();
+    // (a turn its person stopped did not fail)
+    let failed = !st.stopping.load(Ordering::SeqCst) && (failed || (!emitted_result && !exit_ok));
+    if let Some(l) = limit_said.filter(|_| failed) {
+        crate::account_relay::saw_rate_limit_stderr(
+            limit_seat.as_deref(),
+            err_brand,
+            limit_by.as_deref(),
+            &l,
+        );
     }
     if !emitted_result {
         for l in brand.finish() {

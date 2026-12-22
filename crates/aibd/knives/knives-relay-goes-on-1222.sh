@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RG1–RG53 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# RG1–RG56 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -124,11 +124,17 @@ python3 -I scripts/knife.py crates/aibd/src/usage.rs 'if v.get("is_error").and_t
   --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
   -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
 # RG52 a tool's limit on stderr marks the account in a turn that went well (reason: a_tools_limit_taken_for_the_accounts)
-python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '.filter(|_| failed || (!emitted_result && !exit_ok))' '.filter(|_| true)' \
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs 'limit_said.filter(|_| failed)' 'limit_said.filter(|_| true)' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
 # RG53 a failed turn's limit on stderr is not read (reason: a_tools_limit_taken_for_the_accounts)
-python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '.filter(|_| failed || (!emitted_result && !exit_ok))' '.filter(|_| !emitted_result && !exit_ok)' \
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '&& (failed || (!emitted_result && !exit_ok));' '&& !emitted_result && !exit_ok;' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
+# RG54 stderr's guess shortens the time the result said (reason: said_time_shortened)
+k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)' 'on == Some(by)'
+# RG55 the account the seat was moved to is marked (reason: another_account_marked)
+k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'on == Some(by) && b.limits.get(by).is_none_or(|l| l.until <= t)' 'on.is_some() && b.limits.get(by).is_none_or(|l| l.until <= t)'
+# RG56 a login refused on stderr hides a limit said before it
+k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'trouble_of(line).is_none() && is_rate_limit_line(line)' 'is_rate_limit_line(line)'
 echo "knives-relay-goes-on: 全咬"
