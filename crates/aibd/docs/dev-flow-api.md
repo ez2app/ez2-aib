@@ -577,6 +577,8 @@ A project's talk is one free thread of the threads API (`thread_open`, `thread_s
 
 `{"project", "talk", "points", "drafts"}`. `talk` is null before `dev_flow_talk_open`, else `{"thread_id", "collector", "set_by", "at"}`. Each point is its last rev `{"id", "rev", "text", "state", "source", "post_id", "quote", "who", "at", "earlier"}`, `earlier` its earlier revs the same way, oldest first. Each draft `{"id", "version", "sha256", "made_at", "locked_at", "locked_by", "open_left", "rows"}`, `open_left` the rows still `open` (還有 N 件沒定), each row `{"point", "rev", "item", "text", "quote", "said_by", "state", "source", "post_id", "who", "at"}`.
 
+The built-in page is given `can_collect` too: the open seats that can collect (a mode that works the flow, a brand AIB gives the flow's tool), or null when that could not be read.
+
 The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote`) are given as the threads API gives a post's text: to the built-in page and to a member of the thread now (a dgrs seat: a quoted post as a dgrs seat reads it, the page's own words with this machine's dgrs switch on, an AI's words its own only). A user folder page and a seat not a member get `{"len", "sha256"}` instead. Unknown project: 404 `not_found`.
 
 | Field | Values |
@@ -591,7 +593,7 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_collector_set`
 
-`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on. 200 `{"talk"}`.
+`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.lang` (as `dev_flow_talk_open`'s), `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; one that cannot collect is 400 `collector_cannot_collect`; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on, and the one named is told as at the opening. Naming the one that collects now tells it again: how a talk opened before the words named the project goes on. 200 `{"talk"}`.
 
 ### `act dev_flow_point_put`
 
