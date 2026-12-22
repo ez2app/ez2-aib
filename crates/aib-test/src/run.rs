@@ -253,6 +253,8 @@ const LOCKS: [&str; 6] = [
 ];
 /// Kept of what a red one printed.
 const OUTPUT_TAIL: usize = 8 * 1024;
+/// A Node that has written nothing after this long never will.
+const STARTING: Duration = Duration::from_secs(10 * 60);
 const GIT_WAIT: Duration = Duration::from_secs(30);
 const PROBE_WAIT: Duration = Duration::from_secs(30);
 
@@ -278,6 +280,7 @@ pub struct Project {
     count: u32,
     /// The first line that could not be written: the round goes on and says so at its end.
     lost: Option<String>,
+    notes: Vec<String>,
 }
 
 impl Project {
@@ -299,7 +302,7 @@ impl Project {
         aib_ledger::ensure_dir(&state).map_err(Error::Ledger)?;
         let salt = salt(&state).map_err(Error::Ledger)?;
         let env = env_print(&salt);
-        let p = Self {
+        let mut p = Self {
             tree: Tree::new(&root),
             state,
             salt,
@@ -309,14 +312,15 @@ impl Project {
             ledgers: BTreeMap::new(),
             count: 0,
             lost: None,
+            notes: Vec::new(),
         };
         p.clear_up();
         Ok(p)
     }
 
-    /// What a round that was killed left: a file its test had changed goes back, and the first
-    /// bytes it kept go away. One that still runs holds its lock.
-    fn clear_up(&self) {
+    /// What a round that was killed left: the first bytes of a file its test had changed are kept
+    /// aside and said, and the rest goes. One that still runs holds its lock.
+    fn clear_up(&mut self) {
         for e in std::fs::read_dir(self.state.join("go"))
             .into_iter()
             .flatten()
@@ -331,15 +335,22 @@ impl Project {
             }
             let trace = dir.join("trace.jsonl");
             let text = std::fs::read_to_string(&trace).unwrap_or_default();
-            let last = std::fs::metadata(&trace).and_then(|m| m.modified()).ok();
-            if trace::open(&text).iter().any(|p| still_runs(*p, last)) {
-                continue; // it may write again
+            let changed = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            let young = changed(&dir)
+                .and_then(|t| t.elapsed().ok())
+                .is_none_or(|a| a < STARTING);
+            let (open, all_begun) = trace::open(&text);
+            if (young && !all_begun) || open.iter().any(|p| still_runs(*p, changed(&trace))) {
+                continue; // its test may write yet, and has to find its folder
             }
             let t = trace::read(&text, &self.tree);
-            let back = self.put_back(&t.wrote, &dir);
+            let said = self.changed(&t.wrote, &dir);
             self.tree.forget();
             drop(f);
-            if back.is_ok() {
+            if let Ok(said) = said {
+                let of = "a round that was stopped";
+                self.notes
+                    .extend(said.into_iter().map(|(f, s)| format!("{of}: {f}: {s}")));
                 let _ = std::fs::remove_dir_all(&dir); // tried again next time
             }
         }
@@ -357,6 +368,11 @@ impl Project {
                 let _ = std::fs::remove_file(e.path()); // ours; one that stays is only room
             }
         }
+    }
+
+    /// What the person should hear once: files that a stopped round's test had changed.
+    pub fn notes(&self) -> &[String] {
+        &self.notes
     }
 
     pub fn root(&self) -> &Path {
@@ -755,6 +771,7 @@ impl Project {
             env.push(("AIB_TEST_BLANK".into(), BLANK.join(",").into()));
             env.push(("AIB_TEST_TRACE".into(), trace.clone().into()));
             env.push(("AIB_TEST_KEEP".into(), dir.into()));
+            env.push(("AIB_TEST_NEW".into(), self.new_names(&exe, &tool).into()));
             env.push(("AIB_TEST_ROOT".into(), root.clone().into()));
         }
         let before = self.git_dirty();
@@ -793,7 +810,7 @@ impl Project {
             _ => (node::counts(&run.output), Vec::new()),
         };
         (row.cells, row.fails) = (cells, fails);
-        let changed = self.put_back(&t.wrote, dir)?;
+        let changed = self.changed(&t.wrote, dir)?;
         row.seen = t.seen;
         let (mut state, why) = outcome(&run, cells, !row.fails.is_empty());
         row.why = why.into();
@@ -847,6 +864,22 @@ impl Project {
         }
         let output = (state != State::Bit).then(|| tail(&run.output));
         Ok((state, output))
+    }
+
+    /// What this Node can do that nobody has looked at; asked once for each Node.
+    fn new_names(&self, exe: &Path, tool: &BTreeMap<String, String>) -> String {
+        let facts = format!("{:?} {}", tool.get("node"), node::HOOK.len());
+        let which = tool.get("node-file").map_or("", String::as_str);
+        let key = sum_of(&[facts.as_bytes(), which.as_bytes(), node::known().as_bytes()]);
+        let at = self.state.join(format!("names-{}.txt", &key[..12]));
+        if let Ok(had) = std::fs::read_to_string(&at) {
+            return had;
+        }
+        let new = node::ask_new_names(exe, self.root());
+        if new != "*" {
+            let _ = std::fs::write(&at, &new); // asked again if it could not be kept
+        }
+        new
     }
 
     /// The recorder, where the tests can load it. Written again if it is not what it should be.
@@ -907,24 +940,21 @@ impl Project {
         Some(text.split('\0').filter_map(entry).collect())
     }
 
-    /// A test that changed a tracked file did not pass. The file goes back to what the recorder
-    /// found, if what is there is still what the test left: anything else may be somebody's work,
-    /// and stays. Either way the other bytes are kept beside the record, and the words say
-    /// where. A file git does not follow is left as it is.
-    fn put_back(&self, wrote: &[Wrote], dir: &Path) -> Result<Vec<(String, String)>, String> {
+    /// The files git follows that the test changed, each with words that say where its first bytes
+    /// are. The project itself is never written to: what is there now may be somebody's work, and
+    /// nothing we can see proves that it is not.
+    fn changed(&self, wrote: &[Wrote], dir: &Path) -> Result<Vec<(String, String)>, String> {
         let mut out = Vec::new();
-        for Wrote { file, kept, left } in wrote {
-            let at = self.tree.at(file);
+        for Wrote { file, kept } in wrote {
             if !kept.starts_with(dir) {
                 continue; // not a place the recorder writes to
             }
             let Ok(was) = std::fs::read(kept) else {
                 continue; // it could not be kept
             };
-            // never through a link: what a link leads to is not this file
-            let meta = std::fs::symlink_metadata(&at).ok();
-            let is = match &meta {
-                Some(m) if m.is_file() => std::fs::read(&at).ok(),
+            let at = self.tree.at(file);
+            let is = match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.is_file() => std::fs::read(&at).ok(),
                 _ => None,
             };
             if is.as_ref() == Some(&was) {
@@ -936,34 +966,14 @@ impl Project {
             {
                 continue;
             }
-            let tests_own = match (left, &is) {
-                (Some(Some(h)), Some(is)) => sum(is) == *h,
-                (Some(None), None) => meta.as_ref().is_none_or(|m| m.file_type().is_symlink()),
-                _ => false,
-            };
-            let said = if tests_own {
-                let aside = is.map(|is| self.aside(file, &is)).transpose()?;
-                let new = at.with_file_name(format!(".aib-put-back-{}", std::process::id()));
-                let up = at.parent().unwrap_or(&at); // it may have gone with its folder
-                std::fs::create_dir_all(up)
-                    .and_then(|()| std::fs::copy(kept, &new))
-                    .and_then(|_| std::fs::rename(&new, &at))
-                    .map_err(|e| format!("put {file} back: {e}"))?;
-                match aside {
-                    Some(a) => format!(
-                        "the test changed this file of the project; it was put back. What the \
-                         test wrote is in {a}"
-                    ),
-                    None => "the test removed this file of the project; it was put back".into(),
-                }
-            } else {
-                let a = self.aside(file, &was)?;
+            let what = if is.is_some() { "changed" } else { "removed" };
+            let a = self.aside(file, &was)?;
+            out.push((
+                file.clone(),
                 format!(
-                    "the test changed this file of the project, and somebody else may have too: \
-                     it was left as it is. What it held before is in {a}"
-                )
-            };
-            out.push((file.clone(), said));
+                    "the test {what} this file of the project; it was left like that. What it held before is in {a}"
+                ),
+            ));
         }
         Ok(out)
     }

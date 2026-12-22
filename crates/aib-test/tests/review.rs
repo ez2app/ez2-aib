@@ -6,7 +6,7 @@
 
 use aib_test::{Level, Opts, Project, Runner};
 use std::path::Path;
-use Op::{Dir, Gone, Link, Put};
+use Op::{Dir, Gone, Link, Mode, Pipe, Put};
 
 const HEAD: &str = "import { test, mock } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 import path from 'node:path'; import os from 'node:os'; import cp from 'node:child_process'; import { createRequire } from 'node:module';
@@ -22,6 +22,11 @@ enum Op {
     Link(&'static str, &'static str),
     Dir(&'static str),
     Gone(&'static str),
+    /// The other rights: a program, or no longer one.
+    Mode(&'static str),
+    /// A pipe here (Unix). Whatever was there goes.
+    #[cfg_attr(windows, allow(dead_code))]
+    Pipe(&'static str),
 }
 
 fn put(root: &Path, f: &str, text: &str) {
@@ -56,6 +61,17 @@ fn link(to: &str, at: &Path) {
     r.unwrap();
 }
 
+#[cfg(unix)]
+fn other_rights(p: &mut std::fs::Permissions) {
+    use std::os::unix::fs::PermissionsExt as _;
+    p.set_mode(p.mode() ^ 0o111);
+}
+
+#[cfg(windows)]
+fn other_rights(p: &mut std::fs::Permissions) {
+    p.set_readonly(!p.readonly());
+}
+
 fn act(root: &Path, ops: &[Op]) {
     for o in ops {
         match o {
@@ -68,6 +84,18 @@ fn act(root: &Path, ops: &[Op]) {
             }
             Dir(f) => std::fs::create_dir_all(root.join(f)).unwrap(),
             Gone(f) => gone(&root.join(f)),
+            Mode(f) => {
+                let at = root.join(f);
+                let mut m = std::fs::metadata(&at).unwrap().permissions();
+                other_rights(&mut m);
+                std::fs::set_permissions(at, m).unwrap();
+            }
+            Pipe(f) => {
+                let at = root.join(f);
+                gone(&at);
+                let made = std::process::Command::new("mkfifo").arg(at).status();
+                assert!(made.unwrap().success());
+            }
         }
     }
 }
@@ -609,5 +637,167 @@ fn whole_folders_and_links_of_its_own() {
         ("time by its date", &[], "fs.statSync(j('data.txt')).mtime.getTime();", &[Put("data.txt", "one"), Put("d/x", "1")]),
         ("all of a stat", &[], "JSON.stringify(fs.statSync(j('data.txt')));", &[Put("data.txt", "longer")]),
         ("a printed stat", &[], "(await import('node:util')).inspect(fs.statSync(j('data.txt')));", &[Put("data.txt", "longer")]),
+    ]);
+}
+
+// ── a third look (2026-12-22): what the shorter ways let by, and more ──
+
+const TMP: &str = "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-'));";
+
+/// A body that begins with a scratch folder `p`.
+fn in_tmp(body: &str) -> &'static str {
+    Box::leak(format!("{TMP} {body}").into_boxed_str())
+}
+
+#[test]
+fn a_stat_by_callback() {
+    const LONGER: &[Op] = &[Put("data.txt", "longer")];
+    ask(&[
+        ("stat", &[], "const s = await new Promise((r, x) => fs.stat(j('data.txt'), (e, s) => (e ? x(e) : r(s)))); assert.equal(s.size, 3);", LONGER),
+        ("lstat, with options", &[], "const s = await new Promise((r, x) => fs.lstat(j('data.txt'), { bigint: true }, (e, s) => (e ? x(e) : r(s)))); assert.equal(s.size, 3n);", LONGER),
+        ("promisify", &[], "const s = await (await import('node:util')).promisify(fs.stat)(j('data.txt')); assert.equal(s.size, 3);", LONGER),
+        ("the time of its own scratch", &[], in_tmp("await new Promise((r) => fs.stat(p, (e, s) => r(s.mtimeMs)));"), &[]),
+    ]);
+}
+
+#[test]
+fn a_working_folder_it_goes_to() {
+    ask(&[
+        ("through a link", &[Put("v1/x", "1"), Put("v2/x", "2"), Link("cur", "v1")], "process.chdir(j('cur')); assert.equal(fs.readFileSync('x', 'utf8'), '1'); process.chdir(R);", &[Link("cur", "v2")]),
+        ("that is not there", &[], "assert.throws(() => process.chdir(j('nope')));", &[Dir("nope")]),
+        ("that goes", &[], "process.chdir(j('d')); process.chdir(R);", &[Gone("d")]),
+        ("its name", &[], "process.chdir(j('d')); assert.equal(process.cwd(), j('d')); process.chdir(R);", &[Gone("d"), Dir("e"), Link("d", "e")]),
+    ]);
+}
+
+#[test]
+fn a_link_behind_a_linked_folder() {
+    ask(&[
+        (
+            "require",
+            &[
+                Link("current", "rel/1"),
+                Link("rel/1/conf.js", "../../shared/conf.js"),
+                Put("shared/v1.js", "module.exports=1"),
+                Put("shared/v2.js", "module.exports=2"),
+                Link("shared/conf.js", "v1.js"),
+            ],
+            "assert.equal(require(j('current/conf.js')), 1);",
+            &[Link("shared/conf.js", "v2.js")],
+        ),
+        (
+            "node_modules itself",
+            &[
+                Dir("ws/nm"),
+                Link("node_modules", "ws/nm"),
+                Link("ws/nm/pkg", "../../libs/pkg"),
+                Put("libs/pkg1/index.js", "module.exports=1"),
+                Put("libs/pkg2/index.js", "module.exports=2"),
+                Link("libs/pkg", "pkg1"),
+            ],
+            "assert.equal(require('pkg'), 1);",
+            &[Link("libs/pkg", "pkg2")],
+        ),
+        (
+            "a link that goes up from a link",
+            &[
+                Put("a/b/f", "1"),
+                Put("c/f", "2"),
+                Link("s", "a/b"),
+                Link("l", "s/../b/f"),
+                Put("c/b/f", "2"),
+                Dir("c/x"),
+            ],
+            "assert.equal(fs.readFileSync(j('l'), 'utf8'), '1');",
+            &[Link("s", "c/x")],
+        ),
+    ]);
+}
+
+#[test]
+fn settings_that_make_node_read_more() {
+    ask(&[
+        ("a loader", &[Put("v.mjs", "export default 1"), Put("c.mjs", "import v from './v.mjs'; process.exit(v === 1 ? 0 : 1);"), Put("l.mjs", "export async function load(u, c, n) { return n(u, c); }")],
+            "child(['c.mjs'], { env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --no-warnings --experimental-loader ./l.mjs' } });",
+            &[Put("l.mjs", "export async function load(u, c, n) { return u.endsWith('v.mjs') ? { format: 'module', source: 'export default 2', shortCircuit: true } : n(u, c); }")]),
+        ("a store", &[], "child(['-p', '1'], { env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --experimental-webstorage --localstorage-file=./ls.db' } });", &[]),
+        ("a flag nobody knows", &[], "child(['-p', '1'], { env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --icu-data-dir=./icu' } });", &[]),
+        ("the folder itself on the PATH", &[], "const r = cp.spawnSync('node', ['-p', '1'], { cwd: R, encoding: 'utf8', env: { ...process.env, PATH: path.delimiter + process.env.PATH } }); assert.equal(r.status, 0);", &[Put("node", "")]),
+        ("_readPackage", &[Put("q/package.json", r#"{"name":"one"}"#)], "const M = require('module'); assert.ok(M._readPackage(j('q')));", &[Put("q/package.json", r#"{"name":"two"}"#)]),
+        ("_stat", &[], "assert.ok(require('module')._stat(j('zz')) < 0);", &[Put("zz", "")]),
+    ]);
+}
+
+#[test]
+fn the_clock_by_a_third_door() {
+    ask(&[
+        ("waitFor", &[], "await t.waitFor(Date.now);", &[]),
+        ("an assertion of its own", &[], "const { assert: A } = await import('node:test'); A.register('now', Date.now); t.assert.now();", &[]),
+        ("a file's last change", &[], "new File(['x'], 'a').lastModified;", &[]),
+        ("a new world through a mock", &[], "const vm = require('vm'); vm.runInContext('Date.now()', t.mock.fn(vm.createContext)({}));", &[]),
+        ("a new world through a stream", &[], "const vm = require('vm'); const { Readable } = await import('node:stream'); await Readable.from([{}]).map(vm.createContext).toArray();", &[]),
+        ("a mark's time", &[], "new PerformanceMark('a').startTime;", &[]),
+        ("how many can run at once", &[], "navigator.hardwareConcurrency;", &[]),
+        ("who answers names", &[], "require('dns').getServers();", &[]),
+    ]);
+}
+
+#[test]
+fn links_that_move_in_its_own_scratch() {
+    ask(&[
+        ("a link that is moved", &[], in_tmp("fs.mkdirSync(p + '/a/b', { recursive: true }); fs.symlinkSync('../..' + j('data.txt'), p + '/a/b/l'); fs.renameSync(p + '/a/b/l', p + '/l'); fs.rmSync(p, { recursive: true });"), &[]),
+        ("a link through a link", &[], in_tmp("fs.mkdirSync(p + '/a/b/c', { recursive: true }); fs.writeFileSync(p + '/x', ''); fs.symlinkSync('../../../x', p + '/a/b/c/s'); fs.symlinkSync('a/b/c/s/../../..', p + '/l'); fs.rmSync(p, { recursive: true });"), &[]),
+        ("the rights of a copy", &[Put("cli", "")], in_tmp("fs.copyFileSync(j('cli'), p + '/cli'); fs.statSync(p + '/cli').mode; fs.rmSync(p, { recursive: true });"), &[Mode("cli")]),
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn neither_file_nor_folder() {
+    ask(&[
+        (
+            "isFile",
+            &[],
+            "assert.ok(fs.statSync(j('data.txt')).isFile());",
+            &[Pipe("data.txt")],
+        ),
+        (
+            "isFIFO",
+            &[Pipe("s")],
+            "assert.ok(fs.statSync(j('s')).isFIFO());",
+            &[Gone("s"), Put("s", "")],
+        ),
+        (
+            "an entry",
+            &[],
+            "assert.ok(fs.readdirSync(j('d'), { withFileTypes: true })[0].isFile());",
+            &[Pipe("d/x")],
+        ),
+        (
+            "a file it read",
+            &[],
+            "fs.readFileSync(j('data.txt'));",
+            &[Pipe("data.txt")],
+        ),
+        (
+            "the link's own time",
+            &[Link("l", "data.txt")],
+            "fs.lstatSync(j('l')).mtimeMs;",
+            &[Link("l", "data.txt")],
+        ),
+        (
+            "a dead link that is a ring now",
+            &[Link("l", "m")],
+            "assert.throws(() => fs.readFileSync(j('l')), { code: 'ENOENT' });",
+            &[Link("m", "l")],
+        ),
+    ]);
+}
+
+#[test]
+fn a_recorder_the_test_breaks() {
+    ask(&[
+        ("Buffer.from", &[], "const m = t.mock.method(Buffer, 'from', () => Buffer.alloc(0)); const v = fs.readFileSync(R + '/data.txt', 'utf8'); m.mock.restore(); assert.equal(v, 'one');", &[Put("data.txt", "2")]),
+        ("toJSON", &[], "Object.prototype.toJSON = function () { return { pid: this.pid, e: 'x' }; }; const v = fs.readFileSync(R + '/data.txt', 'utf8'); delete Object.prototype.toJSON; assert.equal(v, 'one');", &[Put("data.txt", "2")]),
     ]);
 }

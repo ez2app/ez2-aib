@@ -101,37 +101,31 @@ fn first_said(r: &Row) -> &str {
 // ── the project's own files ──
 
 #[test]
-fn what_the_test_wrote_is_kept_beside_and_the_words_say_where() {
-    let b = Bench::new();
-    b.case(
-        "t.test.mjs",
-        "fs.writeFileSync(j('data.txt'), 'two'); fs.appendFileSync(j('data.txt'), '!');",
-    );
-    let r = b.run("t.test.mjs");
-    assert_eq!(
-        (r.state.as_str(), r.why.as_str()),
-        ("miss", "changed-project")
-    );
-    assert_eq!(b.text("data.txt"), "one\n");
-    let aside = first_said(&r).rsplit(" is in ").next().unwrap();
-    assert_eq!(std::fs::read_to_string(aside).unwrap(), "two!");
-}
-
-#[test]
-fn every_way_of_writing_is_put_back() {
-    for body in [
-        "await fs.promises.writeFile(j('data.txt'), 'two');",
-        "await new Promise((r) => fs.writeFile(j('data.txt'), 'two', r));",
-        "await new Promise((r) => fs.createWriteStream(j('data.txt')).end('two').on('close', r));",
-        "fs.unlinkSync(j('data.txt'));",
-        "fs.truncateSync(j('data.txt'), 1);",
-        "fs.copyFileSync(j('src/a.txt'), j('data.txt'));",
-        "fs.writeFileSync(j('new'), 'two'); fs.renameSync(j('new'), j('data.txt'));",
+fn a_file_the_test_changed_is_left_and_its_first_bytes_are_kept() {
+    for (body, left) in [
+        ("fs.writeFileSync(j('data.txt'), 'two'); fs.appendFileSync(j('data.txt'), '!');", Some("two!")),
+        ("await fs.promises.writeFile(j('data.txt'), 'two');", Some("two")),
+        ("await new Promise((r) => fs.writeFile(j('data.txt'), 'two', r));", Some("two")),
+        ("await new Promise((r) => fs.createWriteStream(j('data.txt')).end('two').on('close', r));", Some("two")),
+        ("const h = await fs.promises.open(j('data.txt'), 'w'); await h.writeFile('two'); await h.close();", Some("two")),
+        ("fs.unlinkSync(j('data.txt'));", None),
+        ("fs.truncateSync(j('data.txt'), 1);", Some("o")),
+        ("fs.copyFileSync(j('src/a.txt'), j('data.txt'));", Some("a\n")),
+        ("fs.writeFileSync(j('new'), 'two'); fs.renameSync(j('new'), j('data.txt'));", Some("two")),
+        // what another program wrote after it may be anybody's
+        ("fs.writeFileSync(j('data.txt'), ''); cp.execFileSync('git', ['config', '-f', 'data.txt', 'a.b', 'c'], { cwd: R });", Some("[a]\n\tb = c\n")),
     ] {
         let b = Bench::new();
         b.case("t.test.mjs", body);
-        assert_eq!(b.run("t.test.mjs").state, "miss", "{body}");
-        assert_eq!(b.text("data.txt"), "one\n", "{body}");
+        b.git(&["add", "-A"]);
+        b.git(&["commit", "-q", "-m", "c"]);
+        b.put("data.txt", "one, and my own work\n"); // not in git: nothing else has it
+        let r = b.run("t.test.mjs");
+        assert_eq!((r.state.as_str(), r.why.as_str()), ("miss", "changed-project"), "{body}");
+        let is = std::fs::read_to_string(b.root().join("data.txt")).ok();
+        assert_eq!(is.as_deref(), left, "{body}: left as the test left it");
+        let aside = first_said(&r).rsplit(" is in ").next().unwrap();
+        assert_eq!(std::fs::read_to_string(aside).unwrap(), "one, and my own work\n", "{body}");
     }
 }
 
@@ -141,39 +135,11 @@ fn a_folder_it_removed_is_no_green() {
     let b = Bench::new();
     b.case("t.test.mjs", "fs.rmSync(j('src'), { recursive: true });");
     let r = b.run("t.test.mjs");
-    match r.why.as_str() {
-        "changed-project" => assert_eq!(b.text("src/a.txt"), "a\n"),
-        w => assert_eq!(w, "tree-changed"),
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn nothing_outside_is_written_through_a_link() {
-    let b = Bench::new();
-    let precious = b.dir.path().join("precious");
-    std::fs::write(&precious, "MY WORK").unwrap();
-    b.case(
-        "t.test.mjs",
-        "fs.unlinkSync(j('data.txt')); fs.symlinkSync(j('../precious'), j('data.txt'));",
+    assert!(
+        ["changed-project", "tree-changed"].contains(&r.why.as_str()),
+        "{}",
+        r.why
     );
-    assert_eq!(b.run("t.test.mjs").state, "miss");
-    assert_eq!(std::fs::read_to_string(&precious).unwrap(), "MY WORK");
-}
-
-#[test]
-fn a_file_somebody_else_may_have_written_is_left() {
-    let b = Bench::new();
-    // the last bytes come from a program the recorder cannot see into: they may be anybody's
-    b.case(
-        "t.test.mjs",
-        "fs.writeFileSync(j('data.txt'), 'two'); cp.execFileSync('git', ['config', '-f', 'data.txt', 'a.b', 'c'], { cwd: R });",
-    );
-    let r = b.run("t.test.mjs");
-    assert_eq!(r.state, "miss");
-    assert_ne!(b.text("data.txt"), "one\n");
-    let aside = first_said(&r).rsplit(" is in ").next().unwrap();
-    assert_eq!(std::fs::read_to_string(aside).unwrap(), "one\n");
 }
 
 #[test]
@@ -204,10 +170,19 @@ fn a_change_nobody_saw_made_is_no_green() {
     }
 }
 
-/// A round killed in the middle: the test had changed a file, and nobody was there to put it
-/// back. The next one does it first, but not while that test still runs and may write again.
+/// `n` tries of 30 ms each, until it is so.
+fn until(is: &dyn Fn() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while !is() && std::time::Instant::now() < end {
+        #[allow(clippy::disallowed_methods)] // a test waits for a program
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+}
+
+/// A round killed in the middle: its test had changed a file. The next round touches nothing of the
+/// project, keeps the first bytes and says so once; not while that test still runs.
 #[test]
-fn a_round_that_was_killed_is_cleared_up_by_the_next() {
+fn a_round_that_was_killed_loses_nobodys_work() {
     let b = Bench::new();
     b.case(
         "t.test.mjs",
@@ -216,37 +191,60 @@ fn a_round_that_was_killed_is_cleared_up_by_the_next() {
     );
     b.git(&["add", "-A"]);
     b.git(&["commit", "-q", "-m", "c"]);
-    let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
+    b.put("data.txt", "MY WORK");
     let traces = || {
         walk(&b.state())
             .into_iter()
             .filter(|p| p.ends_with("trace.jsonl"))
-    };
-    let until = |is: &dyn Fn() -> bool| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while !is() && std::time::Instant::now() < end {
-            #[allow(clippy::disallowed_methods)] // a test waits for a program
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        }
+            .count()
     };
     let open = || Project::open(&b.root(), &b.state().join("aib2-test")).unwrap();
+    let mut c = b.cmd(&["run", "t.test.mjs"]).spawn().unwrap();
     until(&|| b.root().join("there").exists());
     c.kill().unwrap(); // our own child, by its handle
     c.wait().unwrap();
-    drop(open());
-    assert_eq!(b.text("data.txt"), "BROKEN", "its test still runs");
-    assert_eq!(traces().count(), 1, "what it kept is still needed");
+    assert!(open().notes().is_empty(), "its test still runs");
+    assert_eq!(traces(), 1, "what it kept is still needed");
 
     b.put("go", "");
+    until(&|| b.text("data.txt") == "AGAIN");
+    // the person goes on, and that is nobody else's to touch
+    b.put("data.txt", "MORE OF MY WORK");
+    let notes = std::cell::RefCell::new(Vec::new());
     until(&|| {
-        drop(open());
-        traces().count() == 0
+        notes.borrow_mut().extend(open().notes().to_vec());
+        traces() == 0
     });
-    assert_eq!(b.text("data.txt"), "one\n");
-    assert_eq!(traces().count(), 0, "the bytes it kept are gone");
+    assert_eq!(b.text("data.txt"), "MORE OF MY WORK");
+    let notes = notes.into_inner();
+    assert_eq!(notes.len(), 1, "said once: {notes:?}");
+    let aside = notes[0].rsplit(" is in ").next().unwrap();
+    assert_eq!(std::fs::read_to_string(aside).unwrap(), "MY WORK");
     let mut p = open();
     let i = p.item("t.test.mjs", Runner::Node).unwrap();
     assert_eq!(p.why(&i, Level::Dev).unwrap().why, "interrupted");
+}
+
+/// Killed before its Node wrote a line: the folder that Node will keep the first bytes in stays.
+#[test]
+fn a_round_killed_at_its_very_start_keeps_its_folder() {
+    let b = Bench::new();
+    drop(Project::open(&b.root(), &b.state().join("aib2-test")).unwrap());
+    let go = walk_dirs(&b.state().join("aib2-test"))[0].join("go/1-1");
+    std::fs::create_dir_all(&go).unwrap();
+    for text in ["", "{\"e\":\"begin\",\"pid\":1}\n{\"e\":\"end\",\"pid\":1}\n{\"e\":\"child\",\"pid\":1,\"of\":2}\n"] {
+        std::fs::write(go.join("lock"), "").unwrap();
+        std::fs::write(go.join("trace.jsonl"), text).unwrap();
+        drop(Project::open(&b.root(), &b.state().join("aib2-test")).unwrap());
+        assert!(go.exists(), "{text}");
+    }
+}
+
+fn walk_dirs(d: &Path) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(d).unwrap();
+    all.map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .collect()
 }
 
 fn walk(d: &Path) -> Vec<PathBuf> {

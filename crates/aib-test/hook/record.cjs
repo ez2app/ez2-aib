@@ -9,21 +9,22 @@
 //   child of       a Node it started, by its number; 0 = the number is not known here
 //   file h|null    read, with its sum at that moment (null: could not be read)
 //   dir h          listed, with the sum of its names
-//   there s        asked whether it is there: 'file' | 'dir' | 'link' (one that leads nowhere) |
-//                  'none' | 'none:<number>' (another reason than that it is not there)
+//   there s        asked whether it is there: 'file' | 'dir' | 'other' (a pipe, a device) | 'link' (one
+//                  that leads nowhere) | 'none'; ':<number>' after these two: another reason than that
+//                  it is not there
+//   mode m         its rights were copied or asked for alone
 //   stat s z t     asked what it is like; s as above, its size and the time it was changed
 //   link l         on the way to what was asked: a link and what it says; '' = no link
 //   stem h         the names in a folder that begin like the module asked for (foo, foo.js, foo/)
 //   made           a folder this run has made; what is in it from here on is its own
 //   write k        about to be written, moved or removed; k = where the first bytes were kept
-//   wrote h        what the test left in a file it wrote
 //   cannot         something this file cannot see through: the test is run every time
 //
 // A function of `fs` that is not in the tables below is wrapped as `cannot`, so a new Node with a
 // new way to read files makes tests run, not lie.
 const TRACE = process.env.AIB_TEST_TRACE;
 const wt = require('node:worker_threads');
-if (TRACE && wt.isMainThread) {
+function record() {
   const fs = require('node:fs');
   const path = { ...require('node:path') }; // the test may put others in its place
   const mod = require('node:module');
@@ -45,10 +46,14 @@ if (TRACE && wt.isMainThread) {
 
   let fd = -1;
   let id = '';
+  let said1 = 0;
+  const text = JSON.stringify;
+  const bytes = Buffer.from.bind(Buffer);
+  const pid = process.pid;
   function emit(o) {
-    o.pid = process.pid;
-    const line = Buffer.from(JSON.stringify(o) + '\n');
     try {
+      // no prototype: a `toJSON` put on every object is not ours. `q` counts, so a lost line shows.
+      const line = bytes(text({ __proto__: null, ...o, pid, q: ++said1 }) + '\n');
       if (fd >= 0) {
         // a test may close every number it sees and get ours back for a file of its own
         let same = false;
@@ -97,21 +102,30 @@ if (TRACE && wt.isMainThread) {
     if (!own && !ours(a)) links(a);
     return a;
   }
+  const upAgain = (l) => { // `name/..`: name may be a link, and then this is not where it was
+    const seg = l.split('/').flatMap((x) => (isWin ? x.split('\\') : [x])).filter((x) => x && x !== '.');
+    return seg.some((x, i) => x === '..' && i > 0 && seg[i - 1] !== '..');
+  };
+  const odd = (n) => { if (n.includes('\ufffd')) cannot('odd-name'); return n; }; // more than one name reads like this
   const isLink = new Map(); // folder or file -> what it says, '' = no link
   function linkAt(a) { // null: not there, may still come
     let l = isLink.get(a);
     if (l === undefined) {
-      try { l = R.lstatSync(a).isSymbolicLink() ? R.readlinkSync(a) : ''; } catch { return null; }
+      try { l = R.lstatSync(a).isSymbolicLink() ? odd(R.readlinkSync(a)) : ''; } catch { return null; }
       isLink.set(a, l);
     }
     return l;
   }
   const walked = new Set();
+  const realOf = (p) => { try { return R.realpathSync(p); } catch { return p; } };
   function links(a) { // every step of the way, as far as it goes: a folder can become a link too
     while (!walked.has(a)) {
       const l = linkAt(a);
       if (l !== null) { walked.add(a); emit({ e: 'link', p: a, l }); }
-      if (l) links(path.resolve(path.dirname(a), l));
+      if (l) { // from where the link really is, not from the name it was reached by
+        if (upAgain(l)) cannot('link-then-up');
+        links(path.resolve(realOf(path.dirname(a)), l));
+      }
       if (path.dirname(a) === a) return;
       a = path.dirname(a);
     }
@@ -137,14 +151,14 @@ if (TRACE && wt.isMainThread) {
     const a = abs(p);
     if (a === null || ours(a)) return;
     let names;
-    try { names = R.readdirSync(a).sort(); } catch { if (kind(a) !== 'dir') return there(a); }
+    try { names = R.readdirSync(a).sort(); names.forEach(odd); } catch { if (kind(a) !== 'dir') return there(a); }
     emit({ e: 'dir', p: a, h: names ? sum(names.join('\n')) : null });
   }
   const asked = new Set();
   function kind(a) { // the same words as `Tree::there`: a test can ask why it could not have it
-    try { return R.statSync(a).isDirectory() ? 'dir' : 'file'; } catch (e) {
-      try { R.lstatSync(a); return 'link'; } catch { /* nothing at all */ }
-      return e.code === 'ENOENT' ? 'none' : 'none:' + (isWin ? 0 : -e.errno);
+    try { const t = R.statSync(a); return t.isDirectory() ? 'dir' : t.isFile() ? 'file' : 'other'; } catch (e) {
+      const why = e.code === 'ENOENT' ? '' : ':' + (isWin ? 0 : -e.errno);
+      try { R.lstatSync(a); return 'link' + why; } catch { return 'none' + why; }
     }
   }
   function there(p) {
@@ -162,7 +176,7 @@ if (TRACE && wt.isMainThread) {
     let o = { e: 'stat', p: a, s: 'none' };
     try {
       const t = R.statSync(a, { bigint: true });
-      o = { e: 'stat', p: a, s: t.isDirectory() ? 'dir' : 'file', z: String(t.size), t: String(t.mtimeNs) };
+      o = { e: 'stat', p: a, s: 'some', z: String(t.size), t: String(t.mtimeNs) };
     } catch { /* none */ }
     return o;
   }
@@ -171,6 +185,13 @@ if (TRACE && wt.isMainThread) {
     if (asked.has(key)) return;
     asked.add(key);
     emit(o);
+  }
+  function rights(p) {
+    const a = abs(p);
+    if (a === null || ours(a)) return;
+    let m = null;
+    try { const t = R.statSync(a).mode; m = isWin ? String((t & 0o200) !== 0) : (t & 0o7777).toString(8); } catch { /* not there */ }
+    if (m !== null) emit({ e: 'mode', p: a, s: m });
   }
   const listed = new Map();
   function namesIn(d) {
@@ -214,12 +235,10 @@ if (TRACE && wt.isMainThread) {
     const a = abs(p, true);
     if (a === null) return;
     emit({ e: 'made', p: a });
-    scratch.push(a);
     let r = a;
     try { r = R.realpathSync(a); } catch { /* one name */ }
     if (r !== a) emit({ e: 'made', p: r });
   }
-  const scratch = [];
   function under(p, why, read) { // a whole folder at once: each folder in it, and with `read` each file
     const all = [abs(p)];
     for (let n = 0; n < all.length; n++) {
@@ -228,6 +247,7 @@ if (TRACE && wt.isMainThread) {
       const is = kind(a);
       if (is === 'file' && read) { file(a); const t = stat(a); if (t) told(t); } else if (is !== 'dir') there(a);
       if (is !== 'dir') continue;
+      if (read) rights(a);
       dir(a);
       for (const e of R.readdirSync(a, { withFileTypes: true })) {
         if (e.isSymbolicLink() && read) cannot(why); // the copy can lead back here
@@ -235,33 +255,32 @@ if (TRACE && wt.isMainThread) {
       }
     }
   }
-  function wrote(p) { // only what the test itself has just put there may be taken back later
-    const a = abs(p);
-    if (a === null || !keptOf.get(a)) return;
-    let h = null;
-    try { if (R.lstatSync(a).isFile()) h = sum(R.readFileSync(a)); } catch { /* removed */ }
-    emit({ e: 'wrote', p: a, h });
-  }
 
   // ── fs ──
   /// Take our own lines out of what went wrong: a test may look at them.
-  function clean(e) {
+  function clean(e, deep) {
     try {
-      if (e && typeof e === 'object' && typeof e.stack === 'string' && e.stack.includes(__filename))
-        e.stack = e.stack.split('\n').filter((l) => !(l.includes(__filename) && l.trimStart().startsWith('at '))).join('\n');
+      if (e && typeof e === 'object' && typeof e.stack === 'string' && e.stack.includes(__filename)) {
+        let n = 0;
+        const at = (l) => l.trimStart().startsWith('at ');
+        e.stack = e.stack.split('\n').filter((l) => !at(l) || (!l.includes(__filename) && !(++n > deep))).join('\n');
+      }
     } catch { /* fixed: it stays */ }
     return e;
   }
   function call(f, self, a) {
     const deep = Error.stackTraceLimit; // our two lines take the place of none of the test's own
-    if (typeof deep === 'number') Error.stackTraceLimit = deep + 2;
+    const more = typeof deep === 'number' && deep > 0;
+    try {
+      if (more) Error.stackTraceLimit = deep + 2;
+    } catch { /* nobody may change it */ }
     try {
       return Reflect.apply(f, self, a);
     } catch (e) {
-      clean(e); // without our lines
+      clean(e, deep); // without our lines
       throw e; // as Node threw it: this line is only passing it on, the ones below say where
     } finally {
-      if (typeof deep === 'number') Error.stackTraceLimit = deep;
+      try { if (more) Error.stackTraceLimit = deep; } catch { /* the same */ }
     }
   }
   /// `before` sees the arguments; `after` is called with them once the call has succeeded.
@@ -269,9 +288,10 @@ if (TRACE && wt.isMainThread) {
     const f = o[name];
     if (typeof f !== 'function') return;
     const g = function (...a) {
-      look(() => before(a));
+      let found;
+      look(() => { found = before(a); });
       if (!after) return call(f, this, a);
-      const done = (r) => look(() => after(a, r));
+      const done = (r) => look(() => after(a, r, found));
       const cb = a.at(-1);
       const calls = typeof cb === 'function' && !name.endsWith('Sync');
       const b = calls ? [...a.slice(0, -1), function (e, r) { if (!e) done(r); return Reflect.apply(cb, this, arguments); }] : a;
@@ -296,8 +316,8 @@ if (TRACE && wt.isMainThread) {
     for (const x of a) if (x && typeof x === 'object' && x.recursive) return true;
     return false;
   };
-  const ON_FD = ['read', 'readv', 'write', 'writev', 'close', 'fsync', 'fdatasync', 'ftruncate', 'fchmod', 'fchown', 'futimes'];
-  const PLAIN = ['Stats', 'Dirent', 'Dir', 'constants', 'promises', '_toUnixTimestamp', 'F_OK', 'R_OK', 'W_OK', 'X_OK', 'Utf8Stream',
+  const ON_FD = ['read', 'readv', 'write', 'writev', 'close', 'fsync', 'fdatasync', 'ftruncate'];
+  const PLAIN = ['Stats', 'Dirent', 'Dir', 'constants', 'promises', '_toUnixTimestamp', 'F_OK', 'R_OK', 'W_OK', 'X_OK',
     'createReadStream', 'createWriteStream', 'ReadStream', 'WriteStream', 'FileReadStream', 'FileWriteStream'];
   const known = new Set([...ON_FD, ...PLAIN]);
   function each(o, base, before, after) {
@@ -313,26 +333,20 @@ if (TRACE && wt.isMainThread) {
     }, (a, r) => overHandle(r));
     for (const n of ['readdir', 'opendir']) each(o, n, (a) => { if (deep(a)) under(a[0], 'fs.' + n, false); else dir(a[0]); });
     // what it is at once; its size, times and rights when the test looks at them
-    for (const n of ['stat', 'lstat']) each(o, n, (a) => { there(a[0]); a.push(stat(a[0])); }, (a, r) => lazy(r, a.at(-1)));
+    for (const n of ['stat', 'lstat']) each(o, n, (a) => { there(a[0]); return stat(a[0]); }, (a, r, line) => lazy(r, line));
     each(o, 'fstat', () => cannot('fstat'));
     each(o, 'access', (a) => { there(a[0]); if (typeof a[1] === 'number' && a[1] !== 0) { const t = stat(a[0]); if (t) told(t); } });
     for (const n of ['exists', 'realpath']) each(o, n, (a) => there(a[0]));
     each(o, 'readlink', (a) => there(a[0])); // what it says, or that it is none, is written down on the way
     for (const n of ['writeFile', 'appendFile', 'truncate', 'unlink'])
-      each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); }, (a) => { if (!isFd(a[0])) wrote(a[0]); });
+      each(o, n, (a) => { if (!isFd(a[0])) write(a[0]); });
     for (const n of ['rm', 'rmdir'])
-      each(o, n, (a) => { if (deep(a)) { there(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0]); }, (a) => { if (!deep(a)) wrote(a[0]); });
+      each(o, n, (a) => { if (deep(a)) { there(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0]); });
     for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes']) each(o, n, (a) => emit({ e: 'gone', p: abs(a[0]) }));
-    each(o, 'rename', (a) => { file(a[0]); write(a[0]); write(a[1]); }, (a) => { wrote(a[0]); wrote(a[1]); });
-    each(o, 'copyFile', (a) => { file(a[0]); write(a[1]); }, (a) => wrote(a[1]));
+    each(o, 'rename', (a) => { file(a[0]); write(a[0]); write(a[1]); });
+    each(o, 'copyFile', (a) => { file(a[0]); rights(a[0]); write(a[1]); });
     // what was there before is asked first: a folder left by an earlier run is not its own
     each(o, 'cp', (a) => { under(a[0], 'fs.cp', true); const to = abs(a[1]); if (to !== null) emit({ e: 'gone', p: to }); });
-    // a link in its own scratch may lead only to that scratch: through any other it would read what is not its own
-    each(o, 'symlink', (a) => {
-      const at = abs(a[1], true);
-      const to = at === null || typeof a[0] !== 'string' ? null : path.resolve(path.dirname(at), a[0]);
-      if (to === null || !scratch.some((m) => at.startsWith(m + path.sep)) || !scratch.some((m) => to.startsWith(m + path.sep))) cannot('fs.symlink');
-    });
     each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
@@ -342,15 +356,20 @@ if (TRACE && wt.isMainThread) {
       const base = n.endsWith('Sync') ? n.slice(0, -4) : n;
       if (known.has(base) || known.has(n) || typeof o[n] !== 'function') continue;
       const f = o[n];
-      o[n] = new Proxy(f, {
+      const seen = new Proxy(f, {
         apply(t, self, a) { look(() => cannot('fs.' + n)); return Reflect.apply(t, self, a); },
         construct(t, a, nt) { look(() => cannot('fs.' + n)); return Reflect.construct(t, a, nt); },
       });
+      try { o[n] = seen; } catch { /* a getter alone */ }
+      if (o[n] !== seen) Object.defineProperty(o, n, { value: seen, configurable: true, writable: true, enumerable: true });
     }
   }
   // The times of a thing made during this run are the clock by another name.
-  const start = time() - 2000;
-  const STATS = /^node:internal\/fs\/utils$/; // isFile() and the like look at the mode themselves
+  // The round began when its folder was named; a child asks about the same round.
+  const start = (KEEP && parseInt(path.basename(KEEP), 16) || time()) - 2000;
+  // isFile() and the like look at the mode themselves, and `cp` at which of two files is which
+  const STATS = (f) => /^node:internal\/fs\/(utils|cp\/cp(-sync)?)$/.test(f.getFileName());
+  const INNER = new Set(['mode', 'ino', 'dev']);
   const PRINT = Symbol.for('nodejs.util.inspect.custom');
   function lazy(s, line) {
     if (!s || typeof s !== 'object') return;
@@ -360,7 +379,7 @@ if (TRACE && wt.isMainThread) {
       const ms = /^[a-z]+time(Ms|Ns)$/.test(k) ? (k.endsWith('Ns') ? Number(v / 1000000n) : Number(v)) : 0;
       Object.defineProperty(s, k, { enumerable: true, configurable: true, set(x) { v = x; }, get() {
         if (ms >= start) cannot('clock');
-        if (line && (k !== 'mode' || byTest(STATS))) told(line);
+        if (line && (!INNER.has(k) || byTest(STATS))) told(line);
         return v;
       } });
     }
@@ -373,13 +392,6 @@ if (TRACE && wt.isMainThread) {
     handles = true;
     reader(Object.getPrototypeOf(h), 'stat', 'fstat');
   }
-  function closes(C) { // when a stream ends, without a listener the test could count
-    const say = C.prototype.emit;
-    Object.defineProperty(C.prototype, 'emit', { configurable: true, writable: true, enumerable: false, value: function emit(name) {
-      if (name === 'close' && this.path != null) look(() => wrote(this.path));
-      return Reflect.apply(say, this, arguments);
-    } });
-  }
   const onFd = (a) => a[1] && typeof a[1] === 'object' && a[1].fd != null;
   const inStream = (a) => { if (!onFd(a)) file(a[0]); };
   const outStream = (a) => { if (onFd(a)) return; if (a[1] && typeof a[1] === 'object' && a[1].start) file(a[0]); write(a[0]); };
@@ -391,7 +403,6 @@ if (TRACE && wt.isMainThread) {
       if (typeof C !== 'function') continue;
       if (doors.has(C)) { fs[n] = doors.get(C); continue; } // the same class by its older name
       const made = (a, s) => { look(() => before(a)); return s(); };
-      if (before === outStream) closes(C);
       try {
         fs[n] = new Proxy(C, {
           apply: (f, self, a) => made(a, () => Reflect.apply(f, self, a)),
@@ -422,34 +433,42 @@ if (TRACE && wt.isMainThread) {
   });
   RealDate.prototype.constructor = ND;
   globalThis.Date = ND;
-  // The test runner times each case with the clock everybody has: the only caller of ours not counted.
-  // What `fetch` asks for its own timing never reaches a test either.
-  const RUNNER = /^node:internal\/(test_runner\/(harness|test|runner|utils)|deps\/undici\/undici)$/;
-  const NODE = /^node:internal\//;
-  function byTest(but = RUNNER) {
+  // The only callers of ours that are not the test, by the very function: what the runner times its
+  // cases with, what `fetch` times itself with, and the clean world two of Node's files make. None
+  // of them hands what it got to a test, and none calls what a test gave it.
+  const INSIDE = new Set(['test_runner/harness createTestTree', 'test_runner/test run', 'test_runner/test postRun',
+    'deps/undici/undici processResponseEndOfBody', 'deps/undici/undici coarsenedSharedCurrentTime',
+    'test_runner/snapshot readFile', 'util getInternalGlobal']);
+  const frame = (f) => String(f.getFileName()).replace('node:internal/', '') + ' ' + f.getFunctionName();
+  function byTest(but = (f) => INSIDE.has(frame(f))) {
     const E = Error;
-    const was = ['stackTraceLimit', 'prepareStackTrace'].map((k) => [k, Object.getOwnPropertyDescriptor(E, k)]);
     let from = null;
     try {
-      E.stackTraceLimit = 4;
-      E.prepareStackTrace = (e, frames) => frames;
-      const at = {};
-      E.captureStackTrace(at, byTest);
-      from = at.stack[1] ? at.stack[1].getFileName() : null;
+      const was = ['stackTraceLimit', 'prepareStackTrace'].map((k) => [k, Object.getOwnPropertyDescriptor(E, k)]);
+      try {
+        E.stackTraceLimit = 4;
+        E.prepareStackTrace = (e, frames) => frames;
+        const at = {};
+        E.captureStackTrace(at, byTest);
+        from = at.stack[1] || null;
+      } finally { for (const [k, d] of was) if (d) Object.defineProperty(E, k, d); else delete E[k]; }
     } catch { from = null; }
-    for (const [k, d] of was) if (d) Object.defineProperty(E, k, d); else delete E[k];
-    return !(typeof from === 'string' && but.test(from));
+    try { return !(from && String(from.getFileName()).startsWith('node:internal/') && but(from)); } catch { return true; }
   }
   function reader(o, n, why) {
     const f = o && o[n];
     if (typeof f !== 'function') return;
-    const g = function (...a) { if (!quiet && (why !== 'clock' || byTest())) cannot(why); return call(f, this, a); };
+    const g = function (...a) {
+      if (!quiet && (why !== 'clock' || byTest())) cannot(why);
+      return new.target ? Reflect.construct(f, a, new.target === g ? f : new.target) : call(f, this, a);
+    };
     copyProps(f, g);
+    if (f.prototype) g.prototype = f.prototype; // some are classes too
     try { o[n] = g; } catch { /* below */ }
     if (o[n] !== g) try { Object.defineProperty(o, n, { value: g, configurable: true, writable: true }); } catch { cannot('unwatched:' + n); }
   }
   reader(Math, 'random', 'random');
-  for (const n of ['now', 'mark', 'measure', 'toJSON', 'eventLoopUtilization', 'timerify', 'getEntries', 'getEntriesByName', 'getEntriesByType']) reader(performance, n, 'clock');
+  for (const n of ['now', 'mark', 'measure', 'toJSON', 'eventLoopUtilization', 'timerify', 'getEntries', 'getEntriesByName', 'getEntriesByType']) reader(Object.getPrototypeOf(performance), n, 'clock');
   function getter(o, n, why) {
     for (let p = o; p; p = Object.getPrototypeOf(p)) {
       const d = Object.getOwnPropertyDescriptor(p, n);
@@ -462,11 +481,15 @@ if (TRACE && wt.isMainThread) {
   }
   for (const n of ['timeOrigin', 'nodeTiming']) getter(performance, n, 'clock');
   const hooks = require('node:perf_hooks');
-  for (const n of ['monitorEventLoopDelay', 'eventLoopUtilization', 'timerify']) reader(hooks, n, 'clock');
+  for (const n of ['monitorEventLoopDelay', 'eventLoopUtilization', 'timerify', 'createSlidingWindowHistogram']) reader(hooks, n, 'clock');
   const PO = new Proxy(hooks.PerformanceObserver, { construct(t, a, nt) { cannot('clock'); return Reflect.construct(t, a, nt); } });
   hooks.PerformanceObserver = PO;
   Object.defineProperty(globalThis, 'PerformanceObserver', { value: PO, configurable: true, writable: true });
   if (globalThis.Event) getter(globalThis.Event.prototype, 'timeStamp', 'clock');
+  getter(hooks.PerformanceEntry.prototype, 'startTime', 'clock');
+  reader(hooks, 'createHistogram', 'clock');
+  getter(require('node:buffer').File.prototype, 'lastModified', 'clock');
+  if (globalThis.Navigator) getter(globalThis.Navigator.prototype, 'hardwareConcurrency', 'machine');
   if (globalThis.Temporal && globalThis.Temporal.Now) for (const n of Object.getOwnPropertyNames(globalThis.Temporal.Now)) reader(globalThis.Temporal.Now, n, 'clock');
   const DTF = Intl.DateTimeFormat.prototype;
   const fmt = Object.getOwnPropertyDescriptor(DTF, 'format');
@@ -482,7 +505,14 @@ if (TRACE && wt.isMainThread) {
   process.hrtime.bigint = function bigint() { if (byTest()) cannot('clock'); return big(); };
   for (const n of ['uptime', 'cpuUsage', 'resourceUsage', 'memoryUsage', 'constrainedMemory', 'availableMemory', 'threadCpuUsage', 'getActiveResourcesInfo']) reader(process, n, 'machine');
   reader(process.memoryUsage, 'rss', 'machine');
+  const bare = process._kill;
+  if (bare) process._kill = function _kill(...a) { if (byTest((f) => /per_thread$/.test(f.getFileName()))) cannot('machine'); return Reflect.apply(bare, this, a); };
+  for (const n of ['_debugProcess', 'initgroups', 'setgroups', 'setegid', 'seteuid', 'setgid', 'setuid', '_getActiveHandles', '_getActiveRequests']) reader(process, n, 'machine');
+  reader(process, 'execve', 'program:other');
   for (const n of ['loadEnvFile', 'binding', '_linkedBinding', 'dlopen']) reader(process, n, n === 'dlopen' ? 'native-addon' : 'process.' + n);
+  const chdir = process.chdir;
+  process.chdir = function (...a) { look(() => there(a[0])); return call(chdir, this, a); }; // from there on we see only its real name
+  copyProps(chdir, process.chdir);
   const mine = new Set([process.pid]); // the programs this one started
   const signal = process.kill;
   process.kill = function kill(pid, ...a) { if (!mine.has(Math.abs(Number(pid)))) cannot('machine'); return Reflect.apply(signal, this, [pid, ...a]); };
@@ -490,10 +520,35 @@ if (TRACE && wt.isMainThread) {
   const os = require('node:os');
   for (const n of ['freemem', 'loadavg', 'uptime', 'networkInterfaces', 'getPriority', 'setPriority', 'cpus', 'hostname', 'userInfo', 'release', 'version', 'totalmem', 'availableParallelism']) reader(os, n, 'machine');
   for (const n of ['randomBytes', 'pseudoRandomBytes', 'randomFill', 'randomFillSync', 'randomInt', 'randomUUID', 'randomUUIDv7',
-    'generateKey', 'generateKeySync', 'generateKeyPair', 'generateKeyPairSync', 'generatePrime', 'generatePrimeSync', 'createECDH', 'createDiffieHellman', 'getDiffieHellman'])
+    'generateKey', 'generateKeySync', 'generateKeyPair', 'generateKeyPairSync', 'generatePrime', 'generatePrimeSync', 'createECDH', 'createDiffieHellman', 'getDiffieHellman', 'sign', 'publicEncrypt', 'encapsulate', 'createDiffieHellmanGroup', 'DiffieHellman', 'DiffieHellmanGroup', 'ECDH', 'prng', 'rng', 'secureHeapUsed', 'getFips', 'setFips', 'setEngine'])
     reader(crypto, n, 'random');
+  reader(crypto.Sign.prototype, 'sign', 'random'); // most kinds put chance in it
   for (const n of ['getRandomValues', 'randomUUID']) reader(Object.getPrototypeOf(crypto.webcrypto), n, 'random');
   reader(Object.getPrototypeOf(crypto.webcrypto.subtle), 'generateKey', 'random');
+  for (const n of ['sign', 'encrypt', 'encapsulateKey', 'encapsulateBits']) reader(Object.getPrototypeOf(crypto.webcrypto.subtle), n, 'random');
+
+  // ── what this Node has and nobody has looked at (Rust says which) ──
+  const NEW = new Map();
+  for (const x of (process.env.AIB_TEST_NEW || '').split(',')) {
+    const i = x.indexOf('.');
+    if (i > 0) NEW.set(x.slice(0, i), [...(NEW.get(x.slice(0, i)) || []), x.slice(i + 1)]);
+    else if (x) cannot('new-node');
+  }
+  function fresh(m, o) {
+    const names = NEW.get(m);
+    if (!names || !o) return;
+    NEW.delete(m);
+    for (const n of names) {
+      const [c, q] = n.split('#');
+      const of = q ? o[c] && o[c].prototype : o;
+      const d = of && Object.getOwnPropertyDescriptor(of, q || c);
+      if (!d) cannot('new:' + m);
+      else if (typeof d.value === 'function') reader(of, q || c, 'new:' + m + '.' + n);
+      else getter(of, q || c, 'new:' + m + '.' + n);
+    }
+  }
+  const here = { fs, 'fs/promises': fs.promises, process, globalThis, module: mod, crypto, os, Math, Date: RealDate, Intl, performance: Object.getPrototypeOf(performance) };
+  for (const m of Object.keys(here)) fresh(m, here[m]);
 
   // ── what Node has built in that reads or talks by itself ──
   const SAFE = new Set(['assert', 'assert/strict', 'async_hooks', 'buffer', 'child_process', 'console', 'constants', 'crypto', 'diagnostics_channel', 'dns',
@@ -502,19 +557,23 @@ if (TRACE && wt.isMainThread) {
     'string_decoder', 'sys', 'test', 'test/reporters', 'timers', 'timers/promises', 'tls', 'tty', 'url', 'util', 'util/types', 'v8', 'vm',
     'worker_threads', 'zlib', '_http_agent', '_http_client', '_http_common', '_http_incoming', '_http_outgoing', '_http_server', '_stream_duplex',
     '_stream_passthrough', '_stream_readable', '_stream_transform', '_stream_wrap', '_stream_writable', '_tls_common', '_tls_wrap', 'dgram']);
-  const builtin = (s) => { const n = String(s).replace(/^node:/, ''); if (!SAFE.has(n)) cannot('builtin:' + n); };
+  const builtin = (s) => { const n = String(s).replace(/^node:/, ''); if (!SAFE.has(n)) cannot('builtin:' + n); else if (NEW.has(n)) { fresh(n, getBuiltin('node:' + n)); if (sync) sync(); } };
+  const sync = mod.syncBuiltinESMExports;
   const getBuiltin = process.getBuiltinModule;
   if (typeof getBuiltin === 'function') process.getBuiltinModule = function getBuiltinModule(s) { if (mod.isBuiltin(String(s))) builtin(s); return getBuiltin(s); };
   const vm = require('node:vm');
   for (const n of ['createContext', 'runInNewContext', 'SourceTextModule']) { // a new global has its own clock and chance
     const f = vm[n];
-    if (typeof f === 'function') vm[n] = new Proxy(f, { apply(t, s, a) { if (byTest(NODE)) cannot('vm-context'); return Reflect.apply(t, s, a); }, construct(t, a, nt) { cannot('vm-context'); return Reflect.construct(t, a, nt); } });
+    if (typeof f === 'function') vm[n] = new Proxy(f, { apply(t, s, a) { if (byTest()) cannot('vm-context'); return Reflect.apply(t, s, a); }, construct(t, a, nt) { cannot('vm-context'); return Reflect.construct(t, a, nt); } });
   }
   reader(vm.Script.prototype, 'runInNewContext', 'vm-context');
   wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
   wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');
-  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'writeHeapSnapshot', 'setFlagsFromString', 'takeCoverage']) reader(v8, n, 'machine');
+  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'writeHeapSnapshot', 'setFlagsFromString', 'takeCoverage', 'getHeapCodeStatistics',
+    'getCppHeapStatistics', 'queryObjects', 'startCpuProfile', 'setHeapSnapshotNearHeapLimit']) reader(v8, n, 'machine');
+  if (v8.GCProfiler) reader(v8.GCProfiler.prototype, 'start', 'machine');
+  reader(vm, 'measureMemory', 'machine');
 
   // ── the network: only a server this very process opened is not outside ──
   const net = require('node:net');
@@ -543,16 +602,24 @@ if (TRACE && wt.isMainThread) {
   const tls = require('node:tls');
   reader(tls, 'connect', 'clock'); // a certificate has a last day
   reader(tls, 'getCACertificates', 'machine'); // this computer's own
+  tls.TLSSocket = new Proxy(tls.TLSSocket, {
+    construct(t, a, nt) { if (!(a[1] && a[1].isServer)) cannot('clock'); return Reflect.construct(t, a, nt === tls.TLSSocket ? t : nt); },
+    apply(t, self, a) { cannot('clock'); return Reflect.apply(t, self, a); },
+  });
+  for (const n of ['_createServerHandle', 'BoundSocket', '_TransferredBoundSocket']) reader(net, n, 'fixed-port');
   const dgram = require('node:dgram');
-  for (const n of ['bind', 'send', 'connect']) reader(dgram.Socket.prototype, n, 'network');
+  for (const n of ['bind', 'bindSync', 'send', 'sendto', 'connect', 'connectSync']) reader(dgram.Socket.prototype, n, 'network');
+  reader(dgram, '_createSocketHandle', 'network');
   const dns = require('node:dns');
-  for (const o of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype])
+  for (const o of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype]) {
+    reader(o, 'getServers', 'machine');
     for (const n of Object.getOwnPropertyNames(o)) if (/^(lookup|resolve|reverse)/.test(n)) {
       const f = o[n];
       if (typeof f !== 'function') continue;
       o[n] = function (...a) { if (!/^(localhost|127\.0\.0\.1|::1)$/.test(String(a[0]))) cannot('network'); return Reflect.apply(f, this, a); };
       copyProps(f, o[n]);
     }
+  }
 
   // ── other programs: only this same Node, carrying this same file, can be followed ──
   const cp = require('node:child_process');
@@ -566,7 +633,7 @@ if (TRACE && wt.isMainThread) {
     let env = o.env;
     if (!/[\\/]/.test(p)) {
       if (env && isWin) env = undefined; // the search there is the starter's own
-      const dirs = String((env && env.PATH) ?? process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+      const dirs = String((env && env.PATH) ?? process.env.PATH ?? '').split(path.delimiter).map((d) => d || '.'); // empty: this very folder
       // every nearer place is an input: a `node` can come there
       const hit = dirs.flatMap((d) => (isWin ? [p, p + '.exe'] : [p]).map((n) => path.resolve(o.cwd ? abs(o.cwd) : cwd(), d, n))).find((q) => { there(q); return kind(q) === 'file'; });
       if (!hit) return false;
@@ -585,6 +652,12 @@ if (TRACE && wt.isMainThread) {
       if (!FLAG.test(x)) return false;
     }
     return true;
+  }
+  // Settings of Node that make it read no file we do not see (a module put in first is seen as any other).
+  const SETTING = /^(-r|--require|--import|--max-old-space-size|--max-semi-space-size|--stack-trace-limit|--use-openssl-ca|--use-bundled-ca|--use-system-ca|--(no-)?warnings|--(no-|throw-|trace-)?deprecation|--trace-warnings|--trace-uncaught|--disable-warning|--unhandled-rejections|--dns-result-order|--conditions|-C|--(no-)?experimental-(strip-types|transform-types|vm-modules|require-module|detect-module|global-navigator)|--enable-source-maps|--preserve-symlinks|--preserve-symlinks-main)$/;
+  function known1(o) {
+    const parts = o.match(/(?:"(?:\\.|[^"\\])*"|[^\s"])+/g) || [];
+    return parts.every((x) => !x.startsWith('-') || SETTING.test(x.replace(/=[^]*$/, '')));
   }
   const nameOf = (f) => path.basename(String(f)).slice(0, 60);
   function child(f, args, o, pid) { // one line for each program started; Rust wants a begin and an end from it
@@ -615,7 +688,6 @@ if (TRACE && wt.isMainThread) {
   };
   copyProps(execFileSync, cp.execFileSync);
 
-  const sync = mod.syncBuiltinESMExports;
 
   // ── modules: read by Node itself, so asked through its own hooks ──
   const there_ = (p) => there(p);
@@ -689,7 +761,6 @@ if (TRACE && wt.isMainThread) {
       if (path.dirname(d) === d) return null;
     }
   }
-  const realOf = (p) => { try { return R.realpathSync(p); } catch { return p; } };
   if (typeof mod.registerHooks === 'function') {
     mod.registerHooks({
       resolve(s, c, next) {
@@ -735,16 +806,22 @@ if (TRACE && wt.isMainThread) {
     if (!mod.isBuiltin(String(s))) look(() => { if (!wanted(String(s), from, realOf(r), paths)) cannot('unresolved'); });
     return r;
   };
+  const MODULES = (f) => f.getFileName().startsWith('node:internal/modules/');
   const find = mod._findPath;
-  mod._findPath = function (...a) { if (byTest(/^node:internal\/modules\//)) cannot('module._findPath'); return Reflect.apply(find, this, a); };
-  for (const n of ['findPackageJSON']) reader(mod, n, 'module.' + n);
+  mod._findPath = function (...a) { if (byTest(MODULES)) cannot('module._findPath'); return Reflect.apply(find, this, a); };
+  reader(mod, 'findPackageJSON', 'module.findPackageJSON');
+  const readPackage = mod._readPackage;
+  if (readPackage) mod._readPackage = function (...a) { if (byTest(MODULES)) cannot('module._readPackage'); return Reflect.apply(readPackage, this, a); };
+  const statOf = Object.getOwnPropertyDescriptor(mod, '_stat');
+  if (statOf && statOf.get) Object.defineProperty(mod, '_stat', { ...statOf, get() { cannot('module._stat'); return Reflect.apply(statOf.get, mod, []); } });
+  else reader(mod, '_stat', 'module._stat');
   for (const n of ['register', 'registerHooks', 'enableCompileCache']) reader(mod, n, 'module.' + n);
   look(() => scopes(cwd()));
   process.execArgv = process.execArgv.filter((x, i, all) => !all.some((y) => KEEP && y.startsWith('--test-reporter-destination=' + KEEP)) || !x.startsWith('--test-reporter')); // ours, not the test's
   // what Node reads before any of this: its main file by name, and what its settings name
   look(() => { if (process.argv[1] && path.isAbsolute(process.argv[1])) { there(process.argv[1]); wanted(process.argv[1], null, null); } });
   for (const n of ['NODE_EXTRA_CA_CERTS', 'OPENSSL_CONF', 'SSL_CERT_FILE']) if (process.env[n]) look(() => file(process.env[n]));
-  if (/--openssl-/.test([...process.execArgv, process.env.NODE_OPTIONS].join(' '))) cannot('machine');
+  if (!known1(process.env.NODE_OPTIONS || '')) cannot('node-options');
   if (process.sourceMapsEnabled) cannot('source-maps');
   reader(process, 'setSourceMapsEnabled', 'source-maps');
   reader(mod, 'setSourceMapsSupport', 'source-maps');
@@ -767,4 +844,10 @@ if (TRACE && wt.isMainThread) {
     if (name === 'exit' && this === process) bye();
     return r;
   } });
+}
+if (TRACE && wt.isMainThread) {
+  const { appendFileSync } = require('node:fs');
+  try { record(); } catch { // another Node than any we know: the test runs as ever, and is never used again
+    try { appendFileSync(TRACE, JSON.stringify({ e: 'cannot', why: 'recorder', pid: process.pid }) + '\n'); } catch { /* no trace is no green either */ }
+  }
 }

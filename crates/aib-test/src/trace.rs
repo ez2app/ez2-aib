@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 struct Line {
     e: String,
     pid: u64,
+    /// its number among the lines of this process, from 1
+    q: u64,
     /// path
     p: Option<String>,
     /// sum
@@ -39,8 +41,6 @@ struct Line {
 pub struct Wrote {
     pub file: String,
     pub kept: PathBuf,
-    /// The sum of what the test left there, when it was seen: `Some(None)` = it removed the file.
-    pub left: Option<Option<String>>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -133,6 +133,11 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                 stems.insert((name, n), h);
                 same
             }
+            "mode" => {
+                let same = tree.rights(&name) == l.s;
+                t.seen.rights.insert(name, l.s.clone().unwrap_or_default());
+                same
+            }
             "write" => {
                 t.cannot.insert("writes-outside".into());
                 if let (Some(k), Some("file")) = (&l.k, l.was.as_deref()) {
@@ -140,15 +145,8 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
                     let w = Wrote {
                         file: name.clone(),
                         kept,
-                        left: None,
                     };
                     wrote.entry(name).or_insert(w);
-                }
-                true
-            }
-            "wrote" => {
-                if let Some(w) = wrote.get_mut(&name) {
-                    w.left = Some(l.h.clone());
                 }
                 true
             }
@@ -174,23 +172,32 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
     t
 }
 
-/// The processes that wrote a begin and no end: killed, or still running.
-pub fn open(text: &str) -> BTreeSet<u32> {
+/// The processes that wrote a begin and no end (killed, or still running), and whether every one
+/// that was started has written its begin.
+pub fn open(text: &str) -> (BTreeSet<u32>, bool) {
     let mut on = BTreeSet::new();
-    for l in text.lines() {
-        let Ok(l) = serde_json::from_str::<Line>(l) else {
-            continue;
-        };
-        let Ok(pid) = u32::try_from(l.pid) else {
-            continue;
-        };
+    let (mut begun, mut started) = (BTreeSet::new(), BTreeSet::new());
+    let lines = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Line>(l).ok());
+    for l in lines {
+        let pid = u32::try_from(l.pid).unwrap_or(0);
         match l.e.as_str() {
-            "begin" => _ = on.insert(pid),
-            "end" => _ = on.remove(&pid),
+            "begin" => {
+                begun.insert(l.pid);
+                on.insert(pid);
+            }
+            "end" => {
+                on.remove(&pid);
+            }
+            "child" => {
+                started.insert(l.of);
+            }
             _ => {}
         }
     }
-    on
+    let all = !begun.is_empty() && started.is_subset(&begun);
+    (on, all)
 }
 
 /// Every process has a begin and an end, and every program started is one of them.
@@ -216,6 +223,12 @@ fn whole(lines: &[Line], cannot: &mut BTreeSet<String>) {
         let by = |l: &&Line| l.e == "begin" && l.of == *pid && !named.contains(&l.pid);
         lines.iter().filter(by).count() < *n
     });
+    let mut count: BTreeMap<u64, (u64, u64)> = BTreeMap::new();
+    for l in lines {
+        let c = count.entry(l.pid).or_default();
+        *c = (c.0 + 1, c.1.max(l.q));
+    }
+    let lost = lost || count.values().any(|(n, last)| *last != 0 && n != last);
     if lost || open.is_empty() || open.values().any(|(b, e)| *b == 0 || b != e) {
         cannot.insert("ended-early".into());
     }
@@ -251,6 +264,11 @@ pub fn first_change(seen: &Seen, tree: &Tree) -> Option<(&'static str, String)> 
     }
     for (p, l) in &seen.links {
         if tree.link(p).as_ref() != Some(l) {
+            return Some(("file-changed", p.clone()));
+        }
+    }
+    for (p, m) in &seen.rights {
+        if tree.rights(p).as_ref() != Some(m) {
             return Some(("file-changed", p.clone()));
         }
     }

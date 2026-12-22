@@ -85,25 +85,40 @@ they are.
 
 ## The project's own files
 
-A test that changes a file git follows did not pass (`changed-project`). The file is put back if it
-still holds what the test left there; if not, somebody else may have written it, and it stays. The
-other bytes are kept for two weeks in `aside/` beside the ledger, and the message says where. A change
-made in a way that is not seen (another program, a whole folder at once) is `tree-changed`: no green,
-and nothing is put back.
+aib-test never writes to the project. A test that changes a file git follows did not pass
+(`changed-project`); the file stays as the test left it, because nothing here can prove that no person
+wrote to it since. What it held before is kept for two weeks in `aside/` beside the ledger, and the
+message says where. A change made in a way that is not seen (another program, a whole folder at once)
+is `tree-changed`: no green, and nothing was kept.
 
-A round that was killed is cleared up by the next one, as soon as nothing of it still runs.
+After a round that was killed, the next one keeps those first bytes too and says so once (`"kind":"note"`,
+or a line on stderr), as soon as nothing of the old round still runs.
 
 ## What a test can notice
 
 `NODE_OPTIONS` and `AIB_TEST_*` in its settings, one more file in `require.cache` and one more open
-file; the two lines Node prints above an error nobody caught are the recorder's (the stack under them
+file; that `Date` and the functions looked at are not Node's own when their source is asked for; the two lines Node prints above an error nobody caught are the recorder's (the stack under them
 is as it was). A test that asks about these is red at `dev` and green at `release`. At both levels
 Node's own report flags are in `process.execArgv` of what the test forks.
 
+## How it is known that nothing is missed
+
+Not by thinking of every case. Three lists are checked by a machine, in Node 22 and 24:
+
+- `tests/matrix.rs`: about 1,070 ways to read a file (every reading function of `fs`, by return value,
+  by callback, by promise, as a stream; six kinds of thing; four ways to write the path), and then 25
+  changes to each. Wherever a plain Node says something else than before, the last green must not stand.
+- `tests/surface.rs`: every name a test can call in Node (`src/known-names.txt`, about 3,300) is either
+  watched (`tests/watched-names.txt`, 278) or was read and takes nothing from outside. A name that is
+  not on the list, in a later Node, is `cannot-tell` by itself (`new:<name>`).
+- `tests/review.rs`: each wrong reuse three reviews found, kept as a question.
+
 ## What it does not see
 
-The hour an http server of the test's own puts in its `date` header; the number of its process
-(`process.pid`); when a file was last read. A test whose result hangs on one of these can be used
+The hour an http server of the test's own puts in its `date` header; the numbers the system deals out
+(`process.pid`, a free port); when a file was last read; how many files may be open; which login this is
+(`XDG_SESSION_ID`, `SSH_AUTH_SOCK` and four like it count only as there or not; `SHLVL`, `TMUX` and others
+of one window are taken away). A test whose result hangs on one of these can be used
 again although it would now be red; it stands at most 14 days, and a release runs it.
 
 ## Ledger
@@ -120,6 +135,13 @@ messages and output before they are written or said: `[MY_TOKEN]`.
 
 The recorder adds about 40 ms to every Node that starts, so a first round takes longer than without,
 and tests of a few milliseconds gain little. What is saved is the whole time of each test used again.
+
+## Next: PHP
+
+One small PHP file in PHP tests is allowed too (12-22), on the same terms as the one for Node: it only
+writes down what was read, all judging stays in Rust, it goes through a safety review, and what it
+cannot tell is run. Not begun; Node comes first. Python has no such file: every Python test runs every
+time.
 
 ## Verified on
 

@@ -234,7 +234,7 @@ fn a9_its_own_scratch() {
 }
 
 #[test]
-fn a10_a_tracked_file_it_changed_is_red_and_put_back() {
+fn a10_a_tracked_file_it_changed_is_red() {
     let b = Bench::new();
     b.case("fs.writeFileSync(path.join(R, 'data.txt'), 'changed by test\\n');");
     b.commit();
@@ -244,10 +244,6 @@ fn a10_a_tracked_file_it_changed_is_red_and_put_back() {
         ("miss", "changed-project")
     );
     assert_eq!(r.fails[0].file.as_deref(), Some("data.txt"));
-    assert_eq!(
-        std::fs::read_to_string(b.root().join("data.txt")).unwrap(),
-        "ok\n"
-    );
     b.runs_again_red();
 }
 
@@ -255,19 +251,6 @@ impl Bench {
     fn runs_again_red(&self) {
         assert_eq!(self.why().why, "last-not-green");
     }
-}
-
-#[test]
-fn a10b_work_not_yet_committed_is_put_back_as_it_was() {
-    let b = Bench::new();
-    b.case("fs.rmSync(path.join(R, 'data.txt'));");
-    b.commit();
-    b.put("data.txt", "half done\n");
-    assert_eq!(b.run().why, "changed-project");
-    assert_eq!(
-        std::fs::read_to_string(b.root().join("data.txt")).unwrap(),
-        "half done\n"
-    );
 }
 
 #[test]
@@ -767,8 +750,8 @@ fn ordinary_tests_are_used_again() {
         "assert.throws(() => cp.execFileSync(process.execPath, ['-e', 'process.exit(1)']));",
         "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.cpSync(path.join(R, 'd'), path.join(p, 'c'), { recursive: true }); assert.ok(fs.existsSync(path.join(p, 'c/one'))); fs.rmSync(p, { recursive: true });",
         "assert.equal(fs.readdirSync(path.join(R, 'd'), { recursive: true }).length, 1);",
-        "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); fs.writeFileSync(path.join(p, 'a'), ''); fs.symlinkSync('a', path.join(p, 'b')); fs.rmSync(p, { recursive: true });",
         "const p = fs.mkdtempSync(path.join(os.tmpdir(), 'w-')); assert.ok(fs.statSync(p).isDirectory()); fs.rmdirSync(p);",
+        "assert.ok(process.kill(process.pid, 0));",
         "assert.deepEqual(await new Response('{\"a\":1}').json(), { a: 1 });",
     ] {
         let b = Bench::new();

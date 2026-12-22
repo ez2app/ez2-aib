@@ -1,7 +1,11 @@
 //! Node: how a file is started with the recorder in it, and what its own report says.
 
 use crate::ledger::{Cells, Fail};
+use aib_sys::run_group::run_with_timeout;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The recorder. It only writes down; everything is judged in Rust.
 pub const HOOK: &str = include_str!("../hook/record.cjs");
@@ -9,9 +13,74 @@ pub const HOOK: &str = include_str!("../hook/record.cjs");
 /// What a Node says about itself: its version, and the zone and offsets it works with.
 pub const PROBE: &str = "const o=m=>-new Date(2026,m,1).getTimezoneOffset();console.log(JSON.stringify(\
      {node:process.version,zone:String(Intl.DateTimeFormat().resolvedOptions().timeZone),jan:o(0),jul:o(6),\
-     cores:require('os').cpus().length,umask:process.umask(),uid:process.getuid?process.getuid():0,host:require('os').hostname(),\
+     cores:require('os').cpus().length,umask:process.umask(),uid:process.getuid?[process.getuid(),process.getgid(),...process.getgroups()].join():0,host:require('os').hostname(),\
      os:process.platform+' '+process.arch+' '+require('os').release(),\
      hooks:typeof require('module').registerHooks==='function'}))";
+
+/// Asks a Node for everything a test can call in it: `module: name Class#name …`, a line a module.
+/// Run beside the tests, never in one.
+const NAMES: &str = r"(() => {
+const seen = new Map();
+const note = (m, n) => { if (!seen.has(m)) seen.set(m, new Set()); seen.get(m).add(n); };
+const counts = (d) => d.get || d.set || (d.value !== null && ['function', 'object'].includes(typeof d.value));
+function walk(m, o) {
+  for (const n of Object.getOwnPropertyNames(o)) {
+    const d = Object.getOwnPropertyDescriptor(o, n);
+    if (m === 'globalThis' && (/^(module|require|exports)$/.test(n) || require('module').isBuiltin(n)) && n !== 'process') continue; // only with -e
+    if (!counts(d) || ['constructor', 'prototype', 'caller', 'arguments'].includes(n)) continue;
+    note(m, n);
+    const v = m === 'globalThis' && d.get ? null : d.value;
+    if (typeof v !== 'function' || !v.prototype || !/^[A-Z]/.test(n)) continue;
+    for (const q of Object.getOwnPropertyNames(v.prototype))
+      if (q !== 'constructor' && counts(Object.getOwnPropertyDescriptor(v.prototype, q))) note(m, n + '#' + q);
+  }
+}
+process.removeAllListeners('warning');
+process.on('warning', () => {});
+for (const m of [...require('module').builtinModules.map((m) => m.replace(/^node:/, '')), 'test', 'test/reporters']) {
+  let o;
+  try { o = process.getBuiltinModule('node:' + m); } catch { /* a flag away */ }
+  if (o) walk(m, o);
+}
+for (const m of ['globalThis', 'process']) walk(m, globalThis[m] || globalThis);
+walk('process', Object.getPrototypeOf(process));
+walk('performance', Object.getPrototypeOf(performance));
+walk('Date', Date); walk('Math', Math); walk('Intl', Intl);
+for (const [m, s] of [...seen].sort((a, b) => (a[0] < b[0] ? -1 : 1))) console.log(m + ': ' + [...s].sort().join(' '));
+})()";
+
+/// What the Nodes that `tests/surface.rs` went through can do, in the same form. Each name there is
+/// either watched by the recorder or was looked at and reads nothing from outside.
+const KNOWN: &str = include_str!("known-names.txt");
+
+pub fn known() -> &'static str {
+    KNOWN
+}
+
+/// Names this Node has and nobody has looked at, as the recorder wants them: `fs.x,fs.Y#z`. A test
+/// that uses one is run every time.
+pub fn new_names(said: &str) -> String {
+    let of = |text: &str| -> BTreeSet<String> {
+        text.lines()
+            .filter_map(|l| l.split_once(": "))
+            .flat_map(|(m, names)| names.split(' ').map(move |n| format!("{m}.{n}")))
+            .collect()
+    };
+    let known = of(KNOWN);
+    let new: Vec<String> = of(said).difference(&known).cloned().collect();
+    new.join(",")
+}
+
+/// The same, asked of `exe`; `*` when it does not say.
+pub fn ask_new_names(exe: &Path, root: &Path) -> String {
+    let env = [("NODE_OPTIONS".into(), OsString::new())];
+    let args = [OsString::from("-e"), NAMES.into()];
+    let r = run_with_timeout(exe.as_os_str(), &args, root, &env, Duration::from_secs(30));
+    match r {
+        Ok(r) if r.rc == Some(0) && r.output.contains("\nfs: ") => new_names(&r.output),
+        _ => "*".into(),
+    }
+}
 
 /// `--require` with the path as NODE_OPTIONS wants it: quoted, `/` also on Windows (there a
 /// backslash inside quotes is an escape).
@@ -411,6 +480,13 @@ not ok 2 - later # TODO
         assert_eq!(fails.len(), 1, "{fails:?}");
         assert_eq!(fails[0].name, "a - b # c");
         assert!(fails[0].message.as_deref().unwrap().contains("made up"));
+    }
+
+    #[test]
+    fn a_name_nobody_looked_at_is_new() {
+        assert_eq!(new_names(KNOWN), "");
+        let said = format!("{KNOWN}later: a\n").replacen("\nfs: ", "\nfs: Zz Zz#q ", 1);
+        assert_eq!(new_names(&said), "fs.Zz,fs.Zz#q,later.a");
     }
 
     #[test]

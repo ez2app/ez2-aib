@@ -51,7 +51,8 @@ fn list(dir: &Path) -> Names {
         let kind = match e.file_type() {
             Ok(k) if k.is_dir() => 'd',
             Ok(k) if k.is_symlink() => 'l',
-            _ => 'f',
+            Ok(k) if k.is_file() => 'f',
+            _ => 'o',
         };
         out.push((e.file_name().to_string_lossy().into_owned(), kind));
     }
@@ -107,7 +108,11 @@ impl Tree {
         if let Some(s) = self.files.borrow().get(&at) {
             return s.clone();
         }
-        let s = std::fs::read(&at).ok().map(|b| sum(&b));
+        // a pipe would be waited for
+        let is = std::fs::metadata(&at).is_ok_and(|m| m.is_file());
+        let s = is
+            .then(|| std::fs::read(&at).ok().map(|b| sum(&b)))
+            .flatten();
         self.files.borrow_mut().insert(at, s.clone());
         s
     }
@@ -151,23 +156,25 @@ impl Tree {
         names_sum(hit.map(|(n, _)| n.clone()).collect())
     }
 
-    /// `file` (anything that is no folder) or `dir`, through links; `link` for one that leads
-    /// nowhere; `none`, with the system's number when the reason is another than that it is not
-    /// there: a test can tell these apart.
+    /// `file`, `dir` or `other` (a pipe, a device), through links; `link` for one that leads
+    /// nowhere; `none`; the last two with the system's number when the reason is another than that
+    /// it is not there: a test can tell these apart.
     pub fn there(&self, p: &str) -> String {
         let at = self.at(p);
         let e = match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => return "dir".into(),
-            Ok(_) => return "file".into(),
+            Ok(m) if m.is_file() => return "file".into(),
+            Ok(_) => return "other".into(),
             Err(e) => e,
         };
-        if std::fs::symlink_metadata(&at).is_ok() {
-            return "link".into();
-        }
+        let what = match std::fs::symlink_metadata(&at) {
+            Ok(_) => "link",
+            Err(_) => "none",
+        };
         match e.raw_os_error() {
-            _ if e.kind() == std::io::ErrorKind::NotFound => "none".into(),
-            Some(n) if cfg!(unix) => format!("none:{n}"),
-            _ => "none:0".into(),
+            _ if e.kind() == std::io::ErrorKind::NotFound => what.into(),
+            Some(n) if cfg!(unix) => format!("{what}:{n}"),
+            _ => format!("{what}:0"),
         }
     }
 
@@ -175,11 +182,24 @@ impl Tree {
     /// (our own reading changes that).
     pub fn like(&self, p: &str) -> String {
         let at = self.at(p);
-        let own = std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
-        match std::fs::metadata(&at) {
-            Ok(m) => format!("{} link={own} {}", self.there(p), facts(&m)),
-            Err(_) => format!("none link={own}"),
+        let own = std::fs::symlink_metadata(&at)
+            .ok()
+            .filter(|m| m.file_type().is_symlink())
+            .map_or_else(String::new, |m| facts(&m));
+        let of = std::fs::metadata(&at).map_or_else(|_| String::new(), |m| facts(&m));
+        format!("{} link=[{own}] {of}", self.there(p))
+    }
+
+    /// Its rights alone; `None` when it is not there.
+    pub fn rights(&self, p: &str) -> Option<String> {
+        let m = std::fs::metadata(self.at(p)).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            Some(format!("{:o}", m.permissions().mode() & 0o7777))
         }
+        #[cfg(not(unix))]
+        Some((!m.permissions().readonly()).to_string())
     }
 
     /// Size and time of change, as the recorder writes them.
@@ -309,6 +329,6 @@ mod tests {
         t.forget();
         assert_eq!(t.names("."), names);
         assert_ne!(t.dir("."), dir, "a file became a folder");
-        assert_eq!(t.like("gone"), "none link=false");
+        assert_eq!(t.like("gone"), "none link=[] ");
     }
 }

@@ -195,6 +195,13 @@ fn go(c: &Cli) -> Result<u8, Error> {
         None => (here()?, named(&c.files)?),
     };
     let mut p = Project::open(&root, &state_dir()?)?;
+    for note in p.notes() {
+        if c.json {
+            put(&serde_json::json!({"v": 1, "kind": "note", "text": note}).to_string());
+        } else {
+            eprintln!("aib-test: {note}");
+        }
+    }
     let mut items = p.list(&files)?;
     if let Some(from) = &c.ids {
         items = by_ids(items, from)?;

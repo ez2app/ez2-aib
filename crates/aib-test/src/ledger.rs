@@ -66,6 +66,9 @@ pub struct Seen {
     pub stats: BTreeMap<String, String>,
     /// Links on the way to any of it, and what each says.
     pub links: BTreeMap<String, String>,
+    /// The rights of what was copied.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rights: BTreeMap<String, String>,
     /// Looked for as a module: folder, name, the sum of the names that begin so.
     pub stems: Vec<(String, String, String)>,
 }

@@ -8,6 +8,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 kl() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --lib "$4"; }
 kn() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test node "$4"; }
 kr() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test review "$4"; }
+km() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test matrix "$4"; }
+ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test surface "$4"; }
 ko() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aib-test --locked --test outcome "$4"; }
 # AT1 a red one is used again
 kl crates/aib-test/src/decide.rs '    if !last.passed() {' '    if !last.passed() && false {' each_reason_alone_makes_it_run
@@ -50,7 +52,7 @@ kn crates/aib-test/src/trace.rs '        if tree.stem(p, n) != *h {' '        if
 # AT20 a nearer node_modules is not looked for (false green 3)
 kn crates/aib-test/hook/record.cjs "        stem(path.dirname(b), path.basename(b));" "        void 0;" h3_a_nearer_node_modules
 # AT21 a tracked file the test changed is no red
-kn crates/aib-test/src/run.rs '        if !changed.is_empty() {' '        if !changed.is_empty() && false {' a10_a_tracked_file_it_changed_is_red_and_put_back
+kn crates/aib-test/src/run.rs '        if !changed.is_empty() {' '        if !changed.is_empty() && false {' a10_a_tracked_file_it_changed_is_red
 # AT22 a release uses greens again
 kn crates/aib-test/src/run.rs '        if level == Level::Release {' '        if level == Level::Release && false {' a_release_runs_everything_and_puts_nothing_in_the_tests
 # AT23 a green is not asked again at the end of the round
@@ -69,22 +71,22 @@ kr crates/aib-test/hook/record.cjs "    each(o, 'mkdir', (a) => { if (abs(a[0]) 
 kr crates/aib-test/hook/record.cjs "      if (!FLAG.test(x)) return false;" "      if (!FLAG.test(x)) continue;" a_node_that_reads_more_than_its_script
 # AT30 the person's own setup file is loaded before the recorder
 kr crates/aib-test/src/run.rs '                Ok(own) if !own.is_empty() => format!("{flag} {own}"),' '                Ok(own) if !own.is_empty() => format!("{own} {flag}"),' a_person_s_own_setup_file_is_an_input
-# AT31 a file is put back whoever wrote it last
-ko crates/aib-test/src/run.rs '                (Some(Some(h)), Some(is)) => sum(is) == *h,' '                (Some(Some(h)), Some(is)) => sum(is) == *h || true,' a_file_somebody_else_may_have_written_is_left
+# AT31 the first bytes of a file the test changed are not kept
+ko crates/aib-test/src/run.rs '            let a = self.aside(file, &was)?;' '            let a = self.aside(file, &[])?;' a_file_the_test_changed_is_left_and_its_first_bytes_are_kept
 # AT32 what an unseen program did to the project is not looked at
 ko crates/aib-test/src/run.rs '            if after != before {' '            if after != before && false {' a_change_nobody_saw_made_is_no_green
 # AT33 a secret of the settings is written down
 ko crates/aib-test/src/run.rs '            if s.contains(v.as_str()) {' '            if s.contains(v.as_str()) && false {' a_secret_of_the_settings_does_not_get_out
-# AT34 what a killed round left is not cleared up
-ko crates/aib-test/src/run.rs '        p.clear_up();' '        let _ = Self::clear_up;' a_round_that_was_killed_is_cleared_up_by_the_next
+# AT34 what a killed round left is not looked at
+ko crates/aib-test/src/run.rs '        p.clear_up();' '        let _ = Self::clear_up;' a_round_that_was_killed_loses_nobodys_work
 # AT35 a red case is lost when the time is up
 kl crates/aib-test/src/run.rs '        _ if red => (State::Miss, "failed"),' '        _ if red && false => (State::Miss, "failed"),' green_with_nothing_run_is_no_green
 # AT36 a step that is no link now is not written down: it can become one
 kr crates/aib-test/hook/record.cjs "      if (l !== null) { walked.add(a); emit({ e: 'link', p: a, l }); }" "      if (l) { walked.add(a); emit({ e: 'link', p: a, l }); }" a_plain_place_that_became_a_link
 # AT37 a link that leads nowhere is the same as nothing
-kr crates/aib-test/src/print.rs '            return "link".into();' '            return "none".into();' a_plain_place_that_became_a_link
+kr crates/aib-test/src/print.rs '            Ok(_) => "link",' '            Ok(_) => "none",' a_plain_place_that_became_a_link
 # AT38 a test finds the recorder in what went wrong
-ko crates/aib-test/hook/record.cjs "      clean(e); // without our lines" "" a_test_does_not_see_the_recorder
+ko crates/aib-test/hook/record.cjs "      clean(e, deep); // without our lines" "" a_test_does_not_see_the_recorder
 # AT39 the places a module looks in by itself are not asked
 kr crates/aib-test/hook/record.cjs "    const paths = parent && Array.isArray(parent.paths) ? [...parent.paths, ...(mod.globalPaths || [])] : undefined;" "    const paths = undefined;" modules_found_along_paths_of_its_own
 # AT40 how the main file was found is not looked at
@@ -101,13 +103,33 @@ kr crates/aib-test/hook/record.cjs "if (!mine.has(Math.abs(Number(pid)))) cannot
 kr crates/aib-test/hook/record.cjs "    if (typeof at === 'string' && !(Number(at) >= 0)) look(() => write(at)); // a socket is a file" "" doors_that_are_files
 # AT46 a nearer node on the PATH is not looked for
 kr crates/aib-test/hook/record.cjs ".find((q) => { there(q); return kind(q) === 'file'; });" ".find((q) => kind(q) === 'file');" another_node_nearer_on_the_path
-# AT47 what a killed round left is put back while its test still writes
-ko crates/aib-test/src/run.rs '            if trace::open(&text).iter().any(|p| still_runs(*p, last)) {' '            if trace::open(&text).iter().any(|p| still_runs(*p, last)) && false {' a_round_that_was_killed_is_cleared_up_by_the_next
+# AT47 a killed round's folder is taken from under a test that still writes
+ko crates/aib-test/src/run.rs '|| open.iter().any(|p| still_runs(*p, changed(&trace)))' '' a_round_that_was_killed_loses_nobodys_work
 # AT48 a size or a time that was looked at is not said
-kr crates/aib-test/hook/record.cjs "if (line && (k !== 'mode' || byTest(STATS))) told(line);" "" what_a_thing_is_like
+kr crates/aib-test/hook/record.cjs "if (line && (!INNER.has(k) || byTest(STATS))) told(line);" "" what_a_thing_is_like
 # AT49 what is in a copied folder is not looked at
 kr crates/aib-test/hook/record.cjs "      if (is === 'file' && read) {" "      if (is === 'file' && false) {" whole_folders_and_links_of_its_own
-# AT50 a link out of its own scratch is let through
-kr crates/aib-test/hook/record.cjs "|| !scratch.some((m) => to.startsWith(m + path.sep))) cannot('fs.symlink');" ") cannot('fs.symlink');" whole_folders_and_links_of_its_own
+# AT50 a link of its own to anywhere is let through
+kr crates/aib-test/hook/record.cjs "    each(o, 'cp', (a) =>" "    each(o, 'symlink', () => {}); each(o, 'cp', (a) =>" links_that_move_in_its_own_scratch
 # AT51 a Node whose number is not known may be missing
 kl crates/aib-test/src/trace.rs '    if lost || open.is_empty()' '    if open.is_empty()' a_missing_end_or_child_is_not_whole
+# AT53 a killed round whose Node had not begun is taken away
+ko crates/aib-test/src/run.rs '(young && !all_begun) ||' '' a_round_killed_at_its_very_start_keeps_its_folder
+# AT54 what `before` found does not reach `after`: a stat says nothing
+km crates/aib-test/hook/record.cjs "look(() => { found = before(a); });" "look(() => { before(a); });" a_file
+# AT55 the rights of a copy are not looked at
+km crates/aib-test/hook/record.cjs "file(a[0]); rights(a[0]); write(a[1]);" "file(a[0]); write(a[1]);" a_file
+# AT56 a name nobody has looked at is let through
+ks crates/aib-test/hook/record.cjs "    if (!names || !o) return;" "    return;" a_name_that_is_new_cannot_be_told
+# AT57 one door is left alone
+ks crates/aib-test/hook/record.cjs "  reader(tls, 'getCACertificates', 'machine'); // this computer's own" "" every_name_is_looked_at_or_was_read
+# AT58 the working folder it goes to is not looked at
+kr crates/aib-test/hook/record.cjs "look(() => there(a[0])); return call(chdir, this, a);" "return call(chdir, this, a);" a_working_folder_it_goes_to
+# AT59 a link is followed from the name it was reached by
+kr crates/aib-test/hook/record.cjs "links(path.resolve(realOf(path.dirname(a)), l));" "links(path.resolve(path.dirname(a), l));" a_link_behind_a_linked_folder
+# AT60 any setting of Node is let through
+kr crates/aib-test/hook/record.cjs "cannot('node-options');" "void 0;" settings_that_make_node_read_more
+# AT61 a pipe is a file
+kr crates/aib-test/src/print.rs '            Ok(_) => return "other".into(),' '            Ok(_) => return "file".into(),' neither_file_nor_folder
+# AT62 any of Node's own files may ask for the time
+kr crates/aib-test/hook/record.cjs "function byTest(but = (f) => INSIDE.has(frame(f))) {" "function byTest(but = () => true) {" the_clock_by_a_third_door
