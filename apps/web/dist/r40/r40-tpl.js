@@ -71,7 +71,7 @@
     gone = false;
     if (!has('perm_template_list')) return '';
     const b = (dt, t, c, more) => `<button type="button" class="${c}" data-tpa="${dt}"${more || ''}>${t}</button>`;
-    const one = (t) => { const w = t.no.length ? '' : no(t); return `<span class="r40t1${pick === t.uid ? ' on' : ''}"><button type="button" data-dpp="t:${esc(t.uid)}" data-k="p-t:${esc(t.uid)}" aria-pressed="${pick === t.uid}"${t.no.length || w || !any ? ' aria-disabled="true"' : ''}><b data-no-t>${esc(t.name)}</b><small>${w ? esc(w) : sum(t)}</small></button>${has('perm_template_set') ? b('edit', '改', 'r40te', ` data-uid="${esc(t.uid)}" data-k="te-${esc(t.uid)}"`) : ''}</span>`; };
+    const one = (t) => { const w = t.no.length ? '' : no(t); return `<span class="r40t1${pick === t.uid ? ' on' : ''}"><button type="button" data-dpp="t:${esc(t.uid)}" data-rev="${Number(t.rev) || ''}" data-k="p-t:${esc(t.uid)}" aria-pressed="${pick === t.uid}"${t.no.length || w || !any ? ' aria-disabled="true"' : ''}><b data-no-t>${esc(t.name)}</b><small>${w ? esc(w) : sum(t)}</small></button>${has('perm_template_set') ? b('edit', '改', 'r40te', ` data-uid="${esc(t.uid)}" data-k="te-${esc(t.uid)}"`) : ''}</span>`; };
     return `<div class="r40tp"><span>我的範本</span>${bad === 'pair' ? '<em>這一頁要重新配對，才看得到你的範本</em><button type="button" class="s" data-dp="pair" data-k="tr">重新配對</button>' : bad ? '<em>現在讀不到你的範本</em>' : L ? L.map(one).join('') : '<em>讀取中…</em>'}${L && !bad && has('perm_template_add') ? b('new', '＋ 存一組自己的', 'r40tn', ' data-k="tn"') : ''}</div>`
       + (say ? `<p class="hint r40ts" role="status">${say.n ? `<b data-no-t>${esc(say.n)}</b> ` : ''}<em>${esc(say.t)}</em>${say.w ? b('undo', '復原', 'link', ' data-k="tu"') : ''}</p>` : '');
   }

@@ -76,7 +76,7 @@ k r40/r40-tpl.js "ED.up = ED.on.filter((k) => !t.on.includes(k));" "ED.up = [];"
 # UT29 指紋窗的標題不換語言(uiux_tpl_four_languages)
 k r40/r40-tpl.js "act(type, body, tx(what))" "act(type, body, what)"
 # UT35 清單換了新的一版，選好的自己跟著變(uiux_tpl_never_grows_by_itself)
-k r40/r40-dispatch.js "if (t.rev !== X.tr[a.u]) v.bad = 'tplc'; }" "}"
+k r40/r40-dispatch.js "if (!v.bad && t.rev !== X.tr[a.u]) v.bad = 'tplc'; }" "}"
 # UT36 沒開成回來，記成新的那一版(uiux_tpl_changed_meanwhile_is_asked_again)
 k r40/r40-dispatch.js "X.tr[j.u] = j.add.rev; }" "X.tr[j.u] = (TPL().of(j.tp) || {}).rev + 1; }"
 # UT37 自己在這一頁改的，也要再點一次(uiux_tpl_never_grows_by_itself)
@@ -85,6 +85,14 @@ k r40/r40-tpl.js "if (e.uid && D0 && D0.tplSaved)" "if (!e.uid && D0 && D0.tplSa
 k r40/r40-tpl.js "x && x.ok === false ? 'no' : 'unk'; };" "x && x.ok === false ? 'no' : ''; };"
 # UT39 更新第二大腦不看 aibd(uiux_tpl_only_when_aibd_says_ok)
 k r40/r40-tpl.js "&& (O ? !!(" "&& (O && k !== 'brain' ? !!("
+# UT40 再點一次，連別位的權限也換掉(uiux_tpl_press_again_is_only_for_them)
+k r40/r40-dispatch.js "of old.length ? old : NV)" "of NV)"
+# UT41 不能用的，還叫你再點一次(uiux_tpl_press_again_is_only_for_them)
+k r40/r40-dispatch.js "if (!v.bad && t.rev !== X.tr[a.u])" "if (t.rev !== X.tr[a.u])"
+# UT42 改設定再開，沒改過也說改過(uiux_tpl_press_again_is_only_for_them)
+k r40/r40-dispatch.js "X.tp[a.u] = x.j.tp; X.tr[a.u] = x.j.add.rev; }" "X.tp[a.u] = x.j.tp; }"
+# UT43 記成清單最新的那一版，不是你看到的(uiux_tpl_records_the_version_you_saw)
+k r40/r40-dispatch.js "X.tr[u] = rev ? Number(rev) : (TPL().of(id) || {}).rev;" "X.tr[u] = (TPL().of(id) || {}).rev;"
 # UT19 英文少一句(uiux_tpl_four_languages)
 k r40/r40-i18n.js "    '我的範本': ['My presets'," "    '我的範例': ['My presets',"
 # 彙總:不咬的把數
