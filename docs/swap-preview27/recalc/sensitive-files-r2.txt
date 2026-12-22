@@ -1,0 +1,63 @@
+# 進度版，公開摘要；完整版在專案內（2026-12-22）
+# 整合串自己列的「改到就照 R39 全部先跑」的檔（12-22 r1，暫定，要和排刀單那一席、安全席逐檔談）。
+# 第一欄是路徑，其餘是說明。這份是我讀檔名和開頭說明挑的，沒有逐行讀；寧可多列。
+# --- 送字與斜線指令（打字進席位、斜線指令、送信給席）
+crates/aibd/src/seat_input.rs	送字入口、act
+crates/aibd/src/sessions.rs	write_input
+crates/aibd/src/seat_send.rs	送信給席
+crates/aibd/src/seat_next_send.rs	下一句送出
+crates/aibd/src/legacy_send.rs	舊送字路
+crates/aibd/src/messages.rs	信件與斜線
+crates/aibd/src/turn_wire.rs	一輪的線
+crates/aibd/src/codex_wire.rs	codex 送字
+crates/aibd/src/grok_wire.rs	grok 送字
+crates/aibd/src/agy_wire.rs	agy 送字
+crates/aibd/src/agy_acp.rs	agy 協定
+crates/aibd/src/copilot_wire.rs	copilot 送字
+crates/aibd/src/account_relay.rs	接力會打字進席位（write_input）
+crates/aibd/src/ghost_act.rs	幽靈席的「問一句」走送信
+crates/aibd/src/hotkeys.rs	快捷鍵送字
+crates/aibd/src/seat_now.rs	斜線指令
+crates/aibd/src/seat_now_all.rs	斜線指令（全部）
+crates/aibd/src/platform/session.rs	開程序、送字
+crates/aibd/src/platform/session_unix.rs	同上
+crates/aibd/src/platform/session_windows.rs	同上
+# --- 沙盒與讀不到的路徑
+crates/aibd/src/agy_box_brain.sb	沙盒
+crates/aibd/src/agy_box_hands.sb	沙盒
+crates/aibd/src/agy_box_head.sb	沙盒
+crates/aibd/src/box_git.sb	沙盒
+crates/aibd/src/copilot_box_work.sb	沙盒
+crates/aibd/src/grok_box_work.sb	沙盒
+crates/aibd/src/agy_box.rs	沙盒
+crates/aibd/src/agy_box_brain.rs	沙盒
+crates/aibd/src/copilot_box.rs	沙盒
+crates/aibd/src/grok_box.rs	沙盒
+crates/aibd/src/box_tunnel.rs	沙盒網路
+crates/aibd/src/agy_tunnel.rs	沙盒網路
+crates/aibd/src/copilot_tunnel.rs	沙盒網路
+crates/aibd/src/grok_tunnel.rs	沙盒網路
+crates/aibd/src/guard.rs	擋路徑
+crates/aibd/src/allowlist.rs	允許清單
+crates/aibd/src/net_allow.rs	網路允許
+crates/aibd/src/egress.rs	對外連線
+docs/policy/aibd-spawn-allow.tsv	aibd 能開哪些程式（不確定算不算沙盒清單，先列）
+# --- 登入與帳號
+crates/aibd/src/provider_login.rs	登入
+crates/aibd/src/login_key.rs	登入
+crates/aibd/src/relogin_browser.rs	重新登入
+crates/aibd/src/site_login.rs	網站登入
+crates/aibd/src/account_who.rs	帳號是誰
+crates/aibd/src/account_usage.rs	帳號用量
+crates/aibd/src/relay_wait.rs	接力等候
+crates/aibd/src/revive.rs	席位接回
+# --- 開席
+crates/aibd/src/seats.rs	開席、帶對話過帳號夾
+crates/aibd/src/workspace.rs	席的家
+crates/aibd/src/work_folder.rs	工作夾
+crates/aibd/src/seat_worktree.rs	席的 worktree
+# --- r2 加的（比對後發現自己漏的，aibd 以外的套件；以 / 結尾的是整個資料夾）
+crates/aib-seatopen/	開席
+crates/aib-seathook/	席位的鑰匙守門（keyguard）
+crates/aib-login-ticket/	登入票
+crates/aib-consent/	本人同意

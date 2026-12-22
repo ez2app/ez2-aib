@@ -1,0 +1,164 @@
+# 進度版，公開摘要；完整版在專案內（2026-12-22，練習比對，不算數）
+# 進度版（練習，不算數）：r5 的「執行時讀檔」讓它從不跑移到先跑、而排刀單那一席 r2 放在不跑的刀
+編號	刀檔:行	測試檔與它讀什麼
+k026bdfed6cc7a414	crates/aib-wincheck/knives/knives-wincheck.sh:36	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k02dc12a93e697df2	crates/aib-public-leak/knives/knives-02-tree-words.sh:34	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k0302d2bc7af44dc9	.github/workflows/aibd.yml:2394	crates/aib-seatops/tests/close.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k04e3eed802bad6a9	.github/workflows/aibd.yml:3106	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k090a3d62cc78dc97	crates/aib-wincheck/knives/knives-wincheck.sh:20	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k09db0be09f2d1c18	crates/aib-public-leak/knives/knives-02-tree-words.sh:37	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k0a92dc80f5c674fb	crates/aib-wincheck/knives/knives-wincheck.sh:112	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k0b7bd472a912cb39	crates/aib-wincheck/knives/knives-wincheck.sh:88	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k0d196218caf5ba32	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:189	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k0f084eaef9d3f689	crates/aibd/knives/knives-winsetup-90856.sh:77	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k11203876e1131478	crates/aib-cloud-host/knives/knives-cloud-host-4.sh:318	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k123998e335dca24a	crates/aib-wincheck/knives/knives-wincheck.sh:40	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k135493a6c1bf8604	.github/workflows/aibd.yml:3437	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k1654de448c8b1421	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:20	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k1705bb8237cb3aab	.github/workflows/aibd.yml:3062	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k176a889ec0332f01	.github/workflows/aibd.yml:3102	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k179eedea6ca9f7b6	crates/aibd/knives/knives-aibcmd-win-c2f0b.sh:26	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k17f8449d2a842fa8	.github/workflows/aibd.yml:3017	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k18a62a01a19ff085	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:14	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k1b15a4ef30217723	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:181	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k1bdd1a17acf66d78	.github/workflows/aibd.yml:3058	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k1e837dc1ad5e1ac8	crates/aibd/knives/knives-aibcmd-win-c2f0b.sh:46	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k1eb4e837609a3649	.github/workflows/aibd.yml:2809	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k1f643f7a48b5d127	crates/aib-wincheck/knives/knives-wincheck.sh:92	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k204abeb33722de8a	.github/workflows/aibd.yml:3126	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k208d2b61ce91dfef	.github/workflows/aibd.yml:3114	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k2158a73b41be92a2	.github/workflows/aibd.yml:3033	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k21a6c92e95afe793	crates/aib-wincheck/knives/knives-wincheck.sh:28	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k22cece85c0f099a4	.github/workflows/aibd.yml:3086	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k252d2e4ecc38b8af	crates/aib-wincheck/knives/knives-wincheck.sh:72	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k26225e39da6a8aaa	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:253	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k2929e963fb06ef35	crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh:48	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k2bcb1965de1bba55	crates/aib-slice/knives/knives-05-clean-events.sh:15	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k2c45bd02b0dc4bf2	crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh:69	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k2f51586cb627d509	crates/aib-wincheck/knives/knives-wincheck.sh:80	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k306ba434f8d96a6a	crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh:83	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k31027e0e5522c2e0	.github/workflows/aibd.yml:3157	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k322dd4d46eae2bc8	.github/workflows/aibd.yml:3082	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k32b3e851b1ef7478	crates/aib-public-leak/knives/knives-02-tree-words.sh:19	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k33716f90c2fbb693	crates/aib-wincheck/knives/knives-wincheck.sh:48	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k35d0e82713507b8d	crates/aib-public-leak/knives/knives-02-tree-words.sh:40	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k365b2a47b966d7c8	.github/workflows/aibd.yml:3009	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k37f035ff936afb5f	crates/aib-slice/knives/knives-05-clean-events.sh:43	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k3ac8fba5a111ac8d	.github/workflows/aibd.yml:3029	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k3c8bf8a7506725b7	crates/aib-wincheck/knives/knives-wincheck.sh:44	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k3c8ee346fdff79b4	crates/aib-slice/knives/knives-05-clean-events.sh:22	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k3cfca9c6b78aaf05	.github/workflows/aibd.yml:3066	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k4138790676a0e3ff	crates/aib-slice/knives/knives-02-misdispatch.sh:58	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k422827bd9b06d3f6	.github/workflows/aibd.yml:3094	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k436df1d4317bdf53	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:37	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k446bf1899aca6655	.github/workflows/aibd.yml:3110	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k44740afb3b5ee6a7	.github/workflows/aibd.yml:3141	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k45d4ed4291d2bda2	crates/aib-wincheck/knives/knives-wincheck.sh:108	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k47d6955daf62442a	.github/workflows/aibd.yml:3074	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k4acc7a2e5d6ba7ea	crates/aib-cloud-host/knives/knives-cloud-host-4.sh:79	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k4b1daf53fb948cc2	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:33	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k4fc2ebb0ddb4f54b	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:95	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k503bff4742980cac	crates/aib-wincheck/knives/knives-wincheck.sh:60	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k50ffa94f5bd7338f	.github/workflows/aibd.yml:3025	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k521bf05413206521	.github/workflows/aibd.yml:3021	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k535f005d02ed932e	crates/aib-slice/knives/knives-05-clean-events.sh:26	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k5577c3417d4cfbf2	crates/aibd/knives/knives-winsetup-90856.sh:73	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k56249c12e6f5a10f	.github/workflows/aibd.yml:3118	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k575a5ef1c5af0237	.github/workflows/aibd.yml:3037	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k59a2260bd63137fe	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:65	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k5bde40e4b9524225	crates/aib-slice/knives/knives-05-clean-events.sh:51	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k5c0863379ae82d5b	crates/aib-slice/knives/knives-05-clean-events.sh:19	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k5f30683c90842718	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:29	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k60b1c1cfeddc554d	crates/aib-wincheck/knives/knives-wincheck.sh:64	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k6199a4a80e2c7d42	crates/aib-slice/knives/knives-05-clean-events.sh:30	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k628fdf49a14ff27c	crates/aibd/knives/knives-winsetup-90856.sh:81	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k66c8453308220cd4	crates/aib-wincheck/knives/knives-wincheck.sh:104	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k6b5ef683a088aa7a	crates/aib-public-leak/knives/knives-02-tree-words.sh:26	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k6d0e1222e5d5d904	crates/aibd/knives/knives-winsetup-90856.sh:106	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k6d53eccbded322f7	.github/workflows/aibd.yml:3153	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k6e1c0e764800477e	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:77	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k6ff80a90907bb202	crates/aib-cloud-host/knives/knives-cloud-host-sitehostkey-9ad07.sh:34	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k71ef2591929eaff5	.github/workflows/aibd.yml:3049	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k7217d68b4fad26da	.github/workflows/aibd.yml:3053	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k79b08eafee6be6c9	crates/aib-public-leak/knives/knives-02-tree-words.sh:31	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k79bffcaf302b2a0d	crates/aib-wincheck/knives/knives-wincheck.sh:16	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k7cf00ba6b02d9bd4	crates/aib-public-leak/knives/knives-02-tree-words.sh:29	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k80e13b88dc96f9e0	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:41	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k81604842a01b6d7f	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:17	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k819d4e122844d400	crates/aib-cloud-host/knives/knives-cloud-host-health-6770f.sh:74	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k863eb82758ec3e41	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:81	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k8875ab962ccc3c3a	.github/workflows/aibd.yml:2814	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k893e02f1440c2d43	crates/aib-wincheck/knives/knives-wincheck.sh:24	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k89c4af9e87a00729	crates/aib-wincheck/knives/knives-wincheck.sh:68	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k8a2a82b711692a13	crates/aib-wincheck/knives/knives-wincheck.sh:84	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k8b6f768a6a4a23b7	.github/workflows/aibd.yml:3277	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k8c7ca6326dde9b74	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:257	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k8e8c699279004e9b	crates/aibd/knives/knives-hotkey-run.sh:30	crates/aib-sys/src/test_only_calls.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k8f9b9a723edb65f4	.github/workflows/aibd.yml:3510	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k954c37d5649f5674	crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh:73	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k98ff2f7f022b6f04	crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh:38	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k9a5ad79202e69238	crates/aib-wincheck/knives/knives-wincheck.sh:96	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+k9abb514232b265a4	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:185	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k9ceb59dd76298c08	crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh:12	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+k9cfd7795469bc8dd	crates/aibd/knives/knives-aibcmd-win-c2f0b.sh:24	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k9d27a7e67fb107b8	crates/aib-slice/knives/knives-05-clean-events.sh:36	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k9ddd651ccc607490	.github/workflows/aibd.yml:3070	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+k9ee6ce08e3b5014e	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:177	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ka22ae2992c78206a	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:273	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ka3241d6f359048f9	crates/aib-slice/knives/knives-05-clean-events.sh:33	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ka632d11fd04e1544	crates/aib-public-leak/knives/knives-02-tree-words.sh:23	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ka633e340eaae0e8c	.github/workflows/aibd.yml:3130	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ka6a3e07ea78b2a1d	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:26	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ka6ba453410028670	.github/workflows/aibd.yml:3001	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kabb6d7869effb4b3	crates/aib-wincheck/knives/knives-wincheck.sh:12	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+kae52d61680366b86	.github/workflows/aibd.yml:3013	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kafe29e0c15db436d	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:269	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kb3fe4b172c344145	crates/aib-cloud-host/knives/knives-cloud-host-siteinfo-18992.sh:90	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kb48d6f2c14d12cb3	crates/aib-sys/knives/knives-winlang-90856.sh:8	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kb4e99c7c1d2a7e23	crates/aibd/knives/knives-aibcmd-win-c2f0b.sh:48	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kb8f580bfbf7909ae	crates/aib-cloud-host/knives/knives-cloud-host-loopback-6770f.sh:23	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kb924414be6894c9d	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:73	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kbb2f7a356b05ef91	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:193	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kbbaf018650a7cccc	.github/workflows/aibd.yml:3045	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kbcd7db71be348245	crates/aib-public-leak/knives/knives-02-tree-words.sh:12	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kbd6ffc9bcf38d885	.github/workflows/aibd.yml:3451	crates/aib-slice/src/scan.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kbf701a1f5d283228	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:29	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kbf76b68dc0c449c0	crates/aib-cloud-host/knives/knives-cloud-host-4.sh:315	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kc06826616750738b	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:45	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kc07b235e241c0d89	.github/workflows/aibd.yml:3122	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kc3fbdaee7a18cf40	.github/workflows/aibd.yml:3098	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kc6dc013c3ccbd6bb	.github/workflows/aibd.yml:3161	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kc9967bce077bb245	.github/workflows/aibd.yml:3145	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kc9a2c3ee1cfc7168	crates/aib-cloud-host/knives/knives-cloud-host-cardgate-001c4.sh:135	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kc9b4a936bc613158	crates/aib-wincheck/knives/knives-wincheck.sh:100	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+kcc18c5c2b9c26fc3	crates/aibd/knives/knives-winsetup-90856.sh:65	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kcdde475862603e1c	.github/workflows/aibd.yml:2398	crates/aib-seatops/tests/close.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kce6d516e766a9f4d	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:57	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kd0d90087df557ea0	crates/aib-public-leak/knives/knives-02-tree-words.sh:17	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kd2e3a2306a9cdd6f	.github/workflows/aibd.yml:3078	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kd3033ee0a84ce47b	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:173	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kd5b7114be188bec4	.github/workflows/aibd.yml:3005	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kd6061440f525896d	.github/workflows/aibd.yml:3041	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kd681bbf9c242c38f	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:265	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kd97ee06778233d92	crates/aib-slice/knives/knives-05-clean-events.sh:47	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kd9e4bcd7c9878e16	crates/aib-wincheck/knives/knives-wincheck.sh:76	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+kdc075e56b9627190	crates/aib-cloud-host/knives/knives-cloud-host-shieldfile-6770f.sh:23	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kdfc1cbda8872dd48	crates/aib-public-leak/knives/knives-02-tree-words.sh:15	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ke156f67d7f1981d4	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:197	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ke16d2b7d1dbce1f6	.github/workflows/aibd.yml:3090	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ke23a34bc0608be28	.github/workflows/aibd.yml:3149	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+ke37cb2d6c61d4302	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:49	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ke4a623a416962d3c	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:169	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+ke9ee9dac172a6a3b	crates/aib-wincheck/knives/knives-wincheck.sh:56	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+keb4d2f613b0e5680	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:249	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kec885cfaf98d4716	crates/aib-cloud-host/knives/knives-cloud-host-4.sh:321	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kf08898cb719be3a8	crates/aib-slice/knives/knives-05-clean-events.sh:39	crates/aib-slice/src/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kf2243d7e802c5ce8	crates/aib-cloud-host/knives/knives-cloud-host-3.sh:201	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kf266a92ac5cf78a5	.github/workflows/aibd.yml:3169	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kf51aedbb68f4153a	crates/aib-cloud-host/knives/knives-cloud-host-golive-6770f.sh:98	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kf6064d52f85d921a	crates/aib-public-leak/knives/knives-02-tree-words.sh:21	crates/aib-public-leak/src/tree_words.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kfc8c870b295cde2d	crates/aib-cloud-host/knives/knives-cloud-host-shield-6770f.sh:65	crates/aib-cloud-host/src/sitelive.rs：B? 看不出讀什麼；
+kfd04f2c037b92f7c	.github/workflows/aibd.yml:3165	crates/aib-slice/tests/gc.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kfd6bca1ec4dccced	crates/aibd/knives/knives-winsetup-90856.sh:69	crates/aib-sys/src/winrun.rs：A 讀到自己套件以外（整個專案或別的套件）；
+kfe5224a657738bdd	crates/aib-wincheck/knives/knives-wincheck.sh:32	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
+kff24f7d50514541d	crates/aib-wincheck/knives/knives-wincheck.sh:52	crates/aib-wincheck/src/lib.rs：B 讀的檔改過: crates/ crates/aibd/；
