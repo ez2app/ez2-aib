@@ -5,15 +5,14 @@
 # own row at every start, and read back from the program. PL0 is the control: it must stay green.
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-cd "$(git rev-parse --show-toplevel)" || exit 1
+cd "$(git rev-parse --show-toplevel)" || exit 2
 KNIFE_MISS=
-miss() { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }
 # the test names written out: the knife contract reads only $1..$9
 pl() { python3 -I scripts/knife.py crates/aibd/src/perm_less.rs "$1" "$2" \
-  --expect-fail "$3" -- cargo test -p aibd --locked --lib "perm_less::tests::$3" || miss "$3"; }
+  --expect-fail "$3" -- cargo test -p aibd --locked --lib "perm_less::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
 seat() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_seat_never_has_what_its_template_turned_off \
-  -- cargo test -p aibd --locked --test perm_less_seat a_seat_never_has_what_its_template_turned_off || miss "$1"; }
+  -- cargo test -p aibd --locked --test perm_less_seat a_seat_never_has_what_its_template_turned_off || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }; }
 # PL1 a brand and system nobody measured is taken (reason: unmeasured_brand_taken)
 pl '    if !measured(provider, os, key) {' '    if !measured(provider, os, key) && key.is_empty() {' an_item_goes_only_where_it_was_measured
 # PL2 寫程式 off with commands on (reason: code_off_with_commands_on)
@@ -59,7 +58,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_brand.rs \
   '            !held_back_on(provider, k)' \
   '            !held_back_on(provider, k) && *k != "cmd"' \
   --expect-fail another_brand_never_gets_back_what_is_off \
-  -- cargo test -p aibd --locked --lib perm_less::tests::another_brand_never_gets_back_what_is_off || miss PL18
+  -- cargo test -p aibd --locked --lib perm_less::tests::another_brand_never_gets_back_what_is_off || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS PL18" >&2; }
 # PL19-PL24 and PL28-PL31 need a seat opened with 名單指令 off, which opens only where it was measured
 # (perm_less::MEASURED_OFF): Linux. macOS joins when it has its row.
 case "$(uname -s)" in Linux)
@@ -103,14 +102,15 @@ case "$(uname -s)" in Linux)
   seat crates/aibd/src/seat_fetch.rs \
     '        && mode == Some(crate::perm_less::BASE)' \
     '        && mode == Some("host")'
-;;
-*) echo "knives-perm-less: PL19-PL24, PL28-PL31 not run here (not measured on this system)" >&2 ;;
-esac
+;; esac
+if [ "$(uname -s)" != Linux ]; then
+  echo "knives-perm-less: PL19-PL24, PL28-PL31 not run here (not measured on this system)" >&2
+fi
 # PL0 對照刀(R18):只在一行註解後面加字,perm_less 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name PL0 \
   --mark crates/aibd/src/perm_less.rs '/// A row is added only after `tests/perm_less_measure.rs` passed on that system.' \
   --run 'test perm_less::tests::=9' \
-  -- cargo test -p aibd --locked --lib perm_less::tests || miss PL0
+  -- cargo test -p aibd --locked --lib perm_less::tests || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS PL0" >&2; }
 
 if [ -n "$KNIFE_MISS" ]; then echo "knives-perm-less: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-perm-less: 全咬"
