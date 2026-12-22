@@ -11,7 +11,7 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{data_path, seat_dir, Daemon};
+use harness::{data_path, seat_dir, Daemon, Reply};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -39,8 +39,8 @@ fn write_list(root: &Path, of: Option<&str>) {
     std::fs::write(root.join("cards.json"), doc.to_string()).unwrap();
 }
 
-/// Stop the seat's session and start the seat again; the persona text its program was given.
-async fn again(d: &Daemon, page: &str, seat: &str, cwd: &Path, n: usize) -> String {
+/// Stop the seat's session and restart the seat (`talk`: 重開's choice); the answer.
+async fn restart(d: &Daemon, page: &str, seat: &str, talk: Option<&str>, n: usize) -> Reply {
     let r = d
         .call("GET", &format!("/api/v1/seats/{seat}/sessions"), None, None)
         .await;
@@ -50,12 +50,28 @@ async fn again(d: &Daemon, page: &str, seat: &str, cwd: &Path, n: usize) -> Stri
             d.call("DELETE", &at, None, None).await;
         }
     }
-    let body = json!({"type": "seat_restart", "seat_id": seat, "idem_key": format!("a{n}")});
-    let r = d
-        .call("POST", "/api/v1/act", Some(page), Some(&body.to_string()))
-        .await;
+    let mut body = json!({"type": "seat_restart", "seat_id": seat, "idem_key": format!("a{n}")});
+    if let Some(t) = talk {
+        body["talk"] = json!(t);
+    }
+    d.call("POST", "/api/v1/act", Some(page), Some(&body.to_string()))
+        .await
+}
+
+/// [`restart`] that must go well; the persona text its program was given.
+async fn again(d: &Daemon, page: &str, seat: &str, cwd: &Path, n: usize) -> String {
+    let r = restart(d, page, seat, None, n).await;
     assert_eq!(r.code, 200, "reason: left_stopped_{n} {}", r.body);
     given(cwd, n + 1)
+}
+
+/// The word after `flag` at the `n`th start.
+fn after(cwd: &Path, n: usize, flag: &str) -> Option<String> {
+    given(cwd, n);
+    let log = std::fs::read_to_string(cwd.join("fake-provider-args.log")).unwrap();
+    let l = log.lines().nth(n - 1).unwrap().split_once(' ').unwrap().1;
+    let a: Vec<String> = serde_json::from_str(l).unwrap();
+    a.iter().position(|w| w == flag).map(|i| a[i + 1].clone())
 }
 
 /// The rules file of the `n`th start.
@@ -125,7 +141,8 @@ async fn an_open_seat_goes_on_with_the_persona_last_confirmed() {
     // claude kept the conversation: it goes on, with the version it began with (what aibd hands
     // over is new, what claude goes by is not)
     let store = aib_store::Store::open(&data_path(dir.path()).join("aibd.sqlite")).unwrap();
-    let conv = store.seat_meta(&seat).unwrap().unwrap().resume_id.unwrap();
+    let resume_id = || store.seat_meta(&seat).unwrap().unwrap().resume_id.unwrap();
+    let conv = resume_id();
     let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
     let kept = aib_seatopen::claude_project_dir(&home.join(".claude"), cwd.to_str().unwrap());
     std::fs::create_dir_all(&kept).unwrap();
@@ -138,6 +155,38 @@ async fn an_open_seat_goes_on_with_the_persona_last_confirmed() {
         (&json!(true), &json!(sha(one)), &Value::Null),
         "reason: resumed_said_renewed {v}"
     );
+    assert_eq!(after(&cwd, 3, "--resume").as_deref(), Some(conv.as_str()));
+
+    // 全新開: a new conversation begins with the card as it is, and the old one is remembered
+    let r = restart(&d, &page, &seat, Some("new"), 3).await;
+    assert_eq!(r.code, 200, "reason: not_started_anew {}", r.body);
+    let new = after(&cwd, 4, "--session-id").expect("reason: not_a_new_conversation");
+    assert_ne!(new, conv, "reason: the_same_conversation");
+    assert_eq!(resume_id(), new, "reason: not_kept");
+    let v = used(&d, &seat).await;
+    assert_eq!(
+        (&v["is_old"], &v["can_go_back"]),
+        (&json!(false), &json!(1)),
+        "reason: new_talk {v}"
+    );
+    // back to the old one, with the version it began with
+    let r = restart(&d, &page, &seat, Some("back"), 4).await;
+    assert_eq!(r.code, 200, "reason: not_gone_back {}", r.body);
+    assert_eq!(after(&cwd, 5, "--resume").as_deref(), Some(conv.as_str()));
+    assert_eq!(resume_id(), conv);
+    let v = used(&d, &seat).await;
+    assert_eq!(
+        (&v["is_old"], &v["sha"]),
+        (&json!(true), &json!(sha(one))),
+        "reason: back_said_new {v}"
+    );
+    // the one left now is not on disk (it never had a turn): refused, nothing changed or started
+    let r = restart(&d, &page, &seat, Some("back"), 5).await;
+    assert_eq!(r.code, 409, "reason: another_talk_in_its_place {}", r.body);
+    assert!(r.body.contains("conversation_gone"), "{}", r.body);
+    assert_eq!(resume_id(), conv, "reason: refused_but_changed");
+    let r = restart(&d, &page, &seat, Some("old"), 5).await;
+    assert_eq!(r.code, 400, "reason: a_word_not_known {}", r.body);
     std::fs::remove_file(&talk).unwrap();
 
     // archived: no new seat, and the open one goes on (a new conversation of the same id)
@@ -156,16 +205,16 @@ async fn an_open_seat_goes_on_with_the_persona_last_confirmed() {
         })
         .unwrap();
     assert_eq!(open().await.json["reason"], "persona_archived");
-    assert!(again(&d, &page, &seat, &cwd, 3).await.ends_with(two));
+    assert!(again(&d, &page, &seat, &cwd, 5).await.ends_with(two));
 
     // gone from the list, and a list that cannot be read
     write_list(dir.path(), None);
-    assert!(again(&d, &page, &seat, &cwd, 4).await.ends_with(two));
+    assert!(again(&d, &page, &seat, &cwd, 6).await.ends_with(two));
     let v = used(&d, &seat).await;
     assert_eq!(v["kept_why"], "persona_missing", "reason: gone_not_said");
     assert_eq!(v["is_old"], Value::Null, "reason: a_guessed_version {v}");
     std::fs::write(dir.path().join("cards.json"), "{").unwrap();
-    assert!(again(&d, &page, &seat, &cwd, 5).await.ends_with(two));
+    assert!(again(&d, &page, &seat, &cwd, 7).await.ends_with(two));
     let v = used(&d, &seat).await;
     assert_eq!(v["kept_why"], "persona_source_unavailable");
     let ev = d.call("GET", "/api/v1/events?cursor=0", None, None).await;

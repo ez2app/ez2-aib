@@ -77,7 +77,8 @@ pub struct Start<'a> {
 pub fn after(before: Option<Record>, s: &Start<'_>) -> Record {
     let (was, mut past) = before.map_or((None, Vec::new()), |r| (r.began, r.past));
     let began = if s.resumed {
-        was.clone().filter(|b| b.conv == s.conv)
+        // the one it ran, or one it left and went back to
+        was.iter().chain(&past).find(|b| b.conv == s.conv).cloned()
     } else {
         Some(Began {
             conv: s.conv.to_owned(),
@@ -384,6 +385,14 @@ mod tests {
         assert_eq!(r.began.as_ref().unwrap().sha, two.persona_sha);
         assert_eq!(r.past.len(), 1, "reason: left_conversation_forgotten");
         assert_eq!((&*r.past[0].conv, &r.past[0].sha), ("c1", &one.persona_sha));
+        // gone back to: what that one began with, and the other is the one left now
+        let b = after(Some(r), &start(&two, "c1", true));
+        assert_eq!(
+            b.began.as_ref().unwrap().sha,
+            one.persona_sha,
+            "reason: back"
+        );
+        assert_eq!((b.past.len(), &*b.past[0].conv), (1, "c2"));
         // one gone on with that aibd has no beginning of: not known, never a guess
         let r = after(None, &start(&two, "c0", true));
         assert_eq!(r.began, None, "reason: a_guessed_beginning");

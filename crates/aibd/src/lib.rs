@@ -302,6 +302,7 @@ pub mod seat_rank;
 pub mod seat_remind;
 pub mod seat_send;
 pub mod seat_skills;
+pub mod seat_talk;
 pub mod seat_tick;
 pub mod seat_token;
 pub mod seat_trust;
