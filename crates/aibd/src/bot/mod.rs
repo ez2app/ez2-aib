@@ -24,6 +24,7 @@
 pub mod accounts;
 pub mod api_pass;
 pub mod artifacts;
+pub mod beside;
 pub mod caps;
 pub mod codex_pass;
 pub mod connect;

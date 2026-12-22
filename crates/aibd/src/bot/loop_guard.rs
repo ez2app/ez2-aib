@@ -88,6 +88,9 @@ pub struct Pause {
     pub since: i64,
 }
 
+/// Read, changed and written as one: the carriers' threads and the page's 「繼續」 all write it.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The paused seats, by seat id; a private file in aibd's data folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Paused {
@@ -149,6 +152,7 @@ pub fn check(
     turns: &[Turn],
     now: i64,
 ) -> std::io::Result<Option<String>> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = Paused::load(data);
     if p.is_paused(seat) {
         // already paused, or the file does not read (everything counts as paused; not rewritten)
@@ -181,6 +185,7 @@ pub fn resume(data: &Path, seat: &str) -> std::io::Result<bool> {
 
 /// [`resume`] at `now` (unix seconds): the turns up to `now` no longer count for this seat.
 pub fn resume_at(data: &Path, seat: &str, now: i64) -> std::io::Result<bool> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = Paused::load(data);
     if p.broken {
         return Err(std::io::Error::other("bot-paused.json does not read"));

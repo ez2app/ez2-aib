@@ -155,8 +155,13 @@ pub fn post_or_hold(rows: &dyn Rows, id: &str, line: Line, now: i64) -> Put {
 
 /// Try the held lines again, oldest first; how many got into their conversation. One conversation
 /// that refuses a line is not asked again in this pass, so its lines stay in order.
-pub fn retry(rows: &dyn Rows, now: i64) -> usize {
-    let held = rows.held();
+///
+/// Only the seats `mine` names: each seat's lines are tried on the thread that also sends its
+/// letters, so no letter is seen as open and its line as gone at once (an API would be asked, and
+/// paid, again).
+pub fn retry(rows: &dyn Rows, now: i64, mine: &dyn Fn(&str) -> bool) -> usize {
+    let mut held = rows.held();
+    held.retain(|_, l| mine(&l.seat));
     if held.is_empty() {
         return 0;
     }
@@ -247,6 +252,16 @@ mod tests {
     }
 
     #[test]
+    fn only_the_seats_asked_for_are_tried() {
+        let f = Fake::default();
+        f.hold("q1", line("thr", "k1", 1));
+        assert_eq!(retry(&f, 60, &|s| s == "seat_b"), 0);
+        assert_eq!(f.book.all().len(), 1, "reason: another_threads_line_tried");
+        assert_eq!(retry(&f, 60, &|s| s == "seat_a"), 1);
+        assert!(f.book.all().is_empty());
+    }
+
+    #[test]
     fn a_line_the_conversation_does_not_take_is_kept_over_a_restart_and_posted_once() {
         let d = tempfile::tempdir().unwrap();
         let f = Fake {
@@ -259,17 +274,21 @@ mod tests {
             Put::Held
         );
         assert!(f.closed.lock().unwrap().is_empty(), "the letter stays open");
-        assert_eq!(retry(&f, 160), 0);
+        assert_eq!(retry(&f, 160, &|_| true), 0);
         // aibd starts again: the line is read back
         let g = Fake {
             book: Book::open(d.path()),
             ..Fake::default()
         };
         assert_eq!(g.book.all().len(), 1, "reason: held_line_lost_on_restart");
-        assert_eq!(retry(&g, 220), 1);
+        assert_eq!(retry(&g, 220, &|_| true), 1);
         assert_eq!(*g.said.lock().unwrap(), [("k1".into(), "答案 k1".into())]);
         assert_eq!(*g.closed.lock().unwrap(), [("q_1".into(), "已回".into())]);
-        assert_eq!(retry(&g, 280), 0, "reason: held_line_posted_twice");
+        assert_eq!(
+            retry(&g, 280, &|_| true),
+            0,
+            "reason: held_line_posted_twice"
+        );
         assert!(Book::open(d.path()).all().is_empty());
     }
 
@@ -280,10 +299,10 @@ mod tests {
         f.book.hold("q_c", line("th_1", "first", 10));
         f.book.hold("q_a", line("th_2", "other", 30));
         f.full.lock().unwrap().push("th_1".into());
-        assert_eq!(retry(&f, 100), 1);
+        assert_eq!(retry(&f, 100, &|_| true), 1);
         assert_eq!(f.said.lock().unwrap()[0].0, "other");
         f.full.lock().unwrap().clear();
-        assert_eq!(retry(&f, 160), 2);
+        assert_eq!(retry(&f, 160, &|_| true), 2);
         let keys: Vec<String> = f
             .said
             .lock()
@@ -301,7 +320,7 @@ mod tests {
             ..Fake::default()
         };
         f.book.hold("q_1", line("th_1", "k", 0));
-        assert_eq!(retry(&f, KEEP_SECS), 0);
+        assert_eq!(retry(&f, KEEP_SECS, &|_| true), 0);
         assert!(f.book.all().is_empty());
         assert_eq!(f.closed.lock().unwrap()[0].1, GAVE_UP);
         let g = Fake {
@@ -309,7 +328,7 @@ mod tests {
             ..Fake::default()
         };
         g.book.hold("q_1", line("th_1", "k", 0));
-        assert_eq!(retry(&g, 1), 0);
+        assert_eq!(retry(&g, 1, &|_| true), 0);
         assert!(g.book.all().is_empty() && g.said.lock().unwrap().is_empty());
     }
 

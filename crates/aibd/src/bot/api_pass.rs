@@ -583,7 +583,7 @@ mod tests {
         }
         assert!(b.closed.lock().unwrap().is_empty(), "the letter stays open");
         *b.full.lock().unwrap() = false;
-        assert_eq!(crate::bot::held::retry(&b, 1240), 1);
+        assert_eq!(crate::bot::held::retry(&b, 1240, &|_| true), 1);
         assert_eq!(b.said.lock().unwrap()[0].1, "答案");
         assert_eq!(b.closed.lock().unwrap()[0].1, ANSWERED);
         let (c, letters) = run(&b, vec![answer("二")], &mut carry, 1240);
@@ -605,7 +605,7 @@ mod tests {
         let (_, letters) = run(&b, vec![answer("又問")], &mut carry, 1060);
         assert!(letters.is_empty(), "reason: refused_letter_sent_again");
         *b.full.lock().unwrap() = false;
-        assert_eq!(crate::bot::held::retry(&b, 1120), 1);
+        assert_eq!(crate::bot::held::retry(&b, 1120, &|_| true), 1);
         assert!(b.said.lock().unwrap()[0].1.contains("金鑰"));
         assert_eq!(b.closed.lock().unwrap()[0].1, NOT_SENT);
     }

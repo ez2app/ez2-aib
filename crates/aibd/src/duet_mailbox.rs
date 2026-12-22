@@ -1815,12 +1815,15 @@ pub fn start(st: crate::api::AppState) -> bool {
         return false;
     };
     let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
-    let live = LiveRows {
+    let live = std::sync::Arc::new(LiveRows {
         st,
         rt,
         held: crate::bot::held::Book::open(&data_dir),
-    };
-    let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::kept_in(&data_dir));
+    });
+    let carry = std::sync::Arc::new(std::sync::Mutex::new(crate::bot::api_pass::Carry::kept_in(
+        &data_dir,
+    )));
+    let beside = std::sync::Arc::new(crate::bot::beside::Beside::default());
     let codex_carry = std::sync::Mutex::new(crate::bot::codex_pass::Carry::default());
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
@@ -1839,27 +1842,49 @@ pub fn start(st: crate::api::AppState) -> bool {
                 if !on {
                     return false;
                 }
-                // answers their conversation did not take before (bot::held)
-                {
-                    let now = std::time::SystemTime::now()
+                let unix_now = || {
+                    std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
-                    let n = crate::bot::held::retry(&live, now);
-                    if n > 0 {
-                        tracing::info!(posted = n, "bot held lines: posted");
-                    }
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+                };
+                let is_api = |live: &LiveRows, s: &str| live.via(s) == crate::bot::caps::Via::Api;
+                // answers their conversation did not take before (bot::held); an API bot's on
+                // its own thread below
+                let n = crate::bot::held::retry(live.as_ref(), unix_now(), &|s| !is_api(&live, s));
+                if n > 0 {
+                    tracing::info!(posted = n, "bot held lines: posted");
                 }
-                // the API bots' lines first: sent and answered in this pass (batch 5)
-                if crate::bot::api_pass::any_set(&data_dir) {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
-                    let of = |cap| crate::bot::api_pass::live_transport(&data_dir, cap);
-                    let mut carry = carry.lock().unwrap_or_else(|e| e.into_inner());
-                    let c = crate::bot::api_pass::pass(&live, &of, &mut carry, now);
-                    if c.answered + c.failed > 0 {
-                        tracing::info!(answered = c.answered, failed = c.failed, "bot api: pass");
-                    }
+                // the API bots' lines (batch 5): sent and answered in one pass, beside this
+                // thread, since an API may take two minutes and the mailbox does not wait for it
+                if crate::bot::api_pass::any_set(&data_dir)
+                    || live.held().values().any(|l| is_api(&live, &l.seat))
+                {
+                    let (live, carry, dir) = (live.clone(), carry.clone(), data_dir.clone());
+                    beside.run(
+                        woken,
+                        move || {
+                            let n = crate::bot::held::retry(live.as_ref(), unix_now(), &|s| {
+                                is_api(&live, s)
+                            });
+                            let of = |cap| crate::bot::api_pass::live_transport(&dir, cap);
+                            let mut carry = carry.lock().unwrap_or_else(|e| e.into_inner());
+                            let c = crate::bot::api_pass::pass(
+                                live.as_ref(),
+                                &of,
+                                &mut carry,
+                                unix_now(),
+                            );
+                            if n + c.answered + c.failed > 0 {
+                                tracing::info!(
+                                    held = n,
+                                    answered = c.answered,
+                                    failed = c.failed,
+                                    "bot api: pass"
+                                );
+                            }
+                        },
+                        crate::bot::queue::kick,
+                    );
                 }
                 // the Codex desktop bots' lines (Dots, batch 8): queued, then their turns read
                 if crate::bot::codex_pass::any_set(&data_dir) {
@@ -1867,7 +1892,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
                     let mut c = codex_carry.lock().unwrap_or_else(|e| e.into_inner());
-                    crate::bot::codex_pass::tick(&live, &data_dir, &mut c, now);
+                    crate::bot::codex_pass::tick(live.as_ref(), &data_dir, &mut c, now);
                 }
                 // the text sync (bot::sync, plan §10) and the attachment sweep, whatever carries the
                 // letters: woken or once a minute
@@ -1931,7 +1956,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                     secrets: secrets.as_ref(),
                     wire: wire.as_ref(),
                     now,
-                    rows: Some(&live),
+                    rows: Some(live.as_ref()),
                     keep: Some(&|st: &State| {
                         if let Err(e) = st.save(&data_dir) {
                             tracing::warn!(error = %e, "duet mailbox: state not kept");
@@ -2448,7 +2473,7 @@ mod tests {
             "reason: closed_without_its_reply"
         );
         *rows.full.lock().unwrap() = false;
-        assert_eq!(crate::bot::held::retry(&rows, 1_700_000_200), 1);
+        assert_eq!(crate::bot::held::retry(&rows, 1_700_000_200, &|_| true), 1);
         let got = rows.replies.lock().unwrap().clone();
         assert_eq!(got.len(), 1);
         assert_eq!(
