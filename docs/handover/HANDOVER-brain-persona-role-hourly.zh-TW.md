@@ -1,13 +1,23 @@
 # 第二大腦、人格、角色：現在到哪裡（每小時更新）
 
-狀態：等待中（設計做完，等 preview.27 測完才寫程式）。更新：12-23 00:53（台北時間），第 4 輪。
+狀態：開發中（程式先寫在備份分支，不開 PR、不進 27，待安全審查）。更新：12-23 01:06（台北時間），第 5 輪。
 
-這條線專門修「第二大腦、人格、角色」三塊的使用邏輯。**到目前只讀程式、整理問題、做設計，一行產品程式都沒改。**
-這條分支只放交接文件，不開 PR。
+這條線專門修「第二大腦、人格、角色」三塊的使用邏輯。到 12-23 01:00 為止只讀程式、整理問題、做設計；之後開始在備份分支寫程式。
+這條分支只放交接文件，不開 PR。設計檔在頻道檔案夾，不在這個 repo。
+
+## 接手先看這裡
+1. 程式草稿在兩條備份分支，**都還沒過安全審查，不能合併**：
+   - `claude/wip-brain-1223`：讓人格送到五家（下面第 1 項）和它的測試。
+   - `claude/wip-brain-notes-1223`：第二大腦的筆記格式。
+   - 01:06 查的時候兩條都還沒推上。查最新：`git ls-remote origin 'refs/heads/claude/wip-brain*'`。各有一條線在推，先確認它停了才接著寫。
+2. 看 preview.27 測完沒：草稿 PR #1038 的檢查，和 `claude/handover-relay-preview27` 分支的 `docs/handover/`。
+3. 測完就照最後一節做。
+
+## 版本
 
 - 25 ＝ `base/r40-ui-same` 的 `902a4b03`。下面的行號都是這一版的。
 - 27 ＝ 草稿 PR #1038 的 `05f4a215`。開席窗在 27 沒改，所以下面的問題 27 都還在。
-- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。**還在複核，沒有全部測過，可能作廢**，用之前先看那條線的最新交接。
+- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。#1038 現在也是這個提交，檢查還在上面跑（01:03 看：21 項過、13 項在跑、8 項排隊、依賴漏洞檢查 1 項紅，那條線說是舊紅）。**還沒全部測過，可能換提交**，用之前先看那條線的最新交接。這兩條分支都不要推，一推就會取消正在跑的測試。
 - 標【按過】的是在預覽 25 的畫面上實際操作過；其他都是讀程式得到的，沒有開席實測。
 
 ## 三塊現在實際的樣子
@@ -64,7 +74,7 @@
 
 ## 動手前要知道的
 1. 先做樣稿，專案負責人同意後才寫程式。不動使用者現有的第二大腦、人格、角色內容。
-2. preview.27 測完前，不碰 `seats.rs`、`revive.rs`、`sessions.rs`、`turn_wire.rs`、`account_relay.rs`、`ws.js` 和 27 的頁面檔。測完後從它的最後提交開新分支，不從 main 開，也不推別條線的分支。
+2. preview.27 本身不動。備份分支從它的最後提交開，不從 main 開，也不推別條線的分支。`revive.rs` 的 `rejoin_with` 由帳號登入接力那條線改，要動先講好。
 3. 開席（`seats.rs` 的 `open_checked`）和重新啟動（`revive.rs` 的 `rejoin_with`）是兩條路，要一起改。換帳號、清空、換模型、換品牌、aibd 重啟都走後者。
 4. 五家品牌分開列、分開測，人格的送法和工具都不一樣。
 5. 後端沒有動作的格子要變灰並寫原因，不能只改畫面。四語一起改。
@@ -74,6 +84,23 @@
 9. 絕對不影響或中斷正在跑的刀。只編必要的，編完清掉。環境造成的失敗記下來，不重跑。
 10. **在 GitHub 上跑刀一定要分組跑**，不然會撞到 GitHub 的上限。超過 30 分鐘的刀檔要拆；沒跑到的刀要列出來，有一把沒跑到就算紅，一把都不能少。新的分組方式由另一條線在寫，推上之前非必要不開 PR，也不推到已開的 PR（PR 會觸發跑刀）。沒開 PR 的分支只改文件，不會觸發。不取消別人正在跑的工作。
 11. 和 `docs/DEV-RULES.zh-TW.md`、`docs/CHAT-VISUALS.zh-TW.md` 不同時，以那兩份為準。
+
+## 怎麼編、怎麼測
+
+**這些是從 repo 讀到的（`.github/workflows/aibd.yml`、刀檔），這條線還沒跑過。** 工具鏈是 Rust 1.99.1，看 `rust-toolchain.toml`。
+
+- 一支測試檔：`cargo test -p aibd --locked --test <檔名>`；單元測試：`cargo test -p aibd --locked --lib '<模組>::'`
+- 和這三塊有關的舊測試：`cargo test -p aibd --locked --test seats_open --test seat_restart --test seat_codex --test seat_brand_restart --test builtin_persona_revive`
+- 格式和語法：`cargo fmt --all --check`、`cargo clippy -p aibd --all-targets --locked -- -D warnings`
+- 刀的定位：`cargo run -q --locked -p aib-xtask -- knife-anchors`，和 `-- knife-os`
+- 切刀前先設 `RUSTFLAGS="-D warnings"`，引擎自己不開。刀會改檔再改回來，用乾淨的 worktree 跑。
+
+寫「從開席走到第一句話」的測試，現成能用的（27，`crates/aibd/`）：
+- `tests/support/seat_input_harness.rs`：`start_turn_brands` 一次列好 copilot、grok、agy；`open_as` 開席；`act` 送第一句話。用法看 `tests/seat_brand_restart.rs`。
+- `src/bin/aibd-fake-provider.rs` 是假 AI，不用額度，會把收到的字寫下來：claude 看 `fake-provider-args.log`，codex 看 `fake-provider.log`，grok、copilot 看席位資料夾的 `fake-turns.log`，agy 看它 HOME 的 `fake-agy-turns.log`。
+- grok 的席位資料夾要先放一個叫 `fake-grok-measured` 的檔，不然假 grok 回的版本 aibd 不收，開不了席。
+- 測試架子寫的人格卡沒有內文。要自己做一張，照 `tests/seats_open.rs` 的 `a_seat_gets_its_persona_text_and_a_changed_card_is_refused`。
+- 也要測第一句話失敗的情況：Antigravity 沙盒開發在第一句確認成功之前就記成「送過了」（27 `src/agy_work.rs:513-523`），接上人格後，失敗一次就不會再送。
 
 ## 踩到的坑
 - 只看註解和中間一段會誤判，要一路追到 AI 收到的第一句。人格有沒有送到，就有人這樣判錯過。
@@ -88,7 +115,8 @@
 - Windows、Linux 都沒有這三塊的實機紀錄，照實寫，別寫成驗過。
 
 ## 進行中
-- 三塊的設計：已定稿，內容不放在這裡。還沒寫任何程式，專案負責人決定等 27 測完再動工。
+- 兩條備份分支的程式，見最上面。
+- 三塊的設計：已定稿，內容不放在這裡。
 - 改人格卡後接回舊席的實測：步驟已備好，等測試機。
 
 ## 等誰
@@ -96,7 +124,19 @@
 - 省時外掛那條線：跑刀的新分組方式。
 - 一台已登入 Claude Code 的測試機：接回舊席的實測。
 
-## 下一步
-1. 27 測完，先把結果告訴專案負責人，再從最後提交開新分支。
-2. 先補「從開席走到第一句話」的測試，再修第 1 項：讓人格用同一個流程送到五家。新的跑刀分組推上後才開草稿 PR，不合併。
-3. 其他問題照設計排好的順序接著改。
+## 下一步：27 測完後
+順序是接上定稿 → 過安全審查 → 問專案負責人能不能開草稿 PR。每一步沒過就停。
+
+1. 確認最後提交沒換，兩行都要是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`：
+   ```sh
+   git ls-remote origin refs/heads/claude/relay-auto-continue-1222-final refs/pull/1038/head
+   ```
+2. 把備份分支接到定稿上（用合併，不 rebase，不強推；本機那條分支不能有還沒推的提交）。這行還沒跑過，因為備份分支還沒推上：
+   ```sh
+   git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223 && git switch -C claude/wip-brain-1223 origin/claude/wip-brain-1223 && git merge --no-edit origin/claude/relay-auto-continue-1222-final
+   ```
+   另一條把名稱換成 `claude/wip-brain-notes-1223`。提交換過的話，行號要重對。
+3. 重跑相關測試、格式、語法、刀的定位。
+4. 送安全審查（R17、R49：先列出全部入口）。
+5. 問專案負責人。他同意，而且新的跑刀分組推上了，才開草稿 PR。不合併。
+6. 其他問題照設計排好的順序接著改。
