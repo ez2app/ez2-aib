@@ -16353,6 +16353,17 @@
       "date": "2026-12-18",
       "status": "pending_andy",
       "scope_note": "信等你看(hold_human)的原因 hold_why=internal 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.plugin_off",
+      "zh-TW": "專案外掛關著，信沒送出去",
+      "en": "The project plugin was off; the letter was not sent",
+      "ja": "プロジェクトのプラグインがオフのため、手紙は送られませんでした",
+      "ko": "프로젝트 플러그인이 꺼져 있어 편지가 보내지지 않았습니다",
+      "source": "claude",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=plugin_off 的白話;專案外掛關著時排著的信不寄、不自動補寄，等人放行"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

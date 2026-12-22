@@ -32,7 +32,7 @@ pub const HOLD_MARKS: [&str; 4] = ["failed", "failed_code", "hold_why", "session
 
 /// afb95 L3: the plain words of each [`crate::seat_send::HOLD_CODES`] (zh-TW, en, ja, ko; the
 /// glossary's `ui.msg.hold.<code>`): the page shows these, never the code.
-pub const HOLD_WORDS: [(&str, [&str; 4]); 5] = [
+pub const HOLD_WORDS: [(&str, [&str; 4]); 6] = [
     (
         "seat_input_closed",
         [
@@ -76,6 +76,15 @@ pub const HOLD_WORDS: [(&str, [&str; 4]); 5] = [
             "aibd itself failed; the letter was not sent",
             "aibd 自身のエラーで、手紙は送られませんでした",
             "aibd 자체 오류로 편지가 보내지지 않았습니다",
+        ],
+    ),
+    (
+        crate::seat_send::FLOW_OFF,
+        [
+            "專案外掛關著，信沒送出去",
+            "The project plugin was off; the letter was not sent",
+            "プロジェクトのプラグインがオフのため、手紙は送られませんでした",
+            "프로젝트 플러그인이 꺼져 있어 편지가 보내지지 않았습니다",
         ],
     ),
 ];
