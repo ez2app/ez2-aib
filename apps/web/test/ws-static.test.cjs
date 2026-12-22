@@ -17116,6 +17116,13 @@ lateChecks.push((async () => {
 }
 // r40 雙擊面板的「開啟本席 / 關閉本席」(r40-seat.js,b58db 12-15;Andy 加的):只亮該亮的那顆、先確認窗才送、act 形狀
 lateChecks.push((async () => {
+  // 停之前問的那份清單是真的 r40-stop.js 讀的,只有 AIB 的回答是假的(sessions 是 null = 這次讀不到)
+  const st = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-stop.js'), 'utf8');
+  const stopIn = (ctx, sessions) => {
+    ctx.fetch = async (u) => { const bad = u.includes('/sessions') && !sessions; return { ok: !bad, status: bad ? 500 : 200, json: async () => (u.includes('/sessions') ? { sessions } : u.includes('/seats') ? { seats: [] } : u.includes('/personas') ? { personas: [] } : { revision: 0, value: {} }) }; };
+    ctx.sessionStorage = { getItem: () => 'tok' }; ctx.encodeURIComponent = encodeURIComponent;
+    vm.createContext(ctx); vm.runInContext(st, ctx);
+  };
   const sw = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-seat.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const mk = (run) => {
     const B = run ? [{ ds: { stop: 'se1' }, sel: '[data-stop]' }] : [{ ds: { restart: 'seat_41eda0123456789a' }, sel: '[data-restart]' }];
@@ -17125,9 +17132,8 @@ lateChecks.push((async () => {
       MutationObserver: function () { this.observe = () => {}; },
       document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (t, f) => { H[t] = f; } } };
     ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
-    ctx.window.r40stop = { load: async () => [{ id: 'se1', seat_id: 'seat_41eda0123456789a' }] };
     ctx.window.crypto = ctx.crypto;
-    vm.createContext(ctx); vm.runInContext(sw, ctx);
+    stopIn(ctx, [{ id: 'se1', seat_id: 'seat_41eda0123456789a', state: 'running', ended_at: null }]); vm.runInContext(sw, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
     return { ctx, box, acts, tap };
   };
@@ -17156,8 +17162,7 @@ lateChecks.push((async () => {
         panel: () => { spa.html = ''; kids.length = 0; B().forEach((b, i) => kids.push({ dataset: { spa: String(i) }, remove() { kids.splice(kids.indexOf(this), 1); } })); },
         document: { readyState: 'complete', getElementById: () => box, querySelector: (q) => (q === '#over .box.sp' ? {} : null), addEventListener: (t, f) => { H[t] = f; } } };
       ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
-      ctx.window.r40stop = { load: async () => { if (!sessions) throw new Error('x'); return sessions; } };
-      vm.createContext(ctx); vm.runInContext(sw, ctx); ctx.panel(); spa.html = ''; ctx.window.r40seat.inject();
+      stopIn(ctx, sessions); vm.runInContext(sw, ctx); ctx.panel(); spa.html = ''; ctx.window.r40seat.inject();
       const ev = (t) => { let stopped = false; H.click({ target: { closest: (q) => (q === '[data-r40pw]' ? (t.r40pw ? { dataset: t } : null) : t.spa !== undefined ? { dataset: t } : null) }, preventDefault() {}, stopImmediatePropagation() { stopped = true; } }); return stopped; };
       return { ctx, spa, acts, went, notes, kids, ev, to: (x) => { at = x; } };
     };
