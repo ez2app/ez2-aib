@@ -350,10 +350,20 @@ pub fn missing(root: &Path, need: &Need) -> Option<bool> {
             Err(_) => None,
         },
         Need::Once { file, text } => {
-            let t = std::fs::read_to_string(root.join(file)).ok()?;
+            let t = own_text(root, file)?;
             Some(t.matches(text.as_str()).count() != 1)
         }
     }
+}
+
+/// The text of a plain file of the project: a name that leads out of it is not opened, nor is
+/// something that is no file (a pipe would be waited for).
+pub fn own_text(root: &Path, file: &str) -> Option<String> {
+    let p = aib_knife::runner::resolve_safe_target(root, file).ok()?;
+    if !p.metadata().ok()?.is_file() {
+        return None;
+    }
+    std::fs::read_to_string(p).ok()
 }
 
 /// The file `name` starts, as [`crate::command`] starts it.

@@ -99,6 +99,7 @@ impl World {
         let engine = Commands {
             root: self.root.clone(),
             limit: Duration::from_secs(60),
+            agreed: Box::new(|| true),
         };
         self.go_with(items, opts, &engine)
     }
@@ -384,7 +385,8 @@ fn a_plugin_that_guessed_wrong_is_named_with_the_check() {
     assert_eq!(s.wrong, ["gone"]);
     // ③ says both would pass again, and both do not
     let (s, _) = w.go_with(list(), &World::opts(), &Says(State::Miss, Ok(())));
-    assert_eq!((s.cannot_wrong, s.same_wrong), (1, 2));
+    // ② was right to say so, or nobody knows better: it did not pass
+    assert_eq!((s.cannot_wrong, s.same_wrong), (0, 2));
     assert_eq!(s.wrong, ["a", "gone"]);
 }
 
@@ -407,6 +409,7 @@ fn one_that_takes_too_long_is_ended_and_did_not_pass() {
     let engine = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(1),
+        agreed: Box::new(|| true),
     };
     let t = Instant::now();
     let list = vec![w.check("slow", 2, "pass", 60_000)];
@@ -477,6 +480,7 @@ fn a_change_is_told_when_it_happens_not_at_the_end() {
     let engine = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
+        agreed: Box::new(|| true),
     };
     run(
         &w.root,
@@ -517,6 +521,7 @@ fn a_round_that_broke_off_goes_on_only_with_nothing_changed() {
     let cmds = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
+        agreed: Box::new(|| true),
     };
     let list = || -> Vec<Item> {
         ["a", "b", "c", "d"]
@@ -579,17 +584,19 @@ fn files_that_change_while_it_runs_are_said_and_the_results_stand_for_nothing_la
     let cmds = Commands {
         root: w.root.clone(),
         limit: Duration::from_secs(60),
+        agreed: Box::new(|| true),
     };
     let list = || vec![w.check("a", 0, "pass", 0), w.check("b", 0, "pass", 0)];
     let file = w.root.join("src/a.txt");
     let before = std::fs::read(&file).unwrap();
     let (s, _) = w.go_with(list(), &World::opts(), &Edits(&cmds, &file));
-    assert!(s.moved, "reason: change_not_said");
+    assert_eq!(s.moved, ["src/a.txt"], "reason: change_not_said");
+    assert_eq!(s.exit(), 4, "reason: mixed_is_green");
     // put back: which of the two "b" ran on is not known, so ③ may not vouch for it
     std::fs::write(&file, before).unwrap();
     let (s, _) = w.go(list(), &World::opts());
     assert_eq!(*heard(&s, SHADOW), Heard::Taken(0), "reason: vouched");
-    assert!(!s.moved);
+    assert!(s.moved.is_empty());
     let (s, _) = w.go(list(), &World::opts());
     assert_eq!(*heard(&s, SHADOW), Heard::Taken(2));
 }

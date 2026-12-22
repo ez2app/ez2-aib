@@ -22,7 +22,19 @@ const NOTES: &[&str] = &[
     ".cache",
     ".vite",
     ".nyc_output",
+    ".phpunit.cache",
     "DerivedData",
+    "test-results",
+    "playwright-report",
+];
+/// The same, as files: how their names end.
+const NOTE_FILES: &[&str] = &[
+    ".tsbuildinfo",
+    ".eslintcache",
+    ".stylelintcache",
+    ".phpunit.result.cache",
+    ".coverage",
+    "next-env.d.ts",
 ];
 /// Folders of installed packages.
 const PACKAGES: &[&str] = &[
@@ -85,9 +97,11 @@ struct File {
     place: In,
 }
 
-/// Every file, in a fixed order; none when it is not known whole.
-fn files(root: &Path) -> Option<Vec<File>> {
+/// Every file, in a fixed order, and whether that is all: a link that leads out is in it by where
+/// it points, and what lies there is not known. None when a part cannot be looked at.
+fn files(root: &Path) -> Option<(Vec<File>, bool)> {
     let croot = root.canonicalize().ok()?;
+    let mut whole = true;
     let mut out: Vec<File> = Vec::new();
     let mut dirs = vec![(root.to_path_buf(), In::Source)];
     while let Some((d, place)) = dirs.pop() {
@@ -109,15 +123,17 @@ fn files(root: &Path) -> Option<Vec<File>> {
                 dirs.push((path, place));
                 continue;
             }
+            if NOTE_FILES.iter().any(|n| name.ends_with(n)) {
+                continue;
+            }
             let link = kind.is_symlink();
             if link {
-                // only one that stays inside: what it leads to is looked at where it lies.
+                // one that stays inside: what it leads to is looked at where it lies.
                 // Installed packages may lead to one program outside (`.venv/bin/python`)
-                let t = path.canonicalize().ok()?;
-                let program = place == In::Packages && t.is_file();
-                if !t.starts_with(&croot) && !program {
-                    return None;
-                }
+                let inside = path
+                    .canonicalize()
+                    .is_ok_and(|t| t.starts_with(&croot) || (place == In::Packages && t.is_file()));
+                whole &= inside;
             } else if !kind.is_file() {
                 return None;
             }
@@ -133,7 +149,7 @@ fn files(root: &Path) -> Option<Vec<File>> {
         }
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
-    Some(out)
+    Some((out, whole))
 }
 
 /// A file by its size and time of change; a link by where it points, and the file there as well.
@@ -161,7 +177,11 @@ fn size_and_time(m: &std::fs::Metadata) -> Option<Vec<u8>> {
 pub fn hash(root: &Path) -> Option<String> {
     let mut h = Sha256::new();
     let (mut n, mut bytes) = (0, 0_u64);
-    for f in files(root)? {
+    let (all, whole) = files(root)?;
+    if !whole {
+        return None;
+    }
+    for f in all {
         put(&mut h, f.rel.as_bytes());
         if f.link || f.place == In::Packages {
             put(&mut h, b"seen");
@@ -179,29 +199,86 @@ pub fn hash(root: &Path) -> Option<String> {
     Some(hex(&h.finalize()))
 }
 
+/// How the project looks, by names, sizes and times.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
     /// The project's own files and its installed packages: nothing a check does changes these.
     pub source: String,
     /// What a build writes.
     pub built: String,
+    /// A link leads out of the project: what changes there is not seen.
+    pub whole: bool,
 }
 
-pub fn mark(root: &Path) -> Option<Mark> {
+/// A look at the project, to be held against a later one in the same round.
+pub struct Look {
+    pub mark: Mark,
+    files: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+/// Files the tools write when there is none yet.
+const LOCK_FILES: &[&str] = &[
+    "Cargo.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "composer.lock",
+    "pubspec.lock",
+    "go.sum",
+];
+
+impl Look {
+    /// The project's own files that are not as they were in `old`, by name. A lock file that a
+    /// tool wrote because there was none is no change of the project.
+    pub fn moved_since(&self, old: &Look) -> Vec<String> {
+        let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
+        let new = |p: &String| LOCK_FILES.contains(&name(p).as_str()) && !old.files.contains_key(p);
+        let other = |a: &Look, b: &Look| -> Vec<String> {
+            let f = a.files.iter().filter(|(p, v)| b.files.get(*p) != Some(v));
+            f.map(|(p, _)| p.clone()).collect()
+        };
+        let mut v = [other(self, old), other(old, self)].concat();
+        v.sort();
+        v.dedup();
+        v.retain(|p| !new(p));
+        v
+    }
+}
+
+pub fn look(root: &Path) -> Option<Look> {
     let (mut source, mut built) = (Sha256::new(), Sha256::new());
-    for f in files(root)? {
+    let mut own = std::collections::BTreeMap::new();
+    let (all, whole) = files(root)?;
+    for f in all {
+        let is = if f.link && !f.path.is_file() {
+            std::fs::read_link(&f.path).ok()?.to_str()?.into()
+        } else {
+            seen(&f)?
+        };
         let h = if f.place == In::Built {
             &mut built
         } else {
             &mut source
         };
         put(h, f.rel.as_bytes());
-        put(h, &seen(&f)?);
+        put(h, &is);
+        if f.place != In::Built {
+            own.insert(f.rel, is);
+        }
     }
-    Some(Mark {
-        source: hex(&source.finalize()),
-        built: hex(&built.finalize()),
+    Some(Look {
+        mark: Mark {
+            source: hex(&source.finalize()),
+            built: hex(&built.finalize()),
+            whole,
+        },
+        files: own,
     })
+}
+
+pub fn mark(root: &Path) -> Option<Mark> {
+    look(root).map(|l| l.mark)
 }
 
 /// Set anew by every shell or window; nothing a test should go by.
@@ -217,6 +294,32 @@ const NOT_COUNTED: &[&str] = &[
     "SSH_CLIENT",
     "SSH_CONNECTION",
     "SSH_TTY",
+    "WT_SESSION",
+    "WT_PROFILE_ID",
+    "WSL_INTEROP",
+    "ITERM_SESSION_ID",
+    "ITERM_PROFILE",
+    "TMUX",
+    "TMUX_PANE",
+    "STY",
+    "WEZTERM_PANE",
+    "WEZTERM_UNIX_SOCKET",
+    "KITTY_WINDOW_ID",
+    "KITTY_PID",
+    "ALACRITTY_WINDOW_ID",
+    "ALACRITTY_SOCKET",
+    "ALACRITTY_LOG",
+    "VSCODE_IPC_HOOK_CLI",
+    "VSCODE_GIT_IPC_HANDLE",
+    "VSCODE_INJECTION",
+    "XDG_SESSION_ID",
+    "XDG_ACTIVATION_TOKEN",
+    "DESKTOP_STARTUP_ID",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "COLUMNS",
+    "LINES",
 ];
 
 /// The system, the settings (one hash over names and values together: none can be read back) and
@@ -284,10 +387,31 @@ mod tests {
             assert_eq!(now.1.built != last.1.built, built, "reason: place {f}");
             last = now;
         }
-        for f in ["__pycache__/a.pyc", "node_modules/.cache/x", ".git/index"] {
+        // what a tool notes for itself is no change of the project
+        for f in [
+            "__pycache__/a.pyc",
+            "node_modules/.cache/x",
+            ".git/index",
+            "tsconfig.tsbuildinfo",
+            ".phpunit.result.cache",
+            "web/.eslintcache",
+        ] {
             put(f, "1");
             assert_eq!(hash(r).unwrap(), last.0, "reason: notes_counted {f}");
         }
+    }
+
+    #[test]
+    fn a_lock_file_a_tool_wrote_first_is_no_change_and_a_later_one_is() {
+        let d = tempfile::tempdir().unwrap();
+        let first = look(d.path()).unwrap();
+        std::fs::write(d.path().join("Cargo.lock"), "1").unwrap();
+        let second = look(d.path()).unwrap();
+        assert!(second.moved_since(&first).is_empty());
+        std::fs::write(d.path().join("Cargo.lock"), "longer").unwrap();
+        assert_eq!(look(d.path()).unwrap().moved_since(&second), ["Cargo.lock"]);
+        std::fs::remove_file(d.path().join("Cargo.lock")).unwrap();
+        assert_eq!(look(d.path()).unwrap().moved_since(&second), ["Cargo.lock"]);
     }
 
     #[cfg(unix)]
@@ -300,7 +424,12 @@ mod tests {
         assert!(hash(d.path()).is_some());
         std::os::unix::fs::symlink(out.path(), d.path().join("out")).unwrap();
         assert_eq!(hash(d.path()), None, "reason: link_out_taken");
-        assert_eq!(mark(d.path()), None, "reason: link_out_taken");
+        // what lies there is not known, and all else is still held against a later look
+        let first = look(d.path()).unwrap();
+        assert!(!first.mark.whole, "reason: link_out_taken");
+        std::fs::write(d.path().join("a"), "longer").unwrap();
+        let moved = look(d.path()).unwrap().moved_since(&first);
+        assert_eq!(moved, ["a", "in"], "reason: change_missed");
         std::fs::remove_file(d.path().join("out")).unwrap();
         // the one program an installed environment leads to is known by its size and time
         std::fs::write(out.path().join("python"), "1").unwrap();
@@ -317,7 +446,7 @@ mod tests {
     fn a_setting_counts_and_the_shells_own_do_not() {
         let e =
             |v: &[(&str, &str)]| env_hash(v.iter().map(|(k, v)| ((*k).into(), (*v).into())), &[]);
-        let a = e(&[("API", "1"), ("PWD", "/a")]);
+        let a = e(&[("API", "1"), ("PWD", "/a"), ("WT_SESSION", "1")]);
         assert_eq!(a, e(&[("PWD", "/b"), ("API", "1")]));
         assert_ne!(a, e(&[("API", "2"), ("PWD", "/a")]), "reason: value_missed");
         assert_ne!(a, e(&[("API", "1"), ("NEW", "")]), "reason: name_missed");

@@ -42,6 +42,8 @@ pub struct Head {
     /// None = not known.
     pub tree: Option<String>,
     pub env: Option<String>,
+    /// `tree` is a commit's, not the folder's.
+    pub of_commit: bool,
     /// The hash of every item's id, in the order listed, and how many there are.
     pub items: String,
     pub count: usize,
@@ -59,7 +61,7 @@ pub struct Ledger {
     file: PathBuf,
     pub round: String,
     seq: usize,
-    _lock: std::fs::File,
+    _lock: Lock,
 }
 
 /// How an item ended in a round that was read back.
@@ -76,6 +78,8 @@ pub struct Past {
     pub label: String,
     pub failed: Vec<String>,
     pub spots: Vec<Spot>,
+    /// What was built, as it lay right after this one ran.
+    pub built: Option<String>,
 }
 
 /// What the kept rounds say.
@@ -88,7 +92,7 @@ pub struct History {
     pub bad_rows: usize,
 }
 
-/// `<milliseconds>-<process>.jsonl`; anything else in the folder is not ours.
+/// `<milliseconds, 15 digits>-<process>.jsonl`; anything else in the folder is not ours.
 fn round_ms(p: &Path) -> Option<i64> {
     let (ms, pid) = p
         .file_name()?
@@ -96,7 +100,7 @@ fn round_ms(p: &Path) -> Option<i64> {
         .strip_suffix(".jsonl")?
         .split_once('-')?;
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    (digits(ms) && digits(pid))
+    (digits(ms) && ms.len() == 15 && digits(pid))
         .then(|| ms.parse().ok())
         .flatten()
 }
@@ -131,6 +135,16 @@ pub struct Round {
     bad: usize,
 }
 
+impl Round {
+    /// The project's own files were not the same from its first look to its last.
+    pub fn moved(&self) -> bool {
+        self.marks.windows(2).any(|m| match (&m[0], &m[1]) {
+            (Some(a), Some(b)) => a.source != b.source,
+            _ => true,
+        })
+    }
+}
+
 fn text(o: &Map<String, Value>, k: &str) -> Option<String> {
     o.get(k).and_then(Value::as_str).map(str::to_owned)
 }
@@ -156,6 +170,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
             release: false,
             tree: None,
             env: None,
+            of_commit: false,
             items: String::new(),
             count: 0,
         },
@@ -168,6 +183,8 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
         bad: 0,
     };
     let mut cut = false;
+    // those that ended since the last look at the project
+    let mut ended: Vec<String> = Vec::new();
     for (n, line) in bytes.split(|b| *b == b'\n').enumerate() {
         if line.is_empty() {
             continue;
@@ -193,6 +210,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                         release: o.get("level").and_then(Value::as_str) != Some("dev"),
                         tree: text(o, "tree"),
                         env: text(o, "env"),
+                        of_commit: o.get("of").and_then(Value::as_str) == Some("commit"),
                         items: text(o, "items")?,
                         count: usize::try_from(o.get("count")?.as_u64()?).ok()?,
                     };
@@ -207,11 +225,22 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                         .collect();
                     w.listed.extend(all?);
                 }
-                "mark" => w.marks.push(
-                    text(o, "source")
+                "mark" => {
+                    let whole = o.get("whole").and_then(Value::as_bool) == Some(true);
+                    let m = text(o, "source")
                         .zip(text(o, "built"))
-                        .map(|(source, built)| Mark { source, built }),
-                ),
+                        .map(|(source, built)| Mark {
+                            source,
+                            built,
+                            whole,
+                        });
+                    for id in ended.drain(..) {
+                        if let Some(p) = w.items.get_mut(&id) {
+                            p.built = m.as_ref().map(|m| m.built.clone());
+                        }
+                    }
+                    w.marks.push(m);
+                }
                 "state" => {
                     let (head, _) = head.as_ref()?;
                     let past = Past {
@@ -227,8 +256,11 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
                             .filter_map(|f| f.as_str().map(str::to_owned))
                             .collect(),
                         spots: list(o, "at_line").filter_map(spot).collect(),
+                        built: None,
                     };
-                    w.items.insert(text(o, "id")?, past);
+                    let id = text(o, "id")?;
+                    ended.push(id.clone());
+                    w.items.insert(id, past);
                 }
                 "close" => w.closed = true,
                 "go-on" => w.closed = false,
@@ -244,10 +276,7 @@ fn read_round(p: &Path, now: i64) -> Option<Round> {
     }
     (w.head, w.at_ms) = head?;
     // the project changed while it ran: which of the two an item ran on is not known
-    let moved = w.marks.windows(2).any(|m| match (&m[0], &m[1]) {
-        (Some(a), Some(b)) => a.source != b.source,
-        _ => true,
-    });
+    let moved = w.moved();
     for past in w.items.values_mut() {
         if moved {
             past.tree = None;
@@ -287,8 +316,16 @@ pub fn running(dir: &Path) -> bool {
     file.is_file() && aib_ledger::take_lock(&file, Duration::from_millis(1)).is_err()
 }
 
-/// The project's lock: one round at a time.
-fn lock(dir: &Path) -> Result<std::fs::File, String> {
+/// The project's lock.
+pub struct Lock {
+    _held: std::fs::File,
+}
+
+/// Why there is no lock.
+pub const BUSY: &str = "another round of this project is running";
+
+/// One round at a time. Taken before the record is read: another round may end in between.
+pub fn lock(dir: &Path) -> Result<Lock, String> {
     let rounds = dir.join("rounds");
     aib_ledger::ensure_dir(&rounds)?;
     #[cfg(unix)]
@@ -297,13 +334,18 @@ fn lock(dir: &Path) -> Result<std::fs::File, String> {
         let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     }
     aib_ledger::take_lock(&dir.join("round.lock"), Duration::from_millis(200))
-        .map_err(|_| "another round of this project is running".to_owned())
+        .map(|_held| Lock { _held })
+        .map_err(|_| BUSY.to_owned())
 }
 
 impl Ledger {
     /// A new round.
-    pub fn open(dir: &Path, head: &Head, items: &[(&str, &str)]) -> Result<Ledger, String> {
-        let held = lock(dir)?;
+    pub fn open(
+        dir: &Path,
+        held: Lock,
+        head: &Head,
+        items: &[(&str, &str)],
+    ) -> Result<Ledger, String> {
         for old in rounds(dir).iter().rev().skip(KEEP - 1) {
             // a round of ours, no longer looked at, and its outputs
             let _ = std::fs::remove_file(old);
@@ -326,6 +368,7 @@ impl Ledger {
             json!({
                 "level": if head.release { "release" } else { "dev" },
                 "tree": head.tree, "env": head.env, "items": head.items, "count": head.count,
+                "of": if head.of_commit { "commit" } else { "folder" },
             }),
         )?;
         // in parts: a row has a longest length
@@ -340,8 +383,7 @@ impl Ledger {
     }
 
     /// The round `round` gone on with: a row cut short is closed off first.
-    pub fn go_on(dir: &Path, round: &str) -> Result<Ledger, String> {
-        let held = lock(dir)?;
+    pub fn go_on(dir: &Path, held: Lock, round: &str) -> Result<Ledger, String> {
         let file = dir.join("rounds").join(format!("{round}.jsonl"));
         let e = |e: std::io::Error| format!("{}: {e}", file.display());
         let mut f = std::fs::OpenOptions::new()
@@ -380,7 +422,10 @@ impl Ledger {
     }
 
     pub fn mark(&mut self, m: Option<&Mark>) -> Result<(), String> {
-        let o = m.map_or(json!({}), |m| json!({"source": m.source, "built": m.built}));
+        let o = m.map_or(
+            json!({}),
+            |m| json!({"source": m.source, "built": m.built, "whole": m.whole}),
+        );
         self.row("mark", o).map(|_| ())
     }
 
@@ -405,6 +450,7 @@ mod tests {
             release: false,
             tree: tree.map(Into::into),
             env: Some("e".into()),
+            of_commit: false,
             items: "ab".into(),
             count: 2,
         }
@@ -417,7 +463,7 @@ mod tests {
     #[test]
     fn a_round_broken_off_says_which_item_it_was_at_and_the_others_stand() {
         let d = tempfile::tempdir().unwrap();
-        let mut l = Ledger::open(d.path(), &head(Some("t")), AB).unwrap();
+        let mut l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(Some("t")), AB).unwrap();
         let row = put(&mut l, "a", "bit");
         put(&mut l, "b", "wait");
         put(&mut l, "b", "run");
@@ -445,7 +491,7 @@ mod tests {
         );
         assert_eq!(r.listed[1], ("b".to_owned(), "B".to_owned()));
         // gone on with: the next row is whole, not glued to the half one
-        let mut l = Ledger::go_on(d.path(), &round).unwrap();
+        let mut l = Ledger::go_on(d.path(), lock(d.path()).unwrap(), &round).unwrap();
         let row = put(&mut l, "b", "bit");
         l.row("close", json!({})).unwrap();
         drop(l);
@@ -459,7 +505,7 @@ mod tests {
     #[test]
     fn a_row_from_the_future_or_that_does_not_read_is_counted_not_used() {
         let d = tempfile::tempdir().unwrap();
-        let mut l = Ledger::open(d.path(), &head(Some("t")), AB).unwrap();
+        let mut l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(Some("t")), AB).unwrap();
         put(&mut l, "a", "miss");
         let file = l.file.clone();
         drop(l);
@@ -485,13 +531,13 @@ mod tests {
     #[test]
     fn two_rounds_of_one_project_do_not_run_at_once_and_the_newest_counts() {
         let d = tempfile::tempdir().unwrap();
-        let mut l = Ledger::open(d.path(), &head(None), AB).unwrap();
-        assert!(Ledger::open(d.path(), &head(None), AB).is_err());
+        let mut l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(None), AB).unwrap();
+        assert!(lock(d.path()).is_err());
         put(&mut l, "a", "miss");
         l.row("close", json!({})).unwrap();
         // the next one is later, also within the same millisecond
         drop(l);
-        let mut l = Ledger::open(d.path(), &head(None), AB).unwrap();
+        let mut l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(None), AB).unwrap();
         put(&mut l, "a", "bit");
         l.row("close", json!({})).unwrap();
         drop(l);
@@ -507,20 +553,25 @@ mod tests {
         let long = "名".repeat(500);
         let items: Vec<(&str, &str)> = ids.iter().map(|i| (i.as_str(), long.as_str())).collect();
         assert!(!running(d.path()));
-        let l = Ledger::open(d.path(), &head(None), &items).unwrap();
+        let l = Ledger::open(d.path(), lock(d.path()).unwrap(), &head(None), &items).unwrap();
         assert!(running(d.path()), "reason: running_not_seen");
         drop(l);
         assert!(!running(d.path()));
-        let strange = d.path().join("rounds/my-notes.jsonl");
-        std::fs::write(&strange, "mine").unwrap();
+        // the second is how a ledger by the month is called
+        let strange = ["my-notes.jsonl", "2026-12.jsonl"].map(|n| d.path().join("rounds").join(n));
+        for s in &strange {
+            std::fs::write(s, "mine").unwrap();
+        }
         let h = history(d.path(), now_ms());
         assert_eq!(h.bad_rows, 0, "reason: strange_file_read");
         let r = h.newest.unwrap();
         assert_eq!(r.listed.len(), 5_000, "reason: list_cut");
         for _ in 0..KEEP {
-            Ledger::open(d.path(), &head(None), AB).unwrap();
+            Ledger::open(d.path(), lock(d.path()).unwrap(), &head(None), AB).unwrap();
         }
-        assert!(strange.is_file(), "reason: strange_file_deleted");
+        for s in &strange {
+            assert!(s.is_file(), "reason: strange_file_deleted");
+        }
         assert_eq!(rounds(d.path()).len(), KEEP);
     }
 }

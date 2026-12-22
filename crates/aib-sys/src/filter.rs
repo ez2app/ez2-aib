@@ -71,12 +71,13 @@ struct Pipe {
     reader: std::thread::JoinHandle<()>,
 }
 
-/// Reads `r` to its end, keeping `cap` bytes; `over` once there was more (and with `stop` no more
-/// is read then).
-fn drain(mut r: impl Read + Send + 'static, cap: usize, stop: bool) -> Pipe {
+/// Reads `r` to its end, keeping `cap` bytes; `over` once there was more. It ends as well with the
+/// first piece it gets after `done`: one that writes for ever outside its tree would keep this
+/// thread for ever.
+fn drain(mut r: impl Read + Send + 'static, cap: usize, done: &Arc<AtomicBool>) -> Pipe {
     let got = Arc::new(Mutex::new(Vec::new()));
     let over = Arc::new(AtomicBool::new(false));
-    let (into, flag) = (got.clone(), over.clone());
+    let (into, flag, done) = (got.clone(), over.clone(), done.clone());
     let reader = std::thread::spawn(move || {
         let mut part = vec![0_u8; 64 * 1024];
         loop {
@@ -91,10 +92,9 @@ fn drain(mut r: impl Read + Send + 'static, cap: usize, stop: bool) -> Pipe {
             b.extend_from_slice(&part[..n.min(room)]);
             if n > room {
                 flag.store(true, Ordering::SeqCst);
-                if stop {
-                    // one that writes for ever outside its tree would keep this thread for ever
-                    break;
-                }
+            }
+            if done.load(Ordering::SeqCst) {
+                break;
             }
         }
     });
@@ -254,9 +254,12 @@ fn run_filter_asked(
         tree.end();
         return Err(std::io::Error::other("no pipes"));
     };
-    let (out, err) = (drain(o, f.out_cap, true), drain(e, ERR_CAP, false));
+    let done = Arc::new(AtomicBool::new(false));
+    let (out, err) = (drain(o, f.out_cap, &done), drain(e, ERR_CAP, &done));
     feed(i, input);
-    watch(&mut tree, &out, &err, start, f.limit, asked)
+    let r = watch(&mut tree, &out, &err, start, f.limit, asked);
+    done.store(true, Ordering::SeqCst);
+    r
 }
 
 /// Windows: the program in a Job of its own ([`crate::session::SessionTree`]).
@@ -297,9 +300,12 @@ fn run_filter_asked(
         tree.end();
         return Err(std::io::Error::other("no pipes"));
     };
-    let (out, err) = (drain(o, f.out_cap, true), drain(e, ERR_CAP, false));
+    let done = Arc::new(AtomicBool::new(false));
+    let (out, err) = (drain(o, f.out_cap, &done), drain(e, ERR_CAP, &done));
     feed(i, input);
-    watch(&mut tree, &out, &err, start, f.limit, asked)
+    let r = watch(&mut tree, &out, &err, start, f.limit, asked);
+    done.store(true, Ordering::SeqCst);
+    r
 }
 
 #[cfg(test)]
@@ -362,6 +368,32 @@ mod tests {
     };
 
     /// Both pipes full at once: a caller that wrote everything before it read would wait for ever.
+    /// Something writes for ever, outside of what we can end: when the answer is given, the
+    /// reading ends too.
+    #[test]
+    fn no_reader_stays_behind() {
+        struct ForEver;
+        impl Read for ForEver {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                b.fill(b'x');
+                Ok(b.len())
+            }
+        }
+        let done = Arc::new(AtomicBool::new(false));
+        let p = drain(ForEver, 1024, &done);
+        while !p.over.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        assert!(!p.reader.is_finished());
+        done.store(true, Ordering::SeqCst);
+        let t = Instant::now();
+        while !p.reader.is_finished() && t.elapsed() < Duration::from_secs(10) {
+            std::thread::yield_now();
+        }
+        assert!(p.reader.is_finished(), "reason: reader_left");
+        assert_eq!(p.got.lock().unwrap().len(), 1024);
+    }
+
     #[test]
     fn a_large_input_echoed_back_is_read_while_it_is_written() {
         let line = b"0123456789abcdef0123456789abcdef\n";

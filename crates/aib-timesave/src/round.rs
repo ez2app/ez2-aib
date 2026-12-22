@@ -8,8 +8,8 @@
 
 use crate::ask::{Area, Heard, Opinions};
 use crate::item::{twice, Item, State, What, STATES};
-use crate::ledger::{history, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
-use crate::tree::{mark, Mark};
+use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
+use crate::tree::{look, Mark};
 use crate::wrong::{spots, Spot};
 use aib_timesave_api as api;
 use serde_json::{json, Value};
@@ -83,6 +83,8 @@ pub struct Row {
     pub same: bool,
     /// ④ would run it there.
     pub host: Option<String>,
+    /// It passed by its exit code alone: the tool does not say how many tests ran.
+    pub uncounted: bool,
 }
 
 /// One change, for whoever shows it.
@@ -108,8 +110,12 @@ pub struct Summary {
     pub failed: Option<String>,
     /// It was to go on with the round that broke off and could not: a fixed word.
     pub not_gone_on: Option<&'static str>,
-    /// The project's own files changed while it ran.
-    pub moved: bool,
+    /// The project's own files that changed while it ran: its results are of no one version.
+    pub moved: Vec<String>,
+    /// The project could not be looked at, so nobody knows whether files changed.
+    pub unwatched: bool,
+    /// How many passed by their exit code alone.
+    pub uncounted: usize,
     /// Taken over from the same round, broken off earlier: they really ran in it.
     pub kept: usize,
     pub heard: Vec<(&'static str, Heard)>,
@@ -133,12 +139,16 @@ impl Summary {
             .position(|x| *x == s)
             .map_or(0, |n| self.counts[n])
     }
-    /// 0 every one passed; 1 something red; 4 nothing red, and something did not run (or it
-    /// cannot be said that all did).
+    /// 0 every one passed, on one version of the project; 1 something red; 4 nothing red, and
+    /// something did not run (or it cannot be said that all did).
     pub fn exit(&self) -> u8 {
         if self.count(State::Miss) + self.count(State::Wrong) > 0 {
             1
-        } else if self.failed.is_none() && self.total > 0 && self.count(State::Bit) == self.total {
+        } else if self.failed.is_none()
+            && self.moved.is_empty()
+            && self.total > 0
+            && self.count(State::Bit) == self.total
+        {
             0
         } else {
             4
@@ -152,6 +162,7 @@ impl Summary {
             "kept": self.kept, "cannot_wrong": self.cannot_wrong, "same_wrong": self.same_wrong,
             "wrong_guesses": self.wrong, "engine_failed": self.failed,
             "not_gone_on": self.not_gone_on, "moved": self.moved,
+            "unwatched": self.unwatched, "not_counted": self.uncounted,
             "bad_rows": self.bad_rows,
             // this version runs in the folder as it is, never in a clean copy
             "release_ok": false,
@@ -228,8 +239,8 @@ struct Going<'a> {
 }
 
 /// Can the round `r`, which broke off, be gone on with? What passed in it still stands only when
-/// the list, the settings, the project's own files and what was built are what they were when it
-/// was last at work; the fixed word says why not.
+/// the list, the settings and the project's own files are what they were all through it (what was
+/// built is asked of each item); the fixed word says why not.
 fn goes_on(
     r: Option<&Round>,
     head: &Head,
@@ -265,8 +276,13 @@ fn goes_on(
         .map(Option::as_ref)
         .collect::<Option<_>>()
         .ok_or("cannot-tell")?;
-    let last = marks.last().ok_or("cannot-tell")?;
-    if marks.iter().any(|m| m.source != now.source) || last.built != now.built {
+    if marks.is_empty() {
+        return Err("cannot-tell");
+    }
+    if !now.whole || marks.iter().any(|m| !m.whole) {
+        return Err("cannot-tell");
+    }
+    if marks.iter().any(|m| m.source != now.source) {
         return Err("file-changed");
     }
     Ok(())
@@ -287,6 +303,7 @@ pub fn run(
     if let Some((a, b)) = twice(&items) {
         return Err(format!("{} and {} are the same check", a.label, b.label));
     }
+    let held = lock(dir)?;
     let past = history(dir, now_ms());
     for i in &mut items {
         let last = past.last.get(i.id());
@@ -303,17 +320,19 @@ pub fn run(
         release: opts.release,
         tree: here.tree.clone(),
         env: here.env.clone(),
+        of_commit: here.of_commit,
         items: ids,
         count,
     };
-    let look = || if here.of_commit { None } else { mark(root) };
+    let look = || if here.of_commit { None } else { look(root) };
     let first = look();
+    let now = first.as_ref().map(|l| &l.mark);
     let go_on = opts
         .go_on
-        .then(|| goes_on(past.newest.as_ref(), &head, here, first.as_ref()));
+        .then(|| goes_on(past.newest.as_ref(), &head, here, now));
     let not_gone_on = go_on.and_then(Result::err);
     let (mut ledger, really) = match past.newest.filter(|_| go_on == Some(Ok(()))) {
-        Some(r) => (Ledger::go_on(dir, &r.name)?, r.items),
+        Some(r) => (Ledger::go_on(dir, held, &r.name)?, r.items),
         None => {
             let listed: Vec<(String, String)> = items
                 .iter()
@@ -323,11 +342,11 @@ pub fn run(
                 .iter()
                 .map(|(i, l)| (i.as_str(), l.as_str()))
                 .collect();
-            (Ledger::open(dir, &head, &listed)?, Default::default())
+            (Ledger::open(dir, held, &head, &listed)?, Default::default())
         }
     };
     if !here.of_commit {
-        ledger.mark(first.as_ref())?;
+        ledger.mark(now)?;
     }
     let round = ledger.round.clone();
     let out = dir.join("out").join(&round);
@@ -351,7 +370,12 @@ pub fn run(
         .iter()
         .map(|i| {
             // only one that passed in this very round is not run a second time in it
-            let kept = really.get(i.id()).filter(|p| p.state == State::Bit);
+            // and only when what was built is as it was right after it
+            let same = |p: &&Past| here.of_commit || p.built.as_ref() == now.map(|m| &m.built);
+            let kept = really
+                .get(i.id())
+                .filter(|p| p.state == State::Bit)
+                .filter(same);
             Row {
                 state: kept.map_or(State::Wait, |p| p.state),
                 why: Some(match kept {
@@ -362,7 +386,8 @@ pub fn run(
                 spots: Vec::new(),
                 failed: Vec::new(),
                 cannot: said.cannot.get(i.id()).map(|n| need(&i.ask.needs[*n])),
-                same: said.same.contains_key(i.id()),
+                same: kept.is_none() && said.same.contains_key(i.id()),
+                uncounted: kept.is_some_and(|p| p.why.as_deref() == Some("not-counted")),
                 host: said.host.get(i.id()).cloned(),
             }
         })
@@ -403,7 +428,8 @@ pub fn run(
         .filter(|n| state(*n) == State::Wait)
         .collect();
     let mut failed: Option<String> = None;
-    let mut moved = false;
+    let mut moved: Vec<String> = Vec::new();
+    let mut unwatched = !here.of_commit && first.is_none();
     for batch in batches(&items, &order, &said, engine.one_by_one()) {
         for n in &batch {
             if let What::Cannot { why, text } = &items[*n].what {
@@ -423,7 +449,9 @@ pub fn run(
                 failed = Some(e);
             }
         }
-        let red = opts.stop_at_red && batch.iter().any(|n| state(*n).red());
+        // what cannot run at all is said, and is no reason to leave the rest
+        let ran = |n: &&usize| !matches!(items[**n].what, What::Cannot { .. });
+        let red = opts.stop_at_red && batch.iter().filter(ran).any(|n| state(*n).red());
         let stop = aib_sys::stop::asked();
         for n in &batch {
             // not started because it was to stop: it still waits
@@ -444,15 +472,19 @@ pub fn run(
         }
         if !here.of_commit && !run.is_empty() {
             let now = look();
-            let source = |m: &Option<Mark>| m.as_ref().map(|m| m.source.clone());
-            moved |= source(&now) != source(&first);
-            g.ledger.mark(now.as_ref())?;
+            match (&first, &now) {
+                (Some(a), Some(b)) => moved.extend(b.moved_since(a)),
+                _ => unwatched = true,
+            }
+            g.ledger.mark(now.as_ref().map(|l| &l.mark))?;
         }
         if failed.is_some() || stop || red {
             break;
         }
     }
 
+    moved.sort();
+    moved.dedup();
     let mut g = going.into_inner().unwrap_or_else(|e| e.into_inner());
     let complete = g.rows.iter().all(|r| r.state.ended());
     let counts = counts(&g.rows);
@@ -460,7 +492,8 @@ pub fn run(
         g.ledger.row("close", json!({"counts": counts}))?;
     }
     let ran = |r: &Row| r.state.ended() && r.why.as_deref() != Some("this-round");
-    let cannot_wrong = |r: &Row| ran(r) && r.cannot.is_some() && r.state != State::NoRun;
+    // it went red: for want of just that, as likely as not
+    let cannot_wrong = |r: &Row| ran(r) && r.cannot.is_some() && r.state == State::Bit;
     let same_wrong = |r: &Row| ran(r) && r.same && r.state != State::Bit;
     Ok(Summary {
         round,
@@ -472,6 +505,8 @@ pub fn run(
         failed,
         not_gone_on,
         moved,
+        unwatched,
+        uncounted: g.rows.iter().filter(|r| r.uncounted).count(),
         kept,
         heard,
         cannot_wrong: g.rows.iter().filter(|r| cannot_wrong(r)).count(),
@@ -540,6 +575,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
     let r = &mut g.rows[n];
     r.state = now.state;
     r.why = now.why;
+    r.uncounted = r.state == State::Bit && r.why.as_deref() == Some("not-counted");
     r.secs = now.secs;
     r.spots = places;
     r.failed = now
@@ -571,7 +607,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
 
 /// The line a knife's text starts on, when it is there once.
 fn knife_spot(root: &Path, k: &aib_knife::spec::Knife) -> Option<Spot> {
-    let text = std::fs::read_to_string(root.join(&k.file)).ok()?;
+    let text = crate::ask::own_text(root, &k.file)?;
     let at = text.find(&k.old)?;
     if text.matches(k.old.as_str()).count() != 1 {
         return None;
@@ -732,6 +768,7 @@ mod tests {
             label: String::new(),
             failed: Vec::new(),
             spots: Vec::new(),
+            built: None,
         };
         let now = here(Some("t"), "e");
         let green = past(State::Bit, None, Some("t"));

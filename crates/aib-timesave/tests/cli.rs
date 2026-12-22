@@ -83,7 +83,9 @@ fn a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_chang
     let (code, text) = p.run(&["check", "--lang", "en"]);
     assert_eq!(code, 3);
     assert!(
-        text.contains("cargo test --workspace") && text.contains(&format!("--confirm {sum}")),
+        text.contains("cargo test --workspace")
+            && text.contains("aib-timesave check --root ")
+            && text.contains(&format!("--confirm {sum}")),
         "{text}"
     );
     assert!(
@@ -99,7 +101,7 @@ fn a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_chang
     assert_eq!(code, 0, "{text}");
     assert!(p.home.join("built").exists());
     assert!(text.contains("這裡沒跑過"), "reason: why_not_said {text}");
-    assert!(text.contains("全部都跑了"), "{text}");
+    assert!(text.contains("上面列的都跑完了"), "{text}");
     // seen: not asked again for a change of the source, and the red one says where
     p.lib("3");
     let (code, text) = p.run(&["check", "--lang", "zh-TW"]);
@@ -109,7 +111,7 @@ fn a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_chang
         "{text}"
     );
     assert!(text.contains("檔案有改"), "reason: why_not_said {text}");
-    assert!(text.contains("還不能上線"), "{text}");
+    assert!(text.contains("不能當作上線前的證明"), "{text}");
     let (code, text) = p.run(&["show", "--lang", "en"]);
     assert_eq!(code, 0);
     let at = |w: &str| text.find(w).unwrap_or(usize::MAX);
@@ -134,10 +136,7 @@ fn what_did_not_get_its_turn_is_shown_as_waiting() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("停在第 1 項，共 2 項"), "{text}");
     assert!(text.contains("還有 1 項沒跑"), "{text}");
-    assert!(
-        !text.contains("全部都跑了"),
-        "reason: not_run_as_run {text}"
-    );
+    assert!(!text.contains("都跑完了"), "reason: not_run_as_run {text}");
     let (_, text) = p.run(&["show", "--lang", "en"]);
     assert!(
         text.contains("waiting  cargo test --workspace  (earlier: passed)"),
@@ -164,6 +163,13 @@ fn a_round_stopped_by_hand_goes_on_where_it_was() {
         assert!(t.elapsed().as_secs() < 60, "the test did not start");
         std::thread::yield_now();
     }
+    // seen from another window: it is at work, not broken off
+    let (_, text) = p.run(&["show", "--lang", "en"]);
+    assert!(
+        text.contains("running  cargo test"),
+        "reason: live_state {text}"
+    );
+    assert!(!text.contains("broken off"), "reason: live_state {text}");
     let pid = c.id().to_string();
     assert!(Command::new("kill")
         .args(["-INT", &pid])
@@ -191,7 +197,7 @@ fn a_folder_it_does_not_know_is_said_and_nothing_is_green() {
     let r = root.to_str().unwrap();
     let (code, text) = ts(d.path(), &["check", "--root", r, "--lang", "en"]);
     assert_eq!(code, 2);
-    assert!(text.contains("no tests are set up"), "{text}");
+    assert!(text.contains("found no tests"), "{text}");
     // for programs every line is JSON, also when there is nothing to do
     for verb in ["check", "detect", "show"] {
         let (_, text) = ts(d.path(), &[verb, "--root", r, "--json"]);
@@ -212,12 +218,13 @@ fn a_folder_it_does_not_know_is_said_and_nothing_is_green() {
     assert_eq!(ts(d.path(), &["--help"]).0, 0);
 }
 
-/// What is agreed to is shown whole, however long, and marks that would hide it are taken out.
+/// What is agreed to is shown whole, however long, and marks that would hide a part are shown.
 #[test]
 fn a_long_line_is_not_cut_before_it_is_agreed_to() {
     let d = tempfile::tempdir().unwrap();
     let long = format!("node {} && echo the-end", "x".repeat(900));
-    let t = format!(r#"{{"scripts":{{"pretest":"echo be\u202efore","test":"{long}"}}}}"#);
+    let t =
+        format!(r#"{{"scripts":{{"pretest":"echo be\u202efore #\ntouch x","test":"{long}"}}}}"#);
     std::fs::write(d.path().join("package.json"), t).unwrap();
     // also with a way that begins at the folder it is called from
     let o = command(
@@ -230,5 +237,113 @@ fn a_long_line_is_not_cut_before_it_is_agreed_to() {
     let text = String::from_utf8_lossy(&o.stdout).into_owned();
     assert_eq!(o.status.code(), Some(3), "{text}");
     assert!(text.contains(&long), "reason: cut {text}");
-    assert!(text.contains("pretest: echo before"), "{text}");
+    let shown = r"pretest: echo be\u{202e}fore #\ntouch x";
+    assert!(text.contains(shown), "reason: hidden {text}");
+}
+
+/// A project of a few scripts, run with node where it is here.
+#[cfg(unix)]
+fn scripts(files: &[(&str, &str)]) -> Option<(tempfile::TempDir, String)> {
+    let here = |p: &str| Command::new(p).arg("--version").output().is_ok();
+    if !here("node") || !here("npm") {
+        eprintln!("not run: no node or npm here");
+        return None;
+    }
+    let d = tempfile::tempdir().unwrap();
+    for (f, t) in files {
+        let to = d.path().join("p").join(f);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, t).unwrap();
+    }
+    let root = d.path().join("p").to_str().unwrap().to_owned();
+    let (_, text) = ts(d.path(), &["check", "--root", &root, "--json"]);
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let sum = last["sum"].as_str().unwrap().to_owned();
+    Some((d, sum))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_that_hides_a_failed_test_does_not_pass_and_lint_is_named() {
+    let test = "require('node:test')('adds', () => { throw new Error('no') })";
+    let json = r#"{"scripts":{"test":"node --test | tee /dev/null","lint":"exit 1"}}"#;
+    let Some((d, sum)) = scripts(&[("package.json", json), ("a.test.js", test)]) else {
+        return;
+    };
+    let root = d.path().join("p");
+    let args = [
+        "check",
+        "--root",
+        root.to_str().unwrap(),
+        "--confirm",
+        &sum,
+        "--lang",
+        "en",
+    ];
+    let (code, text) = ts(d.path(), &args);
+    assert_eq!(code, 1, "reason: red_hidden {text}");
+    assert!(text.contains("says a test failed"), "{text}");
+    assert!(
+        text.contains("not run here: lint"),
+        "reason: lint_not_said {text}"
+    );
+}
+
+/// The first command changes the second one: that is not what was agreed to.
+#[cfg(unix)]
+#[test]
+fn a_command_changed_on_the_way_is_not_run() {
+    let change = r#"{"scripts":{"build":"node b.js","test":"touch ../ran"}}"#;
+    let b = format!("require('fs').writeFileSync('package.json', {change:?})");
+    let json = r#"{"scripts":{"build":"node b.js","test":"node ok.js"}}"#;
+    let Some((d, sum)) = scripts(&[("package.json", json), ("b.js", &b)]) else {
+        return;
+    };
+    let root = d.path().join("p");
+    let args = [
+        "check",
+        "--root",
+        root.to_str().unwrap(),
+        "--confirm",
+        &sum,
+        "--lang",
+        "en",
+    ];
+    let (code, text) = ts(d.path(), &args);
+    assert!(!d.path().join("ran").exists(), "reason: ran_unseen");
+    assert_eq!(code, 4, "{text}");
+    assert!(text.contains("look at them again"), "{text}");
+}
+
+/// A damaged record loses no red one without a word.
+#[test]
+fn a_damaged_list_still_shows_what_is_red() {
+    let p = Small::new();
+    let sum = p.sum();
+    p.lib("3");
+    assert_eq!(p.run(&["check", "--confirm", &sum]).0, 1);
+    let state = p.home.join("state/aib-timesave");
+    let dir = std::fs::read_dir(state)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let file = std::fs::read_dir(dir.join("rounds"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let t = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, t.replace(r#""ev":"list""#, r#""ev":"li"#)).unwrap();
+    let (_, text) = p.run(&["show", "--lang", "en"]);
+    assert!(
+        text.contains("failed  cargo test"),
+        "reason: red_lost {text}"
+    );
+    assert!(
+        text.contains("could not be read"),
+        "reason: damage_not_said {text}"
+    );
 }

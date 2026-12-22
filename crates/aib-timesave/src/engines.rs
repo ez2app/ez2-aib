@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 pub struct Commands {
     pub root: PathBuf,
     pub limit: Duration,
+    /// Are the commands still the ones a person agreed to? Asked before each: a script may be
+    /// changed while the one before it runs.
+    pub agreed: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Engine for Commands {
@@ -27,6 +30,16 @@ impl Engine for Commands {
     }
     fn run(&self, items: &[&Item], _stop_at_red: bool, tell: Tell<'_>) -> Result<(), String> {
         for i in items {
+            if !(self.agreed)() {
+                tell(
+                    i.id(),
+                    Now {
+                        why: Some("commands-changed".into()),
+                        ..Now::at(State::NoRun)
+                    },
+                );
+                continue;
+            }
             tell(i.id(), Now::at(State::Run));
             tell(i.id(), self.one(i));
         }
@@ -62,10 +75,15 @@ impl Commands {
             Ok(r) => r,
             Err(e) => return no("not-started", Some(e.to_string())),
         };
+        let go = ["go", "test", "-v"].map(str::to_owned);
         let mut now = match (r.timed_out, r.rc) {
             (true, _) => no("timed-out", None),
             (_, None) if aib_sys::stop::asked() => no("stopped", None),
-            (_, Some(0)) if *test => match ran(&r.output) {
+            (_, Some(0)) if *test => match ran(&r.output, argv.starts_with(&go)) {
+                Ran::Failed => Now {
+                    why: Some("said-failed".into()),
+                    ..Now::at(State::Miss)
+                },
                 Ran::Some => Now::at(State::Bit),
                 Ran::None => no("nothing-ran", None),
                 // its exit code stands, and it is said that nobody counted

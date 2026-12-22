@@ -19,7 +19,7 @@ use aib_timesave::ask::{program, Area, Heard, HOSTS};
 use aib_timesave::detect::{detect, items, sum, Seen};
 use aib_timesave::engines::{Commands, Knives};
 use aib_timesave::item::{Item, State, What};
-use aib_timesave::ledger::{history, now_ms, running};
+use aib_timesave::ledger::{history, now_ms, running, BUSY};
 use aib_timesave::round::{
     changed, commit, output_file, run, Engine, Event, Here, Opts, Row, Summary,
 };
@@ -39,6 +39,7 @@ const USAGE: &str = "usage:
   aib-timesave knives [--root REPO] (--from-commit SHA | --from-worktree) [--workers N] FILE...
   aib-timesave show   [--root DIR]
   aib-timesave pack --bins DIR --out DIR [NAME...]
+knives runs the commands written in the knife files, with no question first: use your own files.
 all: [--json] [--lang en|zh-TW|ja|ko]
 a run: [--stop-at-red] [--continue] [--release] [--timeout SECONDS]";
 
@@ -80,7 +81,14 @@ fn args(words: &[String]) -> Result<Args, String> {
             "--bins" => a.bins = Some(value()?.into()),
             "--out" => a.out = Some(value()?.into()),
             "--json" => a.json = true,
-            "--lang" => a.lang = Some(value()?),
+            "--lang" => {
+                let l = value()?;
+                let two = l.get(..2).unwrap_or("").to_ascii_lowercase();
+                if !["en", "zh", "ja", "ko"].contains(&two.as_str()) {
+                    return Err(format!("--lang en, zh-TW, ja or ko, not {l}"));
+                }
+                a.lang = Some(l);
+            }
             "--timeout" => {
                 a.timeout = Some(
                     value()?
@@ -111,6 +119,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let done = args(rest).and_then(|a| match verb.as_str() {
+        "detect" | "check" | "show" | "pack" if a.workers.is_some() => {
+            Err("--workers goes with knives".into())
+        }
         // only these take names
         "detect" | "check" | "show" if !a.rest.is_empty() => {
             Err(format!("what is {}? A folder goes after --root", a.rest[0]))
@@ -159,10 +170,15 @@ fn clean(s: &str) -> String {
     aib_ledger::events::clean_text(s)
 }
 
-/// The same, however long it is: what is agreed to is never cut.
+/// What is agreed to: never cut, and a mark that would hide a part of it is shown as what it is.
+/// A line break counts for the shell, so it is seen here too.
 fn whole(s: &str) -> String {
-    let c: Vec<char> = s.chars().collect();
-    c.chunks(64).map(|p| clean(&String::from_iter(p))).collect()
+    s.chars()
+        .map(|c| match clean(&c.to_string()) {
+            t if t.is_empty() => c.escape_default().to_string(),
+            t => t,
+        })
+        .collect()
 }
 
 /// Never fails: a reader that has gone away ends the showing, not the run.
@@ -199,6 +215,7 @@ fn show_seen(a: &Args, seen: &Seen) {
                 })
                 .collect();
             let o = json!({
+                "others": f.others,
                 "v": 1, "kind": "found", "dir": f.dir, "is": f.kind.word(), "marks": f.marks,
                 "known": f.known(), "checks": checks,
                 "lacks": f.lacks.iter().map(|l| l.word()).collect::<Vec<_>>(),
@@ -209,11 +226,14 @@ fn show_seen(a: &Args, seen: &Seen) {
         }
         if seen.cut || seen.found.is_empty() {
             let word = if seen.cut {
-                "too-many-folders"
+                "not-all-seen"
             } else {
                 "nothing-known"
             };
             line(&json!({"v": 1, "kind": "note", "note": word}).to_string());
+        }
+        if !seen.over.is_empty() {
+            line(&json!({"v": 1, "kind": "passed-over", "dirs": seen.over}).to_string());
         }
         return;
     }
@@ -227,7 +247,7 @@ fn show_seen(a: &Args, seen: &Seen) {
             format!("  {}/", whole(&f.dir))
         };
         let marks = whole(&f.marks.join(", "));
-        line(&format!("{}{dir}  ({marks})", f.kind.name()));
+        line(&format!("{}{dir}  ({marks})", whole(&f.name())));
         for c in &f.checks {
             let behind = c.script.as_ref();
             let behind = behind.map_or(String::new(), |s| format!("   → {}", whole(s)));
@@ -251,7 +271,33 @@ fn show_seen(a: &Args, seen: &Seen) {
         }
     }
     if seen.cut {
-        line(&format!("! {}", say(l, "too-many-folders")));
+        line(&format!("! {}", say(l, "not-all-seen")));
+    }
+    show_not_run(seen, l);
+}
+
+/// Checks the project has and nobody runs here, and folders nobody looked into.
+fn show_not_run(seen: &Seen, l: Lang) {
+    let others: Vec<String> = seen
+        .found
+        .iter()
+        .flat_map(|f| f.others.iter().map(move |o| (f, o)))
+        .map(|(f, o)| match f.dir.as_str() {
+            "" => whole(o),
+            dir => whole(&format!("{dir}: {o}")),
+        })
+        .collect();
+    if !others.is_empty() {
+        line(&format!(
+            "{}: {}",
+            say(l, "not-run-here"),
+            others.join(", ")
+        ));
+    }
+    if !seen.over.is_empty() {
+        let over: Vec<String> = seen.over.iter().take(5).map(|o| whole(o)).collect();
+        let more = if seen.over.len() > 5 { ", …" } else { "" };
+        line(&format!("{}: {}{more}", say(l, "over"), over.join(", ")));
     }
 }
 
@@ -275,7 +321,8 @@ fn cmd_check(a: &Args) -> Result<u8, String> {
     let now = sum(&root, &seen);
     let kept = dir.join("confirmed");
     let known = std::fs::read_to_string(&kept).is_ok_and(|t| t.trim() == now);
-    if a.confirm.as_deref() == Some(&now[..12]) {
+    let yes = |c: &str| c.len() >= 12 && now.starts_with(c);
+    if a.confirm.as_deref().is_some_and(yes) {
         aib_ledger::ensure_dir(&dir)?;
         std::fs::write(&kept, &now).map_err(|e| format!("{}: {e}", kept.display()))?;
     } else if !known {
@@ -284,16 +331,29 @@ fn cmd_check(a: &Args) -> Result<u8, String> {
             line(&json!({"v": 1, "kind": "confirm", "sum": &now[..12]}).to_string());
         } else {
             line("");
-            let first = say(l, "confirm-first");
-            line(&format!("{first} --confirm {}", &now[..12]));
+            line(say(l, "confirm-first"));
+            // as it can be typed again, whatever is in the folder's name
+            line(&format!(
+                "  aib-timesave check --root {:?} --confirm {}",
+                root.display().to_string(),
+                &now[..12]
+            ));
         }
         return Ok(3);
     }
     let engine = Commands {
         root: root.clone(),
         limit: Duration::from_secs(a.timeout.unwrap_or(1800)),
+        agreed: {
+            let (root, now) = (root.clone(), now.clone());
+            Box::new(move || sum(&root, &detect(&root)) == now)
+        },
     };
-    go(a, &root, &home, &dir, items, &engine, None)
+    let code = go(a, &root, &home, &dir, items, &engine, None)?;
+    if !a.json && code != 3 {
+        show_not_run(&seen, l);
+    }
+    Ok(code)
 }
 
 fn cmd_knives(a: &Args) -> Result<u8, String> {
@@ -319,12 +379,19 @@ fn cmd_knives(a: &Args) -> Result<u8, String> {
             knives.extend(spec.knives.into_iter().map(Item::knife));
             continue;
         }
+        let file = Path::new(f).file_name().unwrap_or_default();
+        let file = file.to_string_lossy().into_owned();
         let mut no = |line: usize, text: String, why: &'static str| {
             items.push(Item::cannot(format!("{f}:{line}"), why, text));
         };
         for i in parse_sh(&text) {
             match i {
-                ShItem::Knife(k) => knives.push(Item::knife(k)),
+                ShItem::Knife(k) => {
+                    let mut i = Item::knife(k);
+                    // its place alone says nothing where several files are run
+                    i.label = format!("{file} {}", i.label);
+                    knives.push(i);
+                }
                 ShItem::Unparseable { line, raw, why } => {
                     no(line, format!("{raw}\n{why}"), "knife-unread")
                 }
@@ -405,6 +472,7 @@ fn go(
     let s = match run(root, dir, items, &here, &mut area, engine, &opts, &mut show) {
         Ok(s) => s,
         Err(e) => {
+            let e = if e == BUSY { say(l, "running-now") } else { &e };
             eprintln!("aib-timesave: {e}");
             return Ok(3);
         }
@@ -443,7 +511,7 @@ impl Screen {
         }
         // every item comes once before anything runs
         self.listed += 1;
-        let text = before(e.row, self.lang);
+        let text = before(e, self.lang);
         if self.total <= ONE_BY_ONE {
             line(&format!("  · {}  ({text})", clean(&e.item.label)));
         } else {
@@ -459,16 +527,26 @@ impl Screen {
 }
 
 /// What is known of an item before it runs: why it does, and what the plugins said of it.
-fn before(r: &Row, l: Lang) -> String {
+fn before(e: &Event<'_>, l: Lang) -> String {
+    if let What::Cannot { why, .. } = &e.item.what {
+        return say(l, why).to_owned();
+    }
+    let r = e.row;
     let mut s = say(l, r.why.as_deref().unwrap_or("wait")).to_owned();
     if r.same {
         s.push_str(&format!("; {}", say(l, "would-same")));
     }
-    if let Some((kind, what)) = r.cannot.as_deref().and_then(|c| c.split_once(' ')) {
-        let what = say_with(l, &format!("need-{kind}"), &[&clean(what)]);
-        s.push_str(&format!("; {}: {what}", say(l, "would-not-run")));
+    if let Some(m) = missing(r, l) {
+        s.push_str(&format!("; {m}"));
     }
     s
+}
+
+/// What ② says is missing for it.
+fn missing(r: &Row, l: Lang) -> Option<String> {
+    let (kind, what) = r.cannot.as_deref()?.split_once(' ')?;
+    let what = say_with(l, &format!("need-{kind}"), &[&clean(what)]);
+    Some(format!("{}: {what}", say(l, "would-not-run")))
 }
 
 fn event_json(e: &Event<'_>) -> serde_json::Value {
@@ -525,6 +603,10 @@ fn event_line(e: &Event<'_>, total: usize, l: Lang) -> String {
     }
     if r.state.ended() {
         s.push_str(&detail(r.why.as_deref(), &r.failed, &r.spots, l));
+        // it was said to be missing, and it went wrong: the first thing to look at
+        if let Some(m) = missing(r, l).filter(|_| r.state.red()) {
+            s.push_str(&format!("\n      {m}"));
+        }
     }
     if let (State::Wrong, What::Knife(k)) = (r.state, &e.item.what) {
         s.push_str(&format!(
@@ -591,14 +673,30 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
     if no > 0 {
         line(&say_with(l, "some-not-run", &[&no.to_string()]));
     }
+    if s.uncounted > 0 {
+        line(&say_with(
+            l,
+            "some-not-counted",
+            &[&s.uncounted.to_string()],
+        ));
+    }
     if wait + no == 0 && s.failed.is_none() {
         line(say(l, "all-ran"));
     }
     if let Some(w) = s.not_gone_on {
-        line(&format!("{} ({})", say(l, "not-gone-on"), say(l, w)));
+        let mut t = format!("{} ({})", say(l, "not-gone-on"), say(l, w));
+        if w == "file-changed" {
+            t.push_str(&format!("; {}", say(l, "again-from-start")));
+        }
+        line(&t);
     }
-    if s.moved {
-        line(say(l, "moved"));
+    if !s.moved.is_empty() {
+        let some: Vec<String> = s.moved.iter().take(3).map(|f| clean(f)).collect();
+        let more = if s.moved.len() > 3 { ", …" } else { "" };
+        line(&format!("{}: {}{more}", say(l, "moved"), some.join(", ")));
+    }
+    if s.unwatched {
+        line(say(l, "unwatched"));
     }
     line(say(l, "not-release"));
     for (name, h) in &s.heard {
@@ -613,6 +711,7 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
         let said = match h {
             // with one computer there is nothing to share out
             Heard::Taken(_) if *name == HOSTS && s.hosts < 2 => say(l, "one-computer").to_owned(),
+            Heard::Taken(0) => say(l, "taken-none").to_owned(),
             Heard::Taken(n) => say_with(l, "taken", &[&n.to_string()]),
             Heard::NotInstalled | Heard::Off | Heard::Release | Heard::NoTime => {
                 say(l, h.word()).to_owned()
@@ -642,6 +741,9 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
 
 fn ago(ms: i64, l: Lang) -> String {
     let min = (now_ms() - ms).max(0) / 60_000;
+    if min == 0 {
+        return say(l, "ago-now").to_owned();
+    }
     let (word, n) = match min {
         0..120 => ("ago-min", min),
         120..2_880 => ("ago-hour", min / 60),
@@ -661,6 +763,17 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
     for (dir, knives) in [(dir.clone(), false), (dir.join("knives"), true)] {
         let h = history(&dir, now_ms());
         let Some(r) = &h.newest else {
+            // there is a record, and it does not say anything: not the same as never ran
+            if h.bad_rows > 0 {
+                any = true;
+                if a.json {
+                    let o = json!({"v": 1, "kind": "round", "round": null, "knives": knives,
+                        "bad_rows": h.bad_rows});
+                    line(&o.to_string());
+                } else {
+                    line(&format!("{}: {}", say(l, "bad-rows"), h.bad_rows));
+                }
+            }
             continue;
         };
         any = true;
@@ -668,12 +781,14 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
         // since it was last at work: what its own checks wrote is no change. Knives may be of a
         // commit: then the folder says nothing about them
         let last = r.marks.last().and_then(Option::as_ref);
-        let changed = !knives && !now && (last.is_none() || last != tree::mark(&root).as_ref());
+        let same = || last.is_some() && last == tree::mark(&root).as_ref();
+        let changed = !r.head.of_commit && !now && !same();
+        let moved = !r.head.of_commit && r.moved();
         if a.json {
             let o = json!({
                 "v": 1, "kind": "round", "round": r.name, "knives": knives, "running": now,
-                "closed": r.closed, "total": r.listed.len(), "changed_since": changed,
-                "bad_rows": h.bad_rows,
+                "closed": r.closed, "total": r.head.count, "changed_since": changed,
+                "moved": moved, "bad_rows": h.bad_rows,
             });
             line(&o.to_string());
         } else {
@@ -684,18 +799,34 @@ fn cmd_show(a: &Args) -> Result<u8, String> {
             if changed {
                 line(say(l, "files-since"));
             }
+            if moved {
+                line(say(l, "moved"));
+            }
+            if h.bad_rows > 0 {
+                line(&format!("{}: {}", say(l, "bad-rows"), h.bad_rows));
+            }
         }
+        let listed: std::collections::BTreeSet<&String> = r.listed.iter().map(|x| &x.0).collect();
+        let lost = r.items.iter().filter(|(id, _)| !listed.contains(id));
         let mut rows: Vec<_> = r
             .listed
             .iter()
             .map(|(id, n)| (id, n, r.items.get(id)))
+            // one whose place in the list was lost with a damaged row is still shown
+            .chain(lost.map(|(id, p)| (id, &p.label, Some(p))))
             .collect();
         // red ones, then those that wait, then the rest, each in the order listed
         rows.sort_by_key(|(_, _, p)| p.map_or(1, |p| if p.state.red() { 0 } else { 2 }));
         for (id, label, p) in rows {
-            let state = p.map_or(State::Wait, |p| p.state);
+            // while the round runs, the one that has begun and not ended is at work
+            let at_work = now && p.is_some_and(|p| p.why.as_deref() == Some("interrupted"));
+            let p = p.filter(|_| !at_work);
+            let state = match p {
+                _ if at_work => State::Run,
+                p => p.map_or(State::Wait, |p| p.state),
+            };
             // one that did not get its turn: what it was before, and that it is from before
-            let old = h.last.get(id).filter(|_| p.is_none());
+            let old = h.last.get(id).filter(|_| p.is_none() && !at_work);
             if a.json {
                 let o = json!({
                     "v": 1, "kind": "item", "id": id, "state": state.word(),

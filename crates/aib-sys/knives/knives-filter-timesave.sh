@@ -22,3 +22,5 @@ kf $'            crate::run_group::kill_group(self.0.id());\n            self.1 
    a_child_left_in_its_tree_is_ended_and_the_answer_stands
 # FI6 a stop is not listened to
 kf '        if asked() {' '        if asked() && false { // knife' asked_to_stop_ends_it
+# FI7 the reading of one that writes for ever goes on after the answer
+kf '            if done.load(Ordering::SeqCst) {' '            if done.load(Ordering::SeqCst) && cap == 0 { // knife' no_reader_stays_behind
