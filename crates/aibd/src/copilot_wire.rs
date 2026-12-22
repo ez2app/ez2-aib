@@ -719,6 +719,9 @@ impl Brand for Copilot {
             })
         }
     }
+    fn in_talk(&self) -> bool {
+        self.session_id.is_some()
+    }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
     }

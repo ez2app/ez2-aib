@@ -150,6 +150,24 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
         Some("proj.alpha"),
         "reason: brain_not_bound"
     );
+    // the person's list says which brain the seat is really bound to, never its route key
+    let r = d.call("GET", "/api/v1/seats", Some(&cred), None).await;
+    let row = r.json["seats"]
+        .as_array()
+        .and_then(|a| a.iter().find(|s| s["seat_id"] == seat.as_str()))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        row["brain"],
+        json!({"uid": alpha, "name": "Alpha 專案", "archived": false, "why": null}),
+        "reason: bound_brain_not_listed {}",
+        r.body
+    );
+    assert!(
+        !r.body.contains("proj.alpha"),
+        "reason: route_key_served {}",
+        r.body
+    );
     // brain_note writes into that brain's own folder of the library
     assert_eq!(
         aibd::registry::brain_folder(&lib, "proj.alpha").as_deref(),

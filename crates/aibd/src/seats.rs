@@ -216,6 +216,15 @@ pub fn view_with(
         // filled by the list for a seat that runs without what was said before
         // ([`restart_notice`]): one fixed word the page has its own sentence for; null here
         "restart_notice": serde_json::Value::Null,
+        // the second brain the seat is bound to: filled by the person's list ([`crate::seat_brain`],
+        // security review pending); here null for none, else bound with `why: not_read`
+        // filled by the person's list with the version of the persona the seat's conversation
+        // runs on ([`crate::seat_persona::used`], security review pending); null: not known.
+        // `persona.persona_sha` is the card's version now, not the seat's
+        "persona_used": serde_json::Value::Null,
+        "brain": crate::seat_brain::unread(
+            m.and_then(|m| m.brain_route.as_deref()).filter(|r| !r.is_empty()),
+        ),
     })
 }
 
@@ -1280,8 +1289,16 @@ pub fn seat_prompt_file(
 ) -> std::io::Result<std::path::PathBuf> {
     let mut text = seat_prompt_head(mode).into_bytes();
     if let Some(p) = persona {
-        text.extend_from_slice(b"\n\n");
-        text.extend(std::fs::read(p)?);
+        let card = std::fs::read(p)?;
+        // which part wins, whose card, and its words (seat_pack; security review pending)
+        let part = match std::str::from_utf8(&card) {
+            Ok(t) => crate::seat_pack::persona_part(t).map(String::into_bytes),
+            Err(_) => Some(card),
+        };
+        if let Some(part) = part {
+            text.extend_from_slice(b"\n\n");
+            text.extend(part);
+        }
     }
     let sha = crate::preview::sha256_hex(&text);
     let path = dir.join(format!("work-prompt-{}.md", &sha[..16]));
@@ -1298,9 +1315,9 @@ pub fn told_its_mode(provider: &str) -> bool {
 /// A14: what a codex seat gets as developerInstructions: [`seat_prompt_head`], then its card.
 pub fn codex_instructions(mode: &str, card: Option<&str>) -> String {
     let mut t = seat_prompt_head(mode);
-    if let Some(c) = card.filter(|c| !c.is_empty()) {
+    if let Some(c) = card.and_then(crate::seat_pack::persona_part) {
         t.push_str("\n\n");
-        t.push_str(c);
+        t.push_str(&c);
     }
     t
 }
@@ -1488,8 +1505,20 @@ pub async fn list(
     let live = st.sessions.live_seats();
     // IFACE-netcard r1 (fc7f9 08:00): how many network cards wait, for the person's page only
     let net_cards = me.is_none().then(crate::net_card_web::waiting_now);
+    let of_seat = me.is_some();
     let counted = move || -> aib_store::Result<Vec<serde_json::Value>> {
         let mut v = read_all(&st)?;
+        // which brain each is bound to: the person's list only
+        if of_seat {
+            crate::seat_brain::leave_out(&mut v);
+        } else {
+            let metas = st.store.seat_metas()?;
+            let own = st.sessions.private_dir();
+            crate::seat_persona::fill(&mut v, own, st.personas.as_ref(), &metas);
+            crate::seat_brain::fill(&mut v, &metas, || {
+                crate::seat_brain::Brains::read(&crate::registry::data_of(&st), &st.messages)
+            });
+        }
         if let Some(page) = page {
             // unreadable ⇒ no counts, the list still shows (as contacts); read again only when
             // the library changed (5b560 FINDING-aibd-cpu-message-counts)
@@ -3762,24 +3791,26 @@ async fn open_checked_inner(
     // checked against the hash the cards list names, kept in aibd's private folder for the
     // provider to read. A card whose text cannot be given refuses the open; a cards file
     // that does not say where the text is (an older registry) opens without it, and says so.
-    let persona_file = match card.text_path.clone() {
-        None => None,
+    let (persona_file, has_words) = match card.text_path.clone() {
+        None => (None, false),
         Some(path) => {
             let sha = card.persona_sha.clone();
             let dir = st.sessions.private_dir().to_path_buf();
             let dry = req.dry_run;
             let kept = tokio::task::spawn_blocking(move || {
                 let text = crate::personas::card_text(&path, &sha)?;
+                let words = crate::seat_pack::has_words(&text);
                 if dry {
-                    return Ok(crate::personas::kept_text_path(&dir, &sha));
+                    return Ok((crate::personas::kept_text_path(&dir, &sha), words));
                 }
                 crate::personas::keep_text(&dir, &sha, &text)
+                    .map(|p| (p, words))
                     .map_err(|_| crate::personas::PersonaTextError::Unreadable)
             })
             .await;
             match kept {
-                Ok(Ok(p)) => match p.to_str() {
-                    Some(s) => Some(s.to_owned()),
+                Ok(Ok((p, words))) => match p.to_str() {
+                    Some(s) => (Some(s.to_owned()), words),
                     None => return internal(),
                 },
                 Ok(Err(e)) => return Refusal(e.reason(), e.message()).into_response(),
@@ -3893,9 +3924,11 @@ async fn open_checked_inner(
             .into_response();
         }
     }
+    // what the brand is really given at its start, never "applied" of what is still to go
+    let told = crate::seat_pack::told(&req.provider, has_words);
     let mut plan = serde_json::json!({
         "persona": {"uid": card.uid, "name": card.name, "persona_sha": card.persona_sha,
-                    "applied": persona_file.is_some()},
+                    "applied": told["applied"], "by": told["by"]},
         "provider": req.provider,
         "mode": req.mode,
         "model": req.model,
@@ -4023,7 +4056,8 @@ async fn open_checked_inner(
         "seat_id": seat_id,
         "persona_uid": card.uid,
         "persona_sha": card.persona_sha,
-        "persona_applied": persona_file.is_some(),
+        "persona_applied": told["applied"],
+        "persona_by": told["by"],
         // S89-dgrs (5d33a): which policy env names this seat does not inherit
         "env_withheld": withheld_for(&req.mode),
         "provider": req.provider,
@@ -4194,18 +4228,21 @@ async fn open_checked_inner(
                 let by = format!("with_seat:{}", seat_code(other));
                 crate::assign::join_nodes(&st, other, &seat_id, by, req.join_role).await;
             }
-            // S89-live-2: codex takes the card in thread/start, not as a file in argv: the
+            response["persona"] = told;
+            // S89-live-2: codex takes the card in thread/start, not as a file in argv, and grok,
+            // copilot and agy with the first message (seat_pack; security review pending): the
             // kept text (sha checked when kept) goes to the session that starts now; A14: after
             // its mode, also with no card
-            if req.provider == "codex" {
+            if crate::seat_pack::by_session(&req.provider) {
                 let f = persona_file.clone();
                 let text =
                     tokio::task::spawn_blocking(move || f.map(std::fs::read_to_string).transpose())
                         .await;
                 match text {
-                    Ok(Ok(t)) => st
-                        .sessions
-                        .set_persona(&seat_id, codex_instructions(&req.mode, t.as_deref())),
+                    Ok(Ok(t)) => st.sessions.set_persona(
+                        &seat_id,
+                        crate::seat_pack::rules(&req.provider, &req.mode, t.as_deref()),
+                    ),
                     _ => {
                         archive_unstarted(&st, &seat_id, "persona_unread", "aibd:persona_unread")
                             .await;
@@ -4238,8 +4275,28 @@ async fn open_checked_inner(
                 }
             }
             match start_session(&st, &seat_id, &card, argv, &cwd, &req.mode).await {
-                Ok(session) => response["session"] = session,
+                Ok(session) => {
+                    response["session"] = session;
+                    // which version of its persona its conversation begins with (seat_persona)
+                    let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let start = crate::seat_persona::Start {
+                            brand: &req.provider,
+                            card: &card,
+                            why: None,
+                            conv: &session_uuid,
+                            resumed: false,
+                            at: &now_rfc3339(),
+                        };
+                        crate::seat_persona::started(&dir, &id, &start);
+                    })
+                    .await;
+                }
                 Err(e) => response["session_error"] = e,
+            }
+            if response.get("session_error").is_some() {
+                // what it was to be told is made again at its next start
+                st.sessions.forget_persona(&seat_id);
             }
             if let Some(c) = &carried {
                 response["carried"] = serde_json::json!(c.paths);

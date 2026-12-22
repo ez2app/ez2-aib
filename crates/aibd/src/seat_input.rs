@@ -3911,7 +3911,9 @@ pub const RESTART: &str = "seat_restart";
 /// `{"type":"seat_restart","seat_id":…,"idem_key":…}`: the built-in page starts a stopped seat
 /// again as a rejoin would ([`crate::revive::restart`]). A user folder page may not (as with
 /// stop and open); a pairing carried over an update opens no seat (519d0 r16 裁定 3), so it
-/// restarts none either. A seat running now is 409 `seat_running`.
+/// restarts none either. A seat running now is 409 `seat_running`. `"talk"` (may be left out):
+/// `"new"` a new conversation, `"back"` the one it left last ([`crate::seat_talk`]; security
+/// review pending), both behind the same gates.
 async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Value) -> Response {
     if held_as_user_page(&page).await {
         return refuse(
@@ -3942,6 +3944,13 @@ async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Valu
             "body must be {type, seat_id, idem_key}",
         );
     };
+    let Some(talk) = crate::seat_talk::asked(&body) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "talk must be new or back, or left out",
+        );
+    };
     // A11 r1 M1 (f163c REVIEW-a11 r0): a dgrs seat starts with no sandbox again: the owner is
     // asked first, as at its open
     let ticket = body.get("ticket").and_then(Value::as_str);
@@ -3961,7 +3970,20 @@ async fn seat_restart(st: AppState, page: crate::pairing::PageAccess, body: Valu
     }
     let by = json!({"pairing": hex(&page.digest[..8]), "page": "built_in"});
     use crate::revive::NotRestarted as N;
-    match crate::revive::restart(&st, seat_id, by).await {
+    use crate::seat_talk::Talk;
+    let started = match talk {
+        Talk::AsItWas => crate::revive::restart(&st, seat_id, by).await,
+        // `kept` false: its next start picks the old conversation up again
+        Talk::New => match crate::seat_talk::anew(&st, seat_id, by).await {
+            Ok((session_id, kept)) => {
+                return Json(json!({"seat_id": seat_id, "session_id": session_id, "kept": kept}))
+                    .into_response();
+            }
+            Err(e) => Err(e),
+        },
+        Talk::Back => crate::seat_talk::back(&st, seat_id, by).await,
+    };
+    match started {
         Ok(session_id) => {
             Json(json!({"seat_id": seat_id, "session_id": session_id})).into_response()
         }

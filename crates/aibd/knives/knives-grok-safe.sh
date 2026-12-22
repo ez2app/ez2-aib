@@ -108,8 +108,8 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
   -- cargo test -p aibd --locked --lib 'sessions::tests::a_grok_turn_is_checked_again_before_it_starts'
 # g-opener (the user's words first in the prompt file: a slash command there runs on this machine; 3e53b M2)
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
-  '                let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));' \
-  '                let prompt = turn_prompt(persona.as_deref(), &text, turn == 0);' \
+  '                let prompt = prompt_text(&first.before(&text));' \
+  '                let prompt = first.before(&text);' \
   --expect-fail 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported' \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported'
 # g-unknown (a key the measured listing did not have, not empty, opens; 3e53b L2)

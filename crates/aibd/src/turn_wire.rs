@@ -49,6 +49,13 @@ pub trait Brand: Send + 'static {
     ) -> Vec<String>;
     /// The Claude-style lines one output line of the program becomes (none, one or more).
     fn lines(&mut self, raw: &str) -> Vec<String>;
+    /// Whether the next turn goes on in this one's conversation: the brand has what names it. A
+    /// turn that answered but named none is followed by a conversation that knows nothing yet.
+    fn in_talk(&self) -> bool {
+        true
+    }
+    /// The turn is stopped for a tool it used: the line that said so was not read by the brand.
+    fn stopped_for_a_tool(&mut self) {}
     /// What is left to say once the turn's output closed without a `result` line.
     fn finish(&mut self) -> Vec<String>;
     /// The account the turn's program was started on (r46 afb95 M1), for a brand that reads a
@@ -588,6 +595,8 @@ impl Drop for TimeLimit {
     }
 }
 
+/// One turn, to its end. `Ok(true)`: the model has read what it was given and the next turn goes
+/// on from there; `Ok(false)`: not known to; `Err`: not started, and why.
 #[allow(clippy::too_many_arguments)]
 fn run_turn(
     st: &Arc<State>,
@@ -799,6 +808,8 @@ fn run_turn(
     });
     let mut emitted_result = false;
     let mut failed = false;
+    // the model said something or used a tool: it has read what it was given
+    let mut heard = false;
     let mut cut = false;
     let mut unlisted = None;
     let mut unread = None;
@@ -811,6 +822,8 @@ fn run_turn(
                 continue;
             }
             Ok(Msg::Unlisted(tool)) => {
+                heard = true;
+                brand.stopped_for_a_tool();
                 unlisted = Some(tool);
                 cut = true;
                 break;
@@ -833,10 +846,13 @@ fn run_turn(
         for out_line in lines {
             // a result says why in aibd's own fixed words or not at all
             let out_line = result_why_fixed(&out_line);
-            if let Some(result) = serde_json::from_str::<Value>(&out_line)
-                .ok()
-                .filter(|v| v.get("type").and_then(Value::as_str) == Some("result"))
-            {
+            let made = serde_json::from_str::<Value>(&out_line).ok();
+            let of = |kind: &str| {
+                made.as_ref()
+                    .filter(|v| v.get("type").and_then(Value::as_str) == Some(kind))
+            };
+            heard |= of("assistant").is_some();
+            if let Some(result) = of("result") {
                 emitted_result = true;
                 // (cut by the brand's own time limit: no error of the account)
                 failed = result["is_error"] == true && result["why"] != WHY_TIME;
@@ -872,7 +888,7 @@ fn run_turn(
             };
             write_line(out_w, &l);
         }
-        return Ok(false);
+        return Ok(heard && brand.in_talk());
     }
     if late {
         if !emitted_result {
@@ -886,7 +902,7 @@ fn run_turn(
             );
             write_line(out_w, &stopped_line(&why, WHY_TIME, ms_since(began)));
         }
-        return Ok(false);
+        return Ok(heard && brand.in_talk());
     }
     // the output closed: the root's exit, then the turn's tree stopped and reaped; a stop
     // that took the turn first has its report already
@@ -928,7 +944,8 @@ fn run_turn(
             &json!({"type":"result","subtype": if exit_ok { "success" } else { "error" },"is_error": !exit_ok,"result": msg,"duration_ms": ms_since(began).max(1)}).to_string(),
         );
     }
-    Ok(exit_ok)
+    // a program that ended well but answered nothing may have asked for a sign-in: not heard
+    Ok(emitted_result && exit_ok && !failed && brand.in_talk())
 }
 
 /// Start a turn-by-turn session backed by pipes into `session_output`. Each turn's program
@@ -978,6 +995,7 @@ pub fn spawn_with_work(
                 None => (None, None, None),
             };
             let mut turn = 0usize;
+            let mut first = crate::seat_pack::FirstWords::new(persona);
             while let Ok(raw_in) = rx.recv() {
                 if st_bg.stopping.load(Ordering::SeqCst) {
                     break;
@@ -986,7 +1004,7 @@ pub fn spawn_with_work(
                     continue;
                 };
                 let began = Instant::now();
-                let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));
+                let prompt = prompt_text(&first.before(&text));
                 let wrapped: String;
                 let prompt_dir = match work_cfg.as_ref() {
                     Some(TurnWork::Grok { tmp_dir, .. })
@@ -1046,12 +1064,15 @@ pub fn spawn_with_work(
                 if stopped {
                     break;
                 }
-                if let Err(why) = ran {
-                    write_line(
-                        &mut out_w,
-                        &result_timed(&error_line(&why), ms_since(began)),
-                    );
-                    continue;
+                match ran {
+                    Err(why) => {
+                        write_line(
+                            &mut out_w,
+                            &result_timed(&error_line(&why), ms_since(began)),
+                        );
+                        continue;
+                    }
+                    Ok(answered) => first.turn_over(answered),
                 }
                 turn += 1;
             }
@@ -1666,6 +1687,29 @@ mod tests {
         }
     }
 
+    /// A [`StayTurn`] whose stdin is the test's.
+    struct Typed(Box<dyn Running>, Option<Input>);
+    impl Running for Typed {
+        fn pid(&self) -> u32 {
+            self.0.pid()
+        }
+        fn take_output(&mut self) -> Option<Output> {
+            self.0.take_output()
+        }
+        fn take_input(&mut self) -> Option<Input> {
+            self.1.take()
+        }
+        fn try_exit(&mut self) -> std::io::Result<Option<Exit>> {
+            self.0.try_exit()
+        }
+        fn exit_wait(&self) -> Arc<dyn ExitWait> {
+            self.0.exit_wait()
+        }
+        fn stop(&mut self, grace: Duration) -> Stop {
+            self.0.stop(grace)
+        }
+    }
+
     fn stay_spawn(spec: &Spec, _l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
         let (r, mut w) = std::io::pipe().unwrap();
         let said: Vec<String> = spec
@@ -2120,6 +2164,253 @@ mod tests {
             }),
             turn.take_input(),
         )))
+    }
+
+    /// The first three turns of a seat reach nobody (one says so on its result and exits 0, as
+    /// grok does; one cannot be started; one prints a line no brand reads, as a program that
+    /// wants a sign-in does, and exits 0), the later ones answer.
+    fn slow_to_answer(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let mut turn = fake_spawn(spec, l)?;
+        let out = match mine(&spec.cwd).len() {
+            1 => "MADE {\"type\":\"result\",\"is_error\":true,\"result\":\"not signed in\"}\n",
+            2 => {
+                return Err(SpawnFail {
+                    tag: "test".into(),
+                    left_running: None,
+                })
+            }
+            3 => "please sign in\n",
+            _ => "ANSWER OK\n",
+        };
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(out.as_bytes().to_vec())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            turn.take_input(),
+        )))
+    }
+
+    /// What a seat is told first (crate::seat_pack) goes again after a turn nobody answered, and
+    /// not after one that was.
+    #[test]
+    fn the_first_words_go_again_after_a_turn_that_failed() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd03".into(),
+            argv: vec!["/bin/brand".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: slow_to_answer,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit: TURN_LIMIT,
+        };
+        let brand = Box::new(TestBrand(PromptBy::File));
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for (n, (words, given)) in [
+            ("one", "CARD\n\none"),
+            ("two", "CARD\n\ntwo"),
+            ("three", "CARD\n\nthree"),
+            ("four", "CARD\n\nfour"),
+            ("five", "five"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let user = json!({"type":"user","message":{"role":"user","content":words}});
+            writeln!(input, "{user}").unwrap();
+            let mut seen = String::new();
+            while !seen.contains("\"result\"") {
+                let more = out.read_line(&mut seen).unwrap();
+                assert!(more > 0, "reason: no_result {seen}");
+            }
+            assert_eq!(
+                mine(d.path())[n].2,
+                format!("{PROMPT_OPENER}\n{given}"),
+                "reason: first_words turn {n}"
+            );
+        }
+    }
+
+    /// Taken is not heard: every line was taken by the seat (its writer was told so) before the
+    /// first turn ended, and the words still go with each until a turn answered.
+    #[test]
+    fn words_taken_before_a_turn_failed_are_not_heard() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd06".into(),
+            argv: vec!["/bin/brand".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: slow_to_answer,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit: TURN_LIMIT,
+        };
+        let brand = Box::new(TestBrand(PromptBy::File));
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for n in 0..5 {
+            let user = json!({"type":"user","message":{"role":"user","content":format!("w{n}")}});
+            writeln!(input, "{user}").unwrap();
+        }
+        let mut seen = String::new();
+        while seen.matches("\"type\":\"result\"").count() < 5 {
+            let more = out.read_line(&mut seen).unwrap();
+            assert!(more > 0, "reason: no_result {seen}");
+        }
+        let given: Vec<String> = mine(d.path()).into_iter().map(|t| t.2).collect();
+        for (n, t) in given.iter().enumerate() {
+            let want = if n < 4 {
+                format!("CARD\n\nw{n}")
+            } else {
+                "w4".into()
+            };
+            assert_eq!(
+                t,
+                &format!("{PROMPT_OPENER}\n{want}"),
+                "reason: taken_was_heard turn {n}"
+            );
+        }
+    }
+
+    /// A copilot turn that answered and exited 0 without naming its conversation.
+    fn unnamed_spawn(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let mut turn = fake_spawn(spec, l)?;
+        let out = json!({"type": "result", "exitCode": 0});
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(format!("{out}\n").into_bytes())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            turn.take_input(),
+        )))
+    }
+
+    /// With no name for the conversation the next turn begins another, which knows nothing.
+    #[test]
+    fn the_first_words_go_again_into_a_conversation_that_knows_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd04".into(),
+            argv: vec!["/bin/copilot".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: unnamed_spawn,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit: TURN_LIMIT,
+        };
+        let brand = crate::copilot_wire::brand();
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for (n, words) in ["one", "two"].into_iter().enumerate() {
+            let user = json!({"type":"user","message":{"role":"user","content":words}});
+            writeln!(input, "{user}").unwrap();
+            let mut seen = String::new();
+            while !seen.contains("\"result\"") {
+                let more = out.read_line(&mut seen).unwrap();
+                assert!(more > 0, "reason: no_result {seen}");
+            }
+            assert_eq!(
+                mine(d.path())[n].1,
+                format!("{PROMPT_OPENER}\nCARD\n\n{words}"),
+                "reason: first_words turn {n}"
+            );
+        }
+    }
+
+    /// One turn stopped early that printed `said`: whether its model had read what it was given.
+    fn heard_before_the_stop(said: &[&str], limit: Duration) -> bool {
+        let d = tempfile::tempdir().unwrap();
+        let mut argv = vec!["/bin/brand".to_owned()];
+        argv.extend(said.iter().map(|s| format!("out={s}")));
+        let spec = Spec {
+            id: "s_0123456789abcd05".into(),
+            argv,
+            cwd: d.path().into(),
+            env: vec![(
+                "TEST_CLEARED".into(),
+                d.path().to_string_lossy().into_owned(),
+            )],
+            pass: Vec::new(),
+            input: true,
+        };
+        // the text on stdin, kept as `fake_spawn` keeps it
+        fn spawn_by(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+            let input = fake_spawn(spec, l.clone())?.take_input();
+            let mut stay = stay_spawn(spec, l)?;
+            let _ = stay.take_input();
+            Ok(Box::new(Typed(stay, input)))
+        }
+        let turns = Turns {
+            spawn: spawn_by,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit,
+        };
+        let brand = Box::new(TestBrand(PromptBy::Stdin));
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for words in ["one", "two"] {
+            let user = json!({"type":"user","message":{"role":"user","content":words}});
+            writeln!(input, "{user}").unwrap();
+            let mut seen = String::new();
+            while !seen.contains("\"result\"") {
+                let more = out.read_line(&mut seen).unwrap();
+                assert!(more > 0, "reason: no_result {seen}");
+            }
+        }
+        let all = mine(d.path());
+        assert!(all[0].1.contains("CARD"), "reason: not_told {}", all[0].1);
+        !all[1].1.contains("CARD")
+    }
+
+    /// A turn stopped for its tool or its time was heard when the model had said or done
+    /// something by then, and only then.
+    #[test]
+    fn a_stopped_turn_was_heard_when_its_model_did_something() {
+        let long = Duration::from_secs(60);
+        let says = r#"MADE {"type":"assistant","message":{"role":"assistant","content":[]}}"#;
+        assert!(
+            heard_before_the_stop(&[r#"{"tool":"schedule"}"#], long),
+            "reason: said_again_after_a_tool"
+        );
+        let short = Duration::from_millis(300);
+        assert!(
+            heard_before_the_stop(&[says], short),
+            "reason: said_again_after_words"
+        );
+        assert!(
+            !heard_before_the_stop(&["nothing to say"], short),
+            "reason: lost_with_nothing_said"
+        );
     }
 
     /// The persona card, the first words and a later turn's (its conversation picked up) all
