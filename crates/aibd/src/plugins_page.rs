@@ -396,6 +396,9 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     if name == crate::seat_tick::PLUGIN {
         crate::seat_tick::switched(on);
     }
+    if name == crate::duet_mailbox::PLUGIN {
+        crate::seat_remind::switched(on);
+    }
     Ok(list(home, windows))
 }
 
