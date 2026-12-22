@@ -940,8 +940,9 @@ async fn rejoin_with(
         );
     }
     // 519d0 11-21 M6 / A14: a restarted seat is told its mode (and a work seat its commands)
-    // as an opened one is; codex in thread/start
-    if "codex" == meta.provider {
+    // as an opened one is; every brand but claude by its session (seat_pack; security review
+    // pending)
+    if crate::seat_pack::by_session(&meta.provider) {
         let f = file.clone();
         let card = tokio::task::spawn_blocking(move || f.map(std::fs::read_to_string).transpose())
             .await
@@ -950,7 +951,7 @@ async fn rejoin_with(
             .ok_or(Skip::PersonaText)?;
         st.sessions.set_persona(
             &seat.seat_id,
-            crate::seats::codex_instructions(&mode, card.as_deref()),
+            crate::seat_pack::rules(&meta.provider, &mode, card.as_deref()),
         );
     }
     if crate::seats::told_its_mode(&meta.provider) {

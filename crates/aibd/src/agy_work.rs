@@ -510,7 +510,7 @@ pub fn spawn(
                 line.clear();
             }
 
-            let mut is_first = true;
+            let mut first = crate::seat_pack::FirstWords::new(persona);
             while let Ok(raw_in) = in_rx.recv() {
                 if st.stopping.load(Ordering::SeqCst) {
                     break;
@@ -518,9 +518,7 @@ pub fn spawn(
                 let Some(prompt_raw) = crate::turn_wire::user_text(&raw_in) else {
                     continue;
                 };
-                let full_prompt =
-                    crate::turn_wire::turn_prompt(persona.as_deref(), &prompt_raw, is_first);
-                is_first = false;
+                let full_prompt = first.before(&prompt_raw);
                 if let Ok(mut g) = guard.lock() {
                     *g = TurnGuard::default();
                 }
@@ -594,6 +592,8 @@ pub fn spawn(
                                 );
                             }
                             let is_err = v.get("error").is_some();
+                            // told only once the turn that carried it was answered
+                            first.turn_over(!is_err);
                             let res_text = if is_err {
                                 v["error"]["message"]
                                     .as_str()

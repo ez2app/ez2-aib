@@ -928,7 +928,7 @@ fn run_turn(
             &json!({"type":"result","subtype": if exit_ok { "success" } else { "error" },"is_error": !exit_ok,"result": msg,"duration_ms": ms_since(began).max(1)}).to_string(),
         );
     }
-    Ok(exit_ok)
+    Ok(exit_ok && !failed)
 }
 
 /// Start a turn-by-turn session backed by pipes into `session_output`. Each turn's program
@@ -978,6 +978,7 @@ pub fn spawn_with_work(
                 None => (None, None, None),
             };
             let mut turn = 0usize;
+            let mut first = crate::seat_pack::FirstWords::new(persona);
             while let Ok(raw_in) = rx.recv() {
                 if st_bg.stopping.load(Ordering::SeqCst) {
                     break;
@@ -986,7 +987,7 @@ pub fn spawn_with_work(
                     continue;
                 };
                 let began = Instant::now();
-                let prompt = prompt_text(&turn_prompt(persona.as_deref(), &text, turn == 0));
+                let prompt = prompt_text(&first.before(&text));
                 let wrapped: String;
                 let prompt_dir = match work_cfg.as_ref() {
                     Some(TurnWork::Grok { tmp_dir, .. })
@@ -1046,12 +1047,15 @@ pub fn spawn_with_work(
                 if stopped {
                     break;
                 }
-                if let Err(why) = ran {
-                    write_line(
-                        &mut out_w,
-                        &result_timed(&error_line(&why), ms_since(began)),
-                    );
-                    continue;
+                match ran {
+                    Err(why) => {
+                        write_line(
+                            &mut out_w,
+                            &result_timed(&error_line(&why), ms_since(began)),
+                        );
+                        continue;
+                    }
+                    Ok(answered) => first.turn_over(answered),
                 }
                 turn += 1;
             }
@@ -2120,6 +2124,78 @@ mod tests {
             }),
             turn.take_input(),
         )))
+    }
+
+    /// The first two turns of a seat end in an error of its program's own (one says so on its
+    /// result and exits 0, as grok does; one cannot be started), the later ones answer.
+    fn slow_to_answer(spec: &Spec, l: Option<Arc<Lineage>>) -> Result<Box<dyn Running>, SpawnFail> {
+        let mut turn = fake_spawn(spec, l)?;
+        let out = match mine(&spec.cwd).len() {
+            1 => "MADE {\"type\":\"result\",\"is_error\":true,\"result\":\"not signed in\"}\n",
+            2 => {
+                return Err(SpawnFail {
+                    tag: "test".into(),
+                    left_running: None,
+                })
+            }
+            _ => "ANSWER OK\n",
+        };
+        Ok(Box::new(FakeTurn(
+            Some(Output {
+                stdout: Box::new(std::io::Cursor::new(out.as_bytes().to_vec())),
+                stderr: Box::new(std::io::Cursor::new(Vec::new())),
+            }),
+            turn.take_input(),
+        )))
+    }
+
+    /// What a seat is told first (crate::seat_pack) goes again after a turn nobody answered, and
+    /// not after one that was.
+    #[test]
+    fn the_first_words_go_again_after_a_turn_that_failed() {
+        let d = tempfile::tempdir().unwrap();
+        let spec = Spec {
+            id: "s_0123456789abcd03".into(),
+            argv: vec!["/bin/brand".into(), "--safe".into()],
+            cwd: d.path().into(),
+            env: Vec::new(),
+            pass: Vec::new(),
+            input: true,
+        };
+        let turns = Turns {
+            spawn: slow_to_answer,
+            lineage: None,
+            prompt_dir: d.path().join("turn-prompts"),
+            check: folder_check,
+            own_dir: None,
+            limit: TURN_LIMIT,
+        };
+        let brand = Box::new(TestBrand(PromptBy::File));
+        let mut s = spawn(&spec, Some("CARD".into()), turns, brand).unwrap();
+        let mut input = s.take_input().unwrap();
+        let mut out = BufReader::new(s.take_output().unwrap().stdout);
+        for (n, (words, given)) in [
+            ("one", "CARD\n\none"),
+            ("two", "CARD\n\ntwo"),
+            ("three", "CARD\n\nthree"),
+            ("four", "four"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let user = json!({"type":"user","message":{"role":"user","content":words}});
+            writeln!(input, "{user}").unwrap();
+            let mut seen = String::new();
+            while !seen.contains("\"result\"") {
+                let more = out.read_line(&mut seen).unwrap();
+                assert!(more > 0, "reason: no_result {seen}");
+            }
+            assert_eq!(
+                mine(d.path())[n].2,
+                format!("{PROMPT_OPENER}\n{given}"),
+                "reason: first_words turn {n}"
+            );
+        }
     }
 
     /// The persona card, the first words and a later turn's (its conversation picked up) all

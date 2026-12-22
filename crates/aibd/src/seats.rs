@@ -1266,7 +1266,12 @@ pub fn seat_prompt_file(
     let mut text = seat_prompt_head(mode).into_bytes();
     if let Some(p) = persona {
         text.extend_from_slice(b"\n\n");
-        text.extend(std::fs::read(p)?);
+        let card = std::fs::read(p)?;
+        // without the attributes on top of it (seat_pack; security review pending)
+        text.extend_from_slice(match std::str::from_utf8(&card) {
+            Ok(t) => crate::seat_pack::card_body(t).as_bytes(),
+            Err(_) => &card,
+        });
     }
     let sha = crate::preview::sha256_hex(&text);
     let path = dir.join(format!("work-prompt-{}.md", &sha[..16]));
@@ -1283,7 +1288,8 @@ pub fn told_its_mode(provider: &str) -> bool {
 /// A14: what a codex seat gets as developerInstructions: [`seat_prompt_head`], then its card.
 pub fn codex_instructions(mode: &str, card: Option<&str>) -> String {
     let mut t = seat_prompt_head(mode);
-    if let Some(c) = card.filter(|c| !c.is_empty()) {
+    let card = card.map(crate::seat_pack::card_body);
+    if let Some(c) = card.filter(|c| !c.trim().is_empty()) {
         t.push_str("\n\n");
         t.push_str(c);
     }
@@ -3884,9 +3890,11 @@ async fn open_checked_inner(
             .into_response();
         }
     }
+    // what the brand is really given at its start, never "applied" of what is still to go
+    let told = crate::seat_pack::told(&req.provider, persona_file.is_some());
     let mut plan = serde_json::json!({
         "persona": {"uid": card.uid, "name": card.name, "persona_sha": card.persona_sha,
-                    "applied": persona_file.is_some()},
+                    "applied": told["applied"], "by": told["by"]},
         "provider": req.provider,
         "mode": req.mode,
         "model": req.model,
@@ -4014,7 +4022,8 @@ async fn open_checked_inner(
         "seat_id": seat_id,
         "persona_uid": card.uid,
         "persona_sha": card.persona_sha,
-        "persona_applied": persona_file.is_some(),
+        "persona_applied": told["applied"],
+        "persona_by": told["by"],
         // S89-dgrs (5d33a): which policy env names this seat does not inherit
         "env_withheld": withheld_for(&req.mode),
         "provider": req.provider,
@@ -4185,18 +4194,21 @@ async fn open_checked_inner(
                 let by = format!("with_seat:{}", seat_code(other));
                 crate::assign::join_nodes(&st, other, &seat_id, by, req.join_role).await;
             }
-            // S89-live-2: codex takes the card in thread/start, not as a file in argv: the
+            response["persona"] = told;
+            // S89-live-2: codex takes the card in thread/start, not as a file in argv, and grok,
+            // copilot and agy with the first message (seat_pack; security review pending): the
             // kept text (sha checked when kept) goes to the session that starts now; A14: after
             // its mode, also with no card
-            if req.provider == "codex" {
+            if crate::seat_pack::by_session(&req.provider) {
                 let f = persona_file.clone();
                 let text =
                     tokio::task::spawn_blocking(move || f.map(std::fs::read_to_string).transpose())
                         .await;
                 match text {
-                    Ok(Ok(t)) => st
-                        .sessions
-                        .set_persona(&seat_id, codex_instructions(&req.mode, t.as_deref())),
+                    Ok(Ok(t)) => st.sessions.set_persona(
+                        &seat_id,
+                        crate::seat_pack::rules(&req.provider, &req.mode, t.as_deref()),
+                    ),
                     _ => {
                         archive_unstarted(&st, &seat_id, "persona_unread", "aibd:persona_unread")
                             .await;
