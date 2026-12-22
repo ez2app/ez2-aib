@@ -1065,6 +1065,12 @@ async fn persona_given(
 /// The refusals a restart names instead of `start_failed` (the `(code)` aibd writes at the end
 /// of its own `session_error` message; nothing a program printed is read as a reason).
 pub const START_REASONS: &[&str] = &[
+    // the seat's own permission row: not read, damaged, an item off that is not kept from it
+    // here, or more turned off while it was being started
+    crate::perm_less::UNREAD,
+    crate::perm_less::ROW_BAD,
+    crate::perm_less::NOT_HELD,
+    crate::perm_less::MOVED,
     "codex_folder_settings",
     "codex_mcp_unlisted",
     "codex_mcp_unnamed",

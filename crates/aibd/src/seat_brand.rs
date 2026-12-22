@@ -146,8 +146,8 @@ pub fn brand_refusal(
 
 /// Whether aibd keeps `item` from a seat on `provider` when the seat has it off. `brain`:
 /// brain_note refuses a seat that does not hold it ([`crate::perm_apply::holds`]) whatever its
-/// brand, and claude also loses the tool. No other item a mode gives can be taken away today
-/// ([`crate::perm_tpl::DROPPABLE_NOW`]).
+/// brand, and claude also loses the tool. What else can be taken away, and from which brand:
+/// [`crate::perm_less`] ([`off_not_held_back`] asks both).
 pub fn held_back_on(provider: &str, item: &str) -> bool {
     // DROPPABLE_NOW is ["brain"] today (afb95 r1 N2: one condition, not two)
     crate::perm_tpl::DROPPABLE_NOW.contains(&item) && aib_seatopen::AIB2_BRANDS.contains(&provider)
@@ -180,7 +180,10 @@ pub fn off_not_held_back(
         .iter()
         .copied()
         .filter(|k| items.is_none_or(|i| !i.on(k)))
-        .filter(|k| !held_back_on(provider, k))
+        .filter(|k| {
+            !held_back_on(provider, k)
+                && !items.is_some_and(|i| crate::perm_less::can_drop(provider, mode, &i, k))
+        })
         .collect()
 }
 

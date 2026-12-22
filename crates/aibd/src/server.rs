@@ -97,6 +97,8 @@ pub struct Started {
 
 /// A seat's turn is over (or it was started): what waited for that, in this order.
 async fn turn_end(st: AppState, seat: String) {
+    // a lower the person asked for during the turn is taken now, before anything starts another
+    crate::perm_apply::lower_after_turn(&st, &seat).await;
     // 暫時提權: a raise that waits for this turn's end comes before what waits for it
     crate::perm_raise_do::turn_over(&st, &seat).await;
     crate::seat_send::redeliver(st.clone(), seat.clone()).await;
@@ -671,8 +673,9 @@ pub async fn run(
     let redeliver_state = state.clone();
     tokio::spawn(async move {
         while let Some(seat) = started_rx.recv().await {
-            // a raise of this seat may stop and start it here: no other seat waits for that
-            if crate::perm_raise_do::waits_for_turn(&seat) {
+            // a raise or a lower of this seat may stop and start it here: no other seat waits for that
+            if crate::perm_raise_do::waits_for_turn(&seat) || crate::perm_apply::lower_waits(&seat)
+            {
                 tokio::spawn(turn_end(redeliver_state.clone(), seat));
             } else {
                 turn_end(redeliver_state.clone(), seat).await;

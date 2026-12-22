@@ -309,6 +309,10 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     // what the seat runs with now, judged against the lowest of its mode, what waits and its
     // row (afb95 M1): a seat put below its row is raised only with the owner
     let mut new = effective(to, &asked);
+    // what a template took from this work seat stays off unless it is asked for
+    let provider = crate::perm_less::provider_of(&st, &seat_id).await;
+    let has = pending.as_ref().unwrap_or(&now);
+    new = crate::perm_less::still_off(&provider, &mode, has, &asked, to, new);
     let waits = pending_state
         .as_ref()
         .map(|p| p.base.as_str())

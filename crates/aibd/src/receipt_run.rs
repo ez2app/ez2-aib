@@ -912,6 +912,10 @@ pub async fn seat_act(st: AppState, seat: &str, body: Value) -> Response {
         if !mode_may_ask(mode.as_deref()) {
             return refuse(StatusCode::FORBIDDEN, "receipt_work_seat_only");
         }
+        // a receipt runs commands on another machine: not for a seat whose commands are off
+        if crate::perm_less::item_off(&st, seat, mode.as_deref(), crate::perm_less::CMD).await {
+            return refuse(StatusCode::FORBIDDEN, crate::perm_less::ITEM_OFF);
+        }
     }
     handle(st, Some(seat.to_owned()), body).await
 }

@@ -308,7 +308,9 @@ pub(crate) async fn seat_now(st: &AppState, seat: &str) -> Option<Now> {
     let (store, id) = (st.store.clone(), seat.to_owned());
     let (s, m) = off(move || Some((store.seat(&id).ok()??, store.seat_meta(&id).ok()??))).await??;
     let mode = m.mode.clone()?;
-    let (_, items, ..) = crate::perm_apply::now_of(st, seat).await.ok()?;
+    let (_, items, waiting, ..) = crate::perm_apply::now_of(st, seat).await.ok()?;
+    // what waits to be taken away counts as gone: a raise and its way back never drop it
+    let items = waiting.map_or(items, |w| items.both(&w));
     // what it can do is its mode's, less what its row has off
     let gives = crate::perm_apply::mode_items(&mode);
     Some(Now {

@@ -1217,17 +1217,27 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 // afb95 (artifact MCP r1): a work or dgrs seat posts; its files are in the shared
                 // pending folder, which a safe seat neither reads nor writes
                 let (store, s) = (st.store.clone(), seat.clone());
-                let mode_may_post = tokio::task::spawn_blocking(move || {
-                    let mode = store.seat_meta(&s).ok().flatten().and_then(|m| m.mode);
-                    crate::seat_pending::mode_may_read(mode.as_deref())
+                let mode = tokio::task::spawn_blocking(move || {
+                    store.seat_meta(&s).ok().flatten().and_then(|m| m.mode)
                 })
                 .await
-                .unwrap_or(false);
-                if !mode_may_post {
+                .ok()
+                .flatten();
+                if !crate::seat_pending::mode_may_read(mode.as_deref()) {
                     return refuse(
                         StatusCode::FORBIDDEN,
                         "mode_not_allowed",
                         "only a work or dgrs seat posts artifacts",
+                    );
+                }
+                // its files are ones it wrote: not for a seat whose 寫程式 is off
+                if crate::perm_less::item_off(&st, &seat, mode.as_deref(), crate::perm_less::CODE)
+                    .await
+                {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        crate::perm_less::ITEM_OFF,
+                        crate::perm_less::ITEM_OFF_SAID,
                     );
                 }
                 return artifact_post(st, seat, body).await;

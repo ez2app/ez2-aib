@@ -2925,7 +2925,7 @@ pub async fn page_open(
             .into_response()
         }
         (Some(uid), Some(rev)) => {
-            let e = match crate::perm_apply::template_at(&st, uid, rev).await {
+            let e = match crate::perm_apply::template_at(&st, uid, rev, &req.provider).await {
                 Ok(e) => e,
                 Err(r) => return *r,
             };
@@ -4221,6 +4221,7 @@ async fn open_checked_inner(
                     return internal();
                 }
                 response["not_enforceable"] = crate::perm_apply::not_given_json(&p.base, &p.items);
+                response["partly"] = crate::perm_less::partly(&p.base, &p.items);
                 response["template"] = serde_json::json!({"tpl_uid": p.tpl_uid, "rev": p.rev});
             }
             // FINDING-andy-realrun 1: a seat sharing another's folder is on that seat's items
@@ -5103,6 +5104,9 @@ pub(crate) async fn start_session(
         .first()
         .map(|p| p.to_ascii_lowercase())
         .unwrap_or_default();
+    // what the seat's own row has off is taken out here, where every start comes through (an open,
+    // 重開, 清對話, 換模型, 換帳號, 換品牌 and aibd's own); not read, or not kept from it here ⇒ not started
+    crate::perm_less::before_start(st, seat_id, &relay_family, mode, &mut argv).await?;
     let claude = relay_family == "claude";
     if claude {
         // 待決收齊: off unless the person turned it on
@@ -5427,6 +5431,8 @@ pub(crate) async fn start_session(
         );
     };
     req.env.push((crate::seat_token::ENV.to_owned(), file));
+    // a work seat's last look at its own row (a site seat's own look is below, still the last)
+    crate::perm_less::still(st, seat_id, &relay_family, mode, &req.argv).await?;
     // the last step before the start, after all that joins the words on the way
     if mode == crate::site_seat::MODE {
         let (sessions, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());

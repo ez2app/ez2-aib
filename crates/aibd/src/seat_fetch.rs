@@ -287,6 +287,7 @@ pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Respo
             "body must be {type, seat_id?, sha}",
         );
     };
+    let by_seat = token_seat.is_some();
     let seat = match which_seat(token_seat, req.seat_id) {
         Ok(s) => s,
         Err((status, reason)) => {
@@ -323,6 +324,18 @@ pub async fn act(st: AppState, body: Value, token_seat: Option<String>) -> Respo
             StatusCode::FORBIDDEN,
             "fetch_host_seat",
             "a host seat has no copy of a repo to fetch into",
+        );
+    }
+    // it writes into the seat's own copy: not for a work seat whose 寫程式 is off
+    let (mode, off) = (meta.mode.as_deref(), crate::perm_less::CODE);
+    if by_seat
+        && mode == Some(crate::perm_less::BASE)
+        && crate::perm_less::item_off(&st, &seat, mode, off).await
+    {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::perm_less::ITEM_OFF,
+            crate::perm_less::ITEM_OFF_SAID,
         );
     }
     let private = st.sessions.private_dir().to_path_buf();

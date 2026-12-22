@@ -355,6 +355,16 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
             "a safe seat does not read the pending folder",
         );
     }
+    // a seat whose 寫程式 is off writes no file here either; it reads as before
+    if kind == WRITE
+        && crate::perm_less::item_off(&st, seat_id, mode.as_deref(), crate::perm_less::CODE).await
+    {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::perm_less::ITEM_OFF,
+            crate::perm_less::ITEM_OFF_SAID,
+        );
+    }
     let (map, cap) = if kind == WRITE {
         (&WRITES, WRITES_PER_MINUTE)
     } else {

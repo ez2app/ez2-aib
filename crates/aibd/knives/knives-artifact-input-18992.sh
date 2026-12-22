@@ -18,5 +18,5 @@ ai '                        payload: json!({"seat": seat, "id": id, "n": n}),' '
 # AI3 a user folder page reads them (reason: user_page_read)
 ai '            if user_page_reads_none || page.carried {' '            if (user_page_reads_none || page.carried) && false {'
 # AI4 (afb95 artifact MCP r1) a safe seat posts (reason: safe_seat_posted)
-ai '                    crate::seat_pending::mode_may_read(mode.as_deref())' '                    crate::seat_pending::mode_may_read(mode.as_deref()) || mode.is_some()'
+ai '                if !crate::seat_pending::mode_may_read(mode.as_deref()) {' '                if !(crate::seat_pending::mode_may_read(mode.as_deref()) || mode.is_some()) {'
 echo "knives-artifact-input: 全咬"

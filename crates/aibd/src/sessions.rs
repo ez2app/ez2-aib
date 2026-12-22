@@ -2530,6 +2530,14 @@ impl Sessions {
                 Box::new(move |line: &[u8], cut: bool| shown.lines(line, cut))
                     as crate::session_output::More
             });
+            // a claude seat with something taken away: its program's own list is read back
+            let more = more.or_else(|| {
+                let watch = crate::perm_less::Watch::of(&spec.argv)?;
+                let (me, sid) = (Arc::downgrade(self), id.clone());
+                Some(crate::perm_less::watching(watch, move |over| {
+                    Self::stop_over(&me, &sid, over);
+                }))
+            });
             let on_stdout = rec.seat_id.clone().map(|seat| {
                 // a new session is not in a turn; its result lines end its turns
                 self.turns.ended(&seat);
@@ -2655,6 +2663,36 @@ impl Sessions {
             return Err(ApiError::new(ErrorCode::Internal, "internal error"));
         }
         Ok(rec)
+    }
+
+    /// The program of session `id` said it has tools the seat was not given: stopped, on a thread
+    /// of its own (the caller reads its output), and written down.
+    fn stop_over(me: &std::sync::Weak<Self>, id: &str, over: Vec<String>) {
+        let Some(me) = me.upgrade() else {
+            return;
+        };
+        tracing::error!(session = %id, tools = ?over, "a seat's program has tools it was not given: stopping it");
+        let id = id.to_owned();
+        let spawned = std::thread::Builder::new()
+            .name("aibd-session-over".into())
+            .spawn(move || {
+                let stopped = me.stop(&id, SHORT_GRACE).is_ok_and(|r| !r.holds_slot);
+                if let Ok(ev) = new_id("ev_") {
+                    let _ = me.store.append(vec![NewEvent {
+                        event_id: ev.clone(),
+                        aggregate_type: "seat_perm".into(),
+                        aggregate_id: ev,
+                        sequence: 1,
+                        event_type: "seat.perm.tools_over".into(),
+                        correlation_id: None,
+                        occurred_at: now_rfc3339(),
+                        payload: serde_json::json!({"session_id": id, "tools": over, "stopped": stopped}),
+                    }]);
+                }
+            });
+        if spawned.is_err() {
+            tracing::error!("could not start the thread that stops a seat");
+        }
     }
 
     /// A slot may have come back: start waiting sessions on their own thread
@@ -3992,6 +4030,13 @@ pub async fn create_for_seat(
             return ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response()
         }
         _ => return ApiError::new(ErrorCode::Internal, "internal error").into_response(),
+    }
+    // this body's argv is the caller's own, not cut to the seat's row: a seat with something
+    // taken away starts by its own way only
+    if crate::perm_less::starts_its_own_way(&st, &seat).await {
+        let said = crate::perm_less::ITEM_OFF_SAID;
+        let e = serde_json::json!({"code": crate::perm_less::ITEM_OFF, "message": said});
+        return (StatusCode::CONFLICT, Json(serde_json::json!({"error": e}))).into_response();
     }
     // Same M1 gate and Idempotency-Key as `POST /api/v1/sessions` (integ preview.3: the
     // seat route came from #592 and the gate from #593; f1fae joined them, 043dd made
