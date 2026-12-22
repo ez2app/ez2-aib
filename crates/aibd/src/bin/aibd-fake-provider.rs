@@ -12,6 +12,7 @@
 //!   the pipe;
 //! - the text `mute` prints the init and nothing else (c44: the model never answers); its turn
 //!   stays open like `hold`'s.
+//! - the text `unpaid` or `signed out` ends the turn as failed in claude's own words ([`refused`]).
 //! - the text `hold` prints the init and the echo but no result: its turn stays open until the
 //!   next line, whose result ends it (N-workspace: a test can keep a seat in a turn).
 //!
@@ -54,6 +55,15 @@ fn text_of(v: &serde_json::Value) -> Option<String> {
         .filter_map(|p| p["text"].as_str())
         .collect();
     Some(parts.concat())
+}
+
+/// What claude prints when the account it runs on is not paid for, or not signed in.
+fn refused(text: &str) -> Option<&'static str> {
+    match text {
+        "unpaid" => Some("Claude Code can't use your Claude subscription, usually because a payment is past due \u{b7} Pay or renew at https://claude.ai/settings/billing"),
+        "signed out" => Some("Not logged in \u{b7} Please run /login"),
+        _ => None,
+    }
 }
 
 fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
@@ -562,7 +572,11 @@ fn main() {
                 "usage": {"input_tokens": tokens, "cache_read_input_tokens": 0,
                     "cache_creation_input_tokens": 0, "output_tokens": 5}},
                 "len": text.len()}),
-            serde_json::json!({"type": "result", "subtype": "success"}),
+            match refused(&text) {
+                Some(why) => serde_json::json!({"type": "result", "subtype": "success",
+                    "is_error": true, "result": why}),
+                None => serde_json::json!({"type": "result", "subtype": "success"}),
+            },
         ]
         .iter()
         // c44: `mute` prints the init only (a provider that took the text, no word from the model)

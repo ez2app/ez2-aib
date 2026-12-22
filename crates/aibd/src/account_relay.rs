@@ -10895,7 +10895,7 @@ mod tests {
             .find("crate::revive::rejoin_held(st, seat_id)")
             .expect("reason: line_before_next");
         let line = re
-            .find("user_line(DISABLE_LINE)")
+            .find("first_line_typed(st, seat_id, &session, DISABLE_LINE)")
             .expect("reason: line_before_next");
         assert!(pick < start && start < line, "reason: line_before_next");
         assert!(
@@ -10956,7 +10956,7 @@ mod tests {
                 checks.len() == 2 && checks[0] < at && checks[1] > at,
                 "reason: rejoined_unticked {f}"
             );
-            let typed = b.find("crate::seat_input::user_line(").unwrap();
+            let typed = b.find("first_line_typed(").unwrap();
             assert!(checks[1] < typed, "reason: rejoined_unticked {f}");
         }
         let one = body("async fn disable_stop_one(");

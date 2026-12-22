@@ -19,11 +19,11 @@ k $'    let _by_book = book_move_done(seat_id);\n    let session = match crate::
 # RNS3 the handoff relay refused and nothing said (reason: not_started_not_said_handoff)
 k '            say_not_started(st, seat_id, &e, book_moved(seat_id), &to_label, how).await;' '            say_not_started(st, &seat_id[..0], &e, book_moved(seat_id), &to_label, how).await;'
 # RNS4 a rejoin that went well said as not started too (reason: not_started_said_twice_rejoin)
-k '    let typed = match crate::seat_input::user_line(&told) {' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = match crate::seat_input::user_line(&told) {'
+k '    let typed = first_line_typed(st, seat_id, &session, &told).await;' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = first_line_typed(st, seat_id, &session, &told).await;'
 # RNS18 the same on the account-disabled relay (reason: not_started_said_twice_disabled)
-k '    let typed = match crate::seat_input::user_line(DISABLE_LINE) {' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = match crate::seat_input::user_line(DISABLE_LINE) {'
+k '    let typed = first_line_typed(st, seat_id, &session, DISABLE_LINE).await;' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = first_line_typed(st, seat_id, &session, DISABLE_LINE).await;'
 # RNS19 the same on the handoff relay (reason: not_started_said_twice_handoff)
-k '    let typed = match crate::seat_input::user_line(&line) {' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = match crate::seat_input::user_line(&line) {'
+k '    let typed = first_line_typed(st, seat_id, &session, &line).await;' '    say_not_started(st, seat_id, &crate::revive::NotRestarted::Unread, false, &to_label, how).await; let typed = first_line_typed(st, seat_id, &session, &line).await;'
 # RNS6 an account with no name given something else as its label (reason: not_started_empty_label)
 k '    json!({"seat": seat, "why": why.word(), "auto": auto, "to_label": to_label,' '    json!({"seat": seat, "why": why.word(), "auto": auto, "to_label": if to_label.is_empty() { seat } else { to_label },'
 # RNS8 automatic said the wrong way round (reason: not_started_auto)
