@@ -348,9 +348,11 @@ mod tests {
                 );
             }
         }
-        // gone for now: not called a folder the person named
+        // gone for now: not called a folder the person named (joined, not written with `/`: in a
+        // Windows real path that is no separator)
+        let gone = Path::new(&root).join("none");
         assert_eq!(
-            m.ok("claude", "work", &format!("{root}/none")),
+            m.ok("claude", "work", gone.to_str().unwrap()),
             Ok(()),
             "reason: missing_called_outside"
         );
@@ -457,10 +459,24 @@ mod tests {
             "reason: not_absolute"
         );
         let dots = m._d.path().join("no").join("..").join("seat-work/seat_a");
-        assert!(
+        // Windows takes the `..` out before it looks, so that is the seat's folder itself there
+        assert_eq!(
             apart(&dots, &[&state], &home).is_err(),
+            cfg!(unix),
             "reason: dots_in_what_is_not_there"
         );
+        // and written the same way, the home and the folder that holds it are refused everywhere
+        for to in ["u", "u/me"] {
+            let through = m._d.path().join("no").join("..").join(to);
+            assert!(
+                apart(&through, &[&state], &home).is_err(),
+                "reason: home_through_dots {to}"
+            );
+            assert!(
+                apart(&work, &[&through], &home).is_err(),
+                "reason: home_beside_through_dots {to}"
+            );
+        }
         // a home that is not there yet is held by the folder it is to be in
         let to_be = m._d.path().join("u").join("new");
         assert!(

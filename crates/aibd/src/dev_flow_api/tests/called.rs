@@ -1791,7 +1791,13 @@ fn what_the_merge_may_bring_is_reviewed_with_it() {
         "review",
         "reason: the_head_under_review_moves_on"
     );
-    for x in [&t[0], &z[0]] {
+    // the other small item's review over, the early one of its own is left: the next still waits
+    for x in [&z[0], &t[0]] {
+        assert_eq!(
+            h.now(C)["waits"],
+            "review",
+            "reason: begun_under_the_early_review"
+        );
         for s in [B, D] {
             ok(h.seat(s, &file(x, "review", "fine", &format!("r-{x}-{s}"))));
         }

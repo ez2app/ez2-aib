@@ -8604,6 +8604,17 @@ pub fn relogin_folder(
 mod tests {
     use super::*;
 
+    /// A home of this test program's own, before anything is said of an account: the book of
+    /// whoever runs the tests (`~/.ez2-aib`) is never written, and none of an earlier run is read.
+    fn own_home() {
+        static H: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        H.get_or_init(|| {
+            let d = tempfile::tempdir().unwrap();
+            std::env::set_var("EZ2_AIB_HOME", d.path());
+            d
+        });
+    }
+
     /// r43 (Andy 12-17 「照建議」; afb95 q_33282abd 1, 4): aibd reads looser or tighter itself.
     /// Looser: the cap removed (null, always), raised, or the month's count set back while above 0;
     /// a change with a looser part is looser. Tighter or unchanged asks nothing.
@@ -13830,6 +13841,7 @@ mod tests {
     /// result. A turn that went well, and the next turn, take none of it.
     #[test]
     fn every_brands_words_of_a_used_up_account_let_its_seats_go_on() {
+        own_home();
         let agy = "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your \
                    subscription to increase your limits. Resets in 118h1m6s.";
         let copilot = r#"402 {"error":{"message":"You have no quota","code":"quota_exceeded"}}"#;
@@ -13875,6 +13887,10 @@ mod tests {
                 saw_rate_limit(Some(&seat), fam, "HTTP 429 Too Many Requests");
                 turn_ended(&seat, Some(""));
                 assert!(failed(), "reason: words_before_the_result_lost {line}");
+                // a refused payment said before an empty result is no used-up account, and counts
+                saw_rate_limit(Some(&seat), fam, "HTTP 402: status 402");
+                turn_ended(&seat, Some(""));
+                assert!(failed(), "reason: words_before_the_result_lost {fam} 402");
                 // words before a result that says less
                 saw_rate_limit(Some(&seat), fam, line);
                 turn_ended(&seat, Some("HTTP 429 Too Many Requests"));
@@ -14171,6 +14187,7 @@ mod tests {
     /// On stderr a tool prints too: only the brand's own words let the seat go on at once.
     #[test]
     fn a_tools_words_on_stderr_never_move_a_seat() {
+        own_home();
         let seat = "seat_stderr_words";
         let goes = |fam: &str, line: &str| {
             running().lock().unwrap().insert(seat.into(), first_id(fam));

@@ -14,7 +14,7 @@ k a_line_that_stops_an_account_also_lets_its_seat_go_on '        "payment is pas
 # SGO2 an account in trouble is picked again at once
 k an_account_in_trouble_is_left_alone_and_has_no_recovery_time 'self.used_up(id, now) || self.trouble_at(id, now).is_some()' 'self.used_up(id, now) || (self.trouble_at(id, now).is_some() && false)'
 # SGO3 a bounced relay waits ten minutes again
-k a_bounced_relay_is_judged_ready_at_once 'chain_may_relay(chain, may_relay(book, &self.seat_id, now)),' 'may_relay(book, &self.seat_id, now),'
+k a_bounced_relay_is_judged_ready_at_once 'chain_may_relay(chain, may_relay(book, &self.seat_id, now)),' 'if false { chain_may_relay(chain, may_relay(book, &self.seat_id, now)) } else { may_relay(book, &self.seat_id, now) },'
 # SGO4 a seat with nowhere to go is judged ready, and stopped
 k a_seat_with_nowhere_to_go_is_not_stopped $'                .is_some(),\n                self.dgrs && !dgrs_on,' $'                .is_some() || true,\n                self.dgrs && !dgrs_on,'
 # SGO5 a key with no cap is one aibd takes
@@ -86,7 +86,7 @@ python3 -I scripts/knife.py crates/aibd/src/agy_wire.rs 'res["result_is_answer"]
   --expect-fail "agy_wire::tests::agys_own_time_limit_is_a_cut_turn_not_an_answer" \
   -- cargo test -p aibd --locked --lib "agy_wire::tests::agys_own_time_limit_is_a_cut_turn_not_an_answer"
 # SGO38 another account's reading holds the first account's letters (reason: another_accounts_reading_taken)
-python3 -I scripts/knife.py crates/aibd/src/talk_brim.rs '    if others.is_some() && others >= newest(&brands) {' '    if false {' \
+python3 -I scripts/knife.py crates/aibd/src/talk_brim.rs '    if others.is_some() && others >= newest(&brands) {' '    if others.is_some() && others >= newest(&brands) && false {' \
   --expect-fail "talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts" \
   -- cargo test -p aibd --locked --lib "talk_brim::tests::with_the_switch_off_the_brands_reading_is_the_first_accounts"
 # SGO39 stopped by its person while a relay stops it, it is started (reason: started_after_its_persons_stop)
@@ -96,7 +96,7 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs 'crate::account_relay:
   --expect-fail "account_relay::tests::a_stopped_seat_on_the_list_is_never_started" \
   -- cargo test -p aibd --locked --lib "account_relay::tests::a_stopped_seat_on_the_list_is_never_started"
 # SGO41 the lines of one turn count as two refusals (reason: one_turn_twice)
-k a_login_refused_once_moves_only_the_seat_it_was_said_to 'x.seat.as_deref() == Some(seat) && t < x.at + SAME_TURN_S' 'x.seat.as_deref() == Some(seat) && t < x.at'
+k a_login_refused_once_moves_only_the_seat_it_was_said_to 'x.seat.as_deref() == Some(seat) && t < x.at + SAME_TURN_S' 'x.seat.as_deref() == Some(seat) && t < x.at + SAME_TURN_S * 0'
 # SGO42 a brand that begins anew is moved for one refused login (reason: conversation_dropped)
 k a_login_refused_once_moves_only_the_seat_it_was_said_to '(x.seat.as_ref() != Some(seat) || !keeps_conversation(fam))' '(x.seat.as_ref() != Some(seat))'
 # SGO43 a stop while a relay starts the seat is lost (reason: stop_lost_in_a_start)
@@ -124,11 +124,11 @@ python3 -I scripts/knife.py crates/aibd/src/usage.rs 'if v.get("is_error").and_t
   --expect-fail "usage::tests::only_a_failed_turns_own_words_stop_an_account" \
   -- cargo test -p aibd --locked --lib "usage::tests::only_a_failed_turns_own_words_stop_an_account"
 # SGO52 a tool's limit on stderr marks the account in a turn that went well (reason: a_tools_limit_taken_for_the_accounts)
-python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs 'limit_said.filter(|_| failed)' 'limit_said.filter(|_| true)' \
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs 'limit_said.filter(|_| failed)' 'limit_said.filter(|_| failed || true)' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
 # SGO53 a failed turn's limit on stderr is not read (reason: a_tools_limit_taken_for_the_accounts)
-python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '&& (failed || (!emitted_result && !exit_ok));' '&& !emitted_result && !exit_ok;' \
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs '&& (failed || (!emitted_result && !exit_ok));' '&& ((failed && false) || (!emitted_result && !exit_ok));' \
   --expect-fail "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well" \
   -- cargo test -p aibd --locked --lib "turn_wire::tests::a_tools_limit_on_stderr_marks_no_account_in_a_turn_that_went_well"
 # SGO54 stderr's guess shortens the time the result said (reason: said_time_shortened)
@@ -138,7 +138,7 @@ k a_limit_on_stderr_shortens_none_and_marks_no_other_account '    if on != Some(
 # SGO56 a login refused on stderr hides a limit said before it
 k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'trouble_of(line).is_none() && is_rate_limit_line(line)' 'is_rate_limit_line(line)'
 # SGO57 a seat rested while it is moved is started again (reason: started_after_its_rest)
-k a_seat_rested_while_it_is_moved_stays_stopped '    if moving {' '    if false {'
+k a_seat_rested_while_it_is_moved_stays_stopped '    if moving {' '    if moving && false {'
 # SGO58 a codex turn that failed on its limit is not heard (reason: codex_limit_not_heard)
 python3 -I scripts/knife.py crates/aibd/src/usage.rs 'has(raw, b"turn/completed")' 'has(raw, b"turn/never")' \
   --expect-fail "usage::tests::a_codex_turn_that_failed_on_its_limit_is_heard" \
@@ -146,7 +146,7 @@ python3 -I scripts/knife.py crates/aibd/src/usage.rs 'has(raw, b"turn/completed"
 # SGO59 a guessed hour counts as used up for long (reason: short_refusal_moves_the_seat)
 k a_second_seat_refused_shortly_on_a_full_account_goes_on 'is_some_and(|l| l.until > t + GUESS_S)' 'is_some_and(|l| l.until > t)'
 # SGO60 a second seat refused shortly on a full account waits there (reason: second_seat_waits_in_vain)
-k a_second_seat_refused_shortly_on_a_full_account_goes_on '        None => is_rate_limit_line(s) && known(' '        None => is_rate_limit_line(s) && !known('
+k a_second_seat_refused_shortly_on_a_full_account_goes_on '        None => is_rate_limit_line(s) && known(' '        None => is_rate_limit_line(s) && false && known('
 # SGO61 words that say no time shorten the end that is known (reason: known_end_shortened)
 k a_second_seat_refused_shortly_on_a_full_account_goes_on 'let mut until = if guess { until.max(known) } else { until };' 'let mut until = if guess { until } else { until };'
 # SGO62 what was said before an empty result is lost (reason: words_before_the_result_lost)
@@ -158,13 +158,13 @@ k a_tools_words_on_stderr_never_move_a_seat 'seat_id.filter(|seat| own || far(se
 # SGO65 another brand's words count too (reason: a_tools_words_move_the_seat)
 k a_tools_words_on_stderr_never_move_a_seat '*f == family_name && low.contains(w)' '(*f == family_name || true) && low.contains(w)'
 # SGO66 a seat goes to a new conversation with no countdown (reason: moved_with_no_warning)
-k a_move_to_a_new_conversation_is_counted_down_first 'stuck && counts_down_first(fam, asked)' 'stuck && counts_down_first(fam, true)'
+k a_move_to_a_new_conversation_is_counted_down_first 'stuck && counts_down_first(fam, asked)' 'stuck && counts_down_first(fam, asked || true)'
 # SGO67 its countdown over, it is counted down again (reason: counted_down_again)
-k a_move_to_a_new_conversation_is_counted_down_first '    !asked && !family(provider)' '    !family(provider)'
+k a_move_to_a_new_conversation_is_counted_down_first '    !asked && !family(provider)' '    !(asked && false) && !family(provider)'
 # SGO68 a chain goes back to an account that refused the seat (reason: went_back_to_one_that_refused_it)
 k a_move_to_a_new_conversation_is_counted_down_first '.filter(|id| !chain.as_ref().is_some_and(|c| c.tried.contains(id)))' '.filter(|_| true)'
 # SGO69 a seat whose move failed is off the list, never told that its account frees
-k a_move_to_a_new_conversation_is_counted_down_first '(waited || limit_failed_at(seat).is_some())' '(limit_failed_at(seat).is_some())'
+k a_move_to_a_new_conversation_is_counted_down_first '(waited || limit_failed_at(seat).is_some())' '((waited && false) || limit_failed_at(seat).is_some())'
 # SGO70 a turn that went well leaves the countdown (reason: moved_after_a_turn_that_went_well)
 k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'if failed.is_none() && !keeps_going(' 'if failed.is_some() && !keeps_going('
 # SGO71 how long agy says is not read (reason: agys_time_not_read)
@@ -208,7 +208,7 @@ k a_used_up_account_with_no_time_is_not_tried_every_hour 'let named = known > t 
 # SGO86 a bare 429 counts as used up before (reason: tried_every_hour by a 429's own end)
 k a_used_up_account_with_no_time_is_not_tried_every_hour 'if guess && used_up && !keeps_going(Some(id)) {' 'if guess && (used_up || !named) && !keeps_going(Some(id)) {'
 # SGO87 a seat that goes already is counted down again and again (reason: counted_down_over_and_over)
-k an_idle_seat_waits_out_a_short_limit '!keeps_conversation(fam) && !goes(seat))' '!keeps_conversation(fam))'
+k an_idle_seat_waits_out_a_short_limit '!keeps_conversation(fam) && !goes(seat))' '!keeps_conversation(fam) && (!goes(seat) || true))'
 # SGO88 the brand's own words on stderr are lost when a limit stands (reason: own_words_on_stderr_lost)
 k a_used_up_account_with_no_time_is_not_tried_every_hour 'Some(l) if !is_usage_limit_text(line) => json!(' 'Some(l) if is_usage_limit_text(line) => json!('
 # SGO89 a refused seat whose move failed is never counted down again (reason: never_counted_down_again)

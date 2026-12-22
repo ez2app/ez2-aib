@@ -75,9 +75,9 @@ kc '            Some(Waits::Person(Why::Empty))' '            None' \
 # DNWK7 another seat's work is there before it is merged
 kc '        Ok(Some(Waits::Person(why)))' '        Ok(Some(Waits::Person(why)).filter(|_| false))' \
    anothers_work_is_there_once_it_is_passed_and_merged
-# DNWK8 (18992) another seat's work nobody reviewed is there once the base holds it
+# DNWK8 (18992) another seat's work nobody reviewed is taken as reviewed: its merge is asked for
 kc '        if s.reviewed && !lit {' '        if s.reviewed && !lit && id.is_empty() {' \
-   anothers_work_is_there_once_it_is_passed_and_merged
+   work_that_is_never_merged_here_is_said_so
 # DNWK9 合回 lit by the review list alone: nobody is called and the task stays in 審成果
 kc '            return Ok((kind == REVIEW && last).then_some(done.id));' \
    '            return Ok((kind == REVIEW && last && false).then_some(done.id));' \
@@ -207,9 +207,10 @@ kc '        let others = review.iter().filter(|o| o.early || o.unit != m.unit);'
 kc '                && self.db.writer(t)?.is_some_and(|w| w != by)' \
    '                && self.db.writer(t)?.is_some_and(|w| w != by || w == by)' \
    nobody_waiting_takes_the_early_review_back
-# DNWK42 a need taken off still counts
-kc '        let needs = |p: &&aib_store::flow::PrereqRow| p.active && p.needs == id;' \
-   '        let needs = |p: &&aib_store::flow::PrereqRow| p.needs == id;' \
+# DNWK42 a need taken off still counts: its last row that was active is read, not its last row (what is
+# read holds only those in force, so `p.active` where it is used is asked twice and cuts nothing alone)
+ky '                          WHERE q.item = p.item AND q.needs = p.needs)' \
+   '                          WHERE q.item = p.item AND q.needs = p.needs AND q.active = 1)' \
    nobody_waiting_takes_the_early_review_back
 # DNWK43 handed in while the small item is in 審成果: nobody is called to review it
 kc '            if handed == Some(i) && !there.is_empty() {' \
@@ -274,7 +275,7 @@ ks '        (Some(want), Some(c)) => !tk::lists_all(&c.checks, want),' \
    a_done_whose_list_grew_is_handed_in_and_reviewed_again
 # DNWK80 a done with no list cannot be handed in again
 ks '            let same = before.is_some() && before == seen.head && listed && !run_since;' \
-   '            let same = before.is_some() && before == seen.head && (listed || !writer.is_empty());' \
+   '            let same = before.is_some() && before == seen.head && (listed || !writer.is_empty()) && (!run_since || true);' \
    a_done_with_no_list_is_handed_in_again_and_reviewed_again
 # DNWK81 (aeb5c r10 L3) what it would bring is said only after it is pressed
 ks '            Ok(b) => review["brings"] = b.json(&want.writer),' \
