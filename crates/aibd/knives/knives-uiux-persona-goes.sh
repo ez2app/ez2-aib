@@ -28,7 +28,7 @@ k r40/r40-data.js "if (api.told) api.told(a.u, a.brand, r);" ""
 # PG9 換品牌的窗，aibd 給了內容就不寫(uiux_goes_said_before_changing_brand)
 k r40/r40-brand.js "first.shown.length ? goes : [[" "first.shown.length ? [] : [["
 # PG10 日文沒有這一句(uiux_goes_four_lang)
-k r40/r40-data.js "'この AI の権限の説明は {x} に送られます'" "'它的權限說明會送到 {x}'"
+k r40/r40-data.js "': '権限の説明は {x} に送られます'" "': '權限說明會送到 {x}'"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-persona-goes: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-persona-goes: 全咬"
