@@ -1341,6 +1341,7 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
         StatusCode::OK,
         json!({
             "project": t.project.id,
+            "name": t.project.name,
             "tree_rev": t.project.tree_rev,
             "rulebook": rulebook,
             "items": items,
