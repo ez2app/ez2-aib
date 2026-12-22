@@ -2,8 +2,8 @@
 //! is known by and its file name, the title is only shown; properties, category, tags, links
 //! `[[uid|title]]` and Markdown are what Obsidian reads.
 //!
-//! Text in, text out: nothing here opens, writes or moves a file, and nothing calls it yet.
-//! `brain_note` writes its own form as before.
+//! Text in, text out: nothing here opens, writes or moves a file. [`crate::note_file`] makes a
+//! seat's note with it.
 //!
 //! - The properties are aib's alone. A seat gives a title, a kind, tags, links and its text.
 //! - A tag or a link that will not do is left out by itself and counted; the note is still made.
