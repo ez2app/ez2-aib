@@ -14629,7 +14629,7 @@ lateChecks.push((async () => {
           { const m = mk([{ id: 's1', seat_id: 'seat_aaaaa1', state: 'running', started_at: '2026-01-01T00:00:00Z', ended_at: null }]), act0 = m.r40owner.act, sent = []; await m.r40stop.load(); m.r40owner.act = (ty) => { sent.push(ty); return act0(); }; let sets = 0;
             m.r40stop.withModel('seat_aaaaa1', async () => { sets++; return act0(); }); const w1 = await m.r40stop.go('seat_aaaaa1'), one = sets + '/' + sent.length;
             const f = mk([{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }]); await f.r40stop.load(); f.r40stop.withModel('seat_aaaaa1', async () => { throw Object.assign(new Error('x'), { code: 'seat_busy', say: '沒換成:忙' }); }); const w2 = await f.r40stop.go('seat_aaaaa1'), w3 = await f.r40stop.go('seat_aaaaa1');
-            ok(one === '1/0' && w1.kind === 'up' && w2.kind === 'fail' && w2.say === '沒換成:忙' && w3.say !== '沒換成:忙', 'reason: uiux_restart_with_model_once ' + JSON.stringify([one, w1, w2, w3])); }
+            ok(one === '1/0' && (w1 || {}).kind === 'up' && (w2 || {}).kind === 'fail' && w2.say === '沒換成:忙' && !!w3 && w3.say !== '沒換成:忙', 'reason: uiux_restart_with_model_once ' + JSON.stringify([one, w1, w2, w3])); }
           ok(v1 && v1.kind === 'up' && v2 && v2.kind === 'up' && v2.say === '在跑' && v3 && v3.kind === 'fail' && /^開不起來:一啟動就結束了\(結束碼 1\)$/.test(v3.say) && v3.err === 'boom', 'reason: r40_open_stopped ' + JSON.stringify([v1, v2, v3]));
         })()); }
     })());
