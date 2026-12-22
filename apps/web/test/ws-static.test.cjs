@@ -3652,6 +3652,8 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       personas: () => [['q1', '甲'], ['q2', '甲-2'], ['p5', '研究員']], askLang: () => 'zh-TW' });
     vm.runInContext((ws.match(/  const AIB_UNSEEN = [^\n]*\n/) || [''])[0] + '  // 6770f' + (ws.split('  // 6770f IFACE-merge r1 §2–§5')[1] || '').split('  function mgOf(A, kind) {')[0] + '\nthis.F = { mgGrpBody, mgGrpHtml, mgGrpChange, mgPreview, mgOptHtml, mgKeptWords, mgPvHtml };', cg);
     // 6770f 51384fcd78 代碼字:target / files / name / seat 是使用者資料,寫進頁面前都經 esc(f163c REVIEW-mkind)
+    { const pb = cg.F.mgPvHtml({ mx: { pv: { groups: [{ effects: [{ kind: 'seat_next_brain', seat: '<s>', name: '<b>研究' }, { kind: 'seat_brain_stays', seat: 'bot1' }, { kind: 'archive', days: 7 }] }] } } });
+      ok(pb.includes('@&lt;s&gt;') && pb.includes('下次開改用第二大腦「&lt;b&gt;研究」,現在開著的不會中途換') && pb.includes('@bot1 不會重新開啟,所以不換') && !pb.includes('class="mgef"'), 'reason: mg_brain_effect_words ' + pb.slice(0, 400)); }
     { const kw = cg.F.mgKeptWords({ target: 'p<1>', kind: 'notes_changed', files: ['a"b.md', '<x>.md'] }), ph = cg.F.mgPvHtml({ mx: { pv: { groups: [{ effects: [{ kind: 'rename', name: '<b>甲' }, { kind: 'seat_next', seat: '<s>', target: 'p5' }, { kind: 'archive', days: 7 }] }] } } });
       ok(kw.includes('「p&lt;1&gt;」') && kw.includes('a&quot;b.md、&lt;x&gt;.md') && !kw.includes('<x>') && ph.includes('名稱改成「&lt;b&gt;甲」') && ph.includes('@&lt;s&gt; 下次開改用人格「研究員」') && !ph.includes('<b>甲') && !ph.includes('<s>'), 'reason: mg_kind_words_escaped ' + kw + ' ' + ph.slice(0, 300)); }
     const g = { keep: 'q1', off: {}, items: [{ uid: 'q1', name: '甲' }, { uid: 'q2', name: '甲-2' }] };
@@ -3899,6 +3901,11 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         st.add.mx.done = { batch: 'mb_9', log: { state: 'done', can_undo: true, keep_until: 1767225600 } }; h = T.mgDoneHtml(st.add);
         ok(h.includes('Merged. Partners at work switch the next time they open') && h.includes('The whole merge can be undone until ') && h.includes('>Undo the whole merge</button>'), 'reason: mg_done_en ' + h.slice(0, 300));
         st.lang = ''; }
+      { const D0 = st.add.mx.done; st.add.mx.done = Object.assign({}, D0, { log: { state: 'undone' }, kept: [{ target: 's1', kind: 'seat_brain_changed' }], seats: { code: 'back_next_open', count: 2 } });
+        const h1 = cm.F.mgPanel(st.add, 'persona'); st.add.mx.done = Object.assign({}, D0, { log: { state: 'done' }, kept: null, seats: { code: 'switch_next_open', count: 1 } }); const h2 = cm.F.mgPanel(st.add, 'persona'); st.add.mx.done.seats = { code: 'switch_next_open', count: 0 }; const h3 = cm.F.mgPanel(st.add, 'persona'); st.add.mx.done = D0;
+        ok(h1.includes('2 位已經在用留下的第二大腦,下次開才換回原來的') && h1.includes('「s1」的第二大腦合併後又改過') && h2.includes('1 位下次開才改用留下的第二大腦;現在開著的還是用原來的') && !h3.includes('位下次開才改用'), 'reason: mg_seats_next_open ' + h1.slice(0, 500)); }
+      { const L0 = st.add.mx.done.log, k0 = st.add.mx.done.kept, r0 = st.add.mx.done.retry; st.add.mx.done.log = { state: 'partial_undo', can_undo: true, stopped_midway: true, retry: 1, steps: [{ op: 'archive', target: 'r1', state: 'pending' }, { op: 'stopped_midway', target: 'aibd', state: 'pending' }] }; st.add.mx.done.kept = undefined; st.add.mx.done.retry = undefined;
+        const h = cm.F.mgPanel(st.add, 'persona'); ok(h.includes('合併做到一半,AIB 就被關掉了,沒有做完') && h.includes('data-apmgundo') && h.includes('>整筆還原</button>') && !h.includes('還原了,但有幾項沒動') && !h.includes('stopped_midway') && !h.includes(' aibd</li>'), 'reason: mg_cut_in_progress_panel ' + h.slice(0, 600)); st.add.mx.done.log = L0; st.add.mx.done.kept = k0; st.add.mx.done.retry = r0; }
       // ebab8 03:0x:重新整理後 partial_undo 的批次:打開面板讀 merge_log(不帶 batch_id),這一種的 partial_undo 寫一行(沒還原的 = 步驟還是 done)+ 沒有再試鈕的白話
       { const acts0 = st.acts; st.acts = (st.acts || []).concat('merge_log'); st.sent = [];
         st.logs = [{ batches: [{ batch_id: 'mb_1', kind: 'persona', state: 'partial_undo', at: 1767225600, steps: [{ op: 'role_rename', target: 'p1', state: 'done' }, { op: 'net_revoke', target: 'p3', state: 'done' }, { op: 'seat_next', target: 'zz', state: 'undone' }] }, { batch_id: 'mb_2', kind: 'brain', state: 'partial_undo', steps: [{ target: 'b9', state: 'done' }] }, { batch_id: 'mb_3', kind: 'persona', state: 'undone', steps: [{ target: 'q9', state: 'done' }] }] }];
@@ -3917,6 +3924,12 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
         ok(h.includes('data-apmgpretry="mb_7" data-apmgpk="role"') && h.includes('>再試一次還原(2 項)</button>') && h.includes('可以按「再試一次還原」') && !h.includes('重新整理後這裡沒有'), 'reason: mg_partial_retry_button ' + h);
         const hs = [await at(B(0, true)), await at(B(2, false)), await at({ batches: [{ batch_id: 'mb_7', kind: 'role', state: 'partial_undo', can_undo: true, steps: [{ target: 'r1', state: 'done' }] }] })];
         ok(hs.every((x) => !x.includes('data-apmgpretry') && x.includes('重新整理後這裡沒有「再試一次」')), 'reason: mg_partial_retry_needs_field_and_can_undo');
+        // 合併做到一半 AIB 被關掉的那一批:說沒做完、給「整筆還原」,不說成還原過;過期就只說過期
+        { const C = (x) => ({ batches: [Object.assign({ batch_id: 'mb_7', kind: 'role', state: 'partial_undo', can_undo: true, stopped_midway: true, retry: 1, steps: [{ op: 'archive', target: 'r1', state: 'pending' }, { op: 'stopped_midway', target: 'aibd', state: 'pending' }] }, x)] });
+          const h1 = await at(C({})), h2 = await at(C({ can_undo: false }));
+          ok(h1.includes('那次合併做到一半,AIB 就被關掉了,沒有做完') && h1.includes('data-apmgpretry="mb_7"') && h1.includes('>整筆還原</button>') && !h1.includes('項沒還原') && !h1.includes('aibd'), 'reason: mg_cut_after_refresh ' + h1);
+          ok(!h2.includes('data-apmgpretry') && h2.includes('已經過了還原期限'), 'reason: mg_cut_expired ' + h2);
+          st.lang = 'en'; const h3 = await at(C({})); st.lang = ''; ok(h3.includes('AIB was closed partway through') && !/[一-鿿]/.test(h3), 'reason: mg_cut_en ' + h3); }
         await at(B(2, true)); st.sent = []; st.logs = [B(0, false)];
         const add0 = st.add; st.add = { merge: 'role' }; cm.F.mgClick({ closest: (q) => (q === '[data-apmgpretry]' ? { dataset: { apmgpretry: 'mb_7', apmgpk: 'role' } } : null) }); st.add = add0;
         await tk(); await tk();
@@ -21243,6 +21256,15 @@ lateChecks.push((async () => {
     && JSON.stringify(sets[2]) === JSON.stringify({ unlimited_bots: 'grokapi,musebot' }) && r.museOn.includes('長時間不限制開著'),
   'reason: bot_connect_muse_local_folder_tab ' + JSON.stringify(sets));
 })());
+{ // 對話用量:上限還沒說 ⇒ 照實寫不確定(四語),不寫百分比、不寫「沒有資料」;有百分比或一個數字都沒有 ⇒ 不出這句
+  const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), a = ws.indexOf('  const CTX_UNK = {'), b = ws.indexOf('\n', ws.indexOf('  function ctxUnk(u)', a)) + 1;
+  ok(a > 0 && b > a, 'reason: ctx_unknown_not_found');
+  const c = { lang: 'zh-TW' }; c.askLang = () => c.lang; vm.createContext(c); vm.runInContext(ws.slice(a, b) + 'this.f = ctxUnk;', c);
+  const said = ['zh-TW', 'en', 'ja', 'ko'].map((l) => { c.lang = l; return c.f({ used: 170000, window: null, pct: null }); });
+  ok(said.every((x) => x && x.t.includes('170,000') && !/%|\{n\}/.test(x.s + x.t)) && new Set(said.map((x) => x.s)).size === 4 && new Set(said.map((x) => x.t)).size === 4, 'reason: ctx_unknown_words ' + JSON.stringify(said));
+  ok([undefined, { used: null, pct: null }, { used: 170000, window: 1e6, pct: 17 }, { used: 0, pct: 0 }].every((u) => c.f(u) === null), 'reason: ctx_unknown_said_when_known');
+  ok((ws.match(/ctxUnk\(u\) \?|if \(ctxUnk\(u\)\)/g) || []).length === 4, 'reason: ctx_unknown_place_missing');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
   let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }

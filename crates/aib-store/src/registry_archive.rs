@@ -92,7 +92,9 @@ pub fn batch_from(state: &str) -> &'static [&'static str] {
         // undone again (a put-back the store did not take is tried once more). f163c N4: a
         // failed batch was already rolled back (IFACE r2 §3), so it is never undone again
         "undoing" => &["done", "partial_undo"],
-        "undone" | "partial_undo" => &["undoing"],
+        "undone" => &["undoing"],
+        // a batch an ended aibd left `run` is handed to the owner's undo at the next start
+        "partial_undo" => &["undoing", "run"],
         _ => &[],
     }
 }
@@ -752,6 +754,47 @@ impl MessageDb {
                 "DELETE FROM seat_next WHERE seat_id = ?1 AND batch_id = ?2 AND at = ?3",
                 params![s, b, at],
             )? > 0)
+        })
+    }
+
+    /// Put `to` (`None` = nothing waits) in place of the row `was` of a seat, in one
+    /// transaction. `false` = the seat's row is not `was` any more: nothing written.
+    pub fn seat_next_swap(
+        &self,
+        seat_id: &str,
+        was: Option<&SeatNext>,
+        to: Option<SeatNext>,
+    ) -> Result<bool> {
+        need(key_ok(seat_id), "seat is 1-64 of A-Za-z0-9_.:-")?;
+        if let Some(t) = &to {
+            need(t.seat_id == seat_id, "the row is another seat's")?;
+            need(
+                t.persona_next.is_some() || t.brain_next.is_some(),
+                "a persona or a brain to switch to",
+            )?;
+        }
+        let (s, was) = (seat_id.to_string(), was.cloned());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let now = tx
+                .query_row(
+                    &format!("SELECT {NCOLS} FROM seat_next WHERE seat_id = ?1"),
+                    params![s],
+                    nrow,
+                )
+                .optional()?;
+            if now != was {
+                return Ok(false);
+            }
+            tx.execute("DELETE FROM seat_next WHERE seat_id = ?1", params![s])?;
+            if let Some(t) = to {
+                tx.execute(
+                    &format!("INSERT INTO seat_next ({NCOLS}) VALUES (?1, ?2, ?3, ?4, ?5)"),
+                    params![t.seat_id, t.persona_next, t.brain_next, t.batch_id, t.at],
+                )?;
+            }
+            tx.commit()?;
+            Ok(true)
         })
     }
 

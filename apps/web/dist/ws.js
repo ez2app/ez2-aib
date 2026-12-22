@@ -5611,7 +5611,7 @@
     if (nOpen) bits.push(`<b class="snw">${nOpen} 封信沒結</b>`);
     if (nUnread) bits.push(`<b class="snw">${nUnread} 封信沒讀</b>`);
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
-    if (u && u.pct != null) bits.push('用量 ' + (Number(u.pct) | 0) + '%');
+    if (u && u.pct != null) bits.push('用量 ' + (Number(u.pct) | 0) + '%'); else if (ctxUnk(u)) bits.push(esc(ctxUnk(u).s));
     const tu = trustUntil(s); if (tu) bits.push('受信任到 ' + tfs(tu * 1000, fullT(tu * 1000), false));
     return `<div class="snl" data-seatnow="${esc(s.seat_id)}">${logo(s, 'sm')}<button type="button" class="snn" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗">@${esc(seatShort(s))}</button> ${bits.join(' · ')}</div>`;
   }
@@ -7402,7 +7402,7 @@
     // 用量(7ebca GET /api/v1/usage):這一席最新一場的 pct;≥ handoff_pct 黃、≥ red_pct 紅
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
     const uc = u && u.pct != null ? (u.pct >= (S.usage.red_pct || 95) ? 'red' : u.pct >= (S.usage.handoff_pct || 85) ? 'warn' : '') : '';
-    const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
+    const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : ctxUnk(u) ? `<span class="use" title="${esc(ctxUnk(u).t)}">${esc(ctxUnk(u).s)}</span>` : '';
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r); rows.sort((a, b) => String(a.t || '').localeCompare(String(b.t || ''))); }
     askPut(s, rows);
@@ -9829,6 +9829,9 @@
   // 只在有掛四語表(r40i18n:對話框、流程框)或標了 data-lg-r40(Ez2 框:r40-ez.js 照外框的 <html lang> 設)的框才這樣;其他照舊。
   // 舊頁照舊讀 aib.ws.lang / 瀏覽器語言。實走:頁面換英文、瀏覽器是中文時,待決卡原本鈕字中文、席寫的「取消」被四語表換成 Cancel
   const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  // 對話用量有數字、但 Claude 還沒說這段對話的上限(GET /api/v1/usage:used 有、pct 是 null)⇒ 照實寫不確定,不猜百分比
+  const CTX_UNK = { 'zh-TW': ['用量:上限還不確定', '已用 {n} token;Claude 還沒說這段對話的上限,算不出百分比'], en: ['Usage: limit not known yet', '{n} tokens used; Claude has not said how much this conversation can hold, so there is no percentage'], ja: ['使用量:上限はまだ不明', '{n} トークン使用。この会話の上限を Claude がまだ伝えていないため、割合は出せません'], ko: ['사용량: 한도를 아직 모름', '{n} 토큰 사용. 이 대화의 한도를 Claude가 아직 알려 주지 않아 비율을 낼 수 없습니다'] };
+  function ctxUnk(u) { if (!u || u.pct != null || u.used == null) return null; const w = CTX_UNK[askLang()] || CTX_UNK['zh-TW']; return { s: w[0], t: w[1].replace('{n}', String(Number(u.used) | 0).replace(/\B(?=(\d{3})+$)/g, ',')) }; }
   // r42(18992 定好 label_kind):帳號列上 aibd 給的預設名(每家第一組的「主帳號」,label_kind="default")照這一框的語言顯示;
   // 本人取的名字("owner")或舊 aibd 沒這欄 ⇒ 照 label 原字。本人驗證 / 指紋確認裡的字不經過這裡,照原名
   const ACCT_MAIN = { 'zh-TW': '主帳號', en: 'Main account', ja: 'メインアカウント', ko: '기본 계정' };
@@ -12024,7 +12027,7 @@
   function resetRow(k, name) { const h = resetHref(k); return (typeof resetCredits === 'function' ? resetCredits(k) : '') + (h ? `<div class="aprst"><a class="k sm2" href="${esc(h)}" target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁看用量 / 重設 ↗</a></div>` : ''); }
   function apPvUse(p) {
     const A = S.add, live = present().filter((x) => !isArch(x) && String(x.provider || 'claude').toLowerCase() === p.id.toLowerCase());
-    const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ''); });
+    const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ctxUnk(u) ? ' ' + ctxUnk(u).s : ''); });
     const src = p.msrc === 'codex_cache' ? '模型清單來自這台 Codex 的快取' + (p.mat ? '(' + p.mat.replace('T', ' ').slice(5, 16) + ')' : '') : p.msrc === 'agy_cli' ? '模型清單是問這台的 Antigravity 拿到的' + (p.mat && !isNaN(new Date(p.mat)) ? '(' + new Date(p.mat).toTimeString().slice(0, 5) + ')' : '') : p.msrc === 'alias' ? '模型清單是 AIB 內建的別名' : p.models ? '' : '這一版 AIB 只給預設模型,沒有清單';
     return (typeof apTip === 'function' ? apTip : String)(`<div class="apn apuse">${A && A.pvBusy ? '更新中…' : A && A.pvRead ? '剛更新(' + esc(A.pvRead) + ')' : ''}${src ? (A && (A.pvBusy || A.pvRead) ? ' · ' : '') + esc(src) : ''}</div><div class="apn">現在用 ${esc(p.name)} 的夥伴 ${live.length} 位${rows.length ? ':' + esc(rows.slice(0, 8).join('、')) : ''}。用量是每位這一輪的對話長度</div>`) + apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');
   }
@@ -12687,6 +12690,16 @@
   // ebab8 02:4x「合併面板整段四語,不留中文段」:頁面字以中文原句當鍵,en / ja / ko 查表(測試核每個 mgT 鍵三語都有);後端給代碼(6770f 51384fcd78 kind / code),頁面照代碼出字
   const MG_TX = {
     en: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "The second brain index or a folder couldn't be read, so AIB can't tell which note ids are in use; nothing was merged. Make it readable and try again",
+      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} uses the second brain \"{b}\" next time it opens; one that is open now is not switched midway",
+      "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} is not switched because it never reopens; it stays bound to the merged second brain",
+      "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} partner(s) will use the second brain you kept the next time they open; ones open now still use the old one",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n} partner(s) already use the second brain you kept; they go back to the old one the next time they open",
+      "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "The second brain of \"{t}\" was changed again after the merge, or another one was lined up, so it was left as it is",
+      "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "Copying the notes of \"{t}\" stopped partway; the brain you keep may hold an extra folder starting with merged-from-, please check it. The original notes were not touched",
+      "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "The merge from {when} was not finished: AIB was closed partway through",
+      "合併做到一半,AIB 就被關掉了,沒有做完": "The merge was not finished: AIB was closed partway through",
+      "按「整筆還原」會把已經做的步驟全部退回合併前;原本的筆記資料夾沒有動。還原後可以重新合併一次": "\"Undo the whole merge\" puts every step already done back to how it was before; the original note folders were not touched. After that you can merge again",
       "{when} 那次合併還原時,有 {n} 項沒還原:{list}": "When the merge from {when} was undone, {n} item(s) were not put back: {list}",
       "這幾項現在還是合併後的樣子;重新整理後這裡沒有「再試一次」,要改回請到對應那一列自己改": "These items are still as the merge left them. After a page refresh there is no \"try again\" here; to change them back, edit them in their own rows",
       "這幾項現在還是合併後的樣子;可以按「再試一次還原」,或到對應那一列自己改": "These items are still as the merge left them. You can press \"Try the undo again\", or edit them in their own rows",
@@ -12786,6 +12799,16 @@
       "預覽全部合併({n} 組)": "Preview merging all ({n} groups)",
     },
     ja: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "セカンドブレインの索引かフォルダーを読めず、使用中の番号を確認できないため、統合していません。読める状態にしてからやり直してください",
+      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat} は次に開くときセカンドブレイン「{b}」を使う。今開いているものは途中で切り替わりません",
+      "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat} は開き直すことがないため切り替えません。統合された側のセカンドブレインのままです",
+      "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n} 人は次に開くとき、残したセカンドブレインに切り替わります。今開いているものは元のままです",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n} 人はすでに残したセカンドブレインを使っています。次に開くときに元に戻ります",
+      "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "「{t}」のセカンドブレインは統合後に変更されたか、別のものが予定されているため、そのままにしました",
+      "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "「{t}」のノートのコピーは途中で止まりました。残した側のブレインに merged-from- で始まるフォルダーが残っているかもしれないので確認してください。元のノートはそのままです",
+      "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "{when} の統合は途中で AIB が終了したため、完了していません",
+      "合併做到一半,AIB 就被關掉了,沒有做完": "途中で AIB が終了したため、統合は完了していません",
+      "按「整筆還原」會把已經做的步驟全部退回合併前;原本的筆記資料夾沒有動。還原後可以重新合併一次": "「まとめて元に戻す」を押すと、済んだ手順をすべて統合前に戻します。元のノートフォルダーはそのままです。戻した後、もう一度統合できます",
       "{when} 那次合併還原時,有 {n} 項沒還原:{list}": "{when} の統合を元に戻したとき、{n} 件が戻っていません:{list}",
       "這幾項現在還是合併後的樣子;重新整理後這裡沒有「再試一次」,要改回請到對應那一列自己改": "これらは統合後のままです。ページを再読み込みするとここに「もう一度」はありません。元に戻すには、それぞれの行で直接変更してください",
       "這幾項現在還是合併後的樣子;可以按「再試一次還原」,或到對應那一列自己改": "これらは統合後のままです。「もう一度元に戻す」を押すか、それぞれの行で直接変更してください",
@@ -12885,6 +12908,16 @@
       "預覽全部合併({n} 組)": "すべての統合をプレビュー({n} グループ)",
     },
     ko: {
+      "有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試": "세컨드 브레인의 색인이나 폴더를 읽을 수 없어 어떤 번호가 쓰이는지 알 수 없으므로 병합하지 않았습니다. 읽을 수 있게 한 뒤 다시 시도하세요",
+      "@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換": "@{seat}은(는) 다음에 열 때 세컨드 브레인 \"{b}\" 사용. 지금 열려 있는 것은 도중에 바뀌지 않습니다",
+      "@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦": "@{seat}은(는) 다시 열리지 않으므로 바꾸지 않습니다. 병합된 세컨드 브레인에 그대로 연결되어 있습니다",
+      "{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的": "{n}명은 다음에 열 때부터 남긴 세컨드 브레인을 씁니다. 지금 열려 있는 것은 원래 것을 그대로 씁니다",
+      "{n} 位已經在用留下的第二大腦,下次開才換回原來的": "{n}명은 이미 남긴 세컨드 브레인을 쓰고 있습니다. 다음에 열 때 원래 것으로 돌아갑니다",
+      "「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它": "\"{t}\"의 세컨드 브레인은 병합 후 다시 바뀌었거나 다른 것이 예정되어 있어 그대로 두었습니다",
+      "「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動": "\"{t}\"의 노트 복사가 도중에 멈췄습니다. 남긴 브레인에 merged-from- 으로 시작하는 폴더가 남아 있을 수 있으니 확인하세요. 원래 노트는 그대로입니다",
+      "{when} 那次合併做到一半,AIB 就被關掉了,沒有做完": "{when}의 병합은 도중에 AIB가 종료되어 끝나지 않았습니다",
+      "合併做到一半,AIB 就被關掉了,沒有做完": "도중에 AIB가 종료되어 병합이 끝나지 않았습니다",
+      "按「整筆還原」會把已經做的步驟全部退回合併前;原本的筆記資料夾沒有動。還原後可以重新合併一次": "\"전체 되돌리기\"을(를) 누르면 이미 끝난 단계를 모두 병합 전으로 되돌립니다. 원래 노트 폴더는 그대로입니다. 되돌린 뒤 다시 병합할 수 있습니다",
       "{when} 那次合併還原時,有 {n} 項沒還原:{list}": "{when} 병합을 되돌릴 때 {n}개 항목이 되돌려지지 않았습니다: {list}",
       "這幾項現在還是合併後的樣子;重新整理後這裡沒有「再試一次」,要改回請到對應那一列自己改": "이 항목들은 병합된 그대로입니다. 페이지를 새로 고친 뒤에는 여기에 \"다시 시도\"가 없으니, 되돌리려면 각 줄에서 직접 바꾸세요",
       "這幾項現在還是合併後的樣子;可以按「再試一次還原」,或到對應那一列自己改": "이 항목들은 병합된 그대로입니다. \"다시 되돌리기\"를 누르거나 각 줄에서 직접 바꾸세요",
@@ -13000,10 +13033,10 @@
   };
   MG_WHY.net_allow_unreadable = '讀不到網路授權清單,這次沒做';
   // 6770f 51384fcd78 merge_run 失敗 / 錯誤的 code:照代碼出字;notes_* / brain_* 照前綴;不認得才印後端 message 或代碼
-  Object.assign(MG_WHY, { plan_stale: '預覽已過期,請重新預覽', window_too_long: '這次要改的太多,驗證窗放不下;請分幾次合併', net_revoke_failed: '收回網路授權沒成功', archive_failed: '封存沒成功', alias_failed: '改名沒成功', seat_next_failed: '改夥伴下次開用的人格沒成功', role_rename_failed: '角色改名沒成功', registry_failed: '寫不進人格 / 角色清單', merge_journal: '寫不進合併紀錄', store: 'AIB 讀寫資料失敗', internal: 'AIB 內部出錯' });
+  Object.assign(MG_WHY, { plan_stale: '預覽已過期,請重新預覽', window_too_long: '這次要改的太多,驗證窗放不下;請分幾次合併', net_revoke_failed: '收回網路授權沒成功', archive_failed: '封存沒成功', notes_library_unread: '有第二大腦的索引或資料夾讀不到,不確定哪些編號用過,所以沒有合併;請先讓它讀得到再試', alias_failed: '改名沒成功', seat_next_failed: '改夥伴下次開用的人格沒成功', role_rename_failed: '角色改名沒成功', registry_failed: '寫不進人格 / 角色清單', merge_journal: '寫不進合併紀錄', store: 'AIB 讀寫資料失敗', internal: 'AIB 內部出錯' });
   const mgCodeWords = (c) => { const k = String(c || ''), z = MG_WHY[k] || (/^notes_/.test(k) ? '搬筆記沒成功' : /^brain_/.test(k) ? '第二大腦那一步沒成功' : ''); return z ? mgT(z) : ''; }; // 6770f AP23:預覽 / 執行讀不到一直允許清單 ⇒ 500
   // 6770f 3e535ac478:步驟清單的 op 是代碼;net_revoke 給名字(四語),其他代碼等整段四語那顆一起定,先照原字
-  const MG_OP = { net_revoke: { 'zh-TW': '收回網路授權', en: 'Take back network permissions', ja: 'ネットワーク許可の取り消し', ko: '네트워크 권한 회수' } };
+  const MG_OP = { seat_next_brain: { 'zh-TW': '下次開換第二大腦', en: 'Switch second brain at next open', ja: '次に開くときセカンドブレインを切り替え', ko: '다음에 열 때 세컨드 브레인 바꾸기' }, net_revoke: { 'zh-TW': '收回網路授權', en: 'Take back network permissions', ja: 'ネットワーク許可の取り消し', ko: '네트워크 권한 회수' } };
   const mgOpName = (op) => { const o = String(op || ''), W = MG_OP[o]; return (W && (W[askLang()] || W['zh-TW'])) || o; };
   // ebab8 02:4x 定案(c2f0b 不再反對):partial_undo 且回應 retry > 0 且 can_undo 才出「再試一次還原(N 項)」;每次照樣走 fingerAct(新的本人驗證),只送 batch_id
   const MG_RETRY = { 'zh-TW': (n) => `再試一次還原(${n} 項)`, en: (n) => `Try the undo again (${n} item${n === 1 ? '' : 's'})`, ja: (n) => `もう一度元に戻す(${n} 件)`, ko: (n) => `다시 되돌리기(${n}개)` };
@@ -13087,6 +13120,8 @@
   function mgEffWords(x) {
     if (x.kind === 'rename' && typeof x.name === 'string') return mgT('名稱改成「{name}」', { name: x.name });
     if (x.kind === 'seat_next' && x.seat && x.target) { const t = String(x.target), pn = ((typeof personas === 'function' ? personas() : []).find(([u]) => u === t) || [t, t])[1]; return mgT('@{seat} 下次開改用人格「{p}」', { seat: String(x.seat), p: pn }); }
+    if (x.kind === 'seat_next_brain' && x.seat && x.name) return mgT('@{seat} 下次開改用第二大腦「{b}」,現在開著的不會中途換', { seat: String(x.seat), b: String(x.name) });
+    if (x.kind === 'seat_brain_stays' && x.seat) return mgT('@{seat} 不會重新開啟,所以不換,還是綁著被併的那個第二大腦', { seat: String(x.seat) });
     if (x.kind === 'archive') return Number.isInteger(x.days) && x.days > 0 ? mgT('封存被併的那個({d} 天內可整筆還原)', { d: x.days }) : x.days === null ? mgT('封存被併的那個,不設期限(隨時可整筆還原)') : '';
     return '';
   }
@@ -13105,22 +13140,29 @@
     return `<div class="mgpv"><div class="aplab">${mgT('AIB 會做這幾步')}</div>${st}${eff}${nc}${mgNetHtml(P.net_allow)}${oh ? `<div class="apn">${esc(oh)}</div>` : ''}${P.needs_owner && !M.done ? `<div class="apn">${mgT('要你本人驗證;系統視窗會寫對照碼 {c},跟這裡一樣才按', { c: `<code>${esc(String(P.window_sha12 || ''))}</code>` })}</div>` : ''}</div>`;
   }
   // 6770f 51384fcd78 kept_changed[i].kind:認得的照代碼出字、不再接後端 why(f163c N1:同一件事講兩次);沒有 kind(舊 aibd)照舊句 + why
-  const MG_KEPT = { write_failed: '「{t}」寫不回去,這次沒還原', changed_after: '留下的「{t}」合併後改過,沒有動它', seat_switched: '「{t}」已經用新的人格開過,或另外排了別的人格,沒有動它', assign_changed: '「{t}」的指派合併後改過,沒有動它', net_not_restored: '「{t}」收回的網路授權不會恢復;要用請重新允許', notes_changed: '「{t}」複製過去的筆記合併後改過,留在原地' };
+  const MG_KEPT = { write_failed: '「{t}」寫不回去,這次沒還原', changed_after: '留下的「{t}」合併後改過,沒有動它', seat_switched: '「{t}」已經用新的人格開過,或另外排了別的人格,沒有動它', assign_changed: '「{t}」的指派合併後改過,沒有動它', net_not_restored: '「{t}」收回的網路授權不會恢復;要用請重新允許', notes_changed: '「{t}」複製過去的筆記合併後改過,留在原地', notes_maybe_left: '「{t}」的筆記複製到一半就停了,留下的那個大腦裡可能多一個 merged-from- 開頭的資料夾,請看一下;原本的筆記沒有動', seat_brain_changed: '「{t}」的第二大腦合併後又改過,或另外排了別的,沒有動它' };
   function mgKeptWords(k) {
     const t = esc(String(k.target || '')), z = Object.prototype.hasOwnProperty.call(MG_KEPT, k.kind) ? MG_KEPT[k.kind] : '';
     if (z) return mgT(z, { t }) + (k.kind === 'notes_changed' && Array.isArray(k.files) && k.files.length ? '(' + mgT('改過的檔:{f}', { f: esc(k.files.slice(0, 20).map(String).join(mgT('、'))) }) + ')' : '');
     return (k.retry === true ? mgT('「{t}」寫不回去,這次沒還原', { t }) : mgT('留下的「{t}」合併後改過,沒有動它', { t })) + (k.why ? '(' + esc(String(k.why)) + ')' : '');
   }
+  // aibd 的 seats {code, count}:合併第二大腦後 / 還原後,要等那幾位下次開才換;不寫成已經換了
+  function mgSeatsHtml(s) {
+    const n = Number(s && s.count); if (!Number.isInteger(n) || n < 1) return '';
+    const w = s.code === 'switch_next_open' ? mgT('{n} 位下次開才改用留下的第二大腦;現在開著的還是用原來的', { n }) : s.code === 'back_next_open' ? mgT('{n} 位已經在用留下的第二大腦,下次開才換回原來的', { n }) : '';
+    return w ? `<div class="apn">${esc(w)}</div>` : '';
+  }
   function mgDoneHtml(A) {
     const D = A.mx && A.mx.done; if (!D) return '';
     const b = D.log || {}, steps = Array.isArray(b.steps) ? b.steps : [];
-    const head = D.err ? `<div class="trm bad">${esc(D.err)}</div>` : b.state === 'done' ? `<div class="trm">${mgT('合併好了;工作中的夥伴下次開才換')}</div>` : b.state === 'failed' ? `<div class="trm bad">${mgT('合併失敗,已做的步驟都倒回了')}</div>` : b.state === 'undone' ? `<div class="trm">${mgT('整筆還原了')}</div>` : b.state === 'partial_undo' ? `<div class="trm">${mgT('還原了,但有幾項沒動(見下面)')}</div>` : b.state === 'undoing' ? `<div class="apn">${esc(MG_UNDOING[askLang()] || MG_UNDOING['zh-TW'])}</div>` : `<div class="apn">${mgT('合併中…')}</div>`;
+    const cut = b.state === 'partial_undo' && b.stopped_midway === true && !D.kept;
+    const head = D.err ? `<div class="trm bad">${esc(D.err)}</div>` : cut ? `<div class="trm bad">${mgT('合併做到一半,AIB 就被關掉了,沒有做完')}</div><div class="apn">${mgCutWhy()}</div>` : b.state === 'done' ? `<div class="trm">${mgT('合併好了;工作中的夥伴下次開才換')}</div>` : b.state === 'failed' ? `<div class="trm bad">${mgT('合併失敗,已做的步驟都倒回了')}</div>` : b.state === 'undone' ? `<div class="trm">${mgT('整筆還原了')}</div>` : b.state === 'partial_undo' ? `<div class="trm">${mgT('還原了,但有幾項沒動(見下面)')}</div>` : b.state === 'undoing' ? `<div class="apn">${esc(MG_UNDOING[askLang()] || MG_UNDOING['zh-TW'])}</div>` : `<div class="apn">${mgT('合併中…')}</div>`;
     // 6770f:kept_changed 每項 retry:true = 寫入失敗(再試會再寫);沒有 retry 鍵 = 合併後改過,再按也一樣
     const kc = (Array.isArray(D.kept) ? D.kept : []).map((k) => `<div class="apn apwarn">${mgKeptWords(k)}</div>`).join('');
     const exp = Number(b.keep_until), until = b.keep_until === null ? mgT('封存不設期限,隨時可整筆還原') : Number.isFinite(exp) && exp > 0 ? mgT('到 {d} 前可整筆還原', { d: new Date(exp * 1000).toLocaleDateString(askLang()) }) : '';
-    const rn = Number.isInteger(D.retry) && D.retry > 0 ? D.retry : 0, uw = b.state === 'done' ? mgT('整筆還原') : b.state === 'partial_undo' && rn ? (MG_RETRY[askLang()] || MG_RETRY['zh-TW'])(rn) : '';
+    const rn = Number.isInteger(D.retry) && D.retry > 0 ? D.retry : 0, uw = b.state === 'done' || (cut && b.retry > 0) ? mgT('整筆還原') : b.state === 'partial_undo' && rn ? (MG_RETRY[askLang()] || MG_RETRY['zh-TW'])(rn) : '';
     const ub = uw && b.can_undo && hasAct('merge_undo') === true ? `<button type="button" class="k" data-apmgundo="${esc(String(D.batch || ''))}" ${D.busy ? 'disabled' : ''}>${esc(uw)}</button>` : '';
-    return `<div class="mgdone">${head}${steps.length ? `<ol class="mgst">${steps.map((s) => `<li>${MG_ST[s.state] || '…'} ${esc(mgOpName(s.op))} ${esc(String(s.target || ''))}</li>`).join('')}</ol>` : ''}${kc}${mgNetHtml(D.net)}${until && b.state === 'done' ? `<div class="apn">${esc(until)}</div>` : ''}${ub ? `<div class="ptact">${ub}</div>` : ''}</div>`;
+    return `<div class="mgdone">${head}${steps.length ? `<ol class="mgst">${steps.filter((s) => s.op !== 'stopped_midway').map((s) => `<li>${MG_ST[s.state] || '…'} ${esc(mgOpName(s.op))} ${esc(String(s.target || ''))}</li>`).join('')}</ol>` : ''}${kc}${mgNetHtml(D.net)}${mgSeatsHtml(D.seats)}${until && b.state === 'done' ? `<div class="apn">${esc(until)}</div>` : ''}${ub ? `<div class="ptact">${ub}</div>` : ''}</div>`;
   }
   async function mgLogPoll(A, batch, n) {
     const M = A.mx; if (!M || !M.done || M.done.batch !== batch) return;
@@ -13137,6 +13179,7 @@
       if (r && r.state === 'failed') { M.done = { log: { state: 'failed' }, err: mgT('合併失敗{at},已做的步驟都倒回了{c}', { at: Number.isFinite(Number(r.stopped_at)) && r.stopped_at != null ? mgT('(停在第 {n} 步)', { n: Number(r.stopped_at) }) : '', c: r.code ? '(' + (mgCodeWords(r.code) || String(r.code)) + ')' : '' }) }; return render(); }
       if (!r || !r.batch_id) throw Object.assign(new Error('no_batch'), { code: 'no_batch' });
       M.done = { batch: String(r.batch_id), log: { state: String(r.state || 'run') }, net: r.net_allow || null };
+      M.done.seats = r.seats || null;
       if (S.mgAib) delete S.mgAib[M.kind];
       if (typeof loadRegistry === 'function') loadRegistry();
       render(); mgLogPoll(A, M.done.batch, 0);
@@ -13148,7 +13191,7 @@
   async function mgUndo(A, batch) {
     const M = A.mx; if (!M || !M.done || M.done.batch !== batch || M.done.busy || hasAct('merge_undo') !== true) return;
     M.done.busy = true; M.done.err = ''; render();
-    try { const r = await fingerAct('merge_undo', { batch_id: batch }), rt = Number(r && r.retry); M.done.retry = Number.isInteger(rt) && rt > 0 ? rt : 0; M.done.log = Object.assign({}, M.done.log, { state: String((r && r.state) || 'undone'), can_undo: false }); M.done.kept = Array.isArray(r && r.kept_changed) ? r.kept_changed.slice(0, 50) : []; M.done.net = (r && r.net_allow) || null; if (S.mgAib) delete S.mgAib[M.kind]; if (typeof loadRegistry === 'function') loadRegistry(); }
+    try { const r = await fingerAct('merge_undo', { batch_id: batch }), rt = Number(r && r.retry); M.done.retry = Number.isInteger(rt) && rt > 0 ? rt : 0; M.done.log = Object.assign({}, M.done.log, { state: String((r && r.state) || 'undone'), can_undo: false }); M.done.kept = Array.isArray(r && r.kept_changed) ? r.kept_changed.slice(0, 50) : []; M.done.net = (r && r.net_allow) || null; M.done.seats = (r && r.seats) || null; if (S.mgAib) delete S.mgAib[M.kind]; if (typeof loadRegistry === 'function') loadRegistry(); }
     catch (e) { M.done.err = mgT('沒有還原:{w}', { w: mgWhy(e) }); }
     M.done.busy = false; render();
     if (M.done.retry && M.done.log.state === 'partial_undo') mgLogPoll(A, batch, 0); // can_undo 以 merge_log 為準(還原期限),頁面不自己判
@@ -13156,6 +13199,8 @@
   // ebab8 11-26 03:0x:重新整理後 partial_undo 的批次不能變成「沒有任何還原入口」⇒ 打開面板讀 merge_log(不帶 batch_id = 最近幾批),這一種的 partial_undo 批次寫一行白話:哪幾項沒還原、可以怎麼辦。
   // 6770f DECISION-guidepage-backend r1 §1:merge_log 每批帶 retry(還原時寫入失敗、再跑可能成功的步數)⇒ can_undo && retry > 0 才出「再試一次還原(N 項)」,按下照第一次還原走 fingerAct、只送 batch_id;
   // 舊 aibd 沒這欄 ⇒ 照舊寫「重新整理後這裡沒有再試一次」。沒還原 = 步驟 state 還是 done(undone 才是還原了)
+  // aibd 在合併做到一半時被關掉:重開後這批帶 stopped_midway:true、retry = 還沒退回的步數,走同一個 merge_undo;按過一次還原後就沒有這個欄位
+  const mgCutWhy = () => mgT('按「整筆還原」會把已經做的步驟全部退回合併前;原本的筆記資料夾沒有動。還原後可以重新合併一次');
   function mgPartLoad(kind) {
     if (hasAct('merge_log') !== true) return;
     const P = S.mgPart = S.mgPart || {}; P[kind] = null;
@@ -13164,10 +13209,11 @@
   function mgPartHtml(kind) {
     const L = S.mgPart && Array.isArray(S.mgPart[kind]) ? S.mgPart[kind] : [], pn = new Map(typeof personas === 'function' ? personas() : []);
     return L.map((b) => {
-      const left = (Array.isArray(b.steps) ? b.steps : []).filter((x) => x && x.state === 'done'); if (!left.length) return '';
+      const cut = b.stopped_midway === true, left = (Array.isArray(b.steps) ? b.steps : []).filter((x) => x && x.state === 'done'); if (!left.length && !cut) return '';
       const nm = left.slice(0, 6).map((x) => { const t = String(x.target || ''), n = pn.get(t) || t; return (x.op === 'net_revoke' ? mgOpName(x.op) + ' ' : '') + '「' + n + '」'; }).join(mgT('、')) + (left.length > 6 ? ' ' + mgT('等 {n} 項', { n: left.length - 6 }) : '');
       const at = Number(b.at), when = Number.isFinite(at) && at > 0 ? new Date(at * 1000).toLocaleString(askLang(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
       const rt = Number(b.retry), can = b.can_undo === true && Number.isInteger(rt) && rt > 0 && hasAct('merge_undo') === true, id = String(b.batch_id || ''), busy = S.mgPartBusy === id, err = S.mgPartErr && S.mgPartErr[id];
+      if (cut) return `<div class="apn apwarn" role="status">${esc(mgT('{when} 那次合併做到一半,AIB 就被關掉了,沒有做完', { when }))}<br>${can ? `${esc(mgCutWhy())}<br><button type="button" class="k" data-apmgpretry="${esc(id)}" data-apmgpk="${esc(kind)}" ${busy ? 'disabled' : ''}>${esc(mgT('整筆還原'))}</button>${err ? `<br>${esc(err)}` : ''}` : esc(mgT('已經過了還原期限'))}</div>`;
       return `<div class="apn apwarn" role="status">${esc(mgT('{when} 那次合併還原時,有 {n} 項沒還原:{list}', { when, n: left.length, list: nm }))}<br>${can ? `${esc(mgT('這幾項現在還是合併後的樣子;可以按「再試一次還原」,或到對應那一列自己改'))}<br><button type="button" class="k" data-apmgpretry="${esc(id)}" data-apmgpk="${esc(kind)}" ${busy ? 'disabled' : ''}>${esc((MG_RETRY[askLang()] || MG_RETRY['zh-TW'])(rt))}</button>${err ? `<br>${esc(err)}` : ''}` : esc(mgT('這幾項現在還是合併後的樣子;重新整理後這裡沒有「再試一次」,要改回請到對應那一列自己改'))}</div>`;
     }).join('');
   }
@@ -16693,7 +16739,7 @@
       const pct = u && u.pct != null ? Math.max(0, Math.min(100, Math.round(Number(u.pct) || 0))) : null;
       const lv = pct == null ? '' : pct >= ((S.usage && S.usage.red_pct) || 95) ? 'red' : pct >= ((S.usage && S.usage.handoff_pct) || 85) ? 'hi' : pct >= 60 ? 'mid' : 'ok';
       const w = pct == null ? 0 : Math.max(pct, pct > 0 ? 8 : 0);
-      const ttl = pct == null ? 'CTX 尚無用量資料' : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
+      const ttl = pct == null ? (ctxUnk(u) ? 'CTX ' + ctxUnk(u).t : 'CTX 尚無用量資料') : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
       return `<progress class="seatctx ${lv}" max="100" value="${w}" title="${esc(ttl)}"></progress>`;
     };
     const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${ppStopped().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}${ppMore()}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
