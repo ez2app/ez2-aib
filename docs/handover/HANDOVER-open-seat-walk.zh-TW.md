@@ -79,6 +79,12 @@
 - 改產生檔(例如 `shell.js`)的刀,`r40_regen_equals_dist` 一定會先紅,不代表它咬到;要另外看指定的那一條有沒有紅。
 - 想看整頁會不會動:把真的頁面檔原封不動抄出來,只在最前面加一支假回答的 `fetch`,用 jsdom 載入就能按。這樣抓得到「切一段出來測」抓不到的錯(例如左邊寫 5 位、右邊寫 4 位)。
 
+### 交出新的刀檔以前
+- 上面那種快速的跑法只讀 `k` 那幾行,**不會執行刀檔本身**。刀檔的 `k()` 少了一段,它看不出來。
+- 交出去以前做三件:`bash -n 刀檔`;`cargo test -p aib-xtask --locked`(兩個讀刀程式都會讀過整個 repo,約 40 秒);用真的刀檔從頭切一次。
+- 不編 aibd 也能用真的刀檔切:在 `PATH` 最前面放一支叫 `cargo` 的小腳本,只認 `test -p aibd --locked --test page_static …` 這一句,改跑 `node ws-static.test.cjs`,沒過就印 `test the_page_is_checked_without_a_browser ... FAILED`。39 把約 13 分鐘。交件時要寫明是這樣跑的。
+- 刀的字串不能用變數(讀刀程式只吃寫死的字)。要放隱形字元時,樣式表用 `\200B` 這種寫法,不要把真的隱形字元放進檔裡。
+
 ### 看 GitHub 檢查
 - **Windows 那一格會停在 `owner_batch_collect_all`(堆疊用完)。** 更早的版本就有,只在除錯編譯碰到上限。它停了以後,後面的流程測試檔都沒跑到,所以 Windows 有一大段等於沒測。
 - 先看紅的那一格是不是底下那條分支本來就紅,再決定要不要改。`smoke` 在 Ubuntu 紅在 `test-invisible-chars-d07f9-1021.py`、`cargo-audit` 紅在 `fips204`,都是 68167a1f 就有的。
