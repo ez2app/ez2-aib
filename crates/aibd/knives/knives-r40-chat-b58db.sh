@@ -9,6 +9,9 @@ KNIFE_MISS=
 k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+kp() { python3 -I scripts/knife.py "apps/web/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # CK1 @ 選單的整頁 MutationObserver 又一直掛著(r40_perf_at_observer_always_on;9ad07 page-perf)
 k r40/r40-chat-data.js 'atWatch(AS.open); }); };' 'atWatch(true); }); };'
 # CK2 分隔室簽章又放 ws.js 頭像 HTML 長度(r40_perf_room_sig_html_length)
@@ -430,7 +433,7 @@ k r40/r40-set.js "if (m === 'windows_hello') now += OM.winHow;" "if (false) now 
 # CK214 別頁改本人確認方式被擋沒說只有內建頁能改(r40_set_owner_method)
 k r40/r40-set.js "page_only: 'pageOnly' };" "page_only_x: 'pageOnly' };"
 # CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S32)
-k ../tools/r40-split.mjs "'S32');" "'S32x');"
+kp tools/r40-split.mjs "'S32');" "'S32x');"
 # CK216 自動接續上限收 100 次(r40_set_next_auto;aibd 只收 0–99)
 k r40/r40-set.js "const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;" "const naOk = (n) => Number.isInteger(n) && n >= 0;"
 # CK217 自動接續上限打開時沒有次數格(r40_set_next_auto)
@@ -788,7 +791,7 @@ k r40/chat-room40.js "Click to open its own chat; double-click" "點一下開個
 # CK390 路徑太長的字寫死上限數字(afb95 N1:上限在 aibd,字裡不寫數;r41_brainlib_afb95_fields)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "The path is too long for" "The path is too long (over 80 characters) for"
 # CK391 品牌圖整頁量測開 /(配好會跳 r40,量到 0 張;measure_tests_stay_on_old_home)
-k ../test/logo-measure.test.cjs "srv.address().port + '/?home=1';" "srv.address().port + '/';"
+kp test/logo-measure.test.cjs "srv.address().port + '/?home=1';" "srv.address().port + '/';"
 # CK392 設定窗開的選來源窗,關掉不回設定窗(r40_src_panel_row_opens_same_menu)
 k r40/r40-src.js "const b = BACK; BACK = null; if (typeof b === 'function') b(); }" "const b = BACK; BACK = null; }"
 # CK393 設定窗那一格點了不帶回程(r40_src_panel_row_opens_same_menu)
@@ -844,9 +847,9 @@ k r40/r40-chat-data.js $'title="${agE(on ? agT(\'取消認同\') : agT(\'認同�
 # CK418 認同鈕的字不包 agE(afb95 N4;r40_agree_btn_escaped)
 k r40/r40-chat-data.js $'>${agE(on ? agT(\'已認同\') : agT(\'認同\'))}<' $'>${on ? agT(\'已認同\') : agT(\'認同\')}<'
 # CK419 品牌圖量測找不到新版面的 AI 登入(只找舊左欄分頁;measure_logo_new_home)
-k ../test/logo-measure.test.cjs $'document.querySelector(\'[data-ftab="login"]\') || document.querySelector(\'[data-nptab="set"]\')' $'document.querySelector(\'[data-ftab="login"]\')'
+kp test/logo-measure.test.cjs $'document.querySelector(\'[data-ftab="login"]\') || document.querySelector(\'[data-nptab="set"]\')' $'document.querySelector(\'[data-ftab="login"]\')'
 # CK420 網站清單量測回去量舊首頁(那裡沒有網站清單;measure_meters_on_ez2_page)
-k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html';"
+kp test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html';"
 # CK421 決定卡的「回答」寫死中文(9ad07 舊字四語;need_card_words_four_lang)
 k ws.js $'data-aseat="${esc(s.seat_id)}">${esc(needW(\'ans\'))}</button>' $'data-aseat="${esc(s.seat_id)}">回答</button>'
 # CK422 被問卡的抬頭寫死中文(need_ask_head_four_lang)
@@ -1115,7 +1118,7 @@ k r40/r40-upd.js "pad(d.getHours()) + ':' + pad(d.getMinutes());" "pad(d.getUTCH
 # CK608 AI 登入「用完了 · 何時恢復」的時刻又寫成 UTC(reason: r40_acct_held_is_limit —— 同 CK607,afb95 附錄 25 T1;停用時刻 r40_acct_disable_rows 用同一個 hm 也會紅)。這台時區是 UTC 時這把會活下來
 k r40/r40-acct.js "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours())" "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getUTCHours())"
 # CK609 暫設 TZ 的檢查還原時停在 UTC(Windows 上 delete TZ 的樣子),之後用本地時間的預期全偏(reason: ws_static_tz_back_to_system —— ws-static 檔尾自我檢查;afb95 附錄 25 T2)。這台時區本來就是 UTC 時這把會活下來
-k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
+kp test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
 # CK610 淺色下行事曆裡的年份框、「今天 / 本週」欄又只翻成淺底、字還是淺色(淺底淺字,對比約 1.1;aeb5c 測試機實走、9ad07 定「整塊留深底」)(reason: r45_pv3_light_keep_dark_whole)
 k r40/r40-extra.css ':root[data-theme=light] .artlay .artbox{background:var(--panel)}' ':root[data-theme=light] .artlay .artbox{background:var(--panel)}:root[data-theme=light] .cbcaldlg .ez2cal input,:root[data-theme=light] .cbsched,:root[data-theme=light] .cbcaldlg .ez2cal-dt .tag{background:var(--panel2)}'
 # CK626 /model 選單又只寫別名(fable fable),看不到數字版號(reason: r45_cmd_model_version_shown —— Andy 12-18「沒有帶出數字版號,這非常重要」)
