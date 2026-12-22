@@ -12,6 +12,8 @@
 //! 3. the first reviewer does not open at the first press; the writer is stopped at work, then
 //!    the plugin is switched off and on.
 //!
+//! Then a fourth as far as its team, to switch the plugin off while the team is opened.
+//!
 //! What is not: the AIs' wits (what they write is fixed), the person's finger (this process
 //! answers yes by [`aibd::owner_ok::set_presence`], which only a test calls), the page itself
 //! (`apps/web/test/r40-flow-live.test.cjs`) and a sandbox (a stand-in starts without one).
@@ -201,28 +203,34 @@ impl Person {
         true
     }
 
+    /// The seat whose folder `project` is worked in; not chosen yet, that of the one it was
+    /// talked over with is.
+    async fn whose_folder(&self, project: &str) -> String {
+        let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
+        let folder = self.get(&flow("/folder")).await;
+        if let Some(owner) = folder["owner"]["seat"].as_str() {
+            return owner.to_owned();
+        }
+        let talk = self.get(&flow("/talk")).await;
+        let lead = talk["talk"]["collector"].as_str().unwrap().to_owned();
+        let to = lead.strip_prefix("seat:").unwrap();
+        let choices = folder["choices"].as_array().unwrap();
+        assert!(choices.contains(&json!(to)), "{folder}");
+        let v = self.get(&flow(&format!("/folder?to={to}"))).await;
+        self.act(
+            json!({"type": "dev_flow_project_folder", "project": project, "to": to,
+                        "list_sha256": v["list_sha256"]}),
+        )
+        .await;
+        to.to_owned()
+    }
+
     /// 「同意,開始做」, and again 「補開還沒開的」: AIB opens everyone of the plan that is not and
     /// gives each what it lacks. `misses`: a press that opened all but that one.
     /// `false`: nobody was missing, the button does nothing.
     async fn agree(&self, project: &str, misses: Option<&str>) -> bool {
         let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
-        let folder = self.get(&flow("/folder")).await;
-        let mut owner = folder["owner"]["seat"].as_str().map(str::to_owned);
-        if owner.is_none() {
-            // the one it was talked over with
-            let talk = self.get(&flow("/talk")).await;
-            let lead = talk["talk"]["collector"].as_str().unwrap().to_owned();
-            let to = lead.strip_prefix("seat:").unwrap();
-            let choices = folder["choices"].as_array().unwrap();
-            assert!(choices.contains(&json!(to)), "{folder}");
-            let v = self.get(&flow(&format!("/folder?to={to}"))).await;
-            self.act(
-                json!({"type": "dev_flow_project_folder", "project": project, "to": to,
-                            "list_sha256": v["list_sha256"]}),
-            )
-            .await;
-            owner = Some(to.to_owned());
-        }
+        let owner = self.whose_folder(project).await;
         let team = self.get(&flow("/team")).await;
         let Some(misses) = misses else {
             // the page's one press: AIB opens each that is missing and gives it its tasks
@@ -377,6 +385,81 @@ impl Person {
         assert_eq!(self.letters(), before, "a letter went with it off\n{log}");
         self.act(switch(true)).await;
         vec!["seat_off".to_owned(), "off and on".to_owned()]
+    }
+
+    /// A project up to 「同意,開始做」, and the plugin switched off once the first of its team is
+    /// open: nobody more is opened, and it is said of each; switched on and pressed again, the
+    /// ones missing are opened and the one there is not opened twice.
+    async fn off_while_a_team_is_opened(&self, data: &Path, w: &Walk) {
+        let made = json!({"type": "dev_flow_project_create", "name": "開到一半關掉外掛"});
+        let made = self.act(made).await;
+        let id = made["project"]["id"].as_str().unwrap().to_owned();
+        let at = format!("/api/v1/dev-flow/projects/{id}");
+        let end = Instant::now() + STILL;
+        loop {
+            let next = self.get(&format!("{at}/next")).await["next"].clone();
+            if next["kind"] == "agree_team" {
+                break;
+            }
+            assert!(Instant::now() < end, "stands still at {next}");
+            if !self.follow(&id, &next, w).await {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        self.whose_folder(&id).await;
+        let version = self.get(&format!("{at}/team")).await["team"]["version"].clone();
+        let press = json!({"type": "dev_flow_team_open", "project": id, "version": version});
+        let switch = |on: bool| json!({"type": "plugin_set", "name": "ai-dev-flow", "on": on});
+        let open = |v: &Value| v["seats"].as_array().unwrap().len();
+        let before = open(&self.get("/api/v1/seats").await);
+        let logs = || std::fs::read_dir(&self.logs).unwrap().count();
+        let began = logs();
+        let own = std::env::var("EZ2_AIB_HOME").ok();
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = aib_plugin::home(own.as_deref(), home.as_deref()).unwrap();
+
+        // The file of the flow is held, so that the first one, open, is not given its task yet:
+        // the switch is off before a second one could be opened, however slow this machine is.
+        // `plugin_set` writes there too, after the switch: the switch alone is moved first, the
+        // file let go, and then the act is sent.
+        let held = rusqlite::Connection::open(data.join(aib_store::flow::FLOW_FILE)).unwrap();
+        held.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let off = async {
+            let end = Instant::now() + Duration::from_secs(4);
+            while logs() == began {
+                assert!(Instant::now() < end, "nobody was opened");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let file = aib_plugin::switches_file(&home);
+            aib_plugin::set_switch(&file, "ai-dev-flow", false).unwrap();
+            held.execute_batch("ROLLBACK").unwrap();
+            self.act(switch(false)).await;
+        };
+        let (r, ()) = tokio::join!(self.sent(&press), off);
+        assert_eq!(r.code, 200, "{}", r.body);
+        let who = |v: &Value| v["who"].as_str().unwrap().to_owned();
+        let rows = r.json["done"].as_array().unwrap().clone();
+        let all: Vec<String> = rows.iter().map(who).collect();
+        assert_eq!(all, ["0", "reviewer", "reviewer2"], "{}", r.body);
+        assert_eq!(rows[0]["opened"], true, "{}", r.body);
+        for x in &rows[1..] {
+            let of = (&x["opened"], &x["code"]);
+            assert_eq!(of, (&json!(false), &json!("plugin_off")), "{}", r.body);
+        }
+        let now = open(&self.get("/api/v1/seats").await);
+        assert_eq!(now, before + 1, "somebody was opened with it off");
+
+        self.act(switch(true)).await;
+        let r = self.sent(&press).await;
+        let rows = r.json["done"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{}", r.body));
+        for x in rows {
+            assert_eq!(x["opened"], who(x) != "0", "{}", r.body);
+            assert_eq!(x["left"], 0, "{}", r.body);
+        }
+        let now = open(&self.get("/api/v1/seats").await);
+        assert_eq!(now, before + 3, "not the two missing: {}", r.body);
     }
 
     /// `w` from nothing to 完成; the kinds `next` said on the way.
@@ -576,4 +659,13 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
     let kept = |l: &&str| l.starts_with("NO ") || l.contains("this seat ");
     let kept: Vec<&str> = log.lines().filter(kept).collect();
     assert!(kept.is_empty(), "a tool or a letter was missing: {kept:?}");
+
+    let four = Walk {
+        says: "再要一個 add.mjs,開人開到一半外掛被關掉",
+        misses: None,
+        hands_over: false,
+        broken_off: false,
+    };
+    let data = harness::data_path(&root);
+    p.off_while_a_team_is_opened(&data, &four).await;
 }
