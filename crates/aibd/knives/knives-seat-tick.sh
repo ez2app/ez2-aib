@@ -20,7 +20,7 @@ tk '        if check(&t).is_ok() && !out.iter().any(|o| o.seat_id == t.seat_id) 
 tk '    serde_json::from_slice::<List>(bytes).is_ok_and(|l| l.paused)' '    serde_json::from_slice::<List>(bytes).is_ok_and(|_| false) // knife' \
    the_file_keeps_good_entries_once_per_seat_and_a_bad_file_is_empty
 # KT9 the page's 急停 is not kept in the file
-python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '        if let Err(e) = save(&list, on) {' '        if let Err(e) = save(&list, false) { // knife' \
+python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs '        if let Err(e) = save(&list, on, false) {' '        if let Err(e) = save(&list, false, false) { // knife' \
    --expect-fail the_page_sets_lists_and_clears_a_seats_timed_sentence \
    -- cargo test -p aibd --locked --test seat_tick the_page_sets_lists_and_clears_a_seats_timed_sentence
 # KT7 the act sets a sentence for a seat that is not there

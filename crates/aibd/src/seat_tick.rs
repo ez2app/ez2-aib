@@ -718,24 +718,22 @@ fn own_file(p: &std::path::Path) -> Result<Option<Vec<u8>>, ()> {
 
 /// The list from what was read of its file.
 pub fn list_of(read: Result<Option<Vec<u8>>, ()>) -> OnDisk {
+    let unread = || OnDisk {
+        unread: true,
+        ..OnDisk::default()
+    };
     match read {
         Ok(None) => OnDisk::default(),
         Ok(Some(b)) => match serde_json::from_slice::<List>(&b) {
             Ok(l) => OnDisk {
                 ticks: parse(&b),
-                paused: l.paused,
+                paused: parse_paused(&b),
                 look: l.paused && l.look,
                 unread: false,
             },
-            Err(_) => OnDisk {
-                unread: true,
-                ..OnDisk::default()
-            },
+            Err(_) => unread(),
         },
-        Err(()) => OnDisk {
-            unread: true,
-            ..OnDisk::default()
-        },
+        Err(()) => unread(),
     }
 }
 
