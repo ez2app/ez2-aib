@@ -148,7 +148,8 @@ Not looked after:
 
 - **`--level release`:** it runs the tests with nothing put in, so nothing is kept and nothing is told
   of files git does not follow.
-- **Outside the project:** also where a link in the project leads out.
+- **Outside the project:** also where a link in the project leads out; and of a copy of over 5,000 files to a
+  folder outside, what comes back into the project through a link.
 - **What runs without the recorder:** Python, vitest, jest, mocha and any other command.
 - **What another program, a `Worker` or `node:sqlite` writes:** it is not seen. That goes for a Node too,
   when the test starts it with settings that leave out the `NODE_OPTIONS` it got itself (`env: { PATH }`,

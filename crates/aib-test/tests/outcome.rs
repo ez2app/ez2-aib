@@ -1635,12 +1635,25 @@ fn a_global_that_is_gone_stops_nothing() {
     }
 }
 
+/// Asked for what is no path, Node says so and the recorder is not in doubt.
+#[test]
+fn what_is_no_path_is_no_fault_of_the_recorder() {
+    let b = Bench::new();
+    b.case("t.test.mjs", "assert.throws(() => fs.readFileSync(new URL('https://a.b/c'))); const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); process.chdir(d); fs.rmdirSync(d); fs.existsSync('x'); process.chdir(j('.'));");
+    let (r, said) = heard(&b, "t.test.mjs");
+    assert!(
+        said.is_empty() && !r.cannot.contains(&"recorder".to_owned()),
+        "{said:?} {:?}",
+        r.cannot
+    );
+}
+
 /// Moved away to another disk and back: the next round, which ends red half way, tells whose it is.
 #[test]
 fn what_was_away_on_another_disk_is_still_theirs() {
     let b = Bench::new();
     let copy = "const over = (a, c) => { fs.cpSync(a, c); fs.rmSync(a); };";
-    b.case("t.test.mjs", &format!("{copy} const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); over(j('f'), d + '/f'); fs.writeFileSync(j('f'), 'T'); if (fs.existsSync(j('../second'))) throw Error('red'); fs.rmSync(j('f')); over(d + '/f', j('f'));"));
+    b.case("t.test.mjs", &format!("{copy} const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); try {{ fs.renameSync(j('f'), d + '/no/f'); }} catch {{ over(j('f'), d + '/f'); }} fs.writeFileSync(j('f'), 'T'); if (fs.existsSync(j('../second'))) throw Error('red'); fs.rmSync(j('f')); over(d + '/f', j('f'));"));
     b.put("f", "MY WORK");
     let [one, two] = twice(&b);
     assert!(one.is_empty(), "{one:?}");
@@ -1707,6 +1720,13 @@ fn output_of_what_a_test_starts_is_not_told_each_time() {
     for (body, most) in [
         // an atomic write by a link: the name it was made under goes
         ("fs.writeFileSync(j('tmp'), NOW); fs.rmSync(j('out'), { force: true }); fs.linkSync(j('tmp'), j('out')); fs.unlinkSync(j('tmp'));", 0),
+        ("fs.writeFileSync(j('tmp'), NOW); fs.rmSync(j('out'), { force: true }); fs.linkSync(j('tmp'), j('out')); fs.unlinkSync(j('tmp')); fs.appendFileSync(j('out'), NOW); fs.rmSync(j('out'));", 0),
+        // closed before we hear that it was written
+        ("const h = await fs.promises.open(j('out'), 'w'); const p = h.writeFile(NOW); await h.close(); await p;", 0),
+        // a program builds beside, and that takes its place: only what it was built as is told, twice
+        ("cp.execFileSync('git', ['config', '-f', 'tmp', 'a.b', NOW], { cwd: j('.') }); fs.renameSync(j('tmp'), j('out'));", 12),
+        // a folder that was not there, made by a program and removed again
+        ("fs.rmSync(j('g'), { recursive: true, force: true }); cp.execFileSync('git', ['init', '-q', 'g'], { cwd: j('.') }); cp.execFileSync('git', ['config', '-f', 'g/new', 'a.b', NOW], { cwd: j('.') }); fs.rmSync(j('g'), { recursive: true });", 0),
         // a log that a server writes to by a number it was given
         ("const h = fs.openSync(j('out'), 'w'); const c = cp.spawn(process.execPath, ['-e', `console.log('${NOW}')`], { stdio: ['ignore', h, h] }); fs.closeSync(h); await new Promise((r) => c.once('exit', r));", 1),
         // one that is killed says no last word

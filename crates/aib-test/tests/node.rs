@@ -501,6 +501,8 @@ fn everything_that_is_not_seen_through_is_said() {
         ("cp.spawnSync('git --version', { shell: true });", "program:sh"),
         ("const { Worker } = await import('node:worker_threads'); await new Promise((r) => new Worker('0', { eval: true }).on('exit', r));", "worker"),
         ("(await import('node:vm')).runInNewContext('Date.now()');", "vm-context"),
+        ("fs.statfsSync('.');", "fs.statfsSync"),
+        ("fs.symlinkSync('no-such', path.join(fs.mkdtempSync(os.tmpdir() + '/aib-test-'), 'l'));", "fs.symlinkSync"),
         ("await import('node:wasi').catch(() => {});", "builtin:wasi"),
         ("process.getBuiltinModule('node:sqlite');", "builtin:sqlite"),
         ("fs.linkSync(path.join(R, 'data.txt'), path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'w-')), 'l'));", "fs.linkSync"),

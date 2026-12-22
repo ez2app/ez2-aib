@@ -226,7 +226,7 @@ ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TW
 # AT109 what goes in by a handle is told every time
 ko crates/aib-test/hook/record.cjs "look(() => (own ? wrote(w, h.fd) : ends(w)));" "look(() => ends(w));" output_is_not_told_each_time
 # AT110 what a test puts back is its own output from then on
-ko crates/aib-test/src/run.rs 'let now = if theirs.contains(now) || (read(&file, now) && !output(&file, now)) {' 'let now = if (theirs.contains(now) || read(&file, now)) && false {' what_is_put_back_is_still_theirs
+ko crates/aib-test/src/run.rs 'let now = if (whose && !dim) || (read(&file, now) && !output(&file, now)) {' 'let now = if (whose || read(&file, now)) && false {' what_is_put_back_is_still_theirs
 # AT111 what has moved away and back is not looked after any more
 ko crates/aib-test/hook/record.cjs "if (below(p, from) || below(p, to)) keptOf.delete(p);" "" what_was_swapped_away_and_back_is_still_theirs
 # AT112 what somebody saves between two writes is lost
@@ -276,7 +276,7 @@ ko crates/aib-test/hook/record.cjs "const SLOW = 20;" "const SLOW = 1e9;" what_i
 # AT138 a report is written over somebody's file
 ko crates/aib-test/hook/record.cjs "function named(a) { if (typeof a[0] === 'string') write(a[0]); }" "function named() {}" what_is_taken_for_output_is_kept_without_a_word
 # AT139 a log another program writes to is told each time
-ko crates/aib-test/src/run.rs '(left || unseen || w.lent)' '(left || unseen)' output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/src/run.rs 'let dim = unseen || w.lent;' 'let dim = unseen;' output_of_what_a_test_starts_is_not_told_each_time
 # AT140 what a killed child made is told each time
 ko crates/aib-test/src/trace.rs '|| (here && dim)' '|| (here && dim && false)' output_of_what_a_test_starts_is_not_told_each_time
 # AT141 what was removed before is not known to have been absent
@@ -302,8 +302,12 @@ ko crates/aib-test/hook/record.cjs "if (!(from || inRoot(top) || top === ROOT) |
 # AT151 the recorder asks for the URL the test has put there
 ko crates/aib-test/hook/record.cjs "  const { URL } = url; // a test can put another in its place" "" a_global_that_is_gone_stops_nothing
 # AT152 what was somebody's this very round and is there again is output
-ko crates/aib-test/src/run.rs 'let now = if theirs.contains(now) || ' 'let now = if (theirs.contains(now) && false) || ' what_was_away_on_another_disk_is_still_theirs
+ko crates/aib-test/src/run.rs 'let whose = theirs.contains(now);' 'let whose = theirs.contains(now) && false;' what_was_away_on_another_disk_is_still_theirs
 # AT153 a Node nobody sees is told each time
 ko crates/aib-test/src/run.rs '&& !apart.exists() {' '&& (!apart.exists() || true) {' a_node_that_nobody_sees_is_told_once
 # AT154 one more name makes a file somebody's work
 ko crates/aib-test/hook/record.cjs "if (w) for (const x of [w, where(a[1])])" "if (false) for (const x of [w, where(a[1])])" output_of_what_a_test_starts_is_not_told_each_time
+# AT155 what is no path is a fault of the recorder
+ko crates/aib-test/hook/record.cjs "try { return absOf(p, own); } catch { return null; }" "return absOf(p, own);" what_is_no_path_is_no_fault_of_the_recorder
+# AT156 a number that is closed says nothing more
+ko crates/aib-test/hook/record.cjs "catch { sure = false; } // closed by now" "catch { return; }" output_of_what_a_test_starts_is_not_told_each_time

@@ -84,7 +84,10 @@ function record() {
   }
   // no regular expression in what every call passes: a test would find it in RegExp.$1
   const isSep = (c) => c === '/' || c === '\\';
-  function abs(p, own) { // `own`: just made by this run, so no step of it is an input
+  function abs(p, own) { // `own`: just made by this run, so no step of it is an input. null: Node takes it for no path
+    try { return absOf(p, own); } catch { return null; }
+  }
+  function absOf(p, own) {
     if (p instanceof URL || (p && typeof p === 'object' && typeof p.href === 'string' && p.protocol === 'file:')) p = url.fileURLToPath(p);
     if (p instanceof Uint8Array) {
       const b = Buffer.from(p);
@@ -313,7 +316,7 @@ function record() {
         continue;
       }
       let names;
-      try { names = R.readdirSync(a); } catch { not(a, 'many'); continue; }
+      try { names = R.readdirSync(f || a); } catch { not(a, 'many'); continue; }
       for (const e of names) if (!(a === ROOT && e === '.git')) all.push([path.join(a, e), f && path.join(f, e)]);
     }
   }
@@ -322,8 +325,9 @@ function record() {
     if (!w) return;
     ends(w);
     const is = like(w.at);
-    try { if (is && n !== undefined && String(R.fstatSync(n, { bigint: true }).ino) !== is[3]) return; } catch { return; }
-    if (is && time() - w.t <= SLOW) return last.set(w.at, is);
+    let sure = time() - w.t <= SLOW;
+    try { if (is && n !== undefined && String(R.fstatSync(n, { bigint: true }).ino) !== is[3]) return; } catch { sure = false; } // closed by now
+    if (is && sure) return last.set(w.at, is);
     last.delete(w.at);
     if (is) emit({ e: 'left', p: w.at, z: is[0], t: is[1] });
   }
@@ -515,9 +519,12 @@ function record() {
     for (const n of ['writeFile', 'appendFile', 'truncate'])
       each(o, n, (a) => onto(isFd(a[0]) ? opened.get(typeof a[0] === 'number' ? a[0] : a[0].fd) : a[0]),
         (a, r, w) => wrote(w), (a, w) => ends(w));
-    each(o, 'unlink', (a) => write(a[0], true));
+    // with one of its names gone the system has another time for a file: its other names are as they were
+    const others = (p) => { const w = where(p); const is = itsOwn(w) ? last.get(w.at) : null; return is && [...last].filter(([q, x]) => q !== w.at && same(x, is)).map(([q]) => q); };
+    const still = (a, r, all) => { for (const q of all || []) wrote(where(q)); };
+    each(o, 'unlink', (a) => { write(a[0], true); return others(a[0]); }, still);
     for (const n of ['rm', 'rmdir'])
-      each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); } else write(a[0], true); });
+      each(o, n, (a) => { if (deep(a)) { there(a[0]); writeAll(a[0]); emit({ e: 'gone', p: abs(a[0]) }); return null; } write(a[0], true); return n === 'rm' ? others(a[0]) : null; }, still);
     for (const n of ['chmod', 'chown', 'lchown', 'lchmod', 'utimes', 'lutimes'])
       each(o, n, (a) => { emit({ e: 'gone', p: abs(a[0]) }); const w = where(a[0]); if (!itsOwn(w)) return null; begins(w); return w; }, (a, r, w) => wrote(w), (a, w) => ends(w));
     each(o, 'rename', (a) => {

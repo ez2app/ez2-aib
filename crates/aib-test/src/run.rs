@@ -1112,9 +1112,11 @@ impl Project {
         let (changed, beside): (Vec<_>, Vec<_>) = changed.into_iter().partition(|c| c.followed);
         self.said.extend(told(&beside));
         self.said.extend(went);
-        if t.cannot.contains("recorder") {
+        let blind = self.state.join("told-recorder");
+        if t.cannot.contains("recorder") && !blind.exists() {
             let text = "the recorder could not see all of what this test did: what it wrote over since may not have been kept";
-            self.said.push(format!("{}: {text}", item.file));
+            self.said.push(format!("{}: {text} (said once)", item.file));
+            let _ = std::fs::write(&blind, "");
         }
         // once for a project: a test of a command does it each time
         let apart = self.state.join("told-node-apart");
@@ -1329,11 +1331,14 @@ impl Project {
             if let (true, false, Some(now)) = (ended, followed, &is) {
                 // only what the test itself wrote last: a person may have saved it since
                 let left = its.as_ref().is_some_and(|i| w.left.contains(i));
-                let now = if theirs.contains(now) || (read(&file, now) && !output(&file, now)) {
+                // (a program may have made it a moment ago: then it counts as what a program left)
+                let dim = unseen || w.lent;
+                let whose = theirs.contains(now);
+                let now = if (whose && !dim) || (read(&file, now) && !output(&file, now)) {
                     None
-                } else if (left && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
+                } else if (left && !whose && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
                     Some(now.clone())
-                } else if (left || unseen || w.lent) && is != was {
+                } else if (left || dim) && is != was {
                     let n = if ours || once { TWICE } else { ONCE };
                     Some(format!("{n}{now}"))
                 } else {
