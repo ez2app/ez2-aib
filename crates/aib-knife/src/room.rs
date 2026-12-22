@@ -37,12 +37,13 @@ pub fn growth(own_last: Option<u64>, round_max: Option<u64>, whole_baseline: boo
     })
 }
 
-/// Before a piece of work that will take `grows`: `Err(why)` = do not start it.
+/// Before a piece of work that will take `grows`: `Err(why)` = do not start it. What would be left has
+/// to be above the floor, as the knife engine asks it; exactly the floor is not enough.
 pub fn before(available: Option<u64>, floor: u64, grows: u64) -> Result<(), String> {
     match available {
         None => Err("disk:free-not-measured".into()),
-        Some(a) if a < floor.saturating_add(grows) => Err(format!(
-            "disk:free={} needs={}",
+        Some(a) if a <= floor.saturating_add(grows) => Err(format!(
+            "disk:free={} needs_more_than={}",
             gib(a),
             gib(floor.saturating_add(grows))
         )),
@@ -51,6 +52,7 @@ pub fn before(available: Option<u64>, floor: u64, grows: u64) -> Result<(), Stri
 }
 
 /// After a piece of work: `Some(why)` = the disk was full, its results do not count, green or red.
+/// At the floor it still had all the room it was promised.
 pub fn after(available: Option<u64>, floor: u64, output: &str) -> Option<String> {
     if let Some(m) = full_mark(output) {
         return Some(format!("disk:full ({m})"));
@@ -116,10 +118,10 @@ mod tests {
     fn work_starts_only_with_the_floor_and_its_growth_free() {
         let f = FLOOR;
         assert!(
-            before(Some(f + 2 * GIB), f, 2 * GIB).is_ok(),
-            "just_enough_goes"
+            before(Some(f + 2 * GIB + 1), f, 2 * GIB).is_ok(),
+            "one_byte_above_goes"
         );
-        let e = before(Some(f + 2 * GIB - 1), f, 2 * GIB).expect_err("one_byte_short_stops");
+        let e = before(Some(f + 2 * GIB), f, 2 * GIB).expect_err("at_the_floor_stops");
         assert!(e.starts_with("disk:free="), "why: {e}");
         assert!(before(None, f, 0).is_err(), "not_measured_stops");
         assert!(before(Some(u64::MAX - 1), 1, u64::MAX).is_err(), "no_wrap");

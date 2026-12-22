@@ -67,7 +67,7 @@ ke '        } else if f.plain_git == Some(false) {' '        } else if f.plain_g
 # ES13 a variable that switches tests off passes
 ke '            "CARGO_PROFILE_",' '' \
    a_variable_that_changes_results_stops_a_suite_and_a_knife_round
-ke '            && !only_where.contains(&name))' '            && !name.is_empty())' \
+ke '            && !only_where.contains(&name))' '            && !(only_where.contains(&name) && name.is_empty()))' \
    a_variable_that_changes_results_stops_a_suite_and_a_knife_round
 # ES14 the warning before midnight is gone; ES15 a name with brackets hides the priority
 ke '            (Some(c), _) if to_midnight(c) < 30 => State::Bad,' '            (Some(c), _) if to_midnight(c) < 1 => State::Bad,' \
@@ -166,11 +166,11 @@ ks '        let full = room::after(left.zip(least).map(|(a, b)| a.min(b)), self.
    '        let full = room::after(left.zip(least).map(|(a, b)| a.min(b)), self.a.floor, &outside_green(&text));' \
    a_red_that_prints_a_full_disk_is_not_run_again
 # SG23 the tree may change on the way
-ks '            if tree.is_none() || tree != self.tree {' '            if tree.is_none() {' \
+ks '            if tree.is_none() || tree != self.tree {' '            if tree.is_none() || (self.tree.is_none() && tree != self.tree) {' \
    a_tree_that_changed_on_the_way_stops_it
 # SG24 a cut result line is taken as green without the program's own count
 ks '        if !cut.is_empty() && passed == ok + cut.len() && listed.len() == p.did.len() + cut.len() {' \
-   '        if !cut.is_empty() && passed > 0 {' \
+   '        if !cut.is_empty() && passed + ok > 0 {' \
    a_result_line_cut_by_a_child_counts_only_by_the_programs_own_count
 ks '    if let Some([passed, 0, _, _, 0]) = p.counts {' '    if let Some([passed, _, _, _, 0]) = p.counts.map(|c| [ok + cut.len(), c[1], c[2], c[3], c[4]]) {' \
    a_result_line_cut_by_a_child_counts_only_by_the_programs_own_count
@@ -192,8 +192,18 @@ ks '                    p.broken.insert(plain(cut).to_owned());' '              
 # EB4 the tests in the docs need the room of every program at once
 ks '        Pick::Doc => one,' '        Pick::Doc if targets == 0 => one,' \
    a_group_grows_only_with_what_was_measured
+# SG29 one small program first, and the next group is forty; SG30 a group never grows
+ks '    let most = GROUP_MAX.min(last.saturating_mul(2)).max(1);' '    let most = GROUP_MAX.max(last);' \
+   a_group_grows_only_with_what_was_measured
+ks '    let most = GROUP_MAX.min(last.saturating_mul(2)).max(1);' '    let most = GROUP_MAX.min(last).max(1);' \
+   a_group_grows_only_with_what_was_measured
+# SG31 what ran is not remembered: always one; SG32 the next kind goes on from the last kind's size
+ks '            self.last = pick.names();' '            self.last = pick.names().min(0);' \
+   groups_of_a_kind_begin_with_one_and_double_at_most
+ks '        self.last = 0;' '        self.last = self.last.max(self.last);' \
+   groups_of_a_kind_begin_with_one_and_double_at_most
 # SG26 a target switched off in its manifest is not said
-ks '                off.push(at);' '                drop(at);' every_target_is_counted_or_refused
+ks '                off.push(at);' '                off.extend(Some(at).filter(|_| false));' every_target_is_counted_or_refused
 # SG27 a doc test has another name on Windows; SG28 the prefix stays, no test program is known by its path;
 # EB26 it goes from a network path too
 ks "    text.replace('\\\\', \"/\")" '    text.to_owned()' a_doc_test_has_one_name_on_three_systems
@@ -201,14 +211,18 @@ ks '    path.strip_prefix(r"\\?\")' '    path.strip_prefix(r"\\??\")' a_windows_
 ks '        .filter(|p| !p.starts_with(r"UNC\"))' '        .filter(|p| !p.is_empty())' a_windows_path_is_written_as_cargo_writes_it
 
 # ── room and needs ──
-# RM1 the budget adds room; RM2 not measured is enough; EB2 the floor itself is too little
+# RM1 the budget adds room; RM2 not measured is enough; RM6 exactly the floor left is enough; EB2 one byte
+# above it is too little
 kr '        Some((budget, used)) => system.min(budget.saturating_sub(used)),' \
    '        Some((budget, used)) => system.max(budget.saturating_sub(used)),' \
    a_budget_only_makes_the_free_space_smaller
 kr '        None => Err("disk:free-not-measured".into()),' '        None => Ok(()),' \
    work_starts_only_with_the_floor_and_its_growth_free
-kr '        Some(a) if a < floor.saturating_add(grows) => Err(format!(' \
-   '        Some(a) if a <= floor.saturating_add(grows) => Err(format!(' \
+kr '        Some(a) if a <= floor.saturating_add(grows) => Err(format!(' \
+   '        Some(a) if a < floor.saturating_add(grows) => Err(format!(' \
+   work_starts_only_with_the_floor_and_its_growth_free
+kr '        Some(a) if a <= floor.saturating_add(grows) => Err(format!(' \
+   '        Some(a) if a <= floor.saturating_add(grows) + 1 => Err(format!(' \
    work_starts_only_with_the_floor_and_its_growth_free
 # RM3 the words of a full disk are not looked for; RM4 a knife takes the whole root every time
 kr '    if let Some(m) = full_mark(output) {' '    if let Some(m) = full_mark("").filter(|_| output.is_empty()) {' \
@@ -231,4 +245,4 @@ cargo run -q --locked -p aib-xtask -- knife-control --name ES0 \
   --mark xtask/src/suite_run.rs '/// The most targets of one group.' \
   --named suite_run::tests::a_group_grows_only_with_what_was_measured \
   -- cargo test -p aib-xtask --locked --bin aib-xtask suite_run::tests::a_group_grows_only_with_what_was_measured
-echo "KNIVES-OK env-suite 77"
+echo "KNIVES-OK env-suite 82"

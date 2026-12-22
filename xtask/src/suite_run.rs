@@ -204,6 +204,14 @@ impl Pick {
         }
     }
 
+    /// How many target names it asks for.
+    fn names(&self) -> usize {
+        match self {
+            Pick::Bins(n) | Pick::Tests(n) => n.len(),
+            Pick::Whole | Pick::Lib | Pick::Doc => 1,
+        }
+    }
+
     fn word(&self) -> String {
         match self {
             Pick::Whole => "whole".into(),
@@ -227,14 +235,17 @@ fn will_grow(largest: Option<u64>, pick: &Pick, targets: usize) -> u64 {
 }
 
 /// How many target names the next group takes. Nothing measured yet: one. Then what fits in half
-/// of the room above the floor, a program counted at one and a half times the largest seen.
-pub fn next_size(free: Option<u64>, floor: u64, largest: Option<u64>) -> usize {
+/// of the room above the floor, a program counted at one and a half times the largest seen, and at
+/// most twice `last`, the names of the last group that ran: one small program first says little
+/// about the next forty.
+pub fn next_size(free: Option<u64>, floor: u64, largest: Option<u64>, last: usize) -> usize {
     let (Some(free), Some(largest)) = (free, largest) else {
         return 1;
     };
     let one = (largest + largest / 2).max(1);
     let n = free.saturating_sub(floor) / 2 / one;
-    usize::try_from(n).unwrap_or(GROUP_MAX).clamp(1, GROUP_MAX)
+    let most = GROUP_MAX.min(last.saturating_mul(2)).max(1);
+    usize::try_from(n).unwrap_or(most).clamp(1, most)
 }
 
 /// What a test did.
@@ -1046,6 +1057,7 @@ fn suite(a: &Args, out: &Path) -> Result<u8, String> {
         zero: 0,
         groups: 0,
         largest: None,
+        last: 0,
         problems: Vec::new(),
     };
     if whole {
@@ -1093,6 +1105,8 @@ struct Suite<'a> {
     groups: usize,
     /// The largest test program seen.
     largest: Option<u64>,
+    /// How many target names the last group took that ran with room left.
+    last: usize,
     /// What did not add up, in words.
     problems: Vec<String>,
 }
@@ -1122,8 +1136,10 @@ impl Suite<'_> {
         make: fn(Vec<String>) -> Pick,
     ) -> Result<bool, String> {
         let mut left = names.as_slice();
+        // another kind of target, of another size: from one again
+        self.last = 0;
         while !left.is_empty() {
-            let n = next_size(self.free(), self.a.floor, self.largest).min(left.len());
+            let n = next_size(self.free(), self.a.floor, self.largest, self.last).min(left.len());
             let (now, rest) = left.split_at(n);
             left = rest;
             if !self.go(VecDeque::from([make(now.to_vec())]))? {
@@ -1232,6 +1248,7 @@ impl Suite<'_> {
         }
         if full.is_none() {
             self.settle_group(&mine, &read, cargo_ok, &text)?;
+            self.last = pick.names();
             if let Some(w) = room::full_mark(&outside_green(&text)) {
                 self.wrong(&format!(
                     "group {n}: something printed {w:?} with room left"
@@ -1589,12 +1606,26 @@ mod tests {
         let g = room::GIB;
         let f = room::FLOOR;
         // DB11: nothing measured is the smallest group, not "enough"
-        assert_eq!(next_size(Some(900 * g), f, None), 1, "not_measured");
-        assert_eq!(next_size(None, f, Some(g)), 1, "free_not_measured");
+        assert_eq!(next_size(Some(900 * g), f, None, 40), 1, "not_measured");
+        assert_eq!(next_size(None, f, Some(g), 40), 1, "free_not_measured");
         // 12 GB above the floor, half is 6, a program counts 1.5
-        assert_eq!(next_size(Some(f + 12 * g), f, Some(g)), 4, "fits");
-        assert_eq!(next_size(Some(f), f, Some(g)), 1, "no_room");
-        assert_eq!(next_size(Some(9000 * g), f, Some(1)), GROUP_MAX, "most");
+        assert_eq!(next_size(Some(f + 12 * g), f, Some(g), 40), 4, "fits");
+        assert_eq!(next_size(Some(f), f, Some(g), 40), 1, "no_room");
+        assert_eq!(next_size(Some(9000 * g), f, Some(1), 40), GROUP_MAX, "most");
+        // one small program was measured: all the room there is does not make the next group forty
+        let after = |last| next_size(Some(9000 * g), f, Some(1), last);
+        assert_eq!(
+            [after(0), after(1), after(2), after(16)],
+            [1, 2, 4, 32],
+            "twice_the_last"
+        );
+        // a large one measured: the room decides, whatever the last was
+        assert_eq!(next_size(Some(f + 12 * g), f, Some(g), 3), 4, "room_first");
+        assert_eq!(
+            Pick::Tests(vec!["a".into(), "b".into()]).names(),
+            2,
+            "names"
+        );
         let (a, b) = Pick::Tests(vec!["a".into(), "b".into(), "c".into()])
             .halves()
             .expect("halves");
@@ -2075,6 +2106,30 @@ note: `-p x --lib` is not one\n";
         };
         assert_eq!(left("cli-"), 0, "test programs deleted");
         assert!(deps.read_dir().expect("deps").count() > 0, "build kept");
+    }
+
+    #[test]
+    fn groups_of_a_kind_begin_with_one_and_double_at_most() {
+        let more = ["x", "y", "z"].map(|n| format!("a/tests/{n}.rs"));
+        let more: Vec<_> = more
+            .iter()
+            .map(|p| (p.as_str(), "#[test] fn t() {}\n"))
+            .collect();
+        let (_d, a) = workspace(&more);
+        let (_, rows, _) = ran(&a);
+        assert_eq!(rows.len(), every().len() + 3, "every_test_once");
+        let said = std::fs::read_to_string(a.out.join("groups.jsonl")).expect("groups");
+        let sizes = |flag: &str| -> Vec<usize> {
+            said.lines()
+                .map(|l| serde_json::from_str::<Value>(l).expect("row"))
+                .filter_map(|v| v["pick"].as_array().cloned())
+                .map(|p| p.iter().filter(|w| *w == flag).count())
+                .filter(|n| *n > 0)
+                .collect()
+        };
+        // five names: one, two, and the two that are left
+        assert_eq!(sizes("--test"), [1, 2, 2], "one_then_double");
+        assert_eq!(sizes("--bin"), [1], "bins");
     }
 
     #[test]
