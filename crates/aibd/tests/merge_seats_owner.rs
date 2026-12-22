@@ -383,5 +383,25 @@ async fn seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_und
             assert_eq!(b.next(runs), None, "{say}");
         }
     }
+    // three of them, undone the middle one, the last, then the first
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    b.bind(runs, "rk-c2", 20);
+    let mut made = Vec::new();
+    for (keep, gone) in [("c_1", "c_2"), ("c_0", "c_1"), ("b_one", "c_0")] {
+        made.push(merge(&d, &page, &n, keep, gone).await);
+        b.start(runs);
+    }
+    assert_eq!(b.on(runs), "rk-one");
+    for i in [1, 2, 0] {
+        let ask = json!({"type": "merge_undo", "batch_id": made[i]});
+        let r = with_ticket(&d, &page, &n, ask).await;
+        assert_eq!(r.code, 200, "{}", r.body);
+        b.start(runs);
+    }
+    assert_eq!(
+        (b.on(runs).as_str(), b.next(runs)),
+        ("rk-c2", None),
+        "reason: left_between"
+    );
     d.shutdown().await;
 }

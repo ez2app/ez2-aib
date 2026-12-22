@@ -66,3 +66,7 @@ mo crates/aibd/src/merge_seats.rs \
 mu '    if now == old {' \
    '    if now == old && on == Some(old) {' \
    an_undo_ended_before_its_mark_is_done_again_and_says_the_same
+# MS13 a merge undone while a later one held the seat still counts as the one that holds it
+mu '        if !m.undone && !undo_tried(db, &id) {' \
+   '        if !m.undone {' \
+   merges_one_into_the_next_undone_in_any_order_put_the_seat_back_on_its_first_brain
