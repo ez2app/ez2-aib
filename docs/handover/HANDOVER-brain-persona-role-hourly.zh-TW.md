@@ -1,6 +1,6 @@
 # 第二大腦、人格、角色：現在到哪裡（每小時更新）
 
-狀態：開發中（程式先寫在備份分支，不開 PR、不進 27，待安全審查）。更新：12-23 01:46（台北時間），第 6 輪。
+狀態：開發中，以下一版為目標（程式在備份分支，不開 PR，待安全審查）。更新：12-23 02:56（台北時間），第 7 輪。
 
 這條線專門修「第二大腦、人格、角色」三塊的使用邏輯。到 12-23 01:00 為止只讀程式、整理問題、做設計；之後開始在備份分支寫程式。
 這條分支只放交接文件，不開 PR。設計檔在頻道檔案夾，不在這個 repo。
@@ -9,11 +9,13 @@
 
 程式在三條備份分支，都從 27 的最後提交開，**都沒有 PR、還沒過安全審查，不能合併**：
 
-| 分支 | 40 碼（01:46） | 是什麼 |
+| 分支 | 40 碼（02:54） | 是什麼 |
 |---|---|---|
-| `claude/wip-brain-1223-ejeddf` | `31e02c96dff81b03bc4961e7ddc6bfe1bf3d5807` | 人格送到五家（下面第 1 項）和測試；席位清單會說真正綁的大腦（第 7 項）；人格卡被手改或封存時，開著的席照上次確認的版本接著跑。都寫好 |
-| `claude/wip-brain-notes-1223` | `096d12457a5fa7291f8453de92117bea65c5f9ac` | 筆記格式、開席重點、角色卡、六個內建角色的四語文字等。全是新檔，只處理文字和判斷，還沒接線，正接著寫 |
-| `claude/wip-brain-fixes-1223` | `1cf6e334e19c8e9dfdd499e7a0329367ed701f10` | 合併大腦的重複編號（第 18 項）、Claude 對話用量的百分比 |
+| `claude/wip-brain-1223-ejeddf` | `972555065f9650d460eb513b941fd40fb5758f73` | 人格送到五家（下面第 1 項）；席位清單會說真正綁的大腦（第 7 項）；人格卡被手改或封存時，開著的席照上次確認的版本接著跑；重新啟動時可選全新開或接回舊對話（只有後端）。自己初審的意見大多修了 |
+| `claude/wip-brain-notes-1223` | `d293caae6655c85cbce1478848ada1ef2f9434f0` | 筆記格式、開席重點、角色卡、六個內建角色的四語文字等。全是新檔，只處理文字和判斷，還沒接線。初審的意見修好了 |
+| `claude/wip-brain-fixes-1223` | `2f9d6100f7f055f521d82bd7ff0c654d110caca0` | 合併大腦：重複編號（第 18 項）、做到一半斷掉可以還原、席位下次開才換到留下的大腦（第 17 項的大腦那半）；Claude 對話用量的百分比。第二次初審還有意見在修 |
+
+**接下來會把三條合成一條底**，後面的程式都從那條開。02:54 還沒推上，推上後名字也是 `claude/wip-brain` 開頭，下面第一個指令看得到。
 
 另外有一個修正等負責人同意才推，不在這個 repo。
 
@@ -35,13 +37,16 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 - **還沒交出去，就不回報已套用。**
 - **筆記那條全用新檔、先不接線：** 不跟別條衝突，接線前要先審查。
 - **合併大腦時原本那則保留編號，複本換新的：** 原資料夾完全不動，復原最簡單。
+- **新編號往過去的時間找，不往未來找：** 編號就是寫下的那一秒，用掉未來的秒數，之後新寫的筆記會再撞號。
+- **合併後，席位下次開才換大腦：** 開著的席半路換，AI 會前後不一致，也比較難還原。
+- **先合成一條底再接線：** 三條要動同一批檔，各自接線最後要合三次。
 - **用量只照 Claude 自己說的上限算，不照模型名猜：** 同一個模型的上限會因設定不同。還沒說就寫不確定。
 
 ## 版本
 
 - 25 ＝ `base/r40-ui-same` 的 `902a4b03`。下面的行號都是這一版的。
 - 27 ＝ 草稿 PR #1038 的 `05f4a215`。開席窗在 27 沒改，所以下面的問題 27 都還在。
-- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。#1038 現在也是這個提交，檢查還在上面跑（01:45 看：21 項過、14 項在跑、5 項排隊、3 項紅：依賴漏洞檢查、Windows、Python 3.9 煙霧測試。原因看那條線）。**還沒全部測過**，用之前先看那條線的最新交接。這兩條分支都不要推，一推就會取消正在跑的測試。
+- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。#1038 現在也是這個提交，檢查還在上面跑（02:53 看：21 項過、15 項在跑、3 項排隊、4 項紅：依賴漏洞檢查、Windows、Python 3.9 和 3.14 的煙霧測試。原因看那條線）。12-23 凌晨已經換上使用，新開的席和接回舊對話都試過有回（別條線說的，這條線沒有自己驗）。Windows 還沒測完，大輪跑刀還沒跑。這兩條分支都不要推，一推就會取消正在跑的測試。
 - 標【按過】的是在預覽 25 的畫面上實際操作過；其他都是讀程式得到的，沒有開席實測。
 
 ## 三塊現在實際的樣子
@@ -98,7 +103,7 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 
 ## 動手前要知道的
 1. 先做樣稿，專案負責人同意後才寫程式。不動使用者現有的第二大腦、人格、角色內容。
-2. preview.27 本身不動。備份分支從它的最後提交開，不從 main 開，也不推別條線的分支。`revive.rs` 的 `rejoin_with` 由帳號登入接力那條線改，要動先講好。
+2. preview.27 的提交不動。備份分支從它的最後提交開，不從 main 開，也不推別條線的分支。`revive.rs` 的 `rejoin_with` 由帳號登入接力那條線改，要動先講好。
 3. 開席（`seats.rs` 的 `open_checked`）和重新啟動（`revive.rs` 的 `rejoin_with`）是兩條路，要一起改。換帳號、清空、換模型、換品牌、aibd 重啟都走後者。
 4. 五家品牌分開列、分開測，人格的送法和工具都不一樣。
 5. 後端沒有動作的格子要變灰並寫原因，不能只改畫面。四語一起改。
@@ -117,14 +122,16 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 
 | 分支 | 指令 | 結果 |
 |---|---|---|
-| 人格 | `cargo test -p aibd --locked --test seat_first_words` | 沒改的 27 紅，改完過 |
-| 人格 | `cargo test -p aibd --locked --test seats_open --test seat_restart --test seat_codex --test builtin_persona_revive --test seat_clear` | 28 過 |
-| 人格 | `--test seat_persona_kept`、`--test brain_library`（後來加的） | 還沒看到結果，接手先跑 |
-| 筆記 | `cargo test --locked -p aibd --test note_fmt --test brain_brief --test role_card` | 34 過 |
-| 筆記 | `cargo test --locked -p aibd --test seat_draft --test role_builtin --test role_card --test memo_steps` | 47 過 |
-| 小錯 | `cargo test -p aibd --locked --lib -- usage merge_ slots::` | 172 過 |
-| 小錯 | `cargo test -p aibd --locked --test usage --test merge_notes_owner --test merge_acts_owner` | 4 過 |
-| 小錯 | `node apps/web/test/ws-static.test.cjs` | 10231 項過 |
+| 人格 | `cargo test -p aibd --locked --test seat_first_words` | 沒改的 27 紅，改完 1 過 |
+| 人格 | `cargo test -p aibd --locked --test seat_talk --test seat_persona_kept --test seat_restart --test seats_open` | 1、1、4、18 過 |
+| 人格 | 相關的單元測試 | 810 過、1 紅（下面說的 root 環境問題）、1 略過 |
+| 筆記 | `cargo test --locked -p aibd --test note_fmt --test brain_brief --test role_card --test role_builtin --test seat_draft --test memo_steps` | 80 過 |
+| 小錯 | `cargo test -p aibd --locked --lib -- merge_ usage slots:: seat_next brain_note` | 216 過 |
+| 小錯 | `cargo test -p aibd --locked --test usage --test merge_notes_owner --test merge_acts_owner --test merge_cut_owner --test merge_seats_owner` | 6 過 |
+| 小錯 | `cargo test -p aib-store --locked --test registry_archive` | 15 過 |
+| 小錯 | `node apps/web/test/ws-static.test.cjs` | 10234 項過 |
+
+三條都說 clippy 過。三條合在一起之後的測試還沒有結果。
 
 用 root 跑，`persona_write` 有一個靠唯讀資料夾的測試會紅，是環境問題。
 
@@ -152,35 +159,37 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 - 卡片清單上的 `persona_sha` 是這張卡現在的版本（`aibd/personas.rs:265`），不等於某一席正在用的版本，不能拿來當「這一席用的是哪一版」顯示。
 - 五家品牌一家一家做，很容易變成五套規則。先找出共用的一段流程，每家只留差別。
 - 預設同時只跑 2 到 4 席，看記憶體大小（`aibd/config.rs:49-57`，可用 `AIBD_MAX_SESSIONS` 調，最多 64），多的會排隊。說「開了幾席」時，在跑的和排隊的要分清楚。
+- Codex 的人格是在 `thread/start` 用開發者說明交的，不在第一句話裡。只看第一句會誤判成沒收到。
+- 席位收下一句話，不等於 AI 聽到了。那一輪沒出錯才算。
+- 測「中斷後能還原」時，如果測試自己把檔案擺成中斷的樣子，就測不到真的程式會不會留下那個樣子。要在真的做到一半時檢查。
+- 檢查測試有沒有用：故意改壞一處，看它會不會變紅。沒變紅就是沒人守。
+- 發新的筆記編號要查整個庫，不能只查一個大腦。
 - 只看 `Err` 會漏掉「程式跑成功、但 AI 回錯」。要看它回的是不是真的答案。
 - 官方說明寫，現在的 Claude 預設用到約 40 萬 token 就自己壓縮。上限 100 萬的席，用量不到一半就會壓縮，「用到 85% 才提醒」多半等不到。
 - 雲端環境的 Claude Code 沒有登入，測不了真的回答。這是環境問題，記下來就好，不重跑。
 - Windows、Linux 都沒有這三塊的實機紀錄，照實寫，別寫成驗過。
 
 ## 進行中
-- 三條備份分支的程式，見最上面。
+- 三條備份分支修初審的意見，和合成一條底，見最上面。
 - 三塊的設計：已定稿，內容不放在這裡。
 - 改人格卡後接回舊席的實測：步驟已備好，等測試機。
 
 ## 等誰
-- 帳號登入接力那條線：preview.27 測完的結果，和人格那條在 `revive.rs` 的改動請他們看。進度看 `claude/handover-relay-preview27` 分支的 `docs/handover/`。
+- 帳號登入接力那條線：人格那條在 `revive.rs` 的改動請他們看。那一段還會動，定稿後才給他們最後的編號。合併時 `src/bin/aibd-fake-provider.rs` 會撞一處，兩邊的都留。進度看 `claude/handover-relay-preview27` 分支的 `docs/handover/`。
 - 省時外掛那條線：跑刀的新分組方式。
 - 安全審查：三條分支都要。
 - 專案負責人：那個等同意才推的修正，和幾個小選擇。
 - 一台已登入 Claude Code 的測試機：接回舊席的實測。
 
-## 下一步：27 測完後
-順序是接上定稿 → 過安全審查 → 問專案負責人能不能開草稿 PR。每一步沒過就停。
+## 下一步
+順序是合成一條底 → 接線 → 自己初審 → 過安全審查 → 問專案負責人能不能開草稿 PR。每一步沒過就停。
 
-1. 確認最後提交沒換，兩行都要是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`：
+1. 用最上面的指令看底推上了沒。推上了就從它接，不再往原本三條加新功能。
+2. 還沒推、而且確認沒有人在做，才自己合。12-23 02:53 照這個順序試過沒有衝突，但沒有編譯和測試：
    ```sh
-   git ls-remote origin refs/heads/claude/relay-auto-continue-1222-final refs/pull/1038/head
+   git fetch origin "+refs/heads/claude/relay-auto-continue-1222-final:refs/remotes/origin/claude/relay-auto-continue-1222-final" "+refs/heads/claude/wip-brain*:refs/remotes/origin/claude/wip-brain*" && git switch --detach 68167a1f2823292ea7acaaa8d7278bca0df49e15 && git merge --no-edit origin/claude/wip-brain-1223-ejeddf && git merge --no-edit origin/claude/wip-brain-notes-1223 && git merge --no-edit origin/claude/wip-brain-fixes-1223
    ```
-2. 把備份分支接到定稿上（用合併，不 rebase，不強推；本機那條分支不能有還沒推的提交）。12-23 01:45 前試過，現在會說 Already up to date：
-   ```sh
-   git fetch origin "+refs/heads/claude/relay-auto-continue-1222-final:refs/remotes/origin/claude/relay-auto-continue-1222-final" "+refs/heads/claude/wip-brain*:refs/remotes/origin/claude/wip-brain*" && git switch -C claude/wip-brain-1223-ejeddf origin/claude/wip-brain-1223-ejeddf && git merge --no-edit origin/claude/relay-auto-continue-1222-final
-   ```
-   另外兩條把分支名換掉。三條依「人格 → 筆記 → 小錯」併在一起試過，沒有衝突，但沒有編譯和測試。提交換過的話，行號要重對。
+   用合併，不 rebase，不強推。筆記那條的新檔還要加進 `crates/aibd/src/lib.rs`。
 3. 重跑上面的測試、格式、語法、刀的定位，再跑一次整包。
 4. 送安全審查（R17、R49：先列出全部入口）。
 5. 問專案負責人。他同意，而且新的跑刀分組推上了，才開草稿 PR。不合併。
