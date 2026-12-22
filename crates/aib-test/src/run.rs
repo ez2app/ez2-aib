@@ -362,6 +362,8 @@ impl Project {
         aib_ledger::ensure_dir(&state).map_err(Error::Ledger)?;
         let salt = salt(&state).map_err(Error::Ledger)?;
         let env = env_print(&salt);
+        // the recorder of a process that outlives its round puts copies there itself
+        aib_ledger::ensure_dir(&state.join(QUIET)).map_err(Error::Ledger)?;
         let mut p = Self {
             tree: Tree::new(&root),
             state,
@@ -435,11 +437,22 @@ impl Project {
     ///
     /// `now`: what is about to be told, so that nobody is sent to a copy that went.
     fn trim_aside(&self, now: &mut [Changed]) -> Option<String> {
+        const MB: u64 = 1024 * 1024;
+        self.trim(QUIET, 256 * MB, &mut []);
+        let went = self.trim("aside", 1024 * MB, now)?;
+        (!went.is_empty()).then(|| {
+            let some = went.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
+            let more = if went.len() > 20 { ", …" } else { "" };
+            let n = went.len();
+            format!("what was kept of changed files came over 1 GiB: {n} copies went: {some}{more}")
+        })
+    }
+
+    fn trim(&self, dir: &str, most: u64, now: &mut [Changed]) -> Option<Vec<String>> {
         const OLD: Duration = Duration::from_secs(14 * 86_400);
-        const MOST: u64 = 1024 * 1024 * 1024;
         const SMALL: u64 = 1024 * 1024;
         let mut all: Vec<(bool, Duration, u64, PathBuf)> = Vec::new();
-        for e in std::fs::read_dir(self.state.join("aside")).ok()?.flatten() {
+        for e in std::fs::read_dir(self.state.join(dir)).ok()?.flatten() {
             // its name says since when: the file itself may be as old as what it is a copy of. When
             // the file is younger, it was met again.
             let name = e.file_name().to_string_lossy().into_owned();
@@ -461,7 +474,7 @@ impl Project {
         all.sort();
         let mut sum: u64 = all.iter().map(|a| a.2).sum();
         let mut went = Vec::new();
-        while sum > MOST && all.len() > 1 {
+        while (sum > most || all.len() > MOST_COPIES) && all.len() > 1 {
             let (_, _, size, p) = all.pop()?;
             sum -= size;
             if std::fs::remove_file(&p).is_err() {
@@ -475,12 +488,7 @@ impl Project {
                 went.push(p.file_name()?.to_string_lossy().into_owned());
             }
         }
-        (!went.is_empty()).then(|| {
-            let some = went.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
-            let more = if went.len() > 20 { ", …" } else { "" };
-            let n = went.len();
-            format!("what was kept of changed files came over 1 GiB: {n} copies went: {some}{more}")
-        })
+        Some(went)
     }
 
     /// What the person should hear once: files that a stopped round's test had changed.
@@ -692,6 +700,7 @@ impl Project {
         let mut todo: Vec<usize> = (0..items.len()).collect();
         let (mut round, mut whole_again) = (0, false);
         let mut held_back = None;
+        let mut ran = Vec::new();
         'all: while !todo.is_empty() {
             let mut out_of_order = false;
             for n in std::mem::take(&mut todo) {
@@ -714,6 +723,7 @@ impl Project {
                 (states[n], cells[n]) = (state, row.cells);
                 held += usize::from(row.forecast == "held");
                 wrong += usize::from(row.forecast == "wrong");
+                ran.push((opts.level, row));
                 if states[n] == State::Miss && round > 0 && !whole_again {
                     out_of_order = true;
                     break;
@@ -722,6 +732,7 @@ impl Project {
                     break 'all;
                 }
             }
+            self.settle(&mut ran);
             round += 1;
             if out_of_order {
                 // it ran after others it stands before: before it is called red, all of them once more,
@@ -740,6 +751,7 @@ impl Project {
                 }
             }
         }
+        self.settle(&mut ran);
         if let Some((_, e)) = held_back {
             on(&e); // stopped before it could be asked anew: it stays red
         }
@@ -768,7 +780,23 @@ impl Project {
     ) -> Result<Row, Error> {
         self.look_again();
         let row = self.one(item, opts, false, on)?.1;
+        self.settle(&mut vec![(opts.level, row.clone())]);
         self.lost.take().map_or(Ok(row), |e| Err(Error::Ledger(e)))
+    }
+
+    /// The rows of a round say what the project was when it began. When it is another at the end nobody
+    /// knows which of the two each test had, and a row without it is never used again.
+    fn settle(&mut self, ran: &mut Vec<(Level, Row)>) {
+        ran.retain(|(_, r)| r.whole.is_some() && r.passed());
+        if ran.is_empty() {
+            return;
+        }
+        let was = self.whole();
+        self.whole = std::cell::OnceCell::new();
+        let same = was.is_ok() && self.whole() == was;
+        for (level, row) in ran.drain(..).filter(|_| !same) {
+            self.write(level, Row { whole: None, ..row });
+        }
     }
 
     /// Several items, one at a time, for a caller that sees each answer before it names the next.
@@ -778,6 +806,7 @@ impl Project {
         Round {
             project: self,
             used: Vec::new(),
+            ran: Vec::new(),
         }
     }
 
@@ -1237,7 +1266,7 @@ impl Project {
             had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))
         };
         // whose the bytes were that stood there, and which had a name of their own before the test
-        let (mut theirs, mut before) = (BTreeSet::new(), BTreeSet::new());
+        let mut before = BTreeSet::new();
         let mut had_of = Vec::new();
         for w in wrote {
             let had = marks.get(w.file.as_str()).cloned().unwrap_or_default();
@@ -1248,7 +1277,6 @@ impl Project {
                 || (!followed.contains(&w.file)
                     && was.as_ref().is_some_and(|w| names.any(|f| output(f, w))));
             if !ours {
-                theirs.extend(was.clone());
                 before.extend(was.clone().filter(|_| !w.born));
             }
             had_of.push((had, was, ours, once));
@@ -1262,7 +1290,8 @@ impl Project {
             let of: Vec<_> = of.map(|(f, _)| f).collect();
             !of.is_empty() && !of.into_iter().any(has)
         };
-        let kept_before = self.kept_before();
+        let kept_before = self.kept_before("aside");
+        let quiet_before = self.kept_before(QUIET);
         let mut out: Vec<Changed> = Vec::new();
         for ((w, at_end), (had, was, ours, once)) in wrote.iter().zip(&at_end).zip(had_of) {
             let file = w.file.clone();
@@ -1281,11 +1310,11 @@ impl Project {
             if let (true, false, Some(now)) = (ended, followed, &is) {
                 // only what the test itself wrote last: a person may have saved it since
                 let left = its.as_ref().is_some_and(|i| w.left.contains(i));
-                let now = if theirs.contains(now) || (read(&file, now) && !output(&file, now)) {
+                let now = if read(&file, now) && !output(&file, now) {
                     None
                 } else if (left && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
                     Some(now.clone())
-                } else if (left || unseen) && is != was {
+                } else if (left || unseen || w.lent) && is != was {
                     let n = if ours || once { TWICE } else { ONCE };
                     Some(format!("{n}{now}"))
                 } else {
@@ -1299,7 +1328,19 @@ impl Project {
                 }
             }
             // by size and time only when nobody has the bytes: two files can have them the same
-            if ours || is.is_some() && (is == was || (w.sum().is_none() && its == w.was)) {
+            let sum_of_it = w.sum();
+            if is.is_some() && (is == was || (sum_of_it.is_none() && its == w.was)) {
+                continue;
+            }
+            let kept = w.kept.as_ref().filter(|k| k.starts_with(dir)); // where the recorder writes
+            if ours {
+                // most likely output, and nobody can know: nothing is said, and the copy stays a while
+                if let (Some(kept), Some(was)) = (kept, &sum_of_it) {
+                    let had = quiet_before.get(&aside_mark(&file, was));
+                    if !had.is_some_and(|p| keep_on(p)) {
+                        self.quiet(&file, kept, was);
+                    }
+                }
                 continue;
             }
             // a name in between, for bytes that are looked after under the one they had
@@ -1317,8 +1358,7 @@ impl Project {
                 place: None,
                 was: was.clone(),
             };
-            let kept = w.kept.as_ref().filter(|k| k.starts_with(dir)); // where the recorder writes
-            if let (Some(kept), Some(was)) = (kept, w.sum()) {
+            if let (Some(kept), Some(was)) = (kept, sum_of_it) {
                 let had = kept_before.get(&aside_mark(&one.file, &was)).cloned();
                 // somebody may have written in it, or its time may be nearly over
                 let whole = |p: &PathBuf| std::fs::read(p).is_ok_and(|b| sum(&b) == was);
@@ -1357,8 +1397,8 @@ impl Project {
     }
 
     /// What was put aside before, by [`aside_mark`].
-    fn kept_before(&self) -> BTreeMap<String, PathBuf> {
-        let all = std::fs::read_dir(self.state.join("aside"));
+    fn kept_before(&self, dir: &str) -> BTreeMap<String, PathBuf> {
+        let all = std::fs::read_dir(self.state.join(dir));
         all.into_iter()
             .flatten()
             .flatten()
@@ -1373,7 +1413,16 @@ impl Project {
     /// Move what the recorder kept of a file beside the record, for two weeks. Moved and not
     /// written again: a full disk is no reason to lose it. `None`: it is still where it was.
     fn aside(&self, file: &str, kept: &Path, was: &str) -> Option<PathBuf> {
-        let dir = self.state.join("aside");
+        self.move_to("aside", file, kept, was)
+    }
+
+    /// The same without a word, for what is most likely output, in a place of its own.
+    fn quiet(&self, file: &str, kept: &Path, was: &str) {
+        self.move_to(QUIET, file, kept, was);
+    }
+
+    fn move_to(&self, dir: &str, file: &str, kept: &Path, was: &str) -> Option<PathBuf> {
+        let dir = self.state.join(dir);
         let name = file.rsplit('/').next().unwrap_or(file);
         let name: String = name.chars().take(45).collect(); // 180 bytes at most, with ours under 255
         let mark = aside_mark(file, was);
@@ -1393,6 +1442,12 @@ fn aside_mark(file: &str, was: &str) -> String {
     format!("-{}-{}-", &sum(file.as_bytes())[..8], &was[..16])
 }
 
+/// And no more than so many: each is a file in one folder.
+const MOST_COPIES: usize = 20_000;
+
+/// Where copies go that nobody is told of.
+const QUIET: &str = "output-before";
+
 /// What the recorder does not copy, and nobody reads each time.
 const TOO_BIG: u64 = 256 * 1024 * 1024;
 
@@ -1401,10 +1456,13 @@ const ONCE: &str = "1 ";
 const TWICE: &str = "2 ";
 
 /// One round over a project: see [`Project::round`].
+#[must_use = "a `reused` of it holds only after `end`"]
 pub struct Round<'a> {
     project: &'a mut Project,
     /// What a green was used again for.
     used: Vec<(Item, Level)>,
+    /// What was really run since the project was looked at.
+    ran: Vec<(Level, Row)>,
 }
 
 impl Round<'_> {
@@ -1416,25 +1474,30 @@ impl Round<'_> {
         on: &mut dyn FnMut(&Event),
     ) -> Result<Row, Error> {
         let (state, row) = self.project.one(item, opts, false, on)?;
-        if state == State::Reused {
-            self.used.push((item.clone(), opts.level));
+        match state {
+            State::Reused => self.used.push((item.clone(), opts.level)),
+            _ => self.ran.push((opts.level, row.clone())),
         }
         let lost = self.project.lost.take();
         lost.map_or(Ok(row), |e| Err(Error::Ledger(e)))
     }
 
     /// Look at everything once more. What comes back had its green used again and may not have: a
-    /// file was changed while the round went on. The caller runs these; until this was asked, no
-    /// `reused` of the round holds.
+    /// file was changed while the round went on. The caller runs these with [`Round::one`] and asks
+    /// again, since they can change files too. Until nothing comes back, no `reused` of the round holds.
     #[must_use = "these were not run, and their green does not hold"]
-    pub fn end(self) -> Vec<Item> {
-        if self.used.is_empty() {
+    pub fn end(&mut self) -> Vec<Item> {
+        self.project.settle(&mut self.ran);
+        let used = std::mem::take(&mut self.used);
+        if used.is_empty() {
             return Vec::new();
         }
         self.project.look_again();
         let mut out = Vec::new();
-        for (item, level) in self.used {
-            if !self.project.ask(&item, level).is_ok_and(|a| a.reuse) {
+        for (item, level) in used {
+            if self.project.ask(&item, level).is_ok_and(|a| a.reuse) {
+                self.used.push((item, level));
+            } else {
                 out.push(item);
             }
         }

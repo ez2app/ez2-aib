@@ -41,7 +41,7 @@ let all: Vec<Answer> = p.why_all(&items, Level::Dev)?;    // the same for many, 
 let row: Row = p.run_one(&it, &opts, &mut on_event)?;     // one item
 let mut r = p.round();                                    // one after another, looking once
 let row: Row = r.one(&it, &opts, &mut on_event)?;
-let again: Vec<Item> = r.end();                           // `reused` in it, and no longer true: run these
+let again: Vec<Item> = r.end();                           // no longer true: run these, and ask again until none comes
 let sum: Summary = p.run(&items, &opts, &mut on_event)?;  // in the order given, never re-ordered
 
 pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one place that says "use again"
@@ -59,7 +59,8 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
   given (`in-order`). Many items: `run` and `why_all`, which read the project once, not once an item.
 - `round`, for a caller that names the next item only when it has seen the last answer: it looks once at its
   beginning, and `end` looks once more. A file changed in between is found there and not before, so no
-  `reused` of a round holds until `end` has been asked and what it gives back has been run.
+  `reused` of a round holds until `end` gives nothing back: what it gives is run in the same round
+  (`one`), and then it is asked again. What really ran while the project changed is not used again.
 - `Opts { level, fresh, stop: Stop::{Never, FirstRed}, timeout }`.
 - `Level::{Dev, Release}`; `Level::parse` turns every word it does not know into `Release`. On
   `Release`, `decide` is not called, nothing is used again and no recorder is put in the tests.
@@ -130,8 +131,12 @@ message says where.
 
 A file that was there and that git does not follow (not added yet, ignored, or no git at all) is kept in
 the same way and told as a `note`, and the test stays what it was; over three at once are one line. Not
-told: a file that is still just what a test had left there and what is in a folder that this very test
-made (that is output, not somebody's work), and bytes of that file that are kept already. A folder that
+told, since it is most likely output and no work of anybody: a file that is still just what a test had
+left there, what this run itself made while a program that nobody can see through was at work, what is in
+a folder that this very test made, and bytes of that file that are kept already. Nobody can be sure of
+that, so a copy of those stays too, in `output-before/` beside the ledger, for two weeks and up to 256 MB
+(the biggest and oldest go first). A file is missing and nothing was said: look there. No copy is made
+only of what the test process itself wrote a moment ago and nobody has touched since. A folder that
 is removed or copied over at once is kept file by file, up to 5,000 files or 256 MB a call; one that is
 too big does not take the others with it, and what could not be kept is told, though nobody has it then.
 
@@ -147,6 +152,7 @@ Not looked after:
 - **What another program writes:** it is not seen. A copy made after that holds what the program left.
   A file that programs, workers or native code in a test leave changed twice running is output from the
   third time on, so a save during such a round goes untold.
+- **A save in the very moment of a write:** within the call of the test that writes the same file.
 - **A file over 256 MB:** no copy, which would take seconds; that is told.
 
 After a release, or a plain `node` run, output that differs is told once more: nobody knows whose it is.

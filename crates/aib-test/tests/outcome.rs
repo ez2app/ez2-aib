@@ -571,8 +571,8 @@ fn a_run_that_was_no_green_takes_the_green_away() {
 fn a_file_changed_by_another_door_is_no_green() {
     for (body, why) in [
         ("const { Worker } = await import('node:worker_threads'); await new Promise((r) => new Worker(`require('fs').writeFileSync(${JSON.stringify(j('data.txt'))}, 'LOST')`, { eval: true }).on('exit', r));", "tree-changed"),
-        ("(await import('node:v8')).writeHeapSnapshot(j('data.txt'));", "tree-changed"),
-        ("process.report.writeReport(path.relative(process.cwd(), j('data.txt')));", "tree-changed"),
+        ("(await import('node:v8')).writeHeapSnapshot(j('data.txt'));", "changed-project"),
+        ("process.report.writeReport(path.relative(process.cwd(), j('data.txt')));", "changed-project"),
         ("await fs.promises.readFile(j('data.txt'), { flag: 'w+' });", "changed-project"),
         ("fs.readFileSync(j('data.txt'), { flag: 'w+' });", "changed-project"),
         ("await new Promise((r) => fs.createReadStream(j('data.txt'), { flags: 'w+' }).on('close', r).resume());", "changed-project"),
@@ -1149,7 +1149,9 @@ fn work_that_gets_into_its_own_folder_is_kept() {
         "const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); fs.symlinkSync(j('conf'), d + '/c'); fs.writeFileSync(d + '/c/n', 'LOST'); fs.rmSync(d, { recursive: true });",
     ] {
         let b = Bench::new();
-        b.case("t.test.mjs", body);
+        // with another program at work, what is in a folder of its own is taken for output
+        let git = "cp.execFileSync('git', ['--version']);";
+        b.case("t.test.mjs", &format!("{git} {body}"));
         b.put("conf/n", "MY WORK");
         let (r, said) = heard(&b, "t.test.mjs");
         assert_eq!(r.state, "bit", "{body}: {r:?}");
@@ -1243,11 +1245,8 @@ fn what_is_saved_between_two_writes_is_kept() {
     let b = Bench::new();
     // another program saves it, which is what an editor is
     b.case("t.test.mjs", "fs.writeFileSync(j('a.b'), 'X'); cp.execFileSync('git', ['config', '-f', 'a.b', 'my.work', '1'], { cwd: j('.') }); fs.writeFileSync(j('a.b'), 'Y');");
-    let said = heard(&b, "t.test.mjs").1;
-    assert!(
-        said.iter().any(|t| in_aside(t).contains("[my]")),
-        "{said:?}"
-    );
+    heard(&b, "t.test.mjs");
+    assert!(in_copies(&b, "[my]"));
 }
 
 /// A program that a test left running writes after the round is over.
@@ -1514,4 +1513,134 @@ fn a_round_looks_once_and_once_more_at_its_end() {
     assert_eq!(said, ["reused"; 3], "it was looked at for each");
     assert_eq!(wrong, ["a.test.mjs", "b.test.mjs", "c.test.mjs"]);
     assert_eq!(states(false).0, ["bit"; 3], "none of those greens holds");
+}
+
+/// Is this in one of the copies, told or not?
+fn in_copies(b: &Bench, what: &str) -> bool {
+    walk(&b.state()).iter().any(|p| {
+        let at = p.to_string_lossy();
+        (at.contains("aside") || at.contains("output-before"))
+            && String::from_utf8_lossy(&std::fs::read(p).unwrap()).contains(what)
+    })
+}
+
+/// What looks like output may be somebody's work after all: a copy stays, though nothing is said.
+#[test]
+fn what_is_taken_for_output_is_kept_without_a_word() {
+    let ask = "const ask = () => { fs.writeFileSync(j('../ask'), ''); while (fs.existsSync(j('../ask'))); };";
+    let git = "cp.execFileSync('git', ['config', '-f', 'a.t', 'x.y', '1'], { cwd: j('.') });";
+    for (first, then) in [
+        // a copy is made, a program changes it, red before it is put back; and so again
+        (format!("fs.copyFileSync(j('a.t'), j('b.t')); {git} throw Error('red');"), ""),
+        // the test makes it, a program runs, somebody saves it, and the next round writes it again
+        ("fs.rmSync(j('a.t'), { force: true }); fs.writeFileSync(j('a.t'), 'T'); cp.execFileSync('git', ['--version']); ask();".to_owned(), ""),
+        // the same in a folder of its own
+        ("fs.rmSync(j('d'), { recursive: true, force: true }); fs.mkdirSync(j('d')); cp.execFileSync('git', ['--version']); ask(); fs.renameSync(j('a.t'), j('d/a.t')); fs.rmSync(j('d'), { recursive: true });".to_owned(), ""),
+        // it is heard late that a write is over
+        ("const p = fs.promises.writeFile(j('a.t'), 'T'); const end = performance.now() + 600; while (performance.now() < end - 200); ask(); while (performance.now() < end); await p; fs.rmSync(j('a.t'));".to_owned(), ""),
+        ("process.chdir(j('.')); fs.mkdirSync('w'); const h = fs.openSync('a.t', 'w'); process.chdir('w'); fs.writeSync(h, 'T'); fs.closeSync(h); process.chdir('..'); ask(); fs.rmSync('a.t');".to_owned(), ""),
+        ("fs.writeFileSync(j('a.t'), 'T'); fs.mkdirSync(j('n')); fs.writeFileSync(j('n/a.t'), 'N'); ask(); fs.cpSync(j('n'), j('.'), { recursive: true, force: false });".to_owned(), "fs.rmSync(j('a.t'));"),
+        ("process.report.writeReport('a.t');".to_owned(), ""),
+        ("(await import('node:v8')).writeHeapSnapshot('a.t');".to_owned(), ""),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("{ask} {first}"));
+        b.put("a.t", "[my]\n\tMY WORK = 1\n");
+        heard_while_saving(&b, "a.t");
+        if !then.is_empty() {
+            b.case("t.test.mjs", then);
+        }
+        std::fs::remove_file(b.dir.path().join("over")).unwrap();
+        for _ in 0..2 {
+            let now = b.root().join("a.t");
+            let there = std::fs::read(now).is_ok_and(|t| String::from_utf8_lossy(&t).contains("MY WORK"));
+            assert!(there || in_copies(&b, "MY WORK"), "{first}");
+            if first.contains("ask()") && then.is_empty() {
+                break;
+            }
+            heard(&b, "t.test.mjs");
+        }
+    }
+}
+
+/// Output that other processes of a test make is not told each time either.
+#[test]
+fn output_of_what_a_test_starts_is_not_told_each_time() {
+    for (body, most) in [
+        // a log that a server writes to by a number it was given
+        ("const h = fs.openSync(j('out'), 'w'); const c = cp.spawn(process.execPath, ['-e', `console.log('${NOW}')`], { stdio: ['ignore', h, h] }); fs.closeSync(h); await new Promise((r) => c.once('exit', r));", 1),
+        // one that is killed says no last word
+        ("const c = cp.spawn(process.execPath, ['-e', `require('fs').writeFileSync('out', '${NOW}'); process.stdout.write('up'); setInterval(() => {}, 1e3)`], { cwd: j('.') }); await new Promise((r) => c.stdout.once('data', r)); c.kill(); await new Promise((r) => c.once('exit', r)); fs.rmSync(j('out'));", 0),
+        // built beside, by another process, and put in its place
+        ("const d = fs.mkdtempSync((await import('node:os')).tmpdir() + '/aib-test-'); cp.execFileSync(process.execPath, ['-e', `require('fs').writeFileSync('out', '${NOW}')`], { cwd: d }); fs.rmSync(j('d'), { recursive: true, force: true }); fs.renameSync(d, j('d'));", 0),
+        ("fs.rmSync(j('d'), { recursive: true, force: true }); fs.mkdirSync(j('d')); cp.execFileSync('git', ['config', '-f', 'd/out', 'a.b', NOW], { cwd: j('.') }); fs.rmSync(j('d'), { recursive: true });", 0),
+        ("fs.rmSync(j('out'), { force: true }); cp.execFileSync('git', ['config', '-f', 'out', 'a.b', NOW], { cwd: j('.') }); fs.rmSync(j('out'));", 0),
+    ] {
+        let b = Bench::new();
+        b.case("t.test.mjs", &format!("const NOW = String(process.hrtime.bigint()); {body}"));
+        let told: Vec<usize> = (0..5).map(|_| heard(&b, "t.test.mjs").1.len()).collect();
+        assert!(told.iter().sum::<usize>() <= most, "{body}: {told:?}");
+    }
+}
+
+/// One that is run at the end of a round can change what another was used again on.
+#[test]
+fn the_end_of_a_round_is_asked_until_nothing_comes_back() {
+    let b = Bench::new();
+    let far = b.dir.path().join("far.txt");
+    std::fs::write(&far, "1").unwrap();
+    b.put("a.test.mjs", "import test from 'node:test'; import fs from 'node:fs';\ntest('a', () => { if (fs.readFileSync('../far.txt', 'utf8') === '2') fs.writeFileSync('data.txt', 'other'); });\n");
+    b.put("b.test.mjs", "import test from 'node:test'; import fs from 'node:fs';\ntest('b', () => { if (fs.readFileSync('data.txt', 'utf8') === 'other') throw Error('red'); });\n");
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let all = p.list(&[]).unwrap();
+    let opts = Opts::new(Level::Dev);
+    let mut names = Vec::new();
+    for round in 0..2 {
+        let mut r = p.round();
+        for i in &all {
+            let s = r.one(i, &opts, &mut |_| {}).unwrap().state;
+            assert_eq!(s, if round == 0 { "bit" } else { "reused" });
+        }
+        if round == 1 {
+            std::fs::write(&far, "2").unwrap();
+        }
+        loop {
+            let again = r.end();
+            if again.is_empty() {
+                break;
+            }
+            for i in &again {
+                names.push(format!(
+                    "{} {}",
+                    i.file,
+                    r.one(i, &opts, &mut |_| {}).unwrap().state
+                ));
+            }
+        }
+    }
+    assert_eq!(names, ["a.test.mjs bit", "b.test.mjs miss"]);
+}
+
+/// Nobody knows which project a test had that ran while it was changed.
+#[test]
+fn a_project_that_changed_in_the_round_is_not_what_it_was() {
+    let b = Bench::new();
+    b.put(
+        "a.test.mjs",
+        "import test from 'node:test'; test('x', () => {});\n",
+    );
+    let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    let i = p.item("a.test.mjs", Runner::Node).unwrap();
+    let opts = Opts::new(Level::Dev);
+    for change in [true, false] {
+        let mut r = p.round();
+        if change {
+            b.put("data.txt", "in between\n");
+        }
+        assert_eq!(r.one(&i, &opts, &mut |_| {}).unwrap().state, "bit");
+        assert!(r.end().is_empty());
+        b.put("data.txt", "one\n");
+        let a = p.why(&i, Level::Dev).unwrap();
+        assert_eq!(a.reuse, !change, "{a:?}");
+    }
 }
