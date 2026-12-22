@@ -21243,6 +21243,15 @@ lateChecks.push((async () => {
     && JSON.stringify(sets[2]) === JSON.stringify({ unlimited_bots: 'grokapi,musebot' }) && r.museOn.includes('長時間不限制開著'),
   'reason: bot_connect_muse_local_folder_tab ' + JSON.stringify(sets));
 })());
+{ // 對話用量:上限還沒說 ⇒ 照實寫不確定(四語),不寫百分比、不寫「沒有資料」;有百分比或一個數字都沒有 ⇒ 不出這句
+  const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), a = ws.indexOf('  const CTX_UNK = {'), b = ws.indexOf('\n', ws.indexOf('  function ctxUnk(u)', a)) + 1;
+  ok(a > 0 && b > a, 'reason: ctx_unknown_not_found');
+  const c = { lang: 'zh-TW' }; c.askLang = () => c.lang; vm.createContext(c); vm.runInContext(ws.slice(a, b) + 'this.f = ctxUnk;', c);
+  const said = ['zh-TW', 'en', 'ja', 'ko'].map((l) => { c.lang = l; return c.f({ used: 170000, window: null, pct: null }); });
+  ok(said.every((x) => x && x.t.includes('170,000') && !/%|\{n\}/.test(x.s + x.t)) && new Set(said.map((x) => x.s)).size === 4 && new Set(said.map((x) => x.t)).size === 4, 'reason: ctx_unknown_words ' + JSON.stringify(said));
+  ok([undefined, { used: null, pct: null }, { used: 170000, window: 1e6, pct: 17 }, { used: 0, pct: 0 }].every((u) => c.f(u) === null), 'reason: ctx_unknown_said_when_known');
+  ok((ws.match(/ctxUnk\(u\) \?|if \(ctxUnk\(u\)\)/g) || []).length === 4, 'reason: ctx_unknown_place_missing');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
   // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
   let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }

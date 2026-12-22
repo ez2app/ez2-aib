@@ -126,6 +126,9 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
     std::fs::create_dir_all(two.join("sub")).unwrap();
     std::fs::write(two.join("a.md"), "alpha").unwrap();
     std::fs::write(two.join("sub").join("b.md"), "beta").unwrap();
+    // a note with a uid: the copy gets one of its own, this one is not touched
+    let with_uid = "---\nuid: 3n1620\n---\n[[3n1620]]\n";
+    std::fs::write(two.join("3n1620.md"), with_uid).unwrap();
     std::fs::create_dir_all(lib.join(".ez2").join("index")).unwrap();
     std::fs::write(
         lib.join(".ez2").join("index").join("folder-id-index.json"),
@@ -155,7 +158,7 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
 
     // preview counts the notes
     let (sha, plan, check) = preview(&d, &page).await;
-    assert_eq!(check["files"], 2, "{check}");
+    assert_eq!(check["files"], 3, "{check}");
     assert_eq!(check["cloud_placeholders"], 0, "{check}");
 
     // run (owner window): copied whole into merged-from-rk-two, the merged brain only read
@@ -183,7 +186,27 @@ async fn mg13_mg14_brain_notes_copy_whole_undo_takes_back_and_a_placeholder_refu
         std::fs::read_to_string(one.join("merged-from-rk-two").join("sub").join("b.md")).unwrap(),
         "beta"
     );
-    assert_eq!(names(&two), vec!["a.md", "sub"], "reason: source_changed");
+    assert_eq!(
+        names(&two),
+        vec!["3n1620.md", "a.md", "sub"],
+        "reason: source_changed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(two.join("3n1620.md")).unwrap(),
+        with_uid,
+        "reason: source_changed"
+    );
+    let copy = names(&one.join("merged-from-rk-two"))
+        .into_iter()
+        .find(|n| n != "a.md" && n != "sub")
+        .unwrap();
+    assert_ne!(copy, "3n1620.md", "reason: uid_twice");
+    let uid = copy.trim_end_matches(".md");
+    assert_eq!(
+        std::fs::read_to_string(one.join("merged-from-rk-two").join(&copy)).unwrap(),
+        format!("---\nuid: {uid}\nduplicate_of: 3n1620\n---\n[[{uid}]]\n"),
+        "reason: uid_twice"
+    );
 
     // undo: unchanged copies go to aibd's archive, the copy folder is gone
     let r = with_ticket(

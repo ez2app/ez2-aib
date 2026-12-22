@@ -5611,7 +5611,7 @@
     if (nOpen) bits.push(`<b class="snw">${nOpen} 封信沒結</b>`);
     if (nUnread) bits.push(`<b class="snw">${nUnread} 封信沒讀</b>`);
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
-    if (u && u.pct != null) bits.push('用量 ' + (Number(u.pct) | 0) + '%');
+    if (u && u.pct != null) bits.push('用量 ' + (Number(u.pct) | 0) + '%'); else if (ctxUnk(u)) bits.push(esc(ctxUnk(u).s));
     const tu = trustUntil(s); if (tu) bits.push('受信任到 ' + tfs(tu * 1000, fullT(tu * 1000), false));
     return `<div class="snl" data-seatnow="${esc(s.seat_id)}">${logo(s, 'sm')}<button type="button" class="snn" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗">@${esc(seatShort(s))}</button> ${bits.join(' · ')}</div>`;
   }
@@ -7402,7 +7402,7 @@
     // 用量(7ebca GET /api/v1/usage):這一席最新一場的 pct;≥ handoff_pct 黃、≥ red_pct 紅
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
     const uc = u && u.pct != null ? (u.pct >= (S.usage.red_pct || 95) ? 'red' : u.pct >= (S.usage.handoff_pct || 85) ? 'warn' : '') : '';
-    const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
+    const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : ctxUnk(u) ? `<span class="use" title="${esc(ctxUnk(u).t)}">${esc(ctxUnk(u).s)}</span>` : '';
     const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     if (isBotSeat(s)) { for (const r of botRows(s.seat_id)) rows.push(r); rows.sort((a, b) => String(a.t || '').localeCompare(String(b.t || ''))); }
     askPut(s, rows);
@@ -9829,6 +9829,9 @@
   // 只在有掛四語表(r40i18n:對話框、流程框)或標了 data-lg-r40(Ez2 框:r40-ez.js 照外框的 <html lang> 設)的框才這樣;其他照舊。
   // 舊頁照舊讀 aib.ws.lang / 瀏覽器語言。實走:頁面換英文、瀏覽器是中文時,待決卡原本鈕字中文、席寫的「取消」被四語表換成 Cancel
   const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  // 對話用量有數字、但 Claude 還沒說這段對話的上限(GET /api/v1/usage:used 有、pct 是 null)⇒ 照實寫不確定,不猜百分比
+  const CTX_UNK = { 'zh-TW': ['用量:上限還不確定', '已用 {n} token;Claude 還沒說這段對話的上限,算不出百分比'], en: ['Usage: limit not known yet', '{n} tokens used; Claude has not said how much this conversation can hold, so there is no percentage'], ja: ['使用量:上限はまだ不明', '{n} トークン使用。この会話の上限を Claude がまだ伝えていないため、割合は出せません'], ko: ['사용량: 한도를 아직 모름', '{n} 토큰 사용. 이 대화의 한도를 Claude가 아직 알려 주지 않아 비율을 낼 수 없습니다'] };
+  function ctxUnk(u) { if (!u || u.pct != null || u.used == null) return null; const w = CTX_UNK[askLang()] || CTX_UNK['zh-TW']; return { s: w[0], t: w[1].replace('{n}', String(Number(u.used) | 0).replace(/\B(?=(\d{3})+$)/g, ',')) }; }
   // r42(18992 定好 label_kind):帳號列上 aibd 給的預設名(每家第一組的「主帳號」,label_kind="default")照這一框的語言顯示;
   // 本人取的名字("owner")或舊 aibd 沒這欄 ⇒ 照 label 原字。本人驗證 / 指紋確認裡的字不經過這裡,照原名
   const ACCT_MAIN = { 'zh-TW': '主帳號', en: 'Main account', ja: 'メインアカウント', ko: '기본 계정' };
@@ -12024,7 +12027,7 @@
   function resetRow(k, name) { const h = resetHref(k); return (typeof resetCredits === 'function' ? resetCredits(k) : '') + (h ? `<div class="aprst"><a class="k sm2" href="${esc(h)}" target="_blank" rel="noopener noreferrer">到 ${esc(name)} 官方頁看用量 / 重設 ↗</a></div>` : ''); }
   function apPvUse(p) {
     const A = S.add, live = present().filter((x) => !isArch(x) && String(x.provider || 'claude').toLowerCase() === p.id.toLowerCase());
-    const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ''); });
+    const rows = live.map((x) => { const se = lastSession(x.seat_id), u = S.usage && (S.usage.usage || []).find((r) => r.seat_id === x.seat_id && (!se || r.session_id === (se.id || se.session_id))); return '@' + seatShort(x) + (u && u.model ? ' ' + u.model : '') + (u && u.pct != null ? ' 用了 ' + u.pct + '%' : ctxUnk(u) ? ' ' + ctxUnk(u).s : ''); });
     const src = p.msrc === 'codex_cache' ? '模型清單來自這台 Codex 的快取' + (p.mat ? '(' + p.mat.replace('T', ' ').slice(5, 16) + ')' : '') : p.msrc === 'agy_cli' ? '模型清單是問這台的 Antigravity 拿到的' + (p.mat && !isNaN(new Date(p.mat)) ? '(' + new Date(p.mat).toTimeString().slice(0, 5) + ')' : '') : p.msrc === 'alias' ? '模型清單是 AIB 內建的別名' : p.models ? '' : '這一版 AIB 只給預設模型,沒有清單';
     return (typeof apTip === 'function' ? apTip : String)(`<div class="apn apuse">${A && A.pvBusy ? '更新中…' : A && A.pvRead ? '剛更新(' + esc(A.pvRead) + ')' : ''}${src ? (A && (A.pvBusy || A.pvRead) ? ' · ' : '') + esc(src) : ''}</div><div class="apn">現在用 ${esc(p.name)} 的夥伴 ${live.length} 位${rows.length ? ':' + esc(rows.slice(0, 8).join('、')) : ''}。用量是每位這一輪的對話長度</div>`) + apQuota(p) + (typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(p.id), p.name) : '');
   }
@@ -16693,7 +16696,7 @@
       const pct = u && u.pct != null ? Math.max(0, Math.min(100, Math.round(Number(u.pct) || 0))) : null;
       const lv = pct == null ? '' : pct >= ((S.usage && S.usage.red_pct) || 95) ? 'red' : pct >= ((S.usage && S.usage.handoff_pct) || 85) ? 'hi' : pct >= 60 ? 'mid' : 'ok';
       const w = pct == null ? 0 : Math.max(pct, pct > 0 ? 8 : 0);
-      const ttl = pct == null ? 'CTX 尚無用量資料' : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
+      const ttl = pct == null ? (ctxUnk(u) ? 'CTX ' + ctxUnk(u).t : 'CTX 尚無用量資料') : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
       return `<progress class="seatctx ${lv}" max="100" value="${w}" title="${esc(ttl)}"></progress>`;
     };
     const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${ppStopped().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}${ppMore()}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;

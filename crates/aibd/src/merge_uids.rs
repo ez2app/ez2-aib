@@ -250,6 +250,13 @@ fn write_new(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// One copied `.md`: which file, its text, its old uid and its new one (`None`: it has none).
+struct Note {
+    file: usize,
+    text: String,
+    own: Option<(String, String)>,
+}
+
 /// Give the notes copied into `staging` (`files`: path from it, sha256) uids of their own.
 /// A refusal leaves `staging` half done: the caller removes it whole.
 pub fn renumber(
@@ -258,19 +265,18 @@ pub fn renumber(
     library: &Path,
 ) -> Result<(), &'static str> {
     const BAD: &str = "notes_copy_failed";
-    // (which file, its text, its old uid and its new one)
-    let mut notes: Vec<(usize, String, Option<(String, String)>)> = Vec::new();
-    for (i, (rel, _)) in files.iter().enumerate() {
+    let mut notes: Vec<Note> = Vec::new();
+    for (file, (rel, _)) in files.iter().enumerate() {
         if !rel.ends_with(".md") {
             continue;
         }
         let bytes = std::fs::read(staging.join(rel)).map_err(|_| BAD)?;
         if let Ok(text) = String::from_utf8(bytes) {
             let own = uid_of(&text).map(|u| (u.to_owned(), String::new()));
-            notes.push((i, text, own));
+            notes.push(Note { file, text, own });
         }
     }
-    if notes.iter().all(|(_, _, own)| own.is_none()) {
+    if notes.iter().all(|n| n.own.is_none()) {
         return Ok(());
     }
     let mut mint = Mint {
@@ -281,17 +287,15 @@ pub fn renumber(
         taken: taken_in(library),
     };
     let mut map: BTreeMap<String, String> = BTreeMap::new();
-    for (_, _, own) in &mut notes {
-        if let Some((old, new)) = own {
-            *new = mint.uid()?;
-            // two notes had one uid already: links go to the first, each gets its own
-            map.entry(old.clone()).or_insert_with(|| new.clone());
-        }
+    for (old, new) in notes.iter_mut().filter_map(|n| n.own.as_mut()) {
+        *new = mint.uid()?;
+        // two notes had one uid already: links go to the first, each gets its own
+        map.entry(old.clone()).or_insert_with(|| new.clone());
     }
-    for (i, text, own) in notes {
+    for Note { file, text, own } in notes {
         let own = own.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
         let new_text = renumbered(&text, own, &map);
-        let (rel, sha) = &mut files[i];
+        let (rel, sha) = &mut files[file];
         let renamed = own.and_then(|(old, new)| {
             let dir = rel.strip_suffix(&format!("{old}.md"))?;
             (dir.is_empty() || dir.ends_with('/')).then(|| format!("{dir}{new}.md"))
