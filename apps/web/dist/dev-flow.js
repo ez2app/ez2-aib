@@ -1649,8 +1649,8 @@
     if (queue.some((r) => !r.persona)) { TEAM.note = W.n_pick; return teamDraw(); } // 人格不替人先選:清單第一位多半跟這件事無關
     TEAM.running = true; TEAM.note = '';
     try {
-      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); }
-      for (const r of queue.filter((x) => x.state === 'opened')) await teamName(item, r);
+      // 開好一位就把任務交給它,再開下一位:中途關掉頁面,最多一位還沒交到,不是整批開著沒事做
+      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); if (r.state === 'opened') await teamName(item, r); teamDraw(); }
     } finally { TEAM.running = false; }
     const named = queue.filter((r) => r.state === 'named' || r.state === 'unnamed').length;
     TEAM.note = fill(W.t_done, { ok: named, no: queue.length - named });

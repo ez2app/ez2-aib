@@ -593,11 +593,11 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     const row = (role) => ({ role, brand: 'claude', mode: 'dgrs', persona: 'p1', model: '', state: '', why: '', seat: '', key: '', nameKey: '' });
     const opens = () => tx.calls.filter((c) => c.type === 'seat_open'), names = () => tx.calls.filter((c) => c.type === 'dev_flow_item_assign');
     lateChecks.push((async () => {
-      // 選兩位、兩張都按了:一位開完(送、等指紋、帶單重送)才開下一位;兩張單、兩把鑰匙;兩位都記進這一項,角色照選的
+      // 選兩位、兩張都按了:一位開完(送、等指紋、帶單重送)、任務交給它了,才開下一位;兩張單、兩把鑰匙;兩位都記進這一項,角色照選的
       tx.TEAM.rows = [row('write'), row('review')]; tx.answers = ['approved', 'approved'];
       await tx.teamStart('dfi_1');
       const order = tx.calls.map((c) => c.type + (c.ticket ? '+' + c.ticket : '')).join();
-      ok(order === 'seat_open,seat_open+tk1,seat_open,seat_open+tk2,dev_flow_item_assign,dev_flow_item_assign', 'reason: devflow_team_not_one_by_one ' + order);
+      ok(order === 'seat_open,seat_open+tk1,dev_flow_item_assign,seat_open,seat_open+tk2,dev_flow_item_assign', 'reason: devflow_team_not_one_by_one ' + order);
       ok(tx.calls.every((c) => c.url === '/api/v1/act') && opens().every((c) => c.provider === 'claude' && c.mode === 'dgrs' && c.persona_uid === 'p1'), 'reason: devflow_team_not_the_one_opener');
       const k = opens().map((c) => c.idem_key);
       ok(k[0] === k[1] && k[2] === k[3] && k[0] !== k[2], 'reason: devflow_team_keys ' + k);

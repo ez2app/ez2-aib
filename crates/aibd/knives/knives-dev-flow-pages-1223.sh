@@ -80,5 +80,7 @@ k dev-flow-summary.js 'S.acting = true; say(W.s_doing, true);' 'S.acting = true;
 k dev-flow.js "EV_MADE + '\"')) { loadTree(); pokeSide(); }" "EV_MADE + '\"')) { pokeSide(); }"
 # FP36 組隊那一站不說怎麼試還沒確認(team_made_with_no_word_of_the_tests)
 k dev-flow-summary.js 'if (unsure.length) {' 'if (unsure.length > 999) {'
+# FP37 一項的「組隊」開好了不馬上交任務(devflow_team_not_one_by_one)
+k dev-flow.js "if (r.state === 'opened') await teamName(item, r); teamDraw(); }" "teamDraw(); } for (const r of queue) if (r.state === 'opened') await teamName(item, r);"
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"
