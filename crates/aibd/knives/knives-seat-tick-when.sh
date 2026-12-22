@@ -4,9 +4,20 @@
 # (seat_tick_when.rs and the acts; Andy 12-22 23:57, 12-23 00:49). TW30 to TW33, TW55 to TW59, TW76, TW77, TW80 and TW81 build a test of
 # the whole way (tests/seat_tick_rounds.rs, tests/seat_tick_bot.rs, tests/seat_tick.rs); the others the lib alone.
 set -euo pipefail
-k() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked "${@:5}"; }
-wh() { k crates/aibd/src/seat_tick_when.rs "$1" "$2" "$3" --lib "seat_tick_when::tests::$3"; }
-tk() { k crates/aibd/src/seat_tick.rs "$1" "$2" "$3" --lib "seat_tick::tests::$3"; }
+# each calls scripts/knife.py itself, with the test's name as its third word: aib-xtask and aib-knife
+# read this file too, and neither reads a function that calls another
+wh() { python3 -I scripts/knife.py crates/aibd/src/seat_tick_when.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "seat_tick_when::tests::$3"; }
+tk() { python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "seat_tick::tests::$3"; }
+rd() { python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test seat_tick_rounds "$3"; }
+pg() { python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test seat_tick "$3"; }
+bt() { python3 -I scripts/knife.py crates/aibd/src/seat_tick.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test seat_tick_bot "$3"; }
+sw() { python3 -I scripts/knife.py crates/aibd/src/plugins_page.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --test seat_tick_rounds "$3"; }
 # TW1 an entry first seen is due at once (a restart types to every listed seat)
 wh '            base: Some(now),' '            base: Some(now - 9 * DAY), // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
@@ -17,7 +28,7 @@ wh '    seen.retain(|s, _| list.iter().any(|t| &t.seat_id == s));' '    // knife
 wh '        s.missed = if late > GRACE { n } else { 0 };' '        s.missed = n.min(u32::from(late > i64::MAX - 1)); // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
 # TW4 each missed round is made up, one after another
-wh '    s.base = Some(if long { now } else { h.at });' '    s.base = s.base.map(|b| b + 60 * i64::from(t.every_min)); // knife' \
+wh '    s.base = Some(if long { now } else { h.at });' '    let _ = long; s.base = s.base.map(|b| b + 60 * i64::from(t.every_min)); // knife' \
    a_missed_round_is_made_up_once_and_says_for_how_many
 # TW5 the clocks go back and the hour runs a second time
 wh '(from + 1..=last)' '(from..=last)' \
@@ -71,17 +82,17 @@ tk '        unread: true,' '        unread: false, // knife' \
 tk '    let late = late.map(|l| format!("{l}\n")).unwrap_or_default();' '    let late = late.map(|_| String::new()).unwrap_or_default(); // knife' \
    a_bots_letter_says_it_is_aibds_and_when_it_makes_up_missed_rounds
 # TW30 the plugin is off and the sentences go all the same
-k crates/aibd/src/seat_tick.rs '    if !plugin_on() {' '    if false && !plugin_on() { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '    if !plugin_on() {' '    if false && !plugin_on() { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW31 switched on again and let go, the time it was off is made up
-k crates/aibd/src/seat_tick.rs '            when::rest(&list, &mut all, at.now, at.local);' '            when::rest(&list, &mut all, at.now - 90_000, at.local); // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '            when::rest(&list, &mut all, at.now, at.local);' '            when::rest(&list, &mut all, at.now - 90_000, at.local); // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW32 typed before the mark is on disk
-k crates/aibd/src/seat_tick.rs '        if !mark(&t.seat_id, Some(hand.clone())) {' '        if !mark(&t.seat_id, Some(hand.clone())) && at.now < 0 { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '        if !mark(&t.seat_id, Some(hand.clone())) {' '        if !mark(&t.seat_id, Some(hand.clone())) && at.now < 0 { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW33 the plugin is off and the acts answer as if it were on
-k crates/aibd/src/seat_tick.rs '    let off = !plugin_on();' '    let off = !plugin_on() && list.len() > 99; // knife' \
-   the_page_sets_lists_and_clears_a_seats_timed_sentence --test seat_tick
+pg '    let off = !plugin_on();' '    let off = !plugin_on() && list.len() > 99; // knife' \
+   the_page_sets_lists_and_clears_a_seats_timed_sentence
 # TW40 a turn longer than its period is followed by the next round at once, all day long
 wh '    s.base = Some(if long { now } else { h.at });' '    s.base = Some(if long { h.at } else { h.at }); // knife' \
    a_waiting_round_stays_one_and_is_not_said_missed
@@ -125,17 +136,17 @@ tk '    resume_of("resume", list.iter().filter(|t| !t.off), by)' '    resume_of(
 tk '    if std::fs::symlink_metadata(&to).is_ok() {' '    if std::fs::symlink_metadata(&to).is_ok_and(|m| m.len() > 1 << 40) { // knife' \
    a_list_put_aside_keeps_its_bytes_and_is_never_put_over_another
 # TW55 the seat is not told that the words were not typed just now
-k crates/aibd/src/seat_tick.rs '    } else if bot || missed == 0 {' '    } else if missed == 0 { body.clone() } else if bot { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '    } else if bot || missed == 0 {' '    } else if missed == 0 { body.clone() } else if bot { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW57 one stopped by itself is let go with no owner
-k crates/aibd/src/seat_tick.rs '    let again = t.off && !on;' '    let again = t.off && !on && by.is_empty(); // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '    let again = t.off && !on;' '    let again = t.off && !on && by.is_empty(); // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW58 nothing can be taken off the list while the plugin is off
-k crates/aibd/src/seat_tick.rs '    if off && kind != CLEAR {' '    if off { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '    if off && kind != CLEAR {' '    if off { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW59 a list that reads is put aside
-k crates/aibd/src/seat_tick.rs '        if !unread {' '        if !unread && !list.is_empty() { // knife' \
-   the_page_sets_lists_and_clears_a_seats_timed_sentence --test seat_tick
+pg '        if !unread {' '        if !unread && !list.is_empty() { // knife' \
+   the_page_sets_lists_and_clears_a_seats_timed_sentence
 # TW62 the book has the account at its limit and it is sent all the same
 tk '    if a.failed || a.shut || a.limited && (a.key || !pay) {' '    if a.failed || a.shut || a.limited && a.key { // knife' \
    a_paid_key_is_used_only_where_its_owner_let_it
@@ -143,8 +154,8 @@ tk '    if a.failed || a.shut || a.limited && (a.key || !pay) {' '    if a.faile
 tk '    if a.key && !pay {' '    if a.key && !pay && a.only_key { // knife' \
    a_paid_key_is_used_only_where_its_owner_let_it
 # TW64 a key is taken for the plan's own account
-k crates/aibd/src/seat_tick.rs '        key: book.account(&on).is_some_and(|a| a.method != "oauth"),' '        key: book.account(&on).is_some_and(|a| a.method == "x"), // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+rd '        key: book.account(&on).is_some_and(|a| a.method != "oauth"),' '        key: book.account(&on).is_some_and(|a| a.method == "x"), // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW65 whether it may spend is not in the signed bytes: a line in the file is enough
 tk '        pay: t.pay,' '        pay: false, // knife' \
    whether_it_may_spend_is_signed_and_said_in_the_window
@@ -167,11 +178,11 @@ wh '            let call = !seen.told && called(t, seen, now);' '            let
 tk '            || [when::COSTS, when::BACK].contains(&s.waits.as_str())' '            || [when::COSTS, when::BACK].contains(&"") // knife' \
    what_waits_for_its_owner_is_marked_and_a_patient_wait_is_not
 # TW76 switched on again, those left go before their owner has seen them
-k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name.is_empty() && on && !builtin_on(home, &name) { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+sw '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name.is_empty() && on && !builtin_on(home, &name) { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW77 pressed on while it is on, a list that goes is held
-k crates/aibd/src/plugins_page.rs '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name == crate::seat_tick::PLUGIN && on { // knife' \
-   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is --test seat_tick_rounds
+sw '    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {' '    if name == crate::seat_tick::PLUGIN && on { // knife' \
+   a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is
 # TW78 a letter that stands in its queue has its time, and the next is put behind it
 wh '        Some("queued") => Step::Wait(LETTER_QUEUED),' '        Some("queued") if now - at < period.max(LETTER_WAIT) => Step::Wait(LETTER_QUEUED), // knife' \
    a_bots_letter_is_over_when_it_is_answered_or_has_had_its_time
@@ -179,8 +190,8 @@ wh '        Some("queued") => Step::Wait(LETTER_QUEUED),' '        Some("queued"
 wh '    if h.queued && !queued && now - h.at > GRACE {' '    if h.queued && !queued && now - h.at > i64::MAX - 1 { // knife' \
    a_letter_that_stood_is_the_round_of_when_it_goes_out
 # TW80 put in the queue of a paused bot
-k crates/aibd/src/seat_tick.rs '        return Outcome::Later(BOT_PAUSED);' '        let _ = Outcome::Later(BOT_PAUSED); // knife' \
-   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on --test seat_tick_bot
+bt '        return Outcome::Later(BOT_PAUSED);' '        let _ = Outcome::Later(BOT_PAUSED); // knife' \
+   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on
 # TW81 put behind a letter that has not gone out, once the sentence is set anew
-k crates/aibd/src/seat_tick.rs 'Ok(open) if open.iter().any(is_queued_tick) =>' 'Ok(open) if open.is_empty() && open.iter().any(is_queued_tick) =>' \
-   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on --test seat_tick_bot
+bt 'Ok(open) if open.iter().any(is_queued_tick) =>' 'Ok(open) if open.is_empty() && open.iter().any(is_queued_tick) =>' \
+   eight_rounds_to_a_paused_bot_are_one_letter_when_it_goes_on
