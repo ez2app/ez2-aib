@@ -133,8 +133,8 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 # DSP29 (DSP17, R22) a word of the page is not the glossary's
 python3 -I scripts/knife.py apps/web/dist/dev-flow-split.js \
-   'e_reason: "이유는 200자까지입니다." }' \
-   'e_reason: "이유는 200자까지." }' \
+   'e_reason: "이유는 200자까지입니다."' \
+   'e_reason: "이유는 200자까지."' \
    --expect-fail the_page_shows_the_breakdown_from_the_route_and_its_events \
    -- cargo test -p aibd --locked --lib dev_flow_split::tests::
 

@@ -286,7 +286,14 @@ pub(crate) fn of_project(
         }
         let calls = db.calls_on(&seat).map_err(unread(IDLE))?;
         // one row a seat, of the first task here it is called to; one put away waits for another
-        if let Some(c) = calls.into_iter().find(|c| runs(&c.key.item)) {
+        let Some(c) = calls.into_iter().find(|c| runs(&c.key.item)) else {
+            continue;
+        };
+        // a project nothing moves in any more is not brought back by its stopped seats: a start of
+        // AIB leaves them all stopped. Their own rows of `…/seats` say it still
+        let moved = db.project_moved_at(&c.key.item).map_err(unread(IDLE))?;
+        let old = |at: &str| crate::dev_flow_desk::old(Some(at), &r.places.now);
+        if !old(&c.at) || !old(moved.as_deref().unwrap_or(&c.at)) {
             out.push(Waiting {
                 id: Some(seat.clone()),
                 more: Some(More::Idle { seat }),

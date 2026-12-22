@@ -32,5 +32,25 @@ k dev-flow.js '|b_[0-9a-f]{16}-\d{1,3})$/' '|x_[0-9a-f]{16}-\d{1,3})$/'
 k dev-flow-seats.js "const IDLE = { no_place: 'i_no_place', not_running: 'i_not_running' };" 'const IDLE = {};'
 # FP12 不知道上限也寫一個數字(places_made_up)
 k dev-flow-seats.js "(Number(S.max) > 0 ? fill(W.i_no_place_d, { max: S.max }) : '')" 'fill(W.i_no_place_d, { max: S.max })'
+# FP13 組隊只開第一位審查(second_reviewer_not_opened)
+k dev-flow-summary.js "concat(['reviewer', 'reviewer2'].filter((k) => p[k])" "concat(['reviewer'].filter((k) => p[k])"
+# FP14 再按一次,開好的又開一遍(opened_ones_opened_again)
+k dev-flow-summary.js "const fresh = o.state === 'not_opened';" 'const fresh = true;'
+# FP15 開好了、任務沒交代成,再按又開一位(opened_twice_after_a_miss)
+k dev-flow-summary.js 'x.seat = S.mine[x.key] = got.seat;' 'x.seat = got.seat;'
+# FP16 AIB 沒收下的任務,當成交代好了(crew_failure_unsaid)
+k dev-flow-summary.js 'if (!r.ok && !bad) bad = whyAct(r);' 'if (r.ok && !bad) bad = "";'
+# FP17 連不上之後再按,換一把鑰匙:開出兩位(opened_twice_after_a_miss)
+k dev-flow-summary.js 'const idem_key = was && was.sig === sig ? was.key : newKey();' 'const idem_key = newKey();'
+# FP18 位子不夠不說(crew_unsaid)
+k dev-flow-summary.js 'if (waits || n > free) {' 'if (waits && n > free + 9) {'
+# FP19 人格替人先選好(persona_chosen_for_the_person)
+k dev-flow-summary.js "if (none.length) { say(fill(W.c_pick_first" "if (none.length > 99) { say(fill(W.c_pick_first"
+# FP20 都不能收整理還是送出去,只說沒做成(talk_refused_with_no_why)
+k dev-flow-talk.js 'if (!collects(members[0])) return say(W.e_collect);' ''
+# FP21 「我自己記」照樣叫 AI 收(no_way_to_write_it_oneself)
+k dev-flow-talk.js 'members, lang, no_collector: true }' 'members, lang }'
+# FP22 能收的不排第一位(one_that_cannot_collect_is_first)
+k dev-flow-talk.js 'return all.filter(collects).concat(all.filter((x) => !collects(x)));' 'return all;'
 if [ -n "$KNIFE_MISS" ]; then echo "knives-dev-flow-pages-1223: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-dev-flow-pages-1223: 全咬"

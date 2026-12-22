@@ -268,8 +268,28 @@ kt '    let mut free = nth.filter(|x| !taken.contains(x.as_str()));' \
    '    let mut free = nth.filter(|x| !taken.contains(x.as_str()) || taken.len() > 1);' \
    two_review_from_the_start
 # DTM20 (DTM9) how many places the team needs leaves the second out
-kt '    let reviews = ["reviewer", "reviewer2"];' '    let reviews = ["reviewer", "reviewer3"];' \
+kt '    let reviews = crate::dev_flow_crew::REVIEWERS.iter();' \
+   '    let reviews = crate::dev_flow_crew::REVIEWERS.iter().take(1);' \
    two_review_from_the_start
+kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_crew.rs "$1" "$2" \
+         --expect-fail which_of_the_plan_are_opened_is_read_from_who_is_named \
+         -- cargo test -p aibd --locked --lib dev_flow_team::tests::; }
+# DTM21 (DNW78) one seat stands for both reviewers: the second is never opened
+kc '            self.there.contains(s) && !self.used.contains(s) && !not.contains(s)' \
+   '            self.there.contains(s) && !not.contains(s)'
+# DTM22 (DNW78) one put away stands for it still: nobody takes its tasks
+kc '                .is_some_and(|r| r.state != aib_store::ARCHIVED)' '                .is_some()'
+# DTM23 (DNW78) one that waits for a place is said to run
+kc '            Some(s) => self.places.idle(s).map_or(RUNNING, Idle::as_str),' \
+   '            Some(s) => self.places.idle(s).map_or(RUNNING, |_| RUNNING),'
+# DTM24 (DNW78) whoever writes a task of the team reviews for it
+kc '        let seat = crew.first(Role::Review, &tasks, &writes);' \
+   '        let seat = crew.first(Role::Review, &tasks, &HashSet::new());'
+# DTM25 (DNW78) what another writes is given to a second one
+kc '        let free = |t: &&str| crew.of(Role::Write, t).next().is_none();' \
+   '        let free = |t: &&str| seat.is_none() || crew.of(Role::Write, t).next().is_none();'
+# DTM26 (DNW78) one with work left is said to be free to close
+kc '            left = left || !db.done(i)?;' '            left = left && !db.done(i)?;'
 
 # DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
 kd '    brand == "codex"' \

@@ -77,6 +77,8 @@ pub struct Places {
     queued: HashSet<String>,
     max: usize,
     used: usize,
+    /// When this was read.
+    pub(crate) now: String,
 }
 
 /// Why a seat with something to do does not begin it.
@@ -106,6 +108,7 @@ impl Places {
             queued: s.seats_queued().into_iter().collect(),
             max: s.max_running(),
             used: s.slots_in_use(),
+            now: crate::sessions::now_rfc3339(),
         }
     }
 
@@ -119,6 +122,7 @@ impl Places {
             queued: set(queued),
             max,
             used: up.len(),
+            now: "2026-12-11T10:00:00.000Z".to_owned(),
         }
     }
 
@@ -131,6 +135,13 @@ impl Places {
             return Some(Idle::Queued);
         }
         (!self.up.contains(seat)).then_some(Idle::Stopped)
+    }
+
+    /// The seats that run now, or are on the way to it, by id.
+    pub(crate) fn running(&self) -> Vec<&str> {
+        let mut up: Vec<&str> = self.up.iter().map(String::as_str).collect();
+        up.sort_unstable();
+        up
     }
 
     pub(crate) fn json(&self) -> Value {

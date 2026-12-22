@@ -402,7 +402,7 @@ pub fn still_to_go(key: &str) -> bool {
 }
 
 /// Whether `at` is older than [`OLD_AFTER_MS`] at `now`. One that does not read is.
-fn old(at: Option<&str>, now: &str) -> bool {
+pub(crate) fn old(at: Option<&str>, now: &str) -> bool {
     let Some(after) = OLD_AFTER_MS else {
         return false;
     };

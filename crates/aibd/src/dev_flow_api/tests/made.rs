@@ -537,6 +537,12 @@ fn a_seat_that_does_not_begin_is_said() {
     assert_eq!(all(&off), one("not_running"), "reason: stopped_unsaid");
     assert_eq!(all(&Places::of(4, &[A], &[])), [], "reason: said_of_b");
     assert_eq!(all(&Places::default()), [], "reason: said_when_not_read");
+    // nothing moved there for more than a day: its row says it, 等你 counts it no more
+    let mut later = off.clone();
+    AT.clone_into(&mut later.now);
+    assert_eq!(all(&later), one("not_running"), "precondition: it moves");
+    "2026-12-31T00:00:00.000Z".clone_into(&mut later.now);
+    assert_eq!(all(&later), [], "reason: every_stopped_one_counted");
     // one that was not told is on the list for that, once
     h.steps.desk().plugin_off();
     h.steps.made_again();
@@ -557,6 +563,7 @@ fn a_seat_that_does_not_begin_is_said() {
     let places = json!({ "max": 1, "used": 1, "queued": 1 });
     assert_eq!(row(&queued), (json!("no_place"), places));
     assert_eq!(row(&off).0, json!("not_running"));
+    assert_eq!(row(&later).0, json!("not_running"), "reason: row_unsaid");
     assert_eq!(row(&Places::default()), (Value::Null, Value::Null));
 }
 

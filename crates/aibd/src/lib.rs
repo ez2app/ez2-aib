@@ -61,6 +61,7 @@ mod dev_flow_carry;
 pub mod dev_flow_cells;
 pub mod dev_flow_clean;
 pub mod dev_flow_council;
+mod dev_flow_crew;
 pub mod dev_flow_custom;
 pub mod dev_flow_desk;
 mod dev_flow_diff;

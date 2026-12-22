@@ -9728,7 +9728,7 @@ const shortcutChecks = (async () => {
   ok(/<script src="dev-flow-split\.js" defer><\/script>/.test(html) && html.includes('id="dfSplit" hidden') && !/\sstyle=/.test(html), 'reason: split_page_not_loaded');
   ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(js) && js.includes("head.appendChild(el('span', 'dfnm', String(it.name || '')));"), 'reason: split_name_not_text');
   ok(!/setInterval|EventSource|\/api\/v1\/events\/stream/.test(js) && js.includes("const EV_READ = ['dev_flow.breakdown.made', 'dev_flow.draft.locked'];") && js.includes("document.addEventListener('dfw:event', (ev) => {"), 'reason: split_polls');
-  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: it.parent || null, position, tree_rev: S.got.tree_rev });") && js.includes("if (r.code === 'revision_mismatch' || r.code === 'how_to_test_changed') load();"), 'reason: split_move_without_tree_rev');
+  ok(js.includes("send({ type: 'dev_flow_item_move', item: it.id, parent: it.parent || null, position, tree_rev: S.got.tree_rev });") && js.includes("if (['revision_mismatch', 'how_to_test_changed', 'breakdown_outdated'].includes(r.code)) load();"), 'reason: split_move_without_tree_rev');
   ok(js.includes("if (!S.drag || S.drag.id === it.id || (S.drag.parent || null) !== (it.parent || null)) return; e.preventDefault();"), 'reason: split_drop_across_layers');
   ok(js.includes("if (e.target !== li || !e.altKey) return; if (e.key === 'ArrowUp')"), 'reason: split_no_alt_keys');
   ok(js.includes("if (r.status === 409 && r.code === 'item_running') return r;") && !/cell_claim|\{n\} 格|step \{n\}/.test(js), 'reason: split_running_without_confirm');
@@ -9800,6 +9800,7 @@ const shortcutChecks = (async () => {
   ok(js.includes("back = window.dfRun.hold(S.ask && S.ask.running ? S.ask : null, () => tree.querySelector('.dfrun')),") && js.includes("    back(); // ") && read('apps/web/dist/dev-flow.js').includes('window.dfRun = { ask: runAsk, hold: runHold, seen: runSeen };'), 'reason: split_question_of_its_own');
   ok(js.includes("if (p.ticket !== S.wait.ticket) return;") && js.includes("if (p.outcome !== 'approved') { S.pending = null; say(W.denied); return; }"), 'reason: split_tests_without_window');
   ok(js.includes("const key = S.pending && S.pending.sig === sig ? S.pending.key : newKey();") && js.includes("if (r.code === 'offline') { say(W.e_net); return null; }"), 'reason: split_idem_key_reuse_wrong');
+  ok(js.includes("breakdown_outdated: 'e_outdated'") && /e_outdated: "草稿改過了，要等/.test(js), 'reason: split_outdated_says_press_again');
   // 重拆先出確認列,寫出會清掉幾項先不做、要先等(18992 REVIEW 5.1 碼 L2)
   ok(js.includes("$('dfSplitAgain').addEventListener('click', () => { S.againAsk = true; draw(); });") && js.includes("box.appendChild(el('p', 'dfempty', fill(W.again_sure, { d, n })));") && html.includes('id="dfAgainAsk" hidden'), 'reason: split_again_without_confirm');
   const box = { localStorage: { getItem: () => null }, sessionStorage: { getItem: () => '' }, navigator: { language: 'zh-TW' } };
@@ -9843,10 +9844,72 @@ const shortcutChecks = (async () => {
   const whys = { no_copy_off_another: 't_no_copy', not_here: 't_not_here', version_not_usable: 't_ver_no', x_new: 't_read_only' };
   tm.S = { team: { brands: Object.keys(whys).map((why) => ({ brand: why, write: false, why, review: true })) } };
   ok(tm.brandOpts(true).every(([b, t, off]) => off && t.includes(tm.W[whys[b]])) && tm.brandOpts(false).every(([b, t, off]) => !off && t === b), 'reason: brand_without_its_why');
-  ok(js.includes("all.push({ s: p.reviewer, mode: 'work', role: 'review',"), 'reason: reviewer_opened_with_no_tools');
-  const cant = tm.cantOpen({ seats: [{ name: '小明', brand: 'claude' }], reviewer: { name: '小華', brand: 'grok' } }, brands);
+  const cant = tm.cantOpen([{ s: { name: '小明', brand: 'claude' }, role: 'write' }, { s: { name: '小華', brand: 'grok' }, role: 'review' }], brands);
   ok(cant.length === 1 && cant[0].includes('小華') && cant[0].includes(L['zh-TW'].t_no_review), 'reason: cannot_open_unsaid');
-  ok(js.includes("if (cant.length) { S.note = cant.join(' '); drawTeam(); return; }") && js.indexOf('const cant = cantOpen(p, t.brands);') < js.indexOf("type: 'role_add'"), 'reason: some_opened_all_the_same');
+  ok(js.includes("if (cant.length) { S.note = cant.join(' '); drawTeam(); return; }") && js.indexOf('const cant = cantOpen(todo.filter((x) => !x.seat), t.brands);') > 0 && js.indexOf('const cant = cantOpen(') < js.indexOf("type: 'role_add'"), 'reason: some_opened_all_the_same');
+  // 「同意,開始做」(1223 甲):寫的、兩位審查都開;每位開好沒、還差什麼照 AIB 說的;再按只補沒開好的、只補交代漏掉的;都派完才說一聲
+  {
+    const cw = { navigator: { language: 'zh-TW' }, out: {} };
+    vm.createContext(cw); vm.runInContext((js.match(/  const W_CREW = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.C = W_CREW;', cw);
+    const C = cw.C || {}, langs = ['zh-TW', 'en', 'ja', 'ko'], ck = Object.keys(C['zh-TW'] || {});
+    const terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms.filter((t) => t.key.startsWith('ui.devflow.crew.'));
+    const holes = (t) => (String(t).match(/\{\w+\}/g) || []).sort().join();
+    ok(ck.length > 15 && terms.length === ck.length && terms.every((t) => langs.every((l) => C[l]['c_' + t.key.slice(16)] === t[l] && holes(t[l]) === holes(t['zh-TW']))), 'reason: crew_words_differ');
+    ok(!langs.some((l) => Object.values(C[l]).some((v) => /dev[_-]flow|\bseat\b|席/.test(v))) && ck.every((k) => !(k in L['zh-TW'])), 'reason: crew_shows_internal_name_or_covers_a_word');
+    const a = js.indexOf('  // 同意,開始做:'), b = js.indexOf('  function drawTeam() {');
+    ok(a > 0 && b > a, 'reason: agree_missing');
+    const node = (tag, cls, text) => ({ tag, cls, textContent: text === undefined ? '' : text, kids: [], append(...k) { this.kids.push(...k); }, appendChild(k) { this.kids.push(k); return k; } });
+    const said = (x) => [x.textContent].concat(x.kids.map(said)).filter(Boolean).join('|');
+    const world = (opened, answer) => {
+      const calls = [], told = [], notes = [];
+      const S = { id: 'dfp_1', going: false, note: '', mine: {}, keys: {}, names: { seat_f: '老張' }, team: { roles: [{ name: '舊的' }], brands: [{ brand: 'claude', write: true, review: true }], places: { max: 4, used: 3, queued: 0 }, finished: [{ seat: 'seat_f', brand: 'claude' }], opened,
+        team: { version: 3, plan: { seats: [{ name: '寫一', brand: 'claude', persona: 'p1', minors: ['m1'] }], reviewer: { name: '審一', brand: 'claude', persona: 'p2' }, reviewer2: { name: '審二', brand: 'claude', persona: 'p3' }, adds: { roles: [{ name: '舊的' }] } } } } };
+      let k = 0;
+      const w = { S, W: Object.assign({}, L['zh-TW'], C['zh-TW']), NEW: 'new:', arr: (x) => (Array.isArray(x) ? x : []), fill: tm.fill || ((t, o) => String(t).replace(/\{(\w+)\}/g, (m, q) => (q in o ? String(o[q]) : m))), el: node, newKey: () => 'k' + ++k, drawTeam: () => {}, load: () => { told.push('load'); }, whyNot: () => '', CustomEvent: function (t) { this.type = t; },
+        document: { dispatchEvent: (e) => told.push(e.type + '@' + calls.length) }, window: { dfFolder: { ready: async () => ({ owner: 'seat_home' }) } }, cantOpen: () => [],
+        call: async (m, u, body) => { if (body.type === 'dev_flow_try_tools') return { ok: true, status: 200, code: '', body: { go: true } }; calls.push(body); return answer(body, calls.length); } }; // 開工前試跑自己的檢查在 15f-3
+      vm.createContext(w); vm.runInContext(js.slice(a, b) + 'this.agree = agree; this.crewBox = crewBox; this.crewTodo = crewTodo;', w);
+      return { w, S, calls, told, opens: () => calls.filter((c) => c.type === 'seat_open'), gives: () => calls.filter((c) => c.type === 'dev_flow_item_assign').map((c) => c.seat + ':' + c.role + ':' + c.item).join() };
+    };
+    const no = (who) => ({ who, state: 'not_opened', seat: null, left: ['t1', 't2'] });
+    let n0 = 0;
+    const good = (body) => (body.type === 'seat_open' ? { ok: true, status: 201, code: '', body: { seat: { seat_id: 'seat_' + ++n0 } } } : { ok: true, status: 200, code: '', body: {} });
+    lateChecks.push((async () => {
+      const x = world([no('0'), no('reviewer'), no('reviewer2')], good); n0 = 0;
+      await x.w.agree();
+      ok(x.opens().length === 3 && x.gives() === 'seat_1:write:t1,seat_1:write:t2,seat_2:review:t1,seat_2:review:t2,seat_3:review:t1,seat_3:review:t2', 'reason: second_reviewer_not_opened ' + x.gives());
+      ok(x.opens().every((c) => c.mode === 'work' && c.project_uid === 'dfp_1') && x.opens()[0].own_tree && !x.opens()[1].own_tree && x.opens()[2].persona_uid === 'p3', 'reason: reviewer_opened_with_no_tools');
+      ok(x.told.join() === 'dfw:did@9,load' && !x.calls.some((c) => c.type === 'role_add'), 'reason: told_before_both_are_named ' + x.told.join());
+      // 只差第二位審查、寫的那位漏交代一個:只開一位、只補一個
+      const y = world([{ who: '0', state: 'running', seat: 'seat_w', brand: 'claude', left: ['t2'] }, { who: 'reviewer', state: 'no_place', seat: 'seat_r', brand: 'codex', left: [] }, no('reviewer2')], good); n0 = 0;
+      const seen = said(y.w.crewBox(y.S.team)), Z = y.w.W;
+      ok([Z.c_running, Z.c_no_place, Z.c_not_opened, '寫一', '審一', '審二', Z.c_full, '老張', '還要開 1 位,現在有 1 個空位'.replace(',', '，')].every((s) => seen.includes(s)) && seen.includes('1 個任務沒交給它') && seen.includes('是 codex'), 'reason: crew_unsaid ' + seen);
+      await y.w.agree();
+      ok(y.opens().length === 1 && y.opens()[0].persona_uid === 'p3' && y.gives() === 'seat_w:write:t2,seat_1:review:t1,seat_1:review:t2', 'reason: opened_ones_opened_again ' + y.gives());
+      // 沒開成說哪一位、為什麼;連不上之後再按送同一把鑰匙;開了卻交代不成的,再按不重開
+      let off = true;
+      const z = world([no('0'), no('reviewer'), no('reviewer2')], (body) => {
+        if (body.type === 'seat_open') return off && body.persona_uid === 'p1' ? { ok: false, status: 0, code: 'offline', body: {} } : good(body);
+        return off && body.seat === 'seat_1' ? { ok: false, status: 409, code: 'no_flow_tool', body: {} } : { ok: true, status: 200, code: '', body: {} };
+      }); n0 = 0;
+      await z.w.agree();
+      ok(z.S.note.includes('寫一') && z.S.note.includes('審一') && z.S.note.includes(Z.c_no_tool) && z.S.note.includes(Z.c_retry) && !z.S.note.includes('審二'), 'reason: crew_failure_unsaid ' + z.S.note);
+      const key = z.opens()[0].idem_key; off = false; z.calls.length = 0;
+      z.S.team.opened = [no('0'), no('reviewer'), { who: 'reviewer2', state: 'running', seat: 'seat_2', left: [] }];
+      await z.w.agree();
+      ok(z.opens().length === 1 && z.opens()[0].idem_key === key && z.gives() === 'seat_3:write:t1,seat_3:write:t2,seat_1:review:t1,seat_1:review:t2', 'reason: opened_twice_after_a_miss ' + z.gives());
+      // 都好了、拆解改過了:什麼都不送
+      for (const [list, word] of [[[{ who: '0', state: 'taken', seat: null, left: [] }, { who: 'reviewer', state: 'running', seat: 'a', left: [] }, { who: 'reviewer2', state: 'no_task', seat: null, left: [] }], 'c_all'], [null, 'c_old_plan']]) {
+        const q = world(list, good); await q.w.agree();
+        ok(!q.calls.length && q.S.note === Z[word], 'reason: crew_pressed_for_nothing ' + word);
+      }
+    })());
+    ok(js.includes('reviewer2: clean(E.reviewer2, false)') && js.includes('for (const s of [E.reviewer, E.reviewer2])'), 'reason: second_reviewer_not_on_the_page');
+    // 人格不替人先選,沒選就不能存
+    const e = tm.editFrom({ brands, personas: [{ uid: 'p1', name: '甲' }] });
+    ok(e.reviewer.persona === '' && e.reviewer2.persona === '' && e.reviewer2.name === e.reviewer.name + ' 2' && js.includes('if (none.length) { say('), 'reason: persona_chosen_for_the_person');
+    ok(L['zh-TW'] && js.includes("breakdown_outdated: 'c_outdated'"), 'reason: outdated_unsaid');
+  }
   // 同一組字裡同一個鍵只有一個:後面的會蓋掉前面的(aeb5c 346a032e9:「第 3 版」變成「這台裝的版本還不能用」)
   for (const f of fs.readdirSync(path.join(__dirname, '../dist')).filter((x) => /^dev-flow.*\.js$/.test(x))) {
     const all = (read('apps/web/dist/' + f).match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0];
@@ -9988,7 +10051,7 @@ const shortcutChecks = (async () => {
     const none = mk(Object.assign(at(''), { choices: [] }), {}); none.fire('dfw:open', { id: 'dfp_1' }); await tick();
     ok((await none.dfFolder.ready()).word === W.f_none && none.text().includes(W.f_none), 'reason: folder_none_unsaid');
   })());
-  ok(sum.includes("if (x.role === 'write') { body.with_seat = place.owner; body.own_tree = true; }") && sum.indexOf('window.dfFolder.ready()') < sum.indexOf("type: 'role_add'") && main.includes('body.with_seat = place.owner; body.own_tree = true;'), 'reason: writer_not_in_the_projects_folder');
+  ok(sum.includes("if (x.role === 'write') { body.with_seat = owner; body.own_tree = true; }") && sum.includes('openOne(x, place.owner, project)') && sum.indexOf('window.dfFolder.ready()') < sum.indexOf("type: 'role_add'") && main.includes('body.with_seat = place.owner; body.own_tree = true;'), 'reason: writer_not_in_the_projects_folder');
 }
 // 15f-3. 開工前試跑(dev_flow_try.rs;R13、R15、R16、R25):按「照這樣開」先問 AIB 測試在沙盒裡跑不跑得起來;跑不起來、讀不到都先說,
 //      一位都不開,真人按「還是照開」才往下。只是提醒,不擋;AIB 會回的每一種結果都有自己的話,四語同一組字
@@ -10032,7 +10095,7 @@ const shortcutChecks = (async () => {
         return a.status ? { ok: false, status: a.status, json: async () => ({ code: 'page_only' }) } : yes(a);
       }
       if (u.endsWith('/summary')) return yes({ summaries: [], brands: [brand], tree_rev: 1, chars: 1 });
-      if (u.endsWith('/team')) return yes({ versions: [team], team, brands: [brand], personas: [{ uid: 'p1', name: 'P' }], brains: [], roles: [], breakdown_version: 1, ai_version: 1 });
+      if (u.endsWith('/team')) return yes({ versions: [team], team, opened: [{ who: '0', state: 'not_opened', seat: null, left: [] }], places: { max: 4, used: 0, queued: 0 }, finished: [], brands: [brand], personas: [{ uid: 'p1', name: 'P' }], brains: [], roles: [], breakdown_version: 1, ai_version: 1 });
       if (u.endsWith('/breakdown')) return yes({ items: [] });
       return yes({ seats: [] });
     };
@@ -10529,6 +10592,37 @@ const shortcutChecks = (async () => {
   ok(trs.map(say).join() === 'Nut is open,Kiwi,Plum is not_this_version,Fig' && trs.map((x) => x.cls).join() === 'open,,,', 'reason: draft_which_is_open_unsaid ' + trs.map(say).join());
   ok(trs.every((tr) => tr.children.map((x) => x.attrs['data-th']).join() === 'w_th_item,w_th_text,w_th_words,w_th_who,w_th_at'), 'reason: draft_narrow_with_no_heads');
   ok(css.includes('.dftb tr.open td{') && css.includes('.dfdrh .dfnm{flex:1 0 100%}') && css.includes('.dftb td::before{content:attr(data-th)'), 'reason: draft_css');
+}
+// 15k-2e. 開討論(dev-flow-talk.js;1223 甲):誰只能談、不能收整理寫在那一位旁邊;能收的排第一;都不能收就說為什麼、給兩條路;「我自己記」真的能開
+{
+  const js = read('apps/web/dist/dev-flow-talk.js');
+  const cut = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); ok(a > 0 && b > a, 'reason: talk_block_missing ' + from); return js.slice(a, b); };
+  const bx = {}; vm.createContext(bx); vm.runInContext((js.match(/  const W_ALL = \{[\s\S]*?\n  \};\n/) || [''])[0] + 'this.W_ALL = W_ALL;', bx);
+  const L = bx.W_ALL, W = L['zh-TW'], langs = ['zh-TW', 'en', 'ja', 'ko'], terms = JSON.parse(read('docs/i18n/GLOSSARY-aib2.json')).terms;
+  ok(['only_talk', 'go_mine', 'by_you', 'pick_one', 'e_collect', 'none_can'].every((k) => { const t = terms.find((x) => x.key === 'ui.devflow.talk.' + k); return t && langs.every((l) => L[l][k] === t[l]); }), 'reason: talk_glossary_differs');
+  const world = (can, seats, ticks) => {
+    const node = (tag, cls, text) => ({ tag, cls, textContent: text === undefined ? '' : text, children: [], disabled: false, appendChild(k) { this.children.push(k); return k; }, addEventListener() {} });
+    const at = {}, sent = [], said = [], $ = (id) => at[id] || (at[id] = node('div'));
+    const w = { W, lang: 'zh-TW', $, el: node, T: { id: 'dfp_1', got: { can_collect: can }, names: {} }, send: (b) => sent.push(b), say: (x) => said.push(x), fill: (x) => x, nameOf: (x) => x };
+    vm.createContext(w); vm.runInContext(cut('  // 能不能收整理照 AIB 說的', '  function drawPosts() {') + cut('  // 勾的那幾位;', '  function sayOne(ev) {') + 'this.go = openTalk; this.mine = openMine; this.drawOpen = drawOpen;', w);
+    w.drawOpen(seats.map((s) => ({ seat_id: s })));
+    $('dfTalkSeats').querySelectorAll = () => ticks.map((value) => ({ value }));
+    return { w, at, sent, said };
+  };
+  const ev = { preventDefault() {} };
+  const a = world(['b'], ['a', 'b'], ['a', 'b']); a.w.go(ev);
+  ok(a.sent.length === 1 && a.sent[0].members.join() === 'b,a' && !('no_collector' in a.sent[0]), 'reason: one_that_cannot_collect_is_first');
+  const row = (i) => a.at.dfTalkSeats.children[i].children.map((x) => x.textContent).join();
+  ok(row(0).includes(W.only_talk) && !row(1).includes(W.only_talk), 'reason: who_cannot_collect_unsaid');
+  const b = world([], ['a'], ['a']); b.w.go(ev);
+  ok(!b.sent.length && b.said.join() === W.e_collect && b.at.dfTalkNone.textContent === W.none_can, 'reason: talk_refused_with_no_why');
+  b.w.mine();
+  ok(b.sent.length === 1 && b.sent[0].no_collector === true && b.sent[0].members.join() === 'a', 'reason: no_way_to_write_it_oneself');
+  const c = world(null, ['a'], ['a']); c.w.go(ev);
+  ok(c.sent.length === 1 && c.at.dfTalkSeats.children[0].children.length === 2, 'reason: unread_said_cannot');
+  const d = world(['a'], ['a'], []); d.w.mine();
+  ok(!d.sent.length && d.said.join() === W.pick_one, 'reason: nobody_ticked_unsaid');
+  ok(js.includes("collector_cannot_collect: 'e_collect'") && js.includes("$('dfTalkMine').addEventListener('click', openMine);") && read('apps/web/dist/dev-flow.html').includes('id="dfTalkMine"'), 'reason: talk_way_not_wired');
 }
 // 15k-2c. FLOW 2.4.6 誰來測、這次不跑(dev-flow-testers.js,做法 r9 §1、§5;R2、R15、R16、R22、R23、R24、R25):誰能測、哪顆鈕按得下去是 AIB 給的;
 //        一次指定好幾個 = 看到的那幾個一個一個送,有的不成照實說;不跑一定要寫為什麼;連不上再按送同一把鑰匙;別人的字只走 textContent;不輪詢

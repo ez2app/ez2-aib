@@ -157,6 +157,9 @@ kt2 '            if about.is_some() && !said.insert((about.clone(), n)) {' \
 kt2 '                self.call.note(to, &text, &key);' '                let _ = (to, &text, &key);' \
    a_review_that_comes_after_the_task_went_back_is_kept
 
+# DLT42 (DNW66) a start leaves every seat stopped, and each old project is on 等你 for it
+kw '        if !old(&c.at) || !old(moved.as_deref().unwrap_or(&c.at)) {' '        if !old(&c.at) || moved.is_some() || moved.is_none() {'
+
 # DLT0 the control: a change to a comment only must leave the tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DLT0 \
   --mark crates/aibd/src/dev_flow_desk.rs '/// second try changes that.' \
