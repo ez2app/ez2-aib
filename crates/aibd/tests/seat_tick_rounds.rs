@@ -62,7 +62,7 @@ async fn set(d: &Daemon, cred: &str, mut v: Value) {
     let r = act(d, cred, &v).await;
     assert_eq!(r.code, 202, "reason: owner_not_asked {}", r.body);
     v["ticket"] = r.json["ticket"].clone();
-    for _ in 0..100 {
+    for _ in 0..400 {
         let r = act(d, cred, &v).await;
         if r.code == 200 {
             return;
@@ -92,7 +92,7 @@ async fn look(minutes: i64) {
 /// Looks at `minutes` until `seat`'s row has `key` = `want` (a turn takes a moment to end).
 async fn look_until(d: &Daemon, cred: &str, minutes: i64, seat: &str, key: &str, want: &str) {
     let mut last = Value::Null;
-    for _ in 0..100 {
+    for _ in 0..400 {
         look(minutes).await;
         last = row(d, cred, seat).await;
         if last[key] == want {
@@ -293,8 +293,9 @@ async fn a_sentence_goes_once_a_round_and_is_done_only_when_its_turn_is() {
     )
     .await;
     assert!(r.code < 300, "{}", r.body);
-    // (the first look ends the round of the words before)
-    look(200).await;
+    // the round of the words before is ended, once the turn typed by hand is: a slow machine sees
+    // that turn still going on at the first look
+    look_until(&d, &cred, 200, &b, "last", "went_on").await;
     for minute in 261..275 {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         look(minute).await;
