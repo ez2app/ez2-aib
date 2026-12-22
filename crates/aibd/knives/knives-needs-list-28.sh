@@ -24,8 +24,8 @@ n '    needs.retain(|n| !taken.contains(&n.id) && n.deadline.is_none_or(|d| d > 
 n '    needs.retain(|n| n.kind != BROKEN || !n.seats.iter().any(|s| by_account.contains(s)));' '    needs.retain(|n| n.kind != BROKEN || by_account.len() < 99);' a_refused_account_is_one_row_and_not_a_broken_seat_too
 # NEL5 a flow file that cannot be read is no council
 r '        Err(_) => return Got::Unread(Vec::new()),' '        Err(_) => return Got::Some(Vec::new()),' a_council_that_cannot_be_read_is_said
-# NEL6 a merge that went through does not take the stopped one off
-r '    last.retain(|_, e| e.event_type != "seat.merged_back");' '    last.retain(|_, e| !e.event_type.is_empty());' a_stopped_merge_waits_until_the_seat_merged
+# NEL6 a merge that went through, said by the seat's code alone, does not take the stopped one off
+r '    whole.or_else(|| text("seat").map(str::to_owned))' '    whole.or_else(|| text("seat").map(|s| format!("{s}?")))' a_stopped_merge_waits_until_the_seat_merged
 # NEL7 a seat whose account is still full is asked about
 r '            (Some(a), Some(b)) => b.limits.get(a).map(|l| at(l.until)),' '            (Some(a), Some(b)) => b.limits.get(a).map(|l| at(l.until).min(0)),' a_full_account_waits_for_the_person_only_once_it_frees
 # NEL15 a seat the relay takes on is asked about

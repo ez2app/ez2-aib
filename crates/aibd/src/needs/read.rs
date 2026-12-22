@@ -255,15 +255,15 @@ fn merges_of(events: &[StoredEvent]) -> Vec<Need> {
             last.insert(code, e);
         }
     }
-    last.retain(|_, e| e.event_type != "seat.merged_back");
     last.into_values()
         .filter_map(|e| {
-            let seat = e.payload.get("seat_id")?.as_str()?.to_owned();
-            let why = if e.event_type == "seat.merge_settings" {
-                "settings"
-            } else {
-                "conflict"
+            let why = match e.event_type.as_str() {
+                "seat.merge_conflict" => "conflict",
+                "seat.merge_settings" => "settings",
+                // it went through
+                _ => return None,
             };
+            let seat = e.payload.get("seat_id")?.as_str()?.to_owned();
             Some(Need {
                 seats: vec![seat],
                 since: unix(&e.occurred_at),
