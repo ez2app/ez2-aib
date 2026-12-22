@@ -71,7 +71,7 @@ kt '    if item.get("failed").and_then(Value::as_bool) == Some(true) {' \
    what_became_of_a_letter_is_read_off_its_row
 # DLT15 (DNW67) the same at the desk: its task leaves 等你 and nobody told the seat
 kd '                Letter::Failed(code) => last = why_of(&code),' \
-   '                Letter::Failed(_) => return Next::Went,' \
+   '                Letter::Failed(_) => return Next::Went { waits: false },' \
    a_letter_the_seat_could_not_be_given_did_not_go
 # DLT16 (DNW67) AIB sends one more at every look, without end
 kd '                    let by_itself = n < TRIES_BY_ITSELF && last != NOT_KNOWN;' \
