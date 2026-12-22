@@ -221,6 +221,20 @@ A seat at work here is here, whatever it is called to next. What a seat waits fo
 
 The page: a fold of 開發 (`apps/web/dist/dev-flow-seats.js`), closed at first and not read while closed; its title says how many work, how many things wait for the person and how many were cut off and wait to be called back, all `…/waiting`'s. Names are `GET /api/v1/seats` with `all=1`'s, read once each time it is opened and for a seat not known; a name not read is said so, not that there is none. A row that waits for the person and names no item is given the one of `…/waiting` of that kind, when there is one only. `rollback_running` is AIB's own to finish: it is among what is waited for, not what the person is to do.
 
+### `GET /api/v1/dev-flow/projects/{id}/next`
+
+What the person does next in one project, and who may be chosen for it (`crates/aibd/src/dev_flow_next.rs`): `{"project", "at", "next", "collect", "collector", "open", "review", "queued", "limit"}`, 404 `not_found`. The page and the start-up token only; nothing is kept for this read. The page shows it and judges none of it.
+
+| key | what |
+|---|---|
+| `at` | as `…/waiting` says it |
+| `next` | `{"kind", "station", "n"?, "item"?, "version"?}`, one of `invite`, `talk`, `make_draft`, `confirm_draft` (`version`), `breaking`, `confirm_tests` (`n` small items whose 怎麼試 is not confirmed, `item` the first), `make_team`, `agree_team`, `reviewers` (`n` tasks with too few), `for_you` (`n`, as `…/waiting`), `working`, `done`; `station` is where it is done |
+| `collect` | `[{"seat", "can", "why"}]`, the seats not put away: may it keep the notes of a talk. `why`: `collector_cannot_note` (read-only: it has no tool to write one with), `gone` |
+| `collector` | the seat that keeps them now, the same way; null: no talk |
+| `open` | `[{"brand", "can", "why"}]`: may a seat of it that works the flow be opened now. `why`: `read_only_here`, or the reasons of `GET /api/v1/version` |
+| `review` | `{"need", "seats", "can_add", "tasks", "brands"}`: how many reviews a task needs, the seats that review here, whether another may be opened now, the tasks with too few, and `[{"brand", "can", "why"}]`. `why`: `no_review_ticket_yet` (Grok, Copilot, Antigravity), or the reasons of `…/team` |
+| `queued`, `limit` | `[{"seat", "position"}]`: this project's seats that wait for a place to run, and how many run at once |
+
 ### `GET /api/v1/dev-flow/projects/{id}/cells`
 
 What each cell of one project's rulebooks was walked (2.1.4 做法 r3 乙; `crates/aibd/src/dev_flow_cells.rs`): `{"project", "rulebooks": [{"ruleset", "tasks", "cells": [row, ...], "gone"?: [row, ...]}], "unmatched"?}`, 404 `not_found`. The page and the start-up token only. Nothing is kept for this read: the steps, what their tickets say and the spans are read once each for the whole project. A rulebook no task follows and none was walked under is not listed. `tasks` is how many tasks follow it now, one put aside not counted. `cells` has a row for every cell of its latest version, in order, with nothing done too: 0 is said, so that it is not taken for what was not read. `gone` has the cells an earlier version had and the latest has not, each with `kind` and, one the person made, `name`.

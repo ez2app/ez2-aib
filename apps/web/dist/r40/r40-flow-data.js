@@ -169,6 +169,8 @@
     if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
     // 簡易流程的「討論 → 同意,存成草稿」接真的(r40-flow-talk.js,39ac5 12-17 r41 #10B);要在 flow.js 之後(用它的 DISC、demo、draw)
     if (tok()) await boot('r40-flow-talk.js');
+    // 六站接到完整頁的動作,補上沒有 AI 時當場請一位、第二位審查、每一站的下一步(r40-flow-live.js);要在 r40-flow-talk.js 之後(換掉它的「開始」)
+    if (tok()) await boot('r40-flow-live.js');
     if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); jump(); }
   })();
 })();
