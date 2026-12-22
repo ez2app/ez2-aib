@@ -1,10 +1,13 @@
-//! AI Dev Flow walked whole: from the first word of a talk to 完成, twice, with stand-ins for the
+//! AI Dev Flow walked whole: from the first word of a talk to 完成, three times, with stand-ins for the
 //! AIs (`src/bin/aibd-fake-flow-ai.rs`) that move only when a letter of aibd's reaches them.
 //!
 //! What is real here: aibd with its routes, its judgement, its letters and its git; each AI is a
 //! program of its own that aibd started, with a token of its own, and works through aibd's tool
 //! server. Nothing is put into a database by this file. The person here does what
 //! `GET …/next` says and nothing else, each by the act the page's own button sends.
+//!
+//! The first has one reviewer missing, the second a task that needs another's work, and the
+//! writer of the third is stopped at work, then the plugin is switched off and on.
 //!
 //! What is not: the AIs' wits (what they write is fixed), the person's finger (this process
 //! answers yes by [`aibd::owner_ok::set_presence`], which only a test calls), the page itself
@@ -48,8 +51,8 @@ struct Person {
     cred: String,
     logs: PathBuf,
     keys: std::cell::Cell<u32>,
-    /// How often an AI had to be asked again by hand: letters that did not come.
-    by_hand: std::cell::Cell<u32>,
+    /// Why an AI had to be asked again by hand, each time: letters that did not come.
+    by_hand: std::cell::RefCell<Vec<String>>,
 }
 
 /// One project as it is walked.
@@ -59,6 +62,8 @@ struct Walk {
     /// 「同意,開始做」 opens the first who reviews only, as the page did before both were
     /// planned: `next` has to say that one is missing.
     one_reviewer: bool,
+    /// Its writer is stopped while it works, and then the plugin is switched off and on.
+    broken_off: bool,
 }
 
 impl Person {
@@ -174,8 +179,12 @@ impl Person {
                 self.act(json!({"type": "dev_flow_merge_back", "item": next["item"]}))
                     .await;
             }
+            "seat_off" => {
+                self.act(json!({"type": "seat_restart", "seat_id": next["seat"]}))
+                    .await;
+            }
             "ask_breaker" => {
-                self.by_hand.set(self.by_hand.get() + 1);
+                self.by_hand.borrow_mut().push("ask_breaker".to_owned());
                 self.act(json!({"type": "dev_flow_breakdown_ask", "project": project}))
                     .await;
             }
@@ -264,8 +273,9 @@ impl Person {
                         .await;
                 }
                 "not_told" => {
-                    self.by_hand.set(self.by_hand.get() + 1);
-                    self.act(json!({"type": "dev_flow_call_again", "id": w["id"]}))
+                    let why = w["why"].as_str().unwrap_or("not_told");
+                    self.by_hand.borrow_mut().push(why.to_owned());
+                    self.act(json!({"type": "dev_flow_call_again", "seat": w["seat"]}))
                         .await;
                 }
                 _ => continue,
@@ -273,6 +283,72 @@ impl Person {
             return true; // one thing, then what waits is read again
         }
         false
+    }
+
+    /// The file the stand-ins stay at work by.
+    fn hold(&self) -> PathBuf {
+        self.logs.parent().unwrap().join("hold")
+    }
+
+    /// How often a writer said it is at work and waits.
+    fn holds(&self) -> usize {
+        self.said()
+            .lines()
+            .filter(|l| l.starts_with("HOLDS"))
+            .count()
+    }
+
+    fn letters(&self) -> usize {
+        self.said().lines().filter(|l| l.starts_with("GOT")).count()
+    }
+
+    /// While the writer is at work: it is stopped, and `next` has it started again; then the
+    /// plugin is switched off, its work is handed in to nobody, and it is switched on.
+    async fn break_off(&self, project: &str, w: &Walk) -> Vec<String> {
+        let at = format!("/api/v1/dev-flow/projects/{project}");
+        let tree = self.get(&format!("{at}/breakdown")).await;
+        let mut task = tree["items"].as_array().unwrap().iter();
+        let task = task.find(|i| i["layer"] == "task").unwrap();
+        let task = task["id"].as_str().unwrap();
+        let item = self.get(&format!("/api/v1/dev-flow/items/{task}")).await;
+        let writer = item["roles"]["write"][0].clone();
+        let all = self.get("/api/v1/sessions").await;
+        let mut on = all["sessions"].as_array().unwrap().iter();
+        let on = on.find(|s| s["seat_id"] == writer).unwrap();
+        let stop = format!("/api/v1/sessions/{}", on["id"].as_str().unwrap());
+        let r = self.d.call("DELETE", &stop, None, None).await;
+        assert!((200..300).contains(&r.code), "{} {}", r.code, r.body);
+
+        let end = Instant::now() + STILL;
+        let next = loop {
+            let next = self.get(&format!("{at}/next")).await["next"].clone();
+            if next["kind"] == "seat_off" {
+                break next;
+            }
+            assert!(Instant::now() < end, "it stopped, and {next}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        assert_eq!(next["seat"], writer, "{next}");
+        self.follow(project, &next, w).await;
+        let end = Instant::now() + STILL;
+        while self.holds() < 2 {
+            assert!(Instant::now() < end, "it did not go on\n{}", self.said());
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+
+        let switch = |on: bool| json!({"type": "plugin_set", "name": "ai-dev-flow", "on": on});
+        self.act(switch(false)).await;
+        let before = self.letters();
+        std::fs::remove_file(self.hold()).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let next = format!("{at}/next");
+        let r = self.d.call("GET", &next, Some(&self.cred), None).await;
+        let code = r.json["code"].as_str();
+        assert_eq!((r.code, code), (409, Some("plugin_off")), "{}", r.body);
+        let log = self.said();
+        assert_eq!(self.letters(), before, "a letter went with it off\n{log}");
+        self.act(switch(true)).await;
+        vec!["seat_off".to_owned(), "off and on".to_owned()]
     }
 
     /// `w` from nothing to 完成; the kinds `next` said on the way.
@@ -283,7 +359,16 @@ impl Person {
         let at = format!("/api/v1/dev-flow/projects/{id}");
         let mut kinds: Vec<String> = Vec::new();
         let mut since = Instant::now();
+        if w.broken_off {
+            std::fs::write(self.hold(), "").unwrap();
+        }
+        let mut broken = !w.broken_off;
         loop {
+            if !broken && self.holds() > 0 {
+                broken = true;
+                kinds.extend(self.break_off(&id, w).await);
+                since = Instant::now();
+            }
             let next = self.get(&format!("{at}/next")).await["next"].clone();
             let kind = next["kind"].as_str().unwrap().to_owned();
             if kinds.last() != Some(&kind) {
@@ -376,7 +461,7 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let (exe, logs) = stand_in(&root);
     harness::claude_is(&exe);
-    let d = Daemon::start_max(&root, 12).await;
+    let d = Daemon::start_max(&root, 16).await;
     let cards: serde_json::Map<String, Value> = [
         ("w0rker", "工程師"),
         ("r1even", "審查甲"),
@@ -398,7 +483,7 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
         cred,
         logs,
         keys: std::cell::Cell::new(0),
-        by_hand: std::cell::Cell::new(0),
+        by_hand: std::cell::RefCell::default(),
     };
 
     p.act(json!({"type": "plugin_set", "name": "ai-dev-flow", "on": true}))
@@ -406,10 +491,17 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
     let one = Walk {
         says: "要一個 add.mjs,add(a, b) 回傳兩數相加",
         one_reviewer: true,
+        broken_off: false,
     };
     let two = Walk {
         says: "要一個 add.mjs,再一個 sum.mjs 用它把一串數字加起來",
         one_reviewer: false,
+        broken_off: false,
+    };
+    let three = Walk {
+        says: "再要一個 add.mjs,做到一半會被打斷",
+        one_reviewer: false,
+        broken_off: true,
     };
     let (id, kinds) = p.walk("兩數相加", &one).await;
     println!("{kinds:?}");
@@ -423,9 +515,19 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
     assert!(!said("reviewers"), "two were opened: {kinds:?}");
     p.whole(&id, &root, &["add.mjs", "sum.mjs"]).await;
 
+    let (id, kinds) = p.walk("做到一半被打斷", &three).await;
+    println!("{kinds:?}");
+    p.whole(&id, &root, &["add.mjs"]).await;
+
     let log = p.said();
-    assert_eq!(p.by_hand.get(), 0, "asked again by hand\n{log}");
-    // the strict one sent a way of working back, in each project
+    // what lay there while the plugin was off is not made up for by itself: one press, said why
+    // (`dev_flow_desk::HELD_WAS_OFF`). Nothing else is asked again by hand.
+    assert_eq!(
+        *p.by_hand.borrow(),
+        ["was_off"],
+        "asked again by hand\n{log}"
+    );
+    // the strict one sent a way of working back, but in the first project, where it came late
     let back = r#"\"verdict\":\"fail\""#;
     assert!(
         log.matches(back).count() >= 2,

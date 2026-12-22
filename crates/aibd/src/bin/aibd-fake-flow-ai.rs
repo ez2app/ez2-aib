@@ -192,6 +192,18 @@ impl Ai {
         self.aibd("dev_flow", &keys)
     }
 
+    /// At work for as long as the test leaves a file `hold` beside this program: time to be
+    /// stopped in, or for the plugin to be switched off.
+    fn hold(&mut self) {
+        let there = || beside("hold").is_some_and(|f| f.exists());
+        if there() {
+            self.note("HOLDS", "");
+        }
+        while there() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
     /// A command in its own folder, only one its list lets it run (`Bash(node --test)`,
     /// `Bash(git add *)`): the words are given to the program as they are, no shell.
     fn run(&mut self, words: &[&str]) -> Answer {
@@ -273,6 +285,12 @@ impl Ai {
             let item = id_in(text, "dfb_").or_else(|| id_in(text, "dfi_"));
             if let Some(item) = item {
                 self.task(&item, text[at..].trim_start_matches(",再 do="), text);
+            }
+        } else if let Some(item) = id_in(text, "dfb_").or_else(|| id_in(text, "dfi_")) {
+            // where it was when it stopped, and no more: the task says what is next
+            let read = self.flow("task_read", json!({ "item": item })).json();
+            if let Some(what) = read["now"]["do"].as_str().map(str::to_owned) {
+                self.task(&item, &what, "");
             }
         }
     }
@@ -392,6 +410,7 @@ impl Ai {
     }
 
     fn done(&mut self, item: &str, read: &Value) -> Option<Answer> {
+        self.hold();
         let files = files_of(read);
         for (name, text) in files {
             self.write(name, text);

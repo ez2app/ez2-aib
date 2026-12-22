@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # 自動走完整流程(乙線 12-23):crates/aibd/tests/dev_flow_whole.rs。每把弄壞流程的一處,整段路要走不完、那一條要紅。
-# 從倉根跑,要 node 和 git。4 把,每把重編 aibd 加走到卡住(停 30 秒沒動就算卡住),雲端 4 核每把約 2 到 3 分,全部約 10 分;還沒在 GitHub 量過。
+# 從倉根跑,要 node 和 git。5 把,每把重編 aibd 加走到卡住(停 30 秒沒動就算卡住),雲端 4 核每把約 2 到 3 分,全部約 14 分;還沒在 GitHub 量過。
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 T=a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by_hand
@@ -16,4 +16,6 @@ kw dev_flow_next.rs '    if f.short > 0 {' '    if f.short > 9 {'
 kw dev_flow_next.rs '    if f.done && f.merge_left > 0 {' '    if f.done && f.merge_left > 9 {'
 # WF4 拆解的信寫了 AI 沒有的工具名稱
 kw dev_flow_split.rs '再 do=breakdown(就是 {BREAKDOWN_SUBMIT})一次交' '再用 {BREAKDOWN_SUBMIT} 一次交'
+# WF5 寫到一半停著的那一位,沒有人說
+kw dev_flow_next.rs '    if f.stopped > 0 {' '    if f.stopped > 9 {'
 echo "knives-dev-flow-whole-1223: 全咬"
