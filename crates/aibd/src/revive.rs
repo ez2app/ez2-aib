@@ -778,7 +778,8 @@ async fn rejoin_with(
     };
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     // read before anything below is changed: a persona that cannot be given stops here
-    let (card, text) = persona_for_start(st, &seat.seat_id, &meta, &mode).await?;
+    let crate::seat_persona::Given { card, text, why } =
+        persona_for_start(st, &meta, &mode).await?;
     // the same folder checks as an open (5d33a a77fee24 L1): still a folder, and no project
     // settings appeared there meanwhile (they would be loaded: --setting-sources project,local)
     let dir = std::path::PathBuf::from(&meta.cwd);
@@ -955,7 +956,7 @@ async fn rejoin_with(
             start_skip(&e)
         })?;
     let id = session["id"].as_str().unwrap_or_default().to_owned();
-    persona_given(st, &seat.seat_id, card, text.and_then(|t| t.why), conv, &id).await;
+    persona_given(st, &meta, card, why, conv, &id).await;
     Ok(id)
 }
 
@@ -965,68 +966,46 @@ async fn rejoin_with(
 /// `why` says so. Asked at the start, and before a seat is stopped ([`persona_ready`]).
 async fn persona_for_start(
     st: &AppState,
-    seat_id: &str,
     meta: &SeatMeta,
     mode: &str,
-) -> Result<
-    (
-        crate::personas::PersonaCard,
-        Option<crate::seat_persona::Text>,
-    ),
-    Skip,
-> {
-    let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
-    // an old uid opens as the one it was merged into; an archived persona opens no new seat, but
-    // one that is open goes on (archiving tidies the pickers, it is no guard: seats page_open)
-    let (db, asked) = (st.messages.clone(), uid);
-    let uid =
-        tokio::task::spawn_blocking(
-            move || match crate::seat_next_apply::open_uid(&db, &asked) {
-                Err("persona_archived") => db.alias_resolve(&asked).map_err(|_| "store"),
-                r => r,
-            },
-        )
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(Skip::PersonaGone)?;
+) -> Result<crate::seat_persona::Given, Skip> {
+    let asked = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
+    let db = st.messages.clone();
+    // an old uid opens as the one it was merged into
+    let (uid, archived) = tokio::task::spawn_blocking(
+        move || match crate::seat_next_apply::open_uid(&db, &asked) {
+            Err("persona_archived") => db.alias_resolve(&asked).ok().map(|u| (u, true)),
+            r => r.ok().map(|u| (u, false)),
+        },
+    )
+    .await
+    .ok()
+    .flatten()
+    .ok_or(Skip::PersonaGone)?;
     // the cards as an open reads them: the built-in persona starts again with a cards file that
-    // cannot be read, as it opens (001c4 r25 run 2); any other goes on as it was last given
+    // cannot be read, as it opens (001c4 r25 run 2)
     let (personas, u) = (st.personas.clone(), uid.clone());
     let cards =
         tokio::task::spawn_blocking(move || crate::personas::open_cards(personas.as_ref(), &u))
             .await
             .map_err(|_| Skip::PersonaGone)?;
-    let missing = match cards {
-        Ok(_) => "persona_missing",
-        Err(_) => "persona_source_unavailable",
-    };
     let listed = cards
-        .ok()
-        .and_then(|all| all.into_iter().find(|c| c.uid == uid));
-    let (dir, id, m) = (
+        .map(|all| all.into_iter().find(|c| c.uid == uid))
+        .map_err(|_| ());
+    let (dir, id, mode) = (
         st.sessions.private_dir().to_path_buf(),
-        seat_id.to_owned(),
+        meta.seat_id.clone(),
         mode.to_owned(),
     );
     tokio::task::spawn_blocking(move || {
-        let (mut card, gone) = match listed {
-            Some(c) => (c, None),
-            None => (
-                crate::seat_persona::last_given(&dir, &id, &uid, &m).ok_or(Skip::PersonaGone)?,
-                Some(missing),
-            ),
-        };
-        let mut text =
-            crate::seat_persona::text_for(&dir, &id, &card, &m).map_err(|_| Skip::PersonaText)?;
-        if let Some(t) = text.as_mut() {
-            t.why = gone.or(t.why);
-            card.persona_sha.clone_from(&t.sha);
-        }
-        Ok((card, text))
+        crate::seat_persona::for_start(&dir, &id, &uid, listed, archived, &mode)
     })
     .await
     .map_err(|_| Skip::PersonaText)?
+    .map_err(|e| match e {
+        crate::seat_persona::NotGiven::Gone => Skip::PersonaGone,
+        crate::seat_persona::NotGiven::Text => Skip::PersonaText,
+    })
 }
 
 /// Whether `seat_id` could be given its persona if it were stopped and started again now. To be
@@ -1041,21 +1020,20 @@ pub async fn persona_ready(st: &AppState, seat_id: &str) -> Result<(), Skip> {
         .flatten()
         .ok_or(Skip::PersonaGone)?;
     let mode = meta.mode.clone().ok_or(Skip::NoMode)?;
-    persona_for_start(st, seat_id, &meta, &mode)
-        .await
-        .map(|_| ())
+    persona_for_start(st, &meta, &mode).await.map(|_| ())
 }
 
 /// Keep which version the seat was given for the conversation it runs, and say so in the journal
 /// when it was not the card as it is.
 async fn persona_given(
     st: &AppState,
-    seat_id: &str,
+    meta: &SeatMeta,
     card: crate::personas::PersonaCard,
     why: Option<&'static str>,
     conv: String,
     session_id: &str,
 ) {
+    let seat_id = meta.seat_id.as_str();
     // as it was started: an account switch may have turned `--resume` into a new conversation
     let resumed = st
         .sessions
@@ -1069,8 +1047,10 @@ async fn persona_given(
         note(st, "seat.persona_kept", said).await;
     }
     let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+    let brand = meta.provider.clone();
     let _ = tokio::task::spawn_blocking(move || {
         let start = crate::seat_persona::Start {
+            brand: &brand,
             card: &card,
             why,
             conv: &conv,

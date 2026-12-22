@@ -1497,8 +1497,10 @@ pub async fn list(
         if of_seat {
             crate::seat_brain::leave_out(&mut v);
         } else {
-            crate::seat_persona::fill(&mut v, st.sessions.private_dir(), st.personas.as_ref());
-            crate::seat_brain::fill(&mut v, &st.store.seat_metas()?, || {
+            let metas = st.store.seat_metas()?;
+            let own = st.sessions.private_dir();
+            crate::seat_persona::fill(&mut v, own, st.personas.as_ref(), &metas);
+            crate::seat_brain::fill(&mut v, &metas, || {
                 crate::seat_brain::Brains::read(&crate::registry::data_of(&st), &st.messages)
             });
         }
@@ -4270,6 +4272,7 @@ async fn open_checked_inner(
                     let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.clone());
                     let _ = tokio::task::spawn_blocking(move || {
                         let start = crate::seat_persona::Start {
+                            brand: &req.provider,
                             card: &card,
                             why: None,
                             conv: &session_uuid,

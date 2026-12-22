@@ -98,6 +98,7 @@ async fn every_brand_begins_anew_and_goes_back_or_says_why_not() {
         // 全新開: told everything again, in another conversation
         let r = again(&d, &page, &seat, Some("new"), &format!("{b}-new")).await;
         assert_eq!(r.code, 200, "reason: not_begun_anew_{b} {}", r.body);
+        assert_eq!(r.json["kept"], true, "{}", r.body);
         let (got, _) = say(with, b, at, "two-second", 2).await;
         told(&got[1], "two-second");
         let second = kept(root, &seat);
@@ -153,16 +154,62 @@ async fn every_brand_begins_anew_and_goes_back_or_says_why_not() {
             assert_eq!(kept(root, &seat).as_ref(), Some(conv));
         }
 
+        // 全新開 twice with not a word said in between: what was talked about last is still the
+        // one gone back to, and the list counts only what is there
+        for n in 0..2 {
+            let r = again(&d, &page, &seat, Some("new"), &format!("quiet-{n}")).await;
+            assert_eq!(r.code, 200, "{}", r.body);
+        }
+        let l = d.call("GET", "/api/v1/seats", None, None).await;
+        let rows = l.json["seats"].as_array().unwrap();
+        let used = &rows.iter().find(|s| s["seat_id"] == seat).unwrap()["persona_used"];
+        assert_eq!(used["can_go_back"], 2, "reason: quiet_ones_counted {used}");
+        assert!(
+            used["back_to"]["last_said"].is_string(),
+            "reason: which_not_said {used}"
+        );
+        // not started (no persona to give it): refused, and the seat keeps the one it had
+        let quiet = kept(root, &seat);
+        let list = std::fs::read(root.join("cards.json")).unwrap();
+        let own = data_path(root).join("sessions");
+        let copy = aibd::personas::kept_text_path(&own, used["sha"].as_str().unwrap());
+        let text = std::fs::read(&copy).unwrap();
+        std::fs::write(root.join("cards.json"), "{").unwrap();
+        std::fs::remove_file(&copy).unwrap();
+        let r = again(&d, &page, &seat, Some("back"), "no-start").await;
+        refused((&d, root), &r, "persona_missing", &seat, &quiet).await;
+        std::fs::write(root.join("cards.json"), list).unwrap();
+        std::fs::write(&copy, text).unwrap();
+
+        let r = again(&d, &page, &seat, Some("back"), "past-quiet").await;
+        assert_eq!(r.code, 200, "reason: a_quiet_one_in_the_way {}", r.body);
+        assert_eq!(kept(root, &seat), second, "reason: another_one");
+        say(with, b, at, "past-quiet", 5).await;
+        assert_eq!(last_flag(&cwd, "--resume"), second);
+
         // a seat from before the conversations were remembered: 全新開, and back all the same
         std::fs::remove_file(&rec).unwrap();
         let r = again(&d, &page, &seat, Some("new"), "old-new").await;
         assert_eq!(r.code, 200, "{}", r.body);
-        say(with, b, at, "old-new", 5).await;
+        say(with, b, at, "old-new", 6).await;
         let r = again(&d, &page, &seat, Some("back"), "old-back").await;
         assert_eq!(r.code, 200, "reason: an_older_seat_cannot {}", r.body);
-        say(with, b, at, "old-back", 6).await;
+        say(with, b, at, "old-back", 7).await;
         assert_eq!(last_flag(&cwd, "--resume"), second);
-        assert_eq!(given(b, &cwd, &user).0.len(), 6);
+        assert_eq!(given(b, &cwd, &user).0.len(), 7);
+    }
+    // to who reads the journal it is a restart, and says who asked
+    let ev = d.call("GET", "/api/v1/events?cursor=0", None, None).await;
+    let of = |e: &&serde_json::Value| e["payload"]["talk"] == "new";
+    let evs = ev.json["events"].as_array().expect("reason: no_events");
+    let anew: Vec<_> = evs.iter().filter(of).collect();
+    assert!(!anew.is_empty(), "reason: not_in_the_journal");
+    for e in anew {
+        assert_eq!(e["type"], "seat.restarted", "{e}");
+        assert_eq!(
+            e["payload"]["by"]["page"], "built_in",
+            "reason: by_whom {e}"
+        );
     }
     d.shutdown().await;
 }

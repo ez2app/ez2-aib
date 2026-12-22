@@ -12,8 +12,8 @@
 //!
 //! A record is one small file beside the kept cards, in aibd's private folder. It decides no
 //! permission and is no fence (DEV-RULES R24): lost or unreadable, the seat starts as before and
-//! the page says it does not know. A site seat gets no kept text: its card is checked against the
-//! persona folder at every start ([`crate::persona_write::role_is_its_card`]) and stays so.
+//! the page says it does not know. A seat that manages a host or a site gets none of
+//! this ([`may_keep`]): it starts with the persona as confirmed, or not at all.
 //!
 //! PENDING SECURITY REVIEW (R17), not final: a start that was refused now goes on with an older,
 //! once confirmed text.
@@ -31,6 +31,16 @@ pub struct Began {
     /// Empty: not known (a conversation from before the versions were kept, [`left`]).
     pub sha: String,
     pub at: String,
+    /// The brand it was held with; none: not known (kept before this was).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+}
+
+impl Began {
+    /// Only claude can be asked to go on with one it left.
+    fn may_go_on(&self) -> bool {
+        self.brand.as_deref().is_none_or(|b| b == "claude")
+    }
 }
 
 /// What a seat was given at its last start.
@@ -46,7 +56,7 @@ pub struct Record {
     /// The conversation it runs; none: not known what it began with (one from before this).
     #[serde(default)]
     pub began: Option<Began>,
-    /// The conversations it left, newest first, [`PAST_MAX`] at most.
+    /// The conversations it left that may be gone back to, newest first, [`PAST_MAX`] at most.
     #[serde(default)]
     pub past: Vec<Began>,
 }
@@ -77,6 +87,7 @@ pub fn read_checked(dir: &Path, seat_id: &str) -> std::io::Result<Option<Record>
 
 /// How a start went, for [`after`].
 pub struct Start<'a> {
+    pub brand: &'a str,
     pub card: &'a PersonaCard,
     pub why: Option<&'a str>,
     /// aibd's id of the conversation it runs.
@@ -100,9 +111,10 @@ pub fn after(before: Option<Record>, s: &Start<'_>) -> Record {
             conv: s.conv.to_owned(),
             sha: s.card.persona_sha.clone(),
             at: s.at.to_owned(),
+            brand: Some(s.brand.to_owned()),
         })
     };
-    if let Some(left) = was.filter(|b| b.conv != s.conv) {
+    if let Some(left) = was.filter(|b| b.conv != s.conv && b.may_go_on()) {
         past.retain(|b| b.conv != left.conv);
         past.insert(0, left);
     }
@@ -121,13 +133,7 @@ pub fn after(before: Option<Record>, s: &Start<'_>) -> Record {
 
 /// Keep what a start gave. Not kept is only logged: the seat runs either way.
 pub fn started(dir: &Path, seat_id: &str, s: &Start<'_>) {
-    let rec = after(read(dir, seat_id), s);
-    let kept = file(dir, seat_id)
-        .zip(serde_json::to_vec(&rec).ok())
-        .map(|(p, b)| crate::platform::write_private_file(&p, &b));
-    if !matches!(kept, Some(Ok(()))) {
-        tracing::warn!(seat = %seat_id, "which persona version the seat was given was not kept");
-    }
+    keep(dir, seat_id, &after(read(dir, seat_id), s));
 }
 
 /// Remember `conv` as left at `at` when the start after it did not (a conversation from before
@@ -143,15 +149,91 @@ pub fn left(dir: &Path, seat_id: &str, conv: &str, at: &str) {
         conv: conv.to_owned(),
         sha: String::new(),
         at: at.to_owned(),
+        brand: None,
     };
     r.past.insert(0, old);
     r.past.truncate(PAST_MAX);
+    keep(dir, seat_id, &r);
+}
+
+/// Once the list is full, drop the ones that are not `there`, so that the next one left does not
+/// push out one that is.
+pub fn make_room(dir: &Path, seat_id: &str, there: impl Fn(&str) -> bool) {
+    let Some(mut r) = read(dir, seat_id).filter(|r| r.past.len() >= PAST_MAX) else {
+        return;
+    };
+    r.past.retain(|b| there(&b.conv));
+    keep(dir, seat_id, &r);
+}
+
+fn keep(dir: &Path, seat_id: &str, r: &Record) {
     let kept = file(dir, seat_id)
-        .zip(serde_json::to_vec(&r).ok())
+        .zip(serde_json::to_vec(r).ok())
         .map(|(p, b)| crate::platform::write_private_file(&p, &b));
     if !matches!(kept, Some(Ok(()))) {
-        tracing::warn!(seat = %seat_id, "the conversation the seat left was not kept");
+        tracing::warn!(seat = %seat_id, "what the seat's conversations are was not kept");
     }
+}
+
+/// Whether an open seat in `mode` may go on with a persona that is not, now, as it was confirmed
+/// (edited, moved, archived, gone from the list, the list not read). A seat that manages a host
+/// or a site may not, nor one in a mode not named here: its persona is part of who may do that,
+/// so it stays stopped until the card is right again. (A bot's seat has no program to start.)
+pub fn may_keep(mode: &str) -> bool {
+    matches!(mode, "safe" | "work" | "dgrs")
+}
+
+/// What a start gives ([`for_start`]).
+#[derive(Debug)]
+pub struct Given {
+    pub card: PersonaCard,
+    /// `None`: a card with no text (the built-in persona).
+    pub text: Option<Text>,
+    /// Why it is not the persona as a new seat would be given it; `None`: it is.
+    pub why: Option<&'static str>,
+}
+
+/// Why there is no persona to give.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotGiven {
+    /// The persona itself: archived, or not on the list, or the list not read.
+    Gone,
+    /// Its text.
+    Text,
+}
+
+/// The persona `uid` for a later start of an open seat in `mode`. `listed`: its card on the list
+/// now (`Err`: the list cannot be read); `archived`: put away, it opens no new seat.
+pub fn for_start(
+    dir: &Path,
+    seat_id: &str,
+    uid: &str,
+    listed: Result<Option<PersonaCard>, ()>,
+    archived: bool,
+    mode: &str,
+) -> Result<Given, NotGiven> {
+    if archived && !may_keep(mode) {
+        return Err(NotGiven::Gone);
+    }
+    let missing = match listed {
+        Ok(_) => "persona_missing",
+        Err(()) => "persona_source_unavailable",
+    };
+    let (mut card, gone) = match listed.ok().flatten() {
+        Some(c) => (c, None),
+        None => (
+            last_given(dir, seat_id, uid, mode).ok_or(NotGiven::Gone)?,
+            Some(missing),
+        ),
+    };
+    let text = text_for(dir, seat_id, &card, mode).map_err(|_| NotGiven::Text)?;
+    if let Some(t) = &text {
+        card.persona_sha.clone_from(&t.sha);
+    }
+    let why = gone
+        .or(text.as_ref().and_then(|t| t.why))
+        .or(archived.then_some("persona_archived"));
+    Ok(Given { card, text, why })
 }
 
 /// A card's text as a start gives it: aibd's own copy, never the vault file.
@@ -193,7 +275,7 @@ pub fn text_for(
                 why: None,
             }))
         }
-        Err(e) if mode == crate::site_seat::MODE => return Err(e),
+        Err(e) if !may_keep(mode) => return Err(e),
         Err(e) => e,
     };
     let last = || {
@@ -214,7 +296,7 @@ pub fn text_for(
 /// The card an open seat was last given, where the list does not have persona `uid` now (gone
 /// from it, or the list itself cannot be read): from aibd's kept copy, or none.
 pub fn last_given(dir: &Path, seat_id: &str, uid: &str, mode: &str) -> Option<PersonaCard> {
-    if mode == crate::site_seat::MODE {
+    if !may_keep(mode) {
         return None;
     }
     let r = read(dir, seat_id).filter(|r| r.uid == uid)?;
@@ -247,13 +329,17 @@ fn red_lines(dir: &Path, sha: &str, card: Option<&PersonaCard>) -> Option<String
 /// - `may_have_renewed`: claude reads the card again when it shortens a long conversation by
 ///   itself, which aibd does not see: `is_old` may be over by now.
 /// - `kept_why`: the last start gave a version kept from before, and why.
-/// - `can_go_back`: how many conversations it left can be gone back to (claude's only).
+/// - `can_go_back`: how many conversations it left can be gone back to (claude's only), and
+///   `back_to` the one 接回舊席 takes: when it began (null: not known) and was last spoken in.
+///   `there`: when a conversation's file was last written, none when it is not there
+///   ([`crate::seat_talk::Files`]).
 pub fn used(
     dir: &Path,
     seat_id: &str,
     provider: &str,
     persona: Option<&str>,
     cards: &[PersonaCard],
+    there: impl Fn(&str) -> Option<std::time::SystemTime>,
 ) -> Value {
     let Some(r) = read(dir, seat_id) else {
         return Value::Null;
@@ -269,6 +355,12 @@ pub fn used(
         _ => None,
     };
     let claude = provider == "claude";
+    let back: Vec<_> = r
+        .past
+        .iter()
+        .filter(|_| claude)
+        .filter_map(|b| Some((b, there(&b.conv)?)))
+        .collect();
     json!({
         "sha": began.map(|b| &b.sha),
         "since": began.map(|b| &b.at),
@@ -276,19 +368,42 @@ pub fn used(
         "redline_changed": redline,
         "may_have_renewed": claude && is_old == Some(true),
         "kept_why": r.why,
-        "can_go_back": if claude { r.past.len() } else { 0 },
+        "can_go_back": back.len(),
+        "back_to": back.first().map(|(b, last)| json!({
+            "since": (!b.sha.is_empty()).then_some(&b.at),
+            "last_said": last.duration_since(std::time::UNIX_EPOCH).ok()
+                .map(|d| crate::sessions::rfc3339_of_unix(d.as_secs() as i64)),
+        })),
     })
 }
 
 /// Fill `persona_used` in each row of the person's list.
-pub fn fill(rows: &mut [Value], dir: &Path, personas: &dyn crate::personas::PersonaSource) {
+pub fn fill(
+    rows: &mut [Value],
+    dir: &Path,
+    personas: &dyn crate::personas::PersonaSource,
+    metas: &[aib_store::SeatMeta],
+) {
     let cards = crate::personas::shown_cards(personas);
+    let folders = crate::seats::claude_folders();
     for v in rows {
         let (Some(id), provider) = (v["seat_id"].as_str(), v["provider"].as_str()) else {
             continue;
         };
         let persona = v["persona"]["uid"].as_str();
-        v["persona_used"] = used(dir, id, provider.unwrap_or_default(), persona, &cards);
+        let files = metas
+            .iter()
+            .find(|m| m.seat_id == id)
+            .map(|m| crate::seat_talk::Files::of(&folders, &m.cwd));
+        let there = |conv: &str| files.as_ref()?.last_written(conv);
+        v["persona_used"] = used(
+            dir,
+            id,
+            provider.unwrap_or_default(),
+            persona,
+            &cards,
+            there,
+        );
     }
 }
 
@@ -316,6 +431,7 @@ mod tests {
 
     fn start<'a>(card: &'a PersonaCard, conv: &'a str, resumed: bool) -> Start<'a> {
         Start {
+            brand: "claude",
             card,
             why: None,
             conv,
@@ -352,6 +468,150 @@ mod tests {
         assert_eq!(r.past.len(), 1);
         std::fs::write(file(&own, SEAT).unwrap(), "{").unwrap();
         assert!(read_checked(&own, SEAT).is_err(), "reason: unread_is_none");
+    }
+
+    /// Every kind of seat with every way its persona is not as confirmed: a seat goes on with
+    /// what it was last given and says why, or, managing a host or a site, is not started.
+    #[test]
+    fn who_goes_on_with_a_persona_that_is_not_as_confirmed() {
+        let (d, own) = own();
+        let good = card(d.path(), "一版");
+        for mode in aib_seatopen::pipe_modes("claude") {
+            for_start(&own, SEAT, "un0eba", Ok(Some(good.clone())), false, mode).unwrap();
+        }
+        started(&own, SEAT, &start(&good, "c1", false));
+        let edited = {
+            let p = d.path().join("edited.md");
+            std::fs::write(&p, "二版").unwrap();
+            let text_path = Some(p);
+            PersonaCard {
+                text_path,
+                ..good.clone()
+            }
+        };
+        let moved = PersonaCard {
+            text_path: Some(d.path().join("nowhere.md")),
+            ..good.clone()
+        };
+        let no_text = PersonaCard {
+            text_path: None,
+            ..good.clone()
+        };
+        // (what happened, the list, archived, why it goes on or how it is refused)
+        type Way = (
+            &'static str,
+            Result<Option<PersonaCard>, ()>,
+            bool,
+            &'static str,
+            NotGiven,
+        );
+        let ways: Vec<Way> = vec![
+            (
+                "edited",
+                Ok(Some(edited)),
+                false,
+                "persona_changed",
+                NotGiven::Text,
+            ),
+            (
+                "moved",
+                Ok(Some(moved)),
+                false,
+                "persona_text_unreadable",
+                NotGiven::Text,
+            ),
+            ("gone", Ok(None), false, "persona_missing", NotGiven::Gone),
+            (
+                "unread",
+                Err(()),
+                false,
+                "persona_source_unavailable",
+                NotGiven::Gone,
+            ),
+            (
+                "archived",
+                Ok(Some(good.clone())),
+                true,
+                "persona_archived",
+                NotGiven::Gone,
+            ),
+            (
+                "archived, no text",
+                Ok(Some(no_text)),
+                true,
+                "persona_archived",
+                NotGiven::Gone,
+            ),
+            (
+                "archived, gone",
+                Ok(None),
+                true,
+                "persona_missing",
+                NotGiven::Gone,
+            ),
+        ];
+        let goes_on = |m: &str| ["safe", "work", "dgrs"].contains(&m);
+        // every mode a program is started in, and one nobody knows
+        let modes = aib_seatopen::pipe_modes("claude");
+        assert_eq!(modes.iter().filter(|m| goes_on(m)).count(), 3);
+        assert!(modes.contains(&"host") && modes.contains(&"site"));
+        for mode in modes.iter().copied().chain(["later"]) {
+            for (what, listed, archived, why, refused) in &ways {
+                let got = for_start(&own, SEAT, "un0eba", listed.clone(), *archived, mode);
+                if goes_on(mode) {
+                    let got = got.unwrap_or_else(|e| panic!("reason: stopped {mode} {what} {e:?}"));
+                    assert_eq!(got.why, Some(*why), "reason: why {mode} {what}");
+                    assert_eq!(got.card.persona_sha, good.persona_sha, "{mode} {what}");
+                } else {
+                    let e = got.expect_err(&format!("reason: went_on {mode} {what}"));
+                    assert_eq!(e, *refused, "{mode} {what}");
+                }
+            }
+            // as confirmed: every one starts, and nothing is said
+            let got = for_start(&own, SEAT, "un0eba", Ok(Some(good.clone())), false, mode);
+            assert_eq!(got.unwrap().why, None, "reason: good_card {mode}");
+        }
+        // a bot's seat is none of these: aibd starts no program for one
+        assert!(aib_seatopen::PIPE_PROVIDERS
+            .iter()
+            .all(|p| !crate::bot::is_bot(p)));
+    }
+
+    /// What another brand's seat left takes no place and is not offered; a full list lets go of
+    /// what is not there any more, never of one that is.
+    #[test]
+    fn only_what_claude_can_go_on_with_takes_a_place() {
+        let (d, own) = own();
+        let c = card(d.path(), "一版");
+        started(&own, SEAT, &start(&c, "said", false));
+        for n in 0..3 {
+            let conv = format!("g{n}");
+            let mut s = start(&c, &conv, false);
+            s.brand = "grok";
+            started(&own, SEAT, &s);
+        }
+        started(&own, SEAT, &start(&c, "q0", false));
+        let past = || -> Vec<String> {
+            let r = read(&own, SEAT).unwrap();
+            r.past.into_iter().map(|b| b.conv).collect()
+        };
+        assert_eq!(past(), ["said"], "reason: another_brands");
+        for n in 1..2 * PAST_MAX {
+            started(&own, SEAT, &start(&c, &format!("q{n}"), false));
+            make_room(&own, SEAT, |c| c == "said");
+        }
+        assert!(past().contains(&"said".to_owned()), "reason: pushed_out");
+        let last = std::time::UNIX_EPOCH + std::time::Duration::from_secs(60);
+        let there = |c: &str| (c == "said").then_some(last);
+        let v = used(&own, SEAT, "claude", None, &[], there);
+        assert_eq!(v["can_go_back"], 1, "reason: counted {v}");
+        assert_eq!(v["back_to"]["since"], "2026-01-02T03:04:05Z");
+        assert_eq!(v["back_to"]["last_said"], "1970-01-01T00:01:00.000Z");
+        let v = used(&own, SEAT, "grok", None, &[], there);
+        assert_eq!(
+            (&v["can_go_back"], &v["back_to"]),
+            (&json!(0), &Value::Null)
+        );
     }
 
     #[test]
@@ -478,14 +738,18 @@ mod tests {
                 SEAT,
                 "claude",
                 Some("un0eba"),
-                std::slice::from_ref(&one)
+                std::slice::from_ref(&one),
+                |_| None
             ),
             Value::Null
         );
         text_for(&own, SEAT, &one, "safe").unwrap();
         started(&own, SEAT, &start(&one, "c1", false));
-        let say =
-            |c: &PersonaCard, p: &str| used(&own, SEAT, p, Some("un0eba"), std::slice::from_ref(c));
+        let say = |c: &PersonaCard, p: &str| {
+            let cards = std::slice::from_ref(c);
+            let there = |_: &str| Some(std::time::UNIX_EPOCH);
+            used(&own, SEAT, p, Some("un0eba"), cards, there)
+        };
         let v = say(&one, "claude");
         assert_eq!(
             (&v["is_old"], &v["redline_changed"]),
@@ -510,7 +774,7 @@ mod tests {
         // the card cannot be read: not known, never 「the same」
         std::fs::remove_file(three.text_path.as_ref().unwrap()).unwrap();
         assert_eq!(say(&three, "claude")["redline_changed"], Value::Null);
-        let v = used(&own, SEAT, "claude", Some("un0eba"), &[]);
+        let v = used(&own, SEAT, "claude", Some("un0eba"), &[], |_| None);
         assert_eq!(v["is_old"], Value::Null, "reason: a_guessed_version");
         // what was left can be gone back to with claude only
         started(&own, SEAT, &start(&three, "c2", false));

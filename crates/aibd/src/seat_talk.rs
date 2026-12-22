@@ -6,8 +6,9 @@
 //!   said before is not brought along and not deleted: the conversation left is remembered
 //!   ([`crate::seat_persona::Record::past`]).
 //! - **Back** ([`back`]): claude only (the other brands' starts are new conversations anyway), and
-//!   only while claude still has it: gone, or not known which it was, it is refused with which of
-//!   the two and nothing changes, never a new one in its place.
+//!   only what claude still has: one nothing was said in is passed over (claude keeps no file of
+//!   it). None there, or not known which, it is refused with which of the two and nothing
+//!   changes, never a new one in its place.
 //!
 //! Asked only through `seat_restart` ([`crate::seat_input`]), behind the same gates as a plain one:
 //! the built-in page, no carried pairing, the owner's window for a dgrs seat. Unlike 清對話 there is
@@ -61,15 +62,48 @@ async fn swap(st: &AppState, seat_id: &str, old: Option<String>, new: String) ->
 }
 
 /// The conversation just left can be gone back to, also one from before they were remembered.
-async fn remember(st: &AppState, seat_id: &str, left: Option<String>) {
-    let (dir, id) = (st.sessions.private_dir().to_path_buf(), seat_id.to_owned());
+async fn remember(st: &AppState, meta: &aib_store::SeatMeta) {
+    if meta.provider != "claude" {
+        return;
+    }
+    let (dir, meta) = (st.sessions.private_dir().to_path_buf(), meta.clone());
     let _ = tokio::task::spawn_blocking(move || {
-        if let Some(conv) = left {
+        if let Some(conv) = &meta.resume_id {
             let at = crate::sessions::now_rfc3339();
-            crate::seat_persona::left(&dir, &id, &conv, &at);
+            crate::seat_persona::left(&dir, &meta.seat_id, conv, &at);
         }
+        let files = Files::of(&crate::seats::claude_folders(), &meta.cwd);
+        crate::seat_persona::make_room(&dir, &meta.seat_id, |c| files.last_written(c).is_some());
     })
     .await;
+}
+
+/// Where claude keeps what was said in one seat's folder, in every account's folder.
+pub struct Files(Vec<std::path::PathBuf>);
+
+impl Files {
+    pub fn of(folders: &[std::path::PathBuf], cwd: &str) -> Self {
+        let mut v: Vec<_> = folders
+            .iter()
+            .map(|c| crate::revive::claude_dir_for(c, cwd))
+            .collect();
+        v.dedup();
+        Self(v)
+    }
+
+    /// When conversation `conv` was last written; none: claude does not have it.
+    pub fn last_written(&self, conv: &str) -> Option<std::time::SystemTime> {
+        if !aib_seatopen::uuid_shape(conv) {
+            return None;
+        }
+        let name = format!("{conv}.jsonl");
+        self.0
+            .iter()
+            .filter_map(|d| std::fs::metadata(d.join(&name)).ok())
+            .filter(std::fs::Metadata::is_file)
+            .map(|m| m.modified().unwrap_or(std::time::UNIX_EPOCH))
+            .max()
+    }
 }
 
 async fn meta_of(st: &AppState, seat_id: &str) -> Result<aib_store::SeatMeta, NotRestarted> {
@@ -81,41 +115,41 @@ async fn meta_of(st: &AppState, seat_id: &str) -> Result<aib_store::SeatMeta, No
     }
 }
 
-/// Start a stopped seat on a new conversation; its session id.
-pub async fn anew(st: &AppState, seat_id: &str) -> Result<String, NotRestarted> {
+/// Start a stopped seat on a new conversation; its session id, and whether the seat keeps the
+/// new conversation (its next start goes on in it, not in the old one).
+pub async fn anew(st: &AppState, seat_id: &str, by: Value) -> Result<(String, bool), NotRestarted> {
     let _held = hold(seat_id).ok_or(RUNNING)?;
-    let old = meta_of(st, seat_id).await?.resume_id;
+    let was = meta_of(st, seat_id).await?;
     let conv = crate::seats::new_uuid().map_err(|_| NotRestarted::Unread)?;
     // refused here: nothing was changed, and the seat still keeps the one it had
     let session = start_fresh(st, seat_id, conv.clone()).await?;
     // not swapped: it runs, and its next start picks the old one up again
-    let kept = swap(st, seat_id, old.clone(), conv).await;
-    remember(st, seat_id, old).await;
+    let kept = swap(st, seat_id, was.resume_id.clone(), conv).await;
+    remember(st, &was).await;
     // the person called it back, as with a plain restart
     crate::dev_flow_resume::called_back(st, seat_id).await;
+    // a restart as any other to who reads the journal (a card of a failed one goes)
     crate::seats::side_event(
         st,
-        "seat_talk",
-        "seat.talk_new",
-        json!({"seat_id": seat_id, "session_id": session, "kept": kept}),
+        "rejoin",
+        "seat.restarted",
+        json!({"seat_id": seat_id, "session_id": session, "by": by, "talk": "new", "kept": kept}),
     )
     .await;
-    Ok(session)
+    Ok((session, kept))
 }
 
 /// The conversation left last that claude still has, in any folder a seat may use.
 fn left_last(dir: &std::path::Path, seat_id: &str, cwd: &str) -> Result<String, &'static str> {
-    let conv = crate::seat_persona::read_checked(dir, seat_id)
+    let past = crate::seat_persona::read_checked(dir, seat_id)
         .map_err(|_| "conversations_unreadable")?
-        .and_then(|r| r.past.into_iter().next())
-        .map(|b| b.conv)
-        .filter(|c| aib_seatopen::uuid_shape(c))
+        .map(|r| r.past)
+        .filter(|p| !p.is_empty())
         .ok_or("no_conversation_to_go_back_to")?;
-    let name = format!("{conv}.jsonl");
-    crate::seats::claude_folders()
-        .iter()
-        .any(|c| crate::revive::claude_dir_for(c, cwd).join(&name).is_file())
-        .then_some(conv)
+    let files = Files::of(&crate::seats::claude_folders(), cwd);
+    past.into_iter()
+        .map(|b| b.conv)
+        .find(|c| files.last_written(c).is_some())
         .ok_or("conversation_gone")
 }
 
@@ -139,13 +173,13 @@ pub async fn back(st: &AppState, seat_id: &str, by: Value) -> Result<String, Not
         .await
         .map_err(|_| NotRestarted::Unread)?
         .map_err(refused)?;
-    let was = meta.resume_id;
+    let was = meta.resume_id.clone();
     if !swap(st, seat_id, was.clone(), conv.clone()).await {
         return Err(refused("conversation_not_kept"));
     }
     match restart_held(st, seat_id, by).await {
         Ok(session) => {
-            remember(st, seat_id, was).await;
+            remember(st, &meta).await;
             Ok(session)
         }
         Err(e) => {
