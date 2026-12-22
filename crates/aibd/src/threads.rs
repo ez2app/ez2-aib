@@ -1941,6 +1941,7 @@ pub async fn view_as(
     let switch_on = crate::seat_input::dgrs_input_on();
     let person_times = sees_person_times(&s);
     let (db, tid, me) = (st.messages.clone(), t.thread_id.clone(), s.key.clone());
+    let (store, data) = (st.store.clone(), crate::registry::data_of(&st));
     let newer = after.clone();
     let got = blocking(move || {
         let page = match &newer {
@@ -1961,6 +1962,12 @@ pub async fn view_as(
         };
         let ids: Vec<String> = posts.iter().map(|p| p.message_id.clone()).collect();
         let deliveries = db.deliveries_of(&tid, &ids)?;
+        // how a bot seat's letters stand (bot::queue)
+        let bots = crate::bot::queue::seats_of(
+            deliveries.iter().map(|d| d.to_key.as_str()),
+            &|id| store.seat_meta(id).ok().flatten().map(|m| m.provider),
+            &data,
+        );
         let mark = db.read_mark(&tid, &me)?;
         let marks = db.read_marks_of(&tid)?;
         let rx = db.reactions_of(&tid)?;
@@ -1969,10 +1976,12 @@ pub async fn view_as(
             .iter()
             .map(|p| db.position(&p.message_id))
             .collect::<aib_store::Result<Vec<_>>>()?;
-        Ok(Ok((posts, more, deliveries, mark, marks, pos, rx, moves)))
+        Ok(Ok((
+            posts, more, deliveries, bots, mark, marks, pos, rx, moves,
+        )))
     })
     .await;
-    let (posts, more, deliveries, mark, marks, pos, rx, moves) = match got {
+    let (posts, more, deliveries, bots, mark, marks, pos, rx, moves) = match got {
         Some(Ok(x)) => x,
         Some(Err(StatusCode::BAD_REQUEST)) => {
             return refuse(
@@ -2021,6 +2030,7 @@ pub async fn view_as(
                             m.insert(WITHHELD.into(), json!(withheld_why(p)));
                         }
                     }
+                    with_bot_calls(&mut o, &deliveries, &bots, now_unix());
                     with_reactions(&mut o, &p.message_id, &rx);
                     with_read_at(&mut o, *at, &marks, &moves, person_times);
                     o
@@ -2046,6 +2056,23 @@ pub async fn view_as(
         }
     }
     Json(out).into_response()
+}
+
+/// Each call of a bot seat also says how its letter stands, as `bot`
+/// ([`crate::bot::queue::shown`]): the row's `status` is a program seat's and has no word for
+/// late, not sent, or an answer that waits.
+fn with_bot_calls(
+    o: &mut Value,
+    deliveries: &[MessageRow],
+    bots: &std::collections::BTreeMap<String, crate::bot::queue::Seat>,
+    now: i64,
+) {
+    for c in o["calls"].as_array_mut().into_iter().flatten() {
+        let row = deliveries.iter().find(|d| c["message_id"] == d.message_id);
+        if let Some((r, s)) = row.and_then(|r| Some((r, bots.get(&r.to_key)?))) {
+            c["bot"] = crate::bot::queue::shown(r, s, now);
+        }
+    }
 }
 
 /// Which kind a list asks for: one of [`aib_store::CATEGORIES`], `none` (threads with no
@@ -2513,7 +2540,11 @@ mod tests {
             row("q_d", "seat:d", call("safe_cannot_send_to_dgrs")),
             row("q_c", "seat:c", carried),
         ];
-        let o = post_object(&post, None, &calls, &[], "seat:a", true);
+        let mut o = post_object(&post, None, &calls, &[], "seat:a", true);
+        let bots = std::iter::once(("seat:d".to_owned(), crate::bot::queue::Seat::default()));
+        with_bot_calls(&mut o, &calls, &bots.collect(), 0);
+        assert_eq!(o["calls"][1]["bot"]["status"], "failed", "{o}");
+        assert!(o["calls"][0].get("bot").is_none(), "reason: not_a_bot {o}");
         assert_eq!(o["calls"][0]["failed_code"], "host_seat_person_only", "{o}");
         assert_eq!(
             o["calls"][0]["failed_message"],

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SGO1–SGO91 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO93 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -217,4 +217,12 @@ k a_move_to_a_new_conversation_is_counted_down_first '        again.left(seat);'
 k a_move_to_a_new_conversation_is_counted_down_first '        Ok(dgrs) => !dgrs || dgrs_input,' '        Ok(dgrs) => !dgrs || dgrs_input || true,'
 # SGO91 a countdown that was used up serves a later move (reason: an_old_countdown_counts)
 k a_move_to_a_new_conversation_is_counted_down_first 'let _counted = book_move_done(seat_id);' 'let _counted = ();'
+# SGO92 the line that tells a codex seat to go on is tried once, while it starts (reason: not_told_to_go_on)
+python3 -I scripts/knife.py crates/aibd/src/account_relay.rs 'Err(E::Starting | E::Queued | E::Busy) => {}' 'Err(E::Starting | E::Queued | E::Busy) => return false,' \
+  --expect-fail "a_codex_seat_goes_on_when_its_account_is_used_up" \
+  -- cargo test -p aibd --locked --test codex_goes_on
+# SGO93 the line is typed again after it was taken (reason: not_told_to_go_on, told more than once)
+python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '                Ok(_) => return true,' '                Ok(_) => {}' \
+  --expect-fail "a_codex_seat_goes_on_when_its_account_is_used_up" \
+  -- cargo test -p aibd --locked --test codex_goes_on
 echo "knives-relay-goes-on: 全咬"

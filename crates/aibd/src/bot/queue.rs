@@ -106,6 +106,79 @@ impl Status {
     }
 }
 
+/// The `why`s a letter closes with when no answer of the bot came into its conversation.
+const NOT_ANSWERED: [&str; 6] = [
+    super::api_pass::NOT_SENT,
+    super::codex_pass::GAVE_UP,
+    super::held::GAVE_UP,
+    super::held::NO_PLACE,
+    crate::duet_mailbox::NOT_CARRIED,
+    crate::duet_mailbox::TOO_LONG,
+];
+
+/// What a letter's row does not say about its seat.
+#[derive(Clone, Debug, Default)]
+pub struct Seat {
+    /// The bot's `reply_secs` ([`super::caps::Cap`]).
+    pub reply_secs: u64,
+    /// The loop guard paused it: nothing goes out until its owner's 「繼續」.
+    pub paused: bool,
+    /// Its letters whose answer waits for the conversation ([`super::held::ids_of`]).
+    pub held: std::collections::BTreeSet<String>,
+}
+
+/// A letter's row as the page's `calls[].bot`: `status` ([`Status::word`]), `late_at` (unix
+/// seconds: an open letter counts as late from then on; null for one that is over), `held` (the
+/// answer is here and waits for the conversation to take it) and `paused` (it waits for the
+/// owner's 「繼續」). Read only, and nothing of the letter's words.
+pub fn shown(row: &aib_store::MessageRow, seat: &Seat, now: i64) -> serde_json::Value {
+    let word = |k: &str| row.item.get(k).and_then(serde_json::Value::as_str);
+    let failed = row.item.get("failed").and_then(serde_json::Value::as_bool) == Some(true);
+    let held = seat.held.contains(&row.message_id);
+    let open = |read| Status::open(read, row.created_unix, now, seat.reply_secs);
+    let (status, waits) = match word("status") {
+        _ if failed => (Status::Failed, false),
+        // answered, whatever the row says: it closes once the conversation takes the answer
+        _ if held => (Status::Answered, false),
+        Some("done") if word("done_why").is_some_and(|w| NOT_ANSWERED.contains(&w)) => {
+            (Status::Failed, false)
+        }
+        Some("done") => (Status::Answered, false),
+        Some("read") => (open(true), true),
+        Some("delivered") => (open(false), true),
+        _ if open(false) == Status::Late => (Status::Late, true),
+        _ => (Status::Sent, true),
+    };
+    let late_at = (waits && row.created_unix > 0).then(|| {
+        row.created_unix
+            .saturating_add(i64::try_from(seat.reply_secs).unwrap_or(i64::MAX))
+    });
+    serde_json::json!({"status": status.word(), "late_at": late_at, "held": held,
+        "paused": waits && seat.paused})
+}
+
+/// What [`shown`] needs of each bot seat among `to_keys` (`seat:<id>`), read from `data`.
+/// Blocking.
+pub fn seats_of<'a>(
+    to_keys: impl IntoIterator<Item = &'a str>,
+    provider: &dyn Fn(&str) -> Option<String>,
+    data: &std::path::Path,
+) -> std::collections::BTreeMap<String, Seat> {
+    let keys: std::collections::BTreeSet<&str> = to_keys.into_iter().collect();
+    keys.into_iter()
+        .filter_map(|k| {
+            let id = k.strip_prefix("seat:")?;
+            let p = provider(id).filter(|p| crate::bot::is_bot(p))?;
+            let seat = Seat {
+                reply_secs: super::caps::of(&p)?.reply_secs,
+                paused: super::loop_guard::Paused::load(data).is_paused(id),
+                held: super::held::ids_of(data, id),
+            };
+            Some((k.to_owned(), seat))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +211,100 @@ mod tests {
         assert_eq!(Status::open(true, t - 600, t, 600), Status::Late);
         assert_eq!(Status::open(false, 0, t, 600), Status::Delivered);
         assert_eq!(Status::Late.word(), "late");
+    }
+
+    /// The page's word for each way a letter can stand.
+    #[test]
+    fn a_letters_row_reads_as_one_status() {
+        let t = 1_000_000;
+        let row = |item: serde_json::Value| aib_store::MessageRow {
+            message_id: "q_1".into(),
+            thread_id: "t_1".into(),
+            from_key: "human:x".into(),
+            to_key: "seat:seat_b".into(),
+            created: String::new(),
+            created_unix: t,
+            updated: String::new(),
+            rev: 1,
+            item: item.as_object().cloned().unwrap_or_default(),
+            body: Some("private words".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let seat = Seat {
+            reply_secs: 120,
+            ..Seat::default()
+        };
+        let say = |item, at| shown(&row(item), &seat, at)["status"].clone();
+        use serde_json::json;
+        assert_eq!(say(json!({"status": "queued"}), t + 5), "sent");
+        assert_eq!(say(json!({"status": "delivered"}), t + 5), "delivered");
+        assert_eq!(say(json!({"status": "read"}), t + 5), "read");
+        for open in ["queued", "delivered", "read"] {
+            assert_eq!(say(json!({"status": open}), t + 120), "late", "{open}");
+        }
+        assert_eq!(
+            say(json!({"status": "queued", "failed": true}), t),
+            "failed"
+        );
+        let done = |why: &str| json!({"status": "done", "done_why": why});
+        assert_eq!(say(done(crate::bot::api_pass::ANSWERED), t), "answered");
+        for why in NOT_ANSWERED {
+            assert_eq!(
+                say(done(why), t),
+                "failed",
+                "reason: no_answer_said_as_one {why}"
+            );
+        }
+        let v = shown(&row(json!({"status": "delivered"})), &seat, t + 5);
+        assert_eq!(v["late_at"], t + 120);
+        assert_eq!(
+            (&v["held"], &v["paused"]),
+            (&json!(false), &json!(false)),
+            "{v}"
+        );
+        assert!(!v.to_string().contains("private"), "{v}");
+        // its answer waits for the conversation; or the seat is paused
+        let held = Seat {
+            held: std::iter::once("q_1".to_owned()).collect(),
+            ..seat.clone()
+        };
+        let v = shown(&row(json!({"status": "delivered"})), &held, t + 900);
+        assert_eq!(v["status"], "answered", "reason: held_answer_said_late {v}");
+        assert_eq!((&v["held"], &v["late_at"]), (&json!(true), &json!(null)));
+        let paused = Seat {
+            paused: true,
+            ..seat.clone()
+        };
+        let v = shown(&row(json!({"status": "queued"})), &paused, t);
+        assert_eq!(v["paused"], true, "reason: pause_not_said {v}");
+        assert_eq!(shown(&row(done("已回")), &paused, t)["paused"], false);
+    }
+
+    #[test]
+    fn only_bot_seats_are_looked_up() {
+        let d = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let of = |s: &str| {
+            (s != "seat_gone").then(|| match s {
+                "seat_bot" => crate::bot::DUET.to_owned(),
+                _ => "claude".to_owned(),
+            })
+        };
+        let got = seats_of(
+            [
+                "seat:seat_bot",
+                "seat:seat_cli",
+                "seat:seat_gone",
+                "human:x",
+            ],
+            &of,
+            d.path(),
+        );
+        assert_eq!(got.keys().collect::<Vec<_>>(), ["seat:seat_bot"]);
+        assert!(got["seat:seat_bot"].reply_secs >= 30);
     }
 
     #[test]

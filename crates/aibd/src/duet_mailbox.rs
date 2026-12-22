@@ -131,6 +131,8 @@ impl Settings {
 
 /// A pass that stops because the settings name no login whose replies count.
 pub const NO_AUTHORS: Stop = "mailbox_no_authors";
+/// A pass that did not run because the state file does not read ([`State::load`]).
+pub const STATE_UNREADABLE: Stop = "state_unreadable";
 /// How long a repository seen private is trusted before it is looked at again, seconds.
 pub const PRIVATE_SECS: i64 = 600;
 /// The last pass's stop, kept beside the state ([`STOP_FILE`]) so the plugin page can say it.
@@ -203,10 +205,26 @@ pub struct State {
     /// Bot seat → when its last reply came back (unix seconds), the page's 上次醒來.
     #[serde(default)]
     pub woke: BTreeMap<String, i64>,
-    /// The repository last seen private and when (unix seconds); in memory only, so the state
-    /// file stays what an older build reads.
+    /// What the passes of one aibd hand on to each other; in memory only, so the state file
+    /// stays what an older build reads.
     #[serde(skip)]
+    pub mem: Mem,
+}
+
+/// What a pass leaves for the next one of the same aibd ([`State::mem`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mem {
+    /// The repository last seen private and when (unix seconds).
     pub private_seen: Option<(String, i64)>,
+    /// A letter may have gone out that this state does not know of: aibd just started (it may
+    /// have been stopped between GitHub's answer and the state file), or a post's answer never
+    /// came (the line dropped). The mailbox is read before the next letter is posted, and a
+    /// letter that is there already is taken as posted, not posted again.
+    pub unsure: bool,
+    /// The letters that look found there: letter id → its comment.
+    pub there: BTreeMap<String, u64>,
+    /// A reply the 1.x ledger could not close, and how many passes tried it.
+    pub stuck: Option<(u64, u32)>,
 }
 
 /// Where a bot seat's letter came from.
@@ -239,10 +257,39 @@ pub struct Waiting {
     pub text: String,
 }
 
+/// What became of a post into a conversation ([`Rows::reply`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    /// It is there.
+    In,
+    /// Not now: the conversation is full for a while, or the library was not read or written.
+    Later,
+    /// Never: there is no post to answer, or the conversation refuses this for good.
+    Never,
+}
+
+impl Said {
+    /// What the conversation's own answer (its status) says of the post. `409` is the same key
+    /// used before with other words: the letter's answer is there already (an API asked again
+    /// after aibd stopped in between answers in other words).
+    fn of(status: u16) -> Said {
+        match status {
+            200..=299 | 409 => Said::In,
+            400 | 404 | 413 => Said::Never,
+            _ => Said::Later,
+        }
+    }
+}
+
 /// The conversations' side of the bot seats: what waits for them, and where a reply goes.
 pub trait Rows {
     /// The bot seats there are now.
     fn seats(&self) -> Vec<String>;
+    /// Whether `seat` is no bot seat any more, known for sure (seats that could not be read are
+    /// not gone: what is kept for them stays).
+    fn gone(&self, seat: &str) -> bool {
+        !self.seats().iter().any(|s| s == seat)
+    }
     /// How `seat`'s letters go (its row in [`crate::bot::caps`]); only a GitHub mailbox seat's
     /// letters are posted here.
     fn via(&self, _seat: &str) -> crate::bot::Via {
@@ -261,10 +308,9 @@ pub trait Rows {
     fn waiting(&self, seat: &str) -> Vec<Waiting>;
     /// The row was posted: it is delivered, under the letter id.
     fn delivered(&self, id: &str);
-    /// The seat's reply, posted into `thread` as the seat (answering `post_id`); true when it
-    /// was posted.
+    /// The seat's reply, posted into `thread` as the seat (answering `post_id`).
     fn reply(&self, seat: &str, thread: &str, post_id: Option<&str>, text: &str, key: &str)
-        -> bool;
+        -> Said;
     /// The bot started reading the letter `id` (its 👀): the row is read, the page's 已讀.
     fn read(&self, _seat: &str, _id: &str) {}
     /// The letter `id` to `seat` was answered: it is closed (done, with `why`), so the seat's
@@ -310,6 +356,17 @@ pub trait Rows {
     fn loop_check(&self, _seat: &str, _thread: &str, _now: i64) -> Option<String> {
         None
     }
+    /// The lines their conversation did not take yet, by letter id ([`crate::bot::held`]).
+    fn held(&self) -> crate::bot::held::Lines {
+        crate::bot::held::Lines::new()
+    }
+    /// Keep a line about the letter `id` until its conversation takes it; false: nothing is
+    /// held here.
+    fn hold(&self, _id: &str, _line: crate::bot::held::Line) -> bool {
+        false
+    }
+    /// The held line about the letter `id` is no longer needed.
+    fn release(&self, _id: &str) {}
 }
 
 /// The loop guard after a bot seat's reply went into `thread` (Andy 12-20, every way a bot's
@@ -338,7 +395,8 @@ pub fn guard_after_reply(
 impl State {
     /// Whether `repo` was seen private less than [`PRIVATE_SECS`] before `now`.
     pub fn private_fresh(&self, repo: &str, now: i64) -> bool {
-        self.private_seen
+        self.mem
+            .private_seen
             .as_ref()
             .is_some_and(|(r, at)| r == repo && now >= *at && now - *at < PRIVATE_SECS)
     }
@@ -353,13 +411,12 @@ impl State {
         }
     }
 
-    /// Written beside, then renamed over.
+    /// Written beside, flushed to the disk, then renamed over (a power cut leaves the old one or
+    /// the new one, never half: half a file would stop the mailbox).
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
-        let f = data_dir.join(STATE_FILE);
-        let tmp = data_dir.join(format!("{STATE_FILE}.tmp"));
         let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &f).map_err(|e| e.to_string())
+        crate::platform::write_private_file(&data_dir.join(STATE_FILE), &text)
+            .map_err(|e| e.to_string())
     }
 
     /// The state for `s`: this one when it is for the same mailbox, else a new one (the tally
@@ -371,6 +428,11 @@ impl State {
             *self = State {
                 mailbox: key,
                 tally,
+                // another mailbox, or a state file that is new: what it holds is not known yet
+                mem: Mem {
+                    unsure: true,
+                    ..Mem::default()
+                },
                 ..State::default()
             };
         }
@@ -394,6 +456,18 @@ pub struct Env<'a> {
     pub now: i64,
     /// The bot seats' conversations; none: only the 1.x ledger is carried.
     pub rows: Option<&'a dyn Rows>,
+    /// Keeps the state on disk in the middle of a pass, right after a letter went out or a reply
+    /// was taken, so an aibd stopped there neither posts it again nor loses its reply; none (the
+    /// tests): only the caller keeps it, after the pass.
+    pub keep: Option<&'a dyn Fn(&State)>,
+}
+
+impl Env<'_> {
+    fn keep(&self, state: &State) {
+        if let Some(k) = self.keep {
+            k(state);
+        }
+    }
 }
 
 /// A pass's stop, one word: the token is missing or refused, GitHub could not be read, the
@@ -588,7 +662,7 @@ pub fn pass(s: &Settings, state: &mut State, env: &Env<'_>) -> Result<Counts, St
     // (checked on GitHub, again every PRIVATE_SECS; unreadable or public stops the pass)
     if !state.private_fresh(&s.repo, env.now) {
         crate::bot::sync::private_check(env.wire, &token, &s.repo)?;
-        state.private_seen = Some((s.repo.clone(), env.now));
+        state.mem.private_seen = Some((s.repo.clone(), env.now));
     }
     let mut c = Counts::default();
     let r = send_out(s, state, env, &token, &mut c)
@@ -654,7 +728,7 @@ fn not_carried(rows: &dyn Rows, seat: &str) {
             ),
             &format!("not_carried:{}", w.id),
         );
-        if said {
+        if said != Said::Later {
             rows.answered(seat, &w.id, NOT_CARRIED);
         }
     }
@@ -706,26 +780,107 @@ fn send_out(
         }
         let text = taken.out.get("text").and_then(Value::as_str).unwrap_or("");
         let body = comment_body(id, str_of(item, "sender_label"), text);
-        let (status, answer) = env
-            .wire
-            .send(&comment_request(&s.repo, s.pr, &body), token)
-            .map_err(|_| crate::pr_api::OTHER)?;
-        if status != 201 {
-            return Err(refused(status));
-        }
-        let number = serde_json::from_slice::<Value>(&answer)
-            .ok()
-            .and_then(|v| v["id"].as_u64())
-            .filter(|n| *n > 0)
-            .ok_or(crate::pr_api::OTHER)?;
+        let number = once(s, state, env, token, id, || {
+            let (status, answer) = env
+                .wire
+                .send(&comment_request(&s.repo, s.pr, &body), token)
+                .map_err(|_| crate::pr_api::OTHER)?;
+            if status != 201 {
+                return Err(refused(status));
+            }
+            serde_json::from_slice::<Value>(&answer)
+                .ok()
+                .and_then(|v| v["id"].as_u64())
+                .filter(|n| *n > 0)
+                .ok_or(crate::pr_api::OTHER)
+        })?;
         state.posted.insert(id.clone(), number);
         state.tally.letters_out += 1;
+        env.keep(state);
         c.posted += 1;
     }
     if let Some(rows) = env.rows {
         send_rows(s, state, env, rows, token, c)?;
     }
     Ok(())
+}
+
+/// Comments read in one request when the mailbox is asked which letters it holds, and how many
+/// requests at most (newer than the last comment read: what aibd posted and did not read yet).
+const THERE_PAGE: usize = 100;
+const THERE_PAGES: u32 = 3;
+
+/// The letters the mailbox already holds, as aibd posted them (`[aibd] 信 <id>`), from the last
+/// comment read on.
+fn letters_there(
+    s: &Settings,
+    state: &State,
+    env: &Env<'_>,
+    token: &Token,
+) -> Result<BTreeMap<String, u64>, Stop> {
+    let mut out = BTreeMap::new();
+    for page in 1..=THERE_PAGES {
+        let mut req = comments_request(&s.repo, s.pr, state.since.as_deref());
+        req.url = req.url.replacen(
+            &format!("per_page={PAGE}"),
+            &format!("per_page={THERE_PAGE}&page={page}"),
+            1,
+        );
+        let (status, answer) = env
+            .wire
+            .send(&req, token)
+            .map_err(|_| crate::pr_api::OTHER)?;
+        if status != 200 {
+            return Err(refused(status));
+        }
+        let list = serde_json::from_slice::<Value>(&answer)
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .ok_or(crate::pr_api::OTHER)?;
+        for v in &list {
+            let letter = v["body"].as_str().and_then(posted_letter);
+            if let (Some(id), Some(n)) = (letter, v["id"].as_u64().filter(|n| *n > 0)) {
+                out.entry(id.to_owned()).or_insert(n);
+            }
+        }
+        if list.len() < THERE_PAGE {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// The letter a comment of aibd's carries (`[aibd] 信 q_<16 hex>`, [`comment_body`]).
+fn posted_letter(body: &str) -> Option<&str> {
+    let rest = body.strip_prefix(PREFIX_OUT)?.strip_prefix(" 信 ")?;
+    rest.get(..18)
+        .filter(|id| aib_dmq::evidence::is_item_id(id))
+}
+
+/// One letter out, once: `post` puts it in the mailbox and answers its comment. When a letter
+/// may be there that `state` does not know of ([`Mem::unsure`]), the mailbox is read first and
+/// one that is there is taken as posted. A post whose answer never came leaves the next letter
+/// unsure; one GitHub refused did not go.
+fn once(
+    s: &Settings,
+    state: &mut State,
+    env: &Env<'_>,
+    token: &Token,
+    id: &str,
+    post: impl FnOnce() -> Result<u64, Stop>,
+) -> Result<u64, Stop> {
+    if state.mem.unsure {
+        state.mem.there = letters_there(s, state, env, token)?;
+        state.mem.unsure = false;
+    }
+    if let Some(n) = state.mem.there.remove(id) {
+        return Ok(n);
+    }
+    let r = post();
+    if r == Err(crate::pr_api::OTHER) {
+        state.mem.unsure = true;
+    }
+    r
 }
 
 /// What waits for the bot seats, posted the same way (`[aibd] 信 <id>`), each once; the row is
@@ -758,13 +913,22 @@ fn send_rows(
         }
         // a delivered letter no reply waits for any more was answered before (a reply read
         // before letters were closed): closed now, so the count is what still waits
+        let held = rows.held();
         for id in rows.open_ids(&seat) {
-            if !state.rows.contains_key(&id) && !state.posted.contains_key(&id) {
+            if !state.rows.contains_key(&id)
+                && !state.posted.contains_key(&id)
+                && !held.contains_key(&id)
+            {
                 rows.answered(&seat, &id, ANSWERED_BEFORE);
             }
         }
         for w in rows.waiting(&seat) {
-            if state.posted.contains_key(&w.id) || !aib_dmq::evidence::is_item_id(&w.id) {
+            if state.posted.contains_key(&w.id) {
+                // posted, and aibd stopped before the row was marked
+                rows.delivered(&w.id);
+                continue;
+            }
+            if !aib_dmq::evidence::is_item_id(&w.id) || held.contains_key(&w.id) {
                 continue;
             }
             // the shared limits (plan §2): too long ⇒ not sent, the conversation is told and the
@@ -778,7 +942,7 @@ fn send_rows(
                     &crate::bot::limits::too_long_line(cap, &limits, len),
                     &format!("too_long:{}", w.id),
                 );
-                if said {
+                if said != Said::Later {
                     rows.answered(&seat, &w.id, TOO_LONG);
                 }
                 continue;
@@ -803,12 +967,14 @@ fn send_rows(
                 text,
                 ..Default::default()
             };
-            let number = match mailbox.send(&letter).map_err(stop_of)? {
-                crate::bot::transport::Sent::Posted { remote } => {
-                    remote.parse::<u64>().map_err(|_| crate::pr_api::OTHER)?
+            let number = once(s, state, env, token, &w.id, || {
+                match mailbox.send(&letter).map_err(stop_of)? {
+                    crate::bot::transport::Sent::Posted { remote } => {
+                        remote.parse::<u64>().map_err(|_| crate::pr_api::OTHER)
+                    }
+                    crate::bot::transport::Sent::Answered { .. } => Err(crate::pr_api::OTHER),
                 }
-                crate::bot::transport::Sent::Answered { .. } => return Err(crate::pr_api::OTHER),
-            };
+            })?;
             state.posted.insert(w.id.clone(), number);
             state.rows.insert(
                 w.id.clone(),
@@ -820,8 +986,11 @@ fn send_rows(
                     at: env.now,
                 },
             );
-            rows.delivered(&w.id);
             state.tally.letters_out += 1;
+            // on disk first: a letter marked delivered that the state does not know of would
+            // have its reply passed over
+            env.keep(state);
+            rows.delivered(&w.id);
             c.posted += 1;
         }
     }
@@ -858,6 +1027,7 @@ fn read_in(
         .collect();
     rows.sort_by_key(|(id, _)| *id);
     for (id, v) in rows {
+        let before = (state.last_comment, state.since.clone());
         state.last_comment = id;
         if let Some(t) = v["created_at"].as_str().filter(|t| stamp_ok(t)) {
             state.since = Some(t.to_owned());
@@ -881,20 +1051,21 @@ fn read_in(
                 // an opening letter: its reply says the seat is there; nothing goes to a thread
                 (None, _) => true,
                 (Some(t), Some(rows)) => {
-                    let shown = brain_kept(rows, &r.seat, text);
-                    let sent = rows.reply(
-                        &r.seat,
-                        t,
-                        r.post_id.as_deref(),
-                        &shown,
-                        &format!("duet:{id}"),
-                    );
-                    if sent {
-                        let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
-                        rows.answered(&r.seat, letter, &why);
-                        guard_after_reply(rows, &r.seat, t, r.post_id.as_deref(), env.now);
-                    }
-                    sent
+                    // a conversation that does not take it now keeps it for later (bot::held):
+                    // this comment is read once
+                    let line = crate::bot::held::Line {
+                        seat: r.seat.clone(),
+                        thread: t.clone(),
+                        post_id: r.post_id.clone(),
+                        text: brain_kept(rows, &r.seat, text),
+                        key: format!("duet:{id}"),
+                        why: reply_reason(text, &comment_url(&s.repo, s.pr, id)),
+                        answer: true,
+                        at: env.now,
+                        n: 0,
+                    };
+                    crate::bot::held::post_or_hold(rows, letter, line, env.now)
+                        != crate::bot::held::Put::Lost
                 }
                 (Some(_), None) => false,
             };
@@ -908,6 +1079,7 @@ fn read_in(
                 state.tally.skipped_in += 1;
                 c.skipped += 1;
             }
+            env.keep(state);
             continue;
         }
         let why = reply_reason(text, &comment_url(&s.repo, s.pr, id));
@@ -919,8 +1091,27 @@ fn read_in(
             &actor,
             None,
             Some(&why),
-        )
-        .map_err(|_| "ledger")?;
+        );
+        // the ledger could not be written, or another program held it too long
+        let closed = closed
+            .ok()
+            .filter(|a| a.out.get("reason").and_then(Value::as_str) != Some("lock_timeout"));
+        let Some(closed) = closed else {
+            // this comment is read again on the next pass, and after a few passes left behind
+            // so the ones after it are not held up
+            let tries = match state.mem.stuck {
+                Some((c, n)) if c == id => n + 1,
+                _ => 1,
+            };
+            state.mem.stuck = (tries < crate::bot::limits::RETRIES).then_some((id, tries));
+            if state.mem.stuck.is_some() {
+                (state.last_comment, state.since) = before;
+            } else {
+                state.tally.skipped_in += 1;
+                c.skipped += 1;
+            }
+            return Err("ledger");
+        };
         if closed.out.get("ok").and_then(Value::as_bool) == Some(true) {
             state.posted.remove(letter);
             state.tally.replies_in += 1;
@@ -929,6 +1120,7 @@ fn read_in(
             state.tally.skipped_in += 1;
             c.skipped += 1;
         }
+        env.keep(state);
     }
     Ok(())
 }
@@ -1329,6 +1521,7 @@ pub fn opening_body(id: &str, text: &str) -> String {
 struct LiveRows {
     st: crate::api::AppState,
     rt: tokio::runtime::Handle,
+    held: crate::bot::held::Book,
 }
 
 impl Rows for LiveRows {
@@ -1341,6 +1534,11 @@ impl Rows for LiveRows {
             .filter(|m| is_bot(&m.provider))
             .map(|m| m.seat_id)
             .collect()
+    }
+
+    fn gone(&self, seat: &str) -> bool {
+        let meta = self.st.store.seat_meta(seat);
+        meta.is_ok_and(|m| !m.is_some_and(|m| is_bot(&m.provider)))
     }
 
     fn shared_settings(&self) -> Option<Value> {
@@ -1415,12 +1613,14 @@ impl Rows for LiveRows {
         post_id: Option<&str>,
         text: &str,
         key: &str,
-    ) -> bool {
+    ) -> Said {
         let Some(post_id) = post_id else {
-            return false;
+            return Said::Never;
         };
+        // aibd's own line in the page's language; a bot's words as they came
+        let text = crate::bot::words::in_lang(&crate::alarm::lang_of(&self.st), text);
         let body = json!({"type": crate::threads::SEND, "thread_id": thread,
-            "body": cut_chars(text, crate::threads::BODY_MAX / 4).0, "to": [], "idem_key": key});
+            "body": cut_chars(&text, crate::threads::BODY_MAX / 4).0, "to": [], "idem_key": key});
         let r = self.rt.block_on(crate::threads::seat_act_auto(
             self.st.clone(),
             seat,
@@ -1429,7 +1629,7 @@ impl Rows for LiveRows {
             None,
             None,
         ));
-        r.status().is_success()
+        Said::of(r.status().as_u16())
     }
 
     fn read(&self, seat: &str, id: &str) {
@@ -1506,6 +1706,19 @@ impl Rows for LiveRows {
                 })
             })
             .collect()
+    }
+
+    fn held(&self) -> crate::bot::held::Lines {
+        self.held.all()
+    }
+
+    fn hold(&self, id: &str, line: crate::bot::held::Line) -> bool {
+        self.held.hold(id, line);
+        true
+    }
+
+    fn release(&self, id: &str) {
+        self.held.release(id);
     }
 
     fn paused(&self, seat: &str) -> bool {
@@ -1638,16 +1851,26 @@ pub fn start(st: crate::api::AppState) -> bool {
         return false;
     };
     let relay_dirs = aib_dmq_store::recv::relay_dirs(env);
-    let live = LiveRows { st, rt };
-    let carry = std::sync::Mutex::new(crate::bot::api_pass::Carry::kept_in(&data_dir));
+    let live = std::sync::Arc::new(LiveRows {
+        st,
+        rt,
+        held: crate::bot::held::Book::open(&data_dir),
+    });
+    let carry = std::sync::Arc::new(std::sync::Mutex::new(crate::bot::api_pass::Carry::kept_in(
+        &data_dir,
+    )));
+    let beside = std::sync::Arc::new(crate::bot::beside::Beside::default());
     let codex_carry = std::sync::Mutex::new(crate::bot::codex_pass::Carry::default());
     let spawned = std::thread::Builder::new()
         .name("aibd-duet-mailbox".into())
         .spawn(move || {
             let last_sync = std::cell::Cell::new(0i64);
-            // the repository last seen private, carried from pass to pass (the state is read
-            // again every pass and does not keep it)
-            let private_seen = std::cell::RefCell::new(None::<(String, i64)>);
+            // carried from pass to pass (the state is read again every pass and does not keep
+            // it); what the last aibd posted at its very end may not be in the state file
+            let mem = std::cell::RefCell::new(Mem {
+                unsure: true,
+                ..Mem::default()
+            });
             // one pass when due; whether a recent bot letter still waits (look fast)
             let one = |last: &mut i64, woken: bool| -> bool {
                 let on = crate::plugins_page::home_now()
@@ -1655,25 +1878,31 @@ pub fn start(st: crate::api::AppState) -> bool {
                 if !on {
                     return false;
                 }
-                // the API bots' lines first: sent and answered in this pass (batch 5)
-                if crate::bot::api_pass::any_set(&data_dir) {
-                    let now = std::time::SystemTime::now()
+                let unix_now = || {
+                    std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
-                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
-                    let of = |cap| crate::bot::api_pass::live_transport(&data_dir, cap);
-                    let mut carry = carry.lock().unwrap_or_else(|e| e.into_inner());
-                    let c = crate::bot::api_pass::pass(&live, &of, &mut carry, now);
-                    if c.answered + c.failed > 0 {
-                        tracing::info!(answered = c.answered, failed = c.failed, "bot api: pass");
-                    }
-                }
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
+                };
+                // the lines held before, and the API bots' letters beside this thread
+                let (c, dir) = (carry.clone(), data_dir.clone());
+                crate::bot::beside::turn(
+                    &live,
+                    &beside,
+                    (crate::bot::api_pass::any_set(&data_dir), woken),
+                    unix_now,
+                    move |rows, now| {
+                        let of = |cap| crate::bot::api_pass::live_transport(&dir, cap);
+                        let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+                        crate::bot::api_pass::pass(rows, &of, &mut c, now)
+                    },
+                );
                 // the Codex desktop bots' lines (Dots, batch 8): queued, then their turns read
                 if crate::bot::codex_pass::any_set(&data_dir) {
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
                     let mut c = codex_carry.lock().unwrap_or_else(|e| e.into_inner());
-                    crate::bot::codex_pass::tick(&live, &data_dir, &mut c, now);
+                    crate::bot::codex_pass::tick(live.as_ref(), &data_dir, &mut c, now);
                 }
                 // the text sync (bot::sync, plan §10) and the attachment sweep, whatever carries the
                 // letters: woken or once a minute
@@ -1717,6 +1946,8 @@ pub fn start(st: crate::api::AppState) -> bool {
                     Ok(st) => st,
                     Err(e) => {
                         tracing::warn!(error = %e, "duet mailbox: state not read, nothing sent");
+                        // said on the plugin page, not only in the log
+                        keep_stop(&data_dir, Some(STATE_UNREADABLE));
                         return false;
                     }
                 };
@@ -1726,7 +1957,7 @@ pub fn start(st: crate::api::AppState) -> bool {
                 if !due(&state, now, *last, woken) {
                     return waits_fast(&state, now);
                 }
-                state.private_seen = private_seen.borrow().clone();
+                state.mem = mem.borrow().clone();
                 *last = now;
                 let store = aib_dmq_store::Store::new(&state_root, &state_root).without_git();
                 let e = Env {
@@ -1735,10 +1966,15 @@ pub fn start(st: crate::api::AppState) -> bool {
                     secrets: secrets.as_ref(),
                     wire: wire.as_ref(),
                     now,
-                    rows: Some(&live),
+                    rows: Some(live.as_ref()),
+                    keep: Some(&|st: &State| {
+                        if let Err(e) = st.save(&data_dir) {
+                            tracing::warn!(error = %e, "duet mailbox: state not kept");
+                        }
+                    }),
                 };
                 let r = pass(&settings, &mut state, &e);
-                *private_seen.borrow_mut() = state.private_seen.clone();
+                *mem.borrow_mut() = state.mem.clone();
                 keep_stop(&data_dir, r.err());
                 match r {
                     Ok(c) if c.posted + c.replies + c.skipped > 0 => tracing::info!(
@@ -1833,6 +2069,11 @@ mod tests {
         public: Mutex<bool>,
         /// how many times the repository was asked whether it is private (not kept in `sent`)
         repo_asked: Mutex<u32>,
+        /// the comments the mailbox already holds, and how many times they were asked for
+        there: Mutex<Vec<Value>>,
+        there_asked: Mutex<u32>,
+        /// the next post is taken but its answer is lost
+        post_lost: Mutex<bool>,
     }
     impl Wire for Fake {
         fn send(&self, req: &Request, token: &Token) -> Answer {
@@ -1841,7 +2082,23 @@ mod tests {
                 let private = !*self.public.lock().unwrap();
                 return Ok((200, json!({"private": private}).to_string().into_bytes()));
             }
+            // which letters are there already (`letters_there`)
+            if req.method == "GET" && req.url.contains("per_page=100&page=") {
+                *self.there_asked.lock().unwrap() += 1;
+                let l = self.there.lock().unwrap().clone();
+                return Ok((200, Value::Array(l).to_string().into_bytes()));
+            }
             let mut sent = self.sent.lock().unwrap();
+            if req.method == "POST" && std::mem::take(&mut *self.post_lost.lock().unwrap()) {
+                // GitHub has the comment, its answer never arrives
+                let v: Value = serde_json::from_str(req.body.as_deref().unwrap()).unwrap();
+                self.there.lock().unwrap().push(comment(
+                    700,
+                    "aibd-login",
+                    v["body"].as_str().unwrap(),
+                ));
+                return Err("timeout");
+            }
             sent.push((req.clone(), token.expose().to_vec()));
             if req.method == "POST" {
                 let status = self.post_status.lock().unwrap().unwrap_or(201);
@@ -1912,6 +2169,7 @@ mod tests {
             wire,
             now: 1_700_000_100,
             rows: None,
+            keep: None,
         }
     }
 
@@ -1935,6 +2193,9 @@ mod tests {
         paused: Mutex<bool>,
         /// the loop guard finds the thread looping after a reply
         loops: Mutex<bool>,
+        /// the conversation takes no post now
+        full: Mutex<bool>,
+        held: crate::bot::held::Book,
     }
     /// A reply posted back: seat, thread, the line it answers, its text, its key.
     type Reply = (String, String, Option<String>, String, String);
@@ -1968,7 +2229,10 @@ mod tests {
             post: Option<&str>,
             text: &str,
             key: &str,
-        ) -> bool {
+        ) -> Said {
+            if *self.full.lock().unwrap() {
+                return Said::Later;
+            }
             self.replies.lock().unwrap().push((
                 seat.into(),
                 thread.into(),
@@ -1976,7 +2240,17 @@ mod tests {
                 text.into(),
                 key.into(),
             ));
+            Said::In
+        }
+        fn held(&self) -> crate::bot::held::Lines {
+            self.held.all()
+        }
+        fn hold(&self, id: &str, l: crate::bot::held::Line) -> bool {
+            self.held.hold(id, l);
             true
+        }
+        fn release(&self, id: &str) {
+            self.held.release(id);
         }
         fn read(&self, _seat: &str, id: &str) {
             self.read.lock().unwrap().push(id.to_owned());
@@ -2011,6 +2285,24 @@ mod tests {
                 .filter(|id| !shut.contains(id))
                 .cloned()
                 .collect()
+        }
+    }
+
+    #[test]
+    fn what_a_conversation_answers_is_in_later_or_never() {
+        for (status, said) in [
+            (200, Said::In),
+            (201, Said::In),
+            // the letter's answer is there already, in other words
+            (409, Said::In),
+            (429, Said::Later),
+            (500, Said::Later),
+            (403, Said::Later),
+            (400, Said::Never),
+            (404, Said::Never),
+            (413, Said::Never),
+        ] {
+            assert_eq!(Said::of(status), said, "{status}");
         }
     }
 
@@ -2090,6 +2382,230 @@ mod tests {
             post_id: Some("q_00000000000000b1".into()),
             text: "幫我看一下這段".into(),
         });
+    }
+
+    /// The line dropped after GitHub took the comment: the letter is not posted a second time;
+    /// the next pass finds it there and waits for its reply.
+    #[test]
+    fn a_letter_whose_answer_was_lost_on_the_line_is_not_posted_again() {
+        let (_d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        *wire.post_lost.lock().unwrap() = true;
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        let mut state = State::default();
+        assert_eq!(pass(&s, &mut state, &e), Err(crate::pr_api::OTHER));
+        assert!(rows.delivered.lock().unwrap().is_empty() && state.posted.is_empty());
+        assert!(state.mem.unsure, "reason: lost_answer_forgotten");
+        // back on the line
+        let c = pass(&s, &mut state, &e).unwrap();
+        assert_eq!(c.posted, 1);
+        assert_eq!(posts(&wire).len(), 0, "reason: letter_posted_twice");
+        assert_eq!(state.posted.get(L2), Some(&700));
+        assert_eq!(*rows.delivered.lock().unwrap(), [L2]);
+        // sure again: the mailbox is not read for it any more
+        let asked = *wire.there_asked.lock().unwrap();
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(*wire.there_asked.lock().unwrap(), asked);
+    }
+
+    /// aibd stopped right after a post: before the state was kept (the mailbox itself says the
+    /// letter is there), or after it and before the row was marked. Neither posts it again.
+    #[test]
+    fn an_aibd_stopped_after_a_post_does_not_post_the_letter_again() {
+        let (_d, store) = ledger();
+        let s = settings(&["owner-login"]);
+        // the state never got to the disk
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        *wire.there.lock().unwrap() = vec![
+            comment(41, "someone", "[aibd] 信 q_00000000000000ff\n別封"),
+            comment(
+                42,
+                "aibd-login",
+                &comment_body(L2, "aib 對話", "幫我看一下這段"),
+            ),
+        ];
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let mut state = State::default();
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(posts(&wire).len(), 0, "reason: posted_again_after_restart");
+        assert_eq!(state.posted.get(L2), Some(&42));
+        // the state got there, the row did not
+        let rows = FakeRows::default();
+        one_line(&rows);
+        e.rows = Some(&rows);
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(posts(&wire).len(), 0);
+        assert_eq!(
+            *rows.delivered.lock().unwrap(),
+            [L2],
+            "reason: posted_row_left_queued"
+        );
+    }
+
+    /// The state is kept right after each letter, before its row is marked delivered: the other
+    /// way round, an aibd stopped in between would pass over the letter's reply.
+    #[test]
+    fn a_posted_letter_is_on_disk_before_its_row_is_marked() {
+        let (d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        let seen = Mutex::new(Vec::new());
+        let keep = |st: &State| {
+            st.save(d.path()).unwrap();
+            let on_disk = State::load(d.path()).unwrap();
+            seen.lock().unwrap().push((
+                on_disk.rows.contains_key(L2),
+                rows.delivered.lock().unwrap().len(),
+            ));
+        };
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        e.keep = Some(&keep);
+        pass(&settings(&["owner-login"]), &mut State::default(), &e).unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [(true, 0)],
+            "reason: marked_before_it_was_on_disk"
+        );
+    }
+
+    /// A reply its conversation does not take now (twenty seat posts in a row, the library
+    /// busy) is not lost: it is kept, the letter stays open, and it is posted later, once.
+    #[test]
+    fn a_reply_the_conversation_does_not_take_is_kept_and_posted_later() {
+        let (_d, store) = ledger();
+        let rows = FakeRows::default();
+        one_line(&rows);
+        let wire = Fake::default();
+        let mut e = env(&store, &Store1, &wire);
+        e.rows = Some(&rows);
+        let s = settings(&["owner-login"]);
+        let mut state = State::default();
+        pass(&s, &mut state, &e).unwrap();
+        *wire.list.lock().unwrap() =
+            vec![comment(21, "owner-login", &format!("[Duet] {L2} 看完了"))];
+        *rows.full.lock().unwrap() = true;
+        pass(&s, &mut state, &e).unwrap();
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(rows.held.all().len(), 1, "reason: reply_lost");
+        assert!(
+            rows.closed.lock().unwrap().is_empty(),
+            "reason: closed_without_its_reply"
+        );
+        *rows.full.lock().unwrap() = false;
+        assert_eq!(crate::bot::held::retry(&rows, 1_700_000_200, &|_| true), 1);
+        let got = rows.replies.lock().unwrap().clone();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].3.as_str(), got[0].4.as_str()),
+            ("看完了", "duet:21")
+        );
+        assert_eq!(rows.closed.lock().unwrap()[0].2, "看完了");
+        pass(&s, &mut state, &e).unwrap();
+        assert_eq!(rows.replies.lock().unwrap().len(), 1);
+    }
+
+    /// The 1.x ledger could not be written when a reply came: the comment is read again on the
+    /// next pass (its reply was lost before), a few times at most.
+    #[test]
+    fn a_reply_the_ledger_could_not_take_is_read_again() {
+        /// Breaks the ledger's lock when the comments are read, while `on`.
+        struct Breaks<'a>(&'a Fake, PathBuf, Mutex<bool>);
+        impl Wire for Breaks<'_> {
+            fn send(&self, req: &Request, token: &Token) -> Answer {
+                if *self.2.lock().unwrap() && req.url.contains("/comments?per_page=30") {
+                    let away = self.1.with_extension("away");
+                    std::fs::rename(&self.1, away).unwrap();
+                    std::fs::create_dir(&self.1).unwrap();
+                }
+                self.0.send(req, token)
+            }
+        }
+        let mend = |lock: &Path| {
+            std::fs::remove_dir(lock).unwrap();
+            std::fs::rename(lock.with_extension("away"), lock).unwrap();
+        };
+        let (d, store) = ledger();
+        let dir = d
+            .path()
+            .join("state/dm-queue")
+            .join(SEAT)
+            .join(aib_dmq::lock::TRANSITION_LOCK);
+        put(&store, L1, "queued", "第一封");
+        let fake = Fake::default();
+        let wire = Breaks(&fake, dir.clone(), Mutex::new(false));
+        let e = env(&store, &Store1, &wire);
+        let s = settings(&["owner-login"]);
+        let mut state = State::default();
+        pass(&s, &mut state, &e).unwrap();
+        *fake.list.lock().unwrap() = vec![comment(31, "owner-login", &format!("[Duet] {L1} 好"))];
+        *wire.2.lock().unwrap() = true;
+        assert_eq!(pass(&s, &mut state, &e), Err("ledger"));
+        mend(&dir);
+        assert_eq!(state.last_comment, 0, "reason: reply_passed_over");
+        *wire.2.lock().unwrap() = false;
+        let c = pass(&s, &mut state, &e).unwrap();
+        assert_eq!(c.replies, 1);
+        assert_eq!(item(&store, L1)["status"], "done");
+        // a ledger that stays broken holds the later comments up for a few passes only
+        put(&store, L2, "queued", "第二封");
+        pass(&s, &mut state, &e).unwrap();
+        fake.list
+            .lock()
+            .unwrap()
+            .push(comment(32, "owner-login", &format!("[Duet] {L2} 好")));
+        *wire.2.lock().unwrap() = true;
+        for n in 1..=crate::bot::limits::RETRIES {
+            assert_eq!(pass(&s, &mut state, &e), Err("ledger"));
+            mend(&dir);
+            let past = state.last_comment == 32;
+            assert_eq!(past, n == crate::bot::limits::RETRIES, "try {n}");
+        }
+    }
+
+    /// A state file cut in half: no pass (nothing posted twice), the page is told, and the file
+    /// is left as it is. What a pass writes is what an older build reads.
+    #[test]
+    fn a_broken_state_file_is_an_error_and_a_written_one_has_only_the_known_fields() {
+        let d = tempfile::tempdir().unwrap();
+        let mut st = State {
+            last_comment: 7,
+            ..State::default()
+        };
+        st.mem.unsure = true;
+        st.save(d.path()).unwrap();
+        let f = d.path().join(STATE_FILE);
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "last_comment",
+                "mailbox",
+                "posted",
+                "rows",
+                "since",
+                "tally",
+                "woke"
+            ],
+            "reason: a_field_an_older_build_refuses"
+        );
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+        let whole = std::fs::read(&f).unwrap();
+        std::fs::write(&f, &whole[..whole.len() / 2]).unwrap();
+        assert!(
+            State::load(d.path()).is_err(),
+            "reason: half_a_state_taken_as_new"
+        );
     }
 
     /// The loop guard (Andy 12-20): a seat it paused is sent nothing; its line waits for the
@@ -2438,8 +2954,8 @@ mod tests {
                 Vec::new()
             }
             fn delivered(&self, _: &str) {}
-            fn reply(&self, _: &str, _: &str, _: Option<&str>, _: &str, _: &str) -> bool {
-                true
+            fn reply(&self, _: &str, _: &str, _: Option<&str>, _: &str, _: &str) -> Said {
+                Said::In
             }
             fn note(&self, seat: &str, title: Option<&str>, text: &str) -> Result<String, String> {
                 self.0
@@ -2898,6 +3414,9 @@ mod tests {
         assert_eq!(st.last_comment, 0);
         assert!(st.posted.is_empty());
         assert_eq!(st.tally.letters_out, 3);
+        assert!(st.mem.unsure, "a new mailbox is read before the first post");
+        // what the passes hand on to each other is not in the file
+        st.mem = Mem::default();
         let d = tempfile::tempdir().unwrap();
         st.save(d.path()).unwrap();
         assert_eq!(State::load(d.path()).unwrap(), st);

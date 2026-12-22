@@ -5317,16 +5317,7 @@ async fn relay_rejoin(
         ANEW_LINE
     };
     let told = crate::relay_wait::told(seat_id, line);
-    let typed = match crate::seat_input::user_line(&told) {
-        Ok(l) => {
-            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
-            matches!(
-                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
-                Ok(Ok(_))
-            )
-        }
-        Err(_) => false,
-    };
+    let typed = first_line_typed(st, seat_id, &session, &told).await;
     crate::seats::side_event(
         st,
         "account_relay",
@@ -5340,6 +5331,39 @@ async fn relay_rejoin(
     )
     .await;
     Ok(())
+}
+
+/// aibd's own first `line` typed to `seat_id` in `session`, the one aibd just started for it:
+/// once, or not at all. A codex seat takes no text until its thread is there (nothing of the
+/// line was written then), so it is asked again until that seat is ready or
+/// [`crate::timers::SEAT_FIRST_LINE_WAIT`] is over. Not typed to a seat its person stopped, to
+/// another session, or behind words its person typed while it was waited for. Whether it was.
+async fn first_line_typed(st: &AppState, seat_id: &str, session: &str, line: &str) -> bool {
+    let Ok(l) = crate::seat_input::user_line(line) else {
+        return false;
+    };
+    let (s, sid, session) = (st.sessions.clone(), seat_id.to_owned(), session.to_owned());
+    let typed = tokio::task::spawn_blocking(move || {
+        use crate::sessions::InputError as E;
+        let op = crate::timers::SEAT_FIRST_LINE_WAIT.begin(None);
+        loop {
+            match s.write_input(&sid, &l) {
+                Ok(_) => return true,
+                Err(E::Starting | E::Queued | E::Busy) => {}
+                Err(_) => return false,
+            }
+            if !op.tick() {
+                return false;
+            }
+            let same = s
+                .get(&session)
+                .is_some_and(|r| matches!(r.state, "running" | "pending"));
+            if !same || person_stopped(&sid) || s.in_turn(&sid) {
+                return false;
+            }
+        }
+    });
+    typed.await.unwrap_or(false)
 }
 
 /// Why a seat that the book already moved to its next account did not start there, as the
@@ -5624,16 +5648,7 @@ async fn relay_go(
     .await;
     let line = crate::seat_clear::first_line(&h.path, h.sha256.as_deref(), unclosed);
     let line = crate::relay_wait::told(seat_id, &line);
-    let typed = match crate::seat_input::user_line(&line) {
-        Ok(l) => {
-            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
-            matches!(
-                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
-                Ok(Ok(_))
-            )
-        }
-        Err(_) => false,
-    };
+    let typed = first_line_typed(st, seat_id, &session, &line).await;
     if !typed {
         // not used up: the person can still send 請它讀交接單 from the page
         crate::seat_now::board().set_handoff(seat_id, h.clone());
@@ -8049,16 +8064,7 @@ async fn switch_now(
     } else {
         ANEW_LINE
     };
-    let typed = match crate::seat_input::user_line(line) {
-        Ok(l) if goes_on => {
-            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
-            matches!(
-                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
-                Ok(Ok(_))
-            )
-        }
-        _ => false,
-    };
+    let typed = goes_on && first_line_typed(st, seat_id, &session, line).await;
     crate::seats::side_event(
         st,
         "account_relay",
@@ -8381,16 +8387,7 @@ async fn disable_rejoin(
     if stopped_in_the_start(st, seat_id).await {
         return Err(NOT_RUNNING);
     }
-    let typed = match crate::seat_input::user_line(DISABLE_LINE) {
-        Ok(l) => {
-            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
-            matches!(
-                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
-                Ok(Ok(_))
-            )
-        }
-        Err(_) => false,
-    };
+    let typed = first_line_typed(st, seat_id, &session, DISABLE_LINE).await;
     crate::seats::side_event(
         st,
         "account_relay",
@@ -10898,7 +10895,7 @@ mod tests {
             .find("crate::revive::rejoin_held(st, seat_id)")
             .expect("reason: line_before_next");
         let line = re
-            .find("user_line(DISABLE_LINE)")
+            .find("first_line_typed(st, seat_id, &session, DISABLE_LINE)")
             .expect("reason: line_before_next");
         assert!(pick < start && start < line, "reason: line_before_next");
         assert!(
@@ -10959,7 +10956,7 @@ mod tests {
                 checks.len() == 2 && checks[0] < at && checks[1] > at,
                 "reason: rejoined_unticked {f}"
             );
-            let typed = b.find("crate::seat_input::user_line(").unwrap();
+            let typed = b.find("first_line_typed(").unwrap();
             assert!(checks[1] < typed, "reason: rejoined_unticked {f}");
         }
         let one = body("async fn disable_stop_one(");

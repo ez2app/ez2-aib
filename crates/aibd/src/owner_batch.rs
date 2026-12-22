@@ -303,6 +303,7 @@ fn refuse(code: StatusCode, reason: &str, more: Value) -> Response {
     let word = match code {
         StatusCode::FORBIDDEN => "forbidden",
         StatusCode::CONFLICT => "conflict",
+        StatusCode::INTERNAL_SERVER_ERROR => "internal",
         _ => "bad_request",
     };
     let mut v = serde_json::json!({"code": word,
@@ -392,7 +393,22 @@ pub async fn open(st: AppState, page: crate::pairing::PageAccess, body: Value) -
         .collect();
     let mut asks = Vec::new();
     for i in &kept_at {
-        let (r, got) = crate::owner_ok::collecting(send(&st, page, list[*i].1.clone())).await;
+        // each item on a task of its own: polled here it would run inside this very act, and the
+        // two together need more of a worker's 2 MiB stack than a debug build has left. Dropped
+        // with this request, as before (a `JoinSet` ends what is still in it).
+        let mut item = tokio::task::JoinSet::new();
+        item.spawn(crate::owner_ok::collecting(send(
+            &st,
+            page,
+            list[*i].1.clone(),
+        )));
+        let Some(Ok((r, got))) = item.join_next().await else {
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                serde_json::json!({"i": i, "message": "this item could not be collected"}),
+            );
+        };
         if r.status() != StatusCode::ACCEPTED {
             let status = r.status();
             let b = body_of(r).await;

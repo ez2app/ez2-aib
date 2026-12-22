@@ -7,6 +7,7 @@
 //! - [`transport`]: the interface every way of sending implements.
 //! - [`accounts`]: reading and keeping a bot's keys.
 //! - [`health`]: the five-step health check.
+//! - [`held`]: answers their conversation did not take yet, kept and tried again.
 //! - [`connect`]: the plugin page's shared area, brand tabs and key cards (batch 4).
 //! - [`day_cap`]: the daily letter cap of a bot paid by use (an API), kept on disk.
 //! - [`email`]: the Email way's sender address (batch 9; sending is later).
@@ -23,6 +24,7 @@
 pub mod accounts;
 pub mod api_pass;
 pub mod artifacts;
+pub mod beside;
 pub mod caps;
 pub mod codex_pass;
 pub mod connect;
@@ -31,6 +33,7 @@ pub mod day_cap;
 pub mod email;
 pub mod github;
 pub mod health;
+pub mod held;
 pub mod limits;
 pub mod local_folder;
 pub mod long_run;
@@ -40,6 +43,7 @@ pub mod sync;
 pub mod transport;
 pub mod transport_api;
 pub mod transport_codex;
+pub mod words;
 pub mod ws;
 
 pub use caps::{is_bot, of, Cap, Via, DUET};

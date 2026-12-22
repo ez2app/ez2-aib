@@ -10,16 +10,19 @@
 //! next passes, [`RETRIES`] times in all, and then the conversation is told why. Nothing waits
 //! on a clock in between (ADR 0005): the next try is the next pass.
 //!
-//! What the bot answers is data: it only ever becomes the seat's line in the conversation.
+//! What the bot answers is data: it only ever becomes the seat's line in the conversation. An
+//! answer the conversation does not take is held ([`crate::bot::held`]) and its letter is not
+//! asked again: every request is paid for.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::bot::caps::{self, Cap, Via};
+use crate::bot::held::{post_or_hold, Line, Put, NO_PLACE};
 use crate::bot::limits::{self, BY_AIBD, RETRIES};
 use crate::bot::transport::{Letter, Sent, Transport, TransportError};
 use crate::bot::transport_api::{self, Failure};
-use crate::duet_mailbox::{Rows, Waiting};
+use crate::duet_mailbox::{Rows, Said, Waiting};
 
 /// The `why` a letter answered by the API closes with.
 pub const ANSWERED: &str = "已回";
@@ -107,7 +110,35 @@ pub fn pass(
         // the row's limits, lowered by the plugin page's shared settings
         let lim = limits::Limits::of(cap).with_shared(rows.shared_settings().as_ref());
         for w in rows.waiting(&seat) {
+            // its answer is here already and waits for the conversation; that conversation's
+            // later letters wait behind it
+            let held = rows.held();
+            if held.contains_key(&w.id)
+                || held
+                    .values()
+                    .any(|l| l.seat == seat && l.thread == w.thread)
+            {
+                c.waiting += 1;
+                continue;
+            }
+            // no post to answer: its answer could go nowhere, so nobody is asked (and paid)
+            if w.post_id.is_none() {
+                rows.answered(&seat, &w.id, NO_PLACE);
+                c.failed += 1;
+                continue;
+            }
             let key = |what: &str| format!("{what}:{}", w.id);
+            let line = |text: String, what: &str, why: &str, answer: bool| Line {
+                seat: seat.clone(),
+                thread: w.thread.clone(),
+                post_id: w.post_id.clone(),
+                text,
+                key: key(what),
+                why: why.to_owned(),
+                answer,
+                at: now,
+                n: 0,
+            };
             // over the limit: not sent, the conversation told, the row closed
             let len = limits::chars(&w.text);
             if len > lim.max_chars {
@@ -117,7 +148,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &limits::too_long_line(cap, &lim, len),
                     &key("too_long"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(&seat, &w.id, crate::duet_mailbox::TOO_LONG);
                 }
                 c.failed += 1;
@@ -130,7 +162,8 @@ pub fn pass(
                     w.post_id.as_deref(),
                     &failed_line(&TransportError::NotSet),
                     &key("not_set"),
-                ) {
+                ) != Said::Later
+                {
                     rows.answered(&seat, &w.id, NOT_SENT);
                 }
                 c.failed += 1;
@@ -159,26 +192,24 @@ pub fn pass(
             sent.push(now);
             day.note(cap.id, now);
             day_changed = true;
+            // on disk before the request: an aibd stopped while the API answers still counts it
+            if let Some(d) = &carry.day_dir {
+                day_changed = day.save(d).is_err();
+            }
             let letter = letter_of(rows, &seat, &w);
             match t.send(&letter) {
                 Ok(Sent::Answered { text }) => {
-                    if rows.reply(&seat, &w.thread, w.post_id.as_deref(), &text, &key("api")) {
-                        rows.delivered(&w.id);
-                        rows.answered(&seat, &w.id, ANSWERED);
-                        if crate::duet_mailbox::guard_after_reply(
-                            rows,
-                            &seat,
-                            &w.thread,
-                            w.post_id.as_deref(),
-                            now,
-                        ) {
-                            carry.tries.remove(&w.id);
+                    carry.tries.remove(&w.id);
+                    match post_or_hold(rows, &w.id, line(text, "api", ANSWERED, true), now) {
+                        Put::Posted => c.answered += 1,
+                        // the seat's later letters wait for the person's 「繼續」
+                        Put::Paused => {
                             c.answered += 1;
                             break;
                         }
+                        Put::Held => c.waiting += 1,
+                        Put::Closed | Put::Lost => c.failed += 1,
                     }
-                    carry.tries.remove(&w.id);
-                    c.answered += 1;
                 }
                 // an API answers in the request; anything else is not this carrier's
                 Ok(Sent::Posted { .. }) => {}
@@ -190,15 +221,12 @@ pub fn pass(
                         c.waiting += 1;
                         break;
                     }
-                    if rows.reply(
-                        &seat,
-                        &w.thread,
-                        w.post_id.as_deref(),
-                        &failed_line(&e),
-                        &key("failed"),
-                    ) {
-                        rows.answered(&seat, &w.id, NOT_SENT);
-                    }
+                    let _ = post_or_hold(
+                        rows,
+                        &w.id,
+                        line(failed_line(&e), "failed", NOT_SENT, false),
+                        now,
+                    );
                     carry.tries.remove(&w.id);
                     c.failed += 1;
                 }
@@ -339,6 +367,9 @@ mod tests {
         loops: bool,
         /// the plugin page's shared settings
         shared: Option<serde_json::Value>,
+        /// the conversation takes no post now
+        full: Mutex<bool>,
+        held: crate::bot::held::Book,
     }
 
     impl Rows for Book {
@@ -378,12 +409,25 @@ mod tests {
         fn delivered(&self, id: &str) {
             self.delivered.lock().unwrap().push(id.to_owned());
         }
-        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> bool {
+        fn held(&self) -> crate::bot::held::Lines {
+            self.held.all()
+        }
+        fn hold(&self, id: &str, l: Line) -> bool {
+            self.held.hold(id, l);
+            true
+        }
+        fn release(&self, id: &str) {
+            self.held.release(id);
+        }
+        fn reply(&self, _: &str, _: &str, _: Option<&str>, text: &str, key: &str) -> Said {
+            if *self.full.lock().unwrap() {
+                return Said::Later;
+            }
             self.said
                 .lock()
                 .unwrap()
                 .push((key.to_owned(), text.to_owned()));
-            true
+            Said::In
         }
         fn answered(&self, _: &str, id: &str, why: &str) {
             self.closed
@@ -530,6 +574,93 @@ mod tests {
         let (c, letters) = run(&b, vec![answer("一")], &mut carry, 1000);
         assert!(letters.is_empty(), "reason: long_run_lifted_daily_cap");
         assert_eq!(c.waiting, 1);
+    }
+
+    /// An answer its conversation does not take (twenty seat posts in a row, say) is kept: the
+    /// API is paid once for it, the conversation's later letters wait behind it, and it is
+    /// posted when the conversation takes posts again.
+    #[test]
+    fn a_letter_no_post_can_answer_is_not_paid_for() {
+        let b = book(1);
+        b.waiting.lock().unwrap()[0].post_id = None;
+        let (c, letters) = run(&b, vec![answer("一")], &mut Carry::default(), 1000);
+        assert_eq!(
+            (c.failed, letters.len()),
+            (1, 0),
+            "reason: paid_for_no_place"
+        );
+        assert_eq!(b.closed.lock().unwrap()[0].1, NO_PLACE);
+    }
+
+    #[test]
+    fn an_answer_the_conversation_does_not_take_is_not_asked_for_again() {
+        let b = book(2);
+        *b.full.lock().unwrap() = true;
+        let mut carry = Carry::default();
+        let (c, letters) = run(&b, vec![answer("答案")], &mut carry, 1000);
+        assert_eq!((letters.len(), c.answered, c.waiting), (1, 0, 2));
+        for now in [1060, 1120, 1180] {
+            let (_, letters) = run(&b, vec![answer("又問")], &mut carry, now);
+            assert!(letters.is_empty(), "reason: api_paid_again_for_one_letter");
+        }
+        assert!(b.closed.lock().unwrap().is_empty(), "the letter stays open");
+        *b.full.lock().unwrap() = false;
+        assert_eq!(crate::bot::held::retry(&b, 1240, &|_| true), 1);
+        assert_eq!(b.said.lock().unwrap()[0].1, "答案");
+        assert_eq!(b.closed.lock().unwrap()[0].1, ANSWERED);
+        let (c, letters) = run(&b, vec![answer("二")], &mut carry, 1240);
+        assert_eq!((letters.len(), c.answered), (1, 1), "the next letter goes");
+    }
+
+    /// A refusal that could not be said is held too, not sent to the API again.
+    #[test]
+    fn a_failure_that_cannot_be_told_is_not_sent_again() {
+        let b = book(1);
+        *b.full.lock().unwrap() = true;
+        let mut carry = Carry::default();
+        run(
+            &b,
+            vec![Err(TransportError::NoCredentials)],
+            &mut carry,
+            1000,
+        );
+        let (_, letters) = run(&b, vec![answer("又問")], &mut carry, 1060);
+        assert!(letters.is_empty(), "reason: refused_letter_sent_again");
+        *b.full.lock().unwrap() = false;
+        assert_eq!(crate::bot::held::retry(&b, 1120, &|_| true), 1);
+        assert!(b.said.lock().unwrap()[0].1.contains("金鑰"));
+        assert_eq!(b.closed.lock().unwrap()[0].1, NOT_SENT);
+    }
+
+    /// The day's count is on disk before the request goes, so an aibd stopped while the API
+    /// answers (a swap in the middle of a long answer) still counts what was paid.
+    #[test]
+    fn the_daily_count_is_on_disk_before_the_answer() {
+        struct Looks(PathBuf, std::sync::Arc<Mutex<usize>>);
+        impl Transport for Looks {
+            fn cap(&self) -> &'static Cap {
+                caps::of(transport_api::GROK).unwrap()
+            }
+            fn send(&self, _: &Letter) -> Result<Sent, TransportError> {
+                *self.1.lock().unwrap() =
+                    crate::bot::day_cap::DayBook::load(&self.0).count(transport_api::GROK, 1000);
+                answer("好")
+            }
+            fn poll(&self) -> Result<Vec<Response>, TransportError> {
+                Ok(Vec::new())
+            }
+            fn health(&self) -> Health {
+                Health::untried()
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let n = std::sync::Arc::new(Mutex::new(0));
+        let (dir, n2) = (d.path().to_path_buf(), n.clone());
+        let of = move |_: &'static Cap| -> Option<Box<dyn Transport>> {
+            Some(Box::new(Looks(dir.clone(), n2.clone())))
+        };
+        pass(&book(1), &of, &mut Carry::kept_in(d.path()), 1000);
+        assert_eq!(*n.lock().unwrap(), 1, "reason: counted_after_the_answer");
     }
 
     /// The loop guard (Andy 12-20): a seat it paused is sent nothing by the API.

@@ -119,6 +119,8 @@ pub async fn run(
         use nix::sys::resource::{setrlimit, Resource};
         let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
     }
+    // a launchd job starts with 256 open files at most; many seats and pages need more
+    crate::open_files::at_start();
     // N-web-dmbridge: <data>/bridge.json is where legacy_send reads its switch
     crate::bridge_cfg::set_dir(&cfg.data_dir);
     // Andy 12-08 16:5x: the whole machine's next_auto_limit (0 = off), as last set on the page

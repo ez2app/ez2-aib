@@ -137,6 +137,8 @@ pub struct MessageDb {
     path: PathBuf,
     tx: Option<mpsc::Sender<Job>>,
     writer: Option<JoinHandle<()>>,
+    /// Made by [`MessageDb::scratch`]: its files go when it is dropped.
+    scratch: bool,
 }
 
 pub(crate) const COLS: &str =
@@ -258,7 +260,17 @@ impl MessageDb {
             path: path.to_path_buf(),
             tx: Some(tx),
             writer: Some(writer),
+            scratch: false,
         })
+    }
+
+    /// [`MessageDb::open`] of a library for one test at `path`, a name nothing else uses: when
+    /// it is dropped its file, `-wal` and `-shm` are removed (they stayed in the temp folder,
+    /// about eighty from one run of aibd's tests). Never a library anyone keeps.
+    pub fn scratch(path: &Path) -> Result<MessageDb> {
+        let mut db = Self::open(path)?;
+        db.scratch = true;
+        Ok(db)
     }
 
     pub fn path(&self) -> &Path {
@@ -715,6 +727,14 @@ impl Drop for MessageDb {
         drop(self.tx.take());
         if let Some(w) = self.writer.take() {
             let _ = w.join();
+        }
+        if self.scratch {
+            // the writer is gone, so nothing holds the files (Windows removes no open file)
+            for end in ["", "-wal", "-shm"] {
+                let mut f = self.path.clone().into_os_string();
+                f.push(end);
+                let _ = std::fs::remove_file(f);
+            }
         }
     }
 }

@@ -88,6 +88,9 @@ pub struct Pause {
     pub since: i64,
 }
 
+/// Read, changed and written as one: the carriers' threads and the page's 「繼續」 all write it.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The paused seats, by seat id; a private file in aibd's data folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Paused {
@@ -149,6 +152,7 @@ pub fn check(
     turns: &[Turn],
     now: i64,
 ) -> std::io::Result<Option<String>> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = Paused::load(data);
     if p.is_paused(seat) {
         // already paused, or the file does not read (everything counts as paused; not rewritten)
@@ -181,6 +185,7 @@ pub fn resume(data: &Path, seat: &str) -> std::io::Result<bool> {
 
 /// [`resume`] at `now` (unix seconds): the turns up to `now` no longer count for this seat.
 pub fn resume_at(data: &Path, seat: &str, now: i64) -> std::io::Result<bool> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = Paused::load(data);
     if p.broken {
         return Err(std::io::Error::other("bot-paused.json does not read"));
@@ -324,6 +329,24 @@ mod tests {
         assert!(looping(&t), "reason: ai_seat_and_bot_not_a_loop");
         t.push(turn_of(Some("human"), 99_000));
         assert!(!looping(&t));
+    }
+
+    /// As it is today (preview.27 on): aibd's own scheduled wake is a post with no person
+    /// (`sender_kind` system) and the bot's answer is one more, so with nobody talking the
+    /// answer to the fourth wake is the eighth in a row and pauses the seat, days apart or not.
+    /// How this should be is the owner's to choose; this only says what happens.
+    #[test]
+    fn four_wakes_answered_with_nobody_talking_pause_the_seat_today() {
+        let d = tempfile::tempdir().unwrap();
+        let day = 86_400;
+        let mut t = vec![turn_of(Some("human"), 0)];
+        for wake in 1..=4 {
+            t.push(turn_of(Some("system"), wake * day));
+            t.push(turn_of(Some("seat"), wake * day + 60));
+            let said = check(d.path(), "seat_w", "grokapi", "Grok", &t, wake * day + 60).unwrap();
+            assert_eq!(said.is_some(), wake == 4, "wake {wake}");
+        }
+        assert!(Paused::load(d.path()).is_paused("seat_w"));
     }
 
     #[test]

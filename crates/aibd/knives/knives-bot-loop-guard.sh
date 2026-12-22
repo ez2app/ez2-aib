@@ -2,7 +2,7 @@
 # aib-knives: os=unix
 # The loop guard (Andy 12-20, BOT 串接 batches 6-9 integration; crates/aibd/src/bot/loop_guard.rs
 # and the three ways a bot's reply comes back: the GitHub mailbox in duet_mailbox.rs, an API in
-# bot/api_pass.rs, the Codex desktop app in bot/codex_pass.rs): a paused bot seat is sent nothing,
+# bot/api_pass.rs, both through bot/held.rs, the Codex desktop app in bot/codex_pass.rs): a paused bot seat is sent nothing,
 # a reply in a looping thread pauses the seat and says so, a pause file that does not read holds
 # every seat, and after the person's 「繼續」 only what was said after it counts. Each rule broken
 # turns its test red. Run from the repo root.
@@ -16,9 +16,9 @@ python3 -I scripts/knife.py crates/aibd/src/duet_mailbox.rs \
   --expect-fail 'duet_mailbox::tests::a_paused_bot_seat_is_sent_nothing_by_the_mailbox' \
   -- cargo test -p aibd --locked --lib 'duet_mailbox::tests::a_paused_bot_seat_is_sent_nothing_by_the_mailbox'
 # BLG2 (a reply that came back by the mailbox is not looked at by the loop guard)
-python3 -I scripts/knife.py crates/aibd/src/duet_mailbox.rs \
-  '                        guard_after_reply(rows, &r.seat, t, r.post_id.as_deref(), env.now);' \
-  '                        let _ = env.now < 0 && guard_after_reply(rows, &r.seat, t, r.post_id.as_deref(), env.now);' \
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '    let paused = l.answer && guard_after_reply(rows, &l.seat, &l.thread, l.post_id.as_deref(), now);' \
+  '    let paused = l.answer && now < 0 && guard_after_reply(rows, &l.seat, &l.thread, l.post_id.as_deref(), now);' \
   --expect-fail 'duet_mailbox::tests::a_looping_reply_by_the_mailbox_pauses_the_seat' \
   -- cargo test -p aibd --locked --lib 'duet_mailbox::tests::a_looping_reply_by_the_mailbox_pauses_the_seat'
 # BLG3 (an API sends to a paused seat)
@@ -28,9 +28,9 @@ python3 -I scripts/knife.py crates/aibd/src/bot/api_pass.rs \
   --expect-fail 'bot::api_pass::tests::a_paused_api_seat_is_sent_nothing' \
   -- cargo test -p aibd --locked --lib 'bot::api_pass::tests::a_paused_api_seat_is_sent_nothing'
 # BLG4 (an API's answer is not looked at by the loop guard)
-python3 -I scripts/knife.py crates/aibd/src/bot/api_pass.rs \
-  '                        if crate::duet_mailbox::guard_after_reply(' \
-  '                        if now < 0 && crate::duet_mailbox::guard_after_reply(' \
+python3 -I scripts/knife.py crates/aibd/src/bot/held.rs \
+  '    let paused = l.answer && guard_after_reply(rows, &l.seat, &l.thread, l.post_id.as_deref(), now);' \
+  '    let paused = l.answer && now < 0 && guard_after_reply(rows, &l.seat, &l.thread, l.post_id.as_deref(), now);' \
   --expect-fail 'bot::api_pass::tests::a_looping_api_answer_pauses_the_seat' \
   -- cargo test -p aibd --locked --lib 'bot::api_pass::tests::a_looping_api_answer_pauses_the_seat'
 # BLG5 (the Codex desktop app gets letters queued for a paused seat)

@@ -1566,7 +1566,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     // 5b560 r8 ④:選取期間輸入框上方不出字(會被截進圖裡),只有鈕寫「選取中…」;截好 / 取消 / 失敗 / 回的不是圖,都放回「📸 截圖」
     for (const [nm, bx] of [['ok', p2], ['cancel', c], ['busy', busy], ['perm', perm], ['nopng', n]]) ok(JSON.stringify(bx.seen) === '[["",true]]' && bx.CT.shooting === false, 'reason: shot_hint_line_in_picture ' + nm + ' ' + JSON.stringify(bx.seen) + ' ' + bx.CT.shooting);
     { const box = { calls: [], CT: { note: '', att: [], shooting: true } }; vm.createContext(box);
-      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const act = async (t) => { calls.push(t); return {}; };\n' + ws.slice(a, b) + '\nthis.go = ctShot;', box);
+      vm.runInContext('const ctHas = () => true; const attMax = () => 4; const attFull = () => \'\'; const render = () => {}; const errText = (e) => String(e && e.message); const act = async (t) => { calls.push(t); return {}; };\n' + ws.slice(a, b) + '\nthis.go = ctShot;', box);
       await box.go(); ok(box.calls.length === 0 && box.CT.shooting === true, 'reason: shot_twice_while_picking'); }
     ok(ws.includes(`const btn = CT.shooting ? '<button type="button" class="bt tab tshot on" data-ct="shot" disabled aria-busy="true" title="在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)">📸 選取中…</button>' :`) && !ws.includes("CT.note = '在螢幕上拖框選一塊"), 'reason: shot_button_not_busy');
     })());
@@ -21174,6 +21174,10 @@ lateChecks.push((async () => {
     a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiEmpty = a.el.innerHTML;
     a.inputs['grokapi:base_url'] = { value: ' https://api.example.test/v1 ' }; a.inputs['grokapi:model'] = { value: 'm-1 ' };
     a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiSaved = a.el.innerHTML;
+    // 28:今天送了幾封、上限幾封、上次同步;紀錄讀不到不寫成 0 封
+    const cnt = (api, codex) => { const s = ST(true); s.synced_at = 1800000000; s.tabs[1].bots[0].api = { base_url: 'u', model: 'm', ...api }; s.tabs[2].bots = [{ id: 'codexbot', name: 'Dots（bot）', wired: true, via: 'codex_desktop', needs_key: false, codex }]; return s; };
+    const n1 = mountWith(() => cnt({ sent_day: 7, per_day: 100 }, { sent: 4, replied: 3, waiting: 1 })), n2 = mountWith(() => cnt({ sent_day: null, per_day: 100 }, { sent: null })); await tick();
+    r.count = [n1, n2].map((x) => { x.press({ 'data-bctab': 'grok' }); const g1 = x.el.innerHTML; x.press({ 'data-bctab': 'codex' }); return [g1, x.el.innerHTML]; });
     a.press({ 'data-bctab': 'muse' }); r.muse = a.el.innerHTML;
     a.type('per_min', '3'); a.type('wake_times', '09:00,14:00'); a.press({ 'data-bc': 'save' }); await tick();
     r.sent = a.sent;
@@ -21195,6 +21199,38 @@ lateChecks.push((async () => {
     && keySent && keySent[1].bot === 'grokapi' && keySent[1].key === 'xai-SECRETKEY123456' && r.keyIn === '' && !r.keyed.includes('SECRETKEY') && r.keyed.includes('金鑰已存')
     && r.muse.includes('Muse 還沒開放'),
   'reason: bot_connect_key_is_sent_once_and_never_drawn');
+  // R22 四語:每一格、每個分頁、aibd 送來的每一句(共用設定、測一下五段、Dots 的原因)換成英、韓就不剩漢字;日文每句都跟中文不同
+  {
+    const rust = (f, from) => { const x = prodRs('crates/aibd/src/bot/' + f), y = from ? x.slice(x.indexOf(from), x.indexOf('\n}', x.indexOf(from))) : x; return [...y.replace(/^\s*\/\/.*$/gm, '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).filter((w) => /[\u4e00-\u9fff]/.test(w)); };
+    const words = [...rust('connect.rs'), ...rust('health.rs'), ...rust('transport_codex.rs', 'pub fn say(')].map((w) => w.replace(/\{[^}]*\}/g, 'x1')).filter((w) => !w.startsWith('x1 · API ')); // 那兩句是系統確認窗的，不在這一頁
+    const show = async (lang, tab, st, check) => {
+      const H = {}, el = { innerHTML: '', addEventListener: (k, f) => { H[k] = f; }, removeEventListener() {}, querySelector: () => null };
+      const off = reg.mount(el, { lang, said: () => '', act: async (k) => (k === 'bot_check' ? check : st) }); await tick();
+      const press = (at) => H.click({ target: { closest: () => ({ disabled: false, hasAttribute: (a) => a in at, getAttribute: (a) => (a in at ? at[a] : null) }) }, preventDefault() {} });
+      press({ 'data-bctab': tab }); if (check) { press({ 'data-bc': 'check', 'data-bcid': 'b' }); await tick(); } off(); return el.innerHTML;
+    };
+    const full = () => { const s = ST(true); s.synced_at = 1800000000; s.local = { available: false };
+      const pz = [{ seat: 'seat_1', since: 1 }];
+      s.tabs = [{ brand: 'claude', title: 'Claude Duet', bots: [{ id: 'b', name: 'B', wired: true, via: 'github_mailbox', unlimited: true, paused: pz }] },
+        { brand: 'grok', title: 'Grok', bots: ['key_set', 'no_key', 'key_file_too_open', 'key_unreadable'].map((key, i) => ({ id: 'b' + i, name: 'G', wired: false, via: 'api', needs_key: true, key, api: i ? { base_url: 'u', model: 'm', sent_day: 1, per_day: 2 } : { sent_day: null } })) },
+        { brand: 'codex', title: 'Dots', bots: [{ id: 'c', name: 'D', via: 'codex_desktop', codex: { sent: 1, replied: 1, waiting: 0 } }, { id: 'c2', name: 'D', via: 'codex_desktop', codex: { sent: null } }] },
+        { brand: 'muse', title: 'Muse', bots: [], muse: { via_title: '本機資料夾', cap_now: 30, table_per_hour: 60, seat: 'x', spec_pending: rust('local_folder.rs', 'pub const PENDING_SPEC').slice(0, 5) } }, { brand: 'soon', title: 'Soon', soon: true, bots: [] }];
+      s.shared.items = words.map((say, i) => ({ id: 'w' + i, title: '安全上限', ok: i % 3 === 0, required: i % 3 === 1, say })); return s; };
+    const grey = ST(false), left = [], han = (h) => (h.replace(/<[^>]*>/g, '\n').match(/[^\n]*[\u4e00-\u9fff][^\n]*/g) || []);
+    for (const lang of ['en-US', 'ko']) {
+      for (const tab of ['claude', 'grok', 'codex', 'muse', 'soon']) left.push(...han(await show(lang, tab, full(), tab === 'claude' ? { ok: false, line: '卡在「金鑰或授權有效」：通行碼沒勾到信箱 repo', steps: [{ title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] } : null)));
+      left.push(...han(await show(lang, 'claude', grey)));
+    }
+    ok(words.length > 80 && !left.length, 'reason: bot_connect_words_only_in_chinese ' + [...new Set(left)].slice(0, 5).join(' / '));
+    const ja = await show('ja', 'claude', full()), zh = await show('zh-TW', 'claude', full()), li = (h) => [...h.matchAll(/<small>([^<]*)<\/small>/g)].map((m) => m[1]);
+    ok(li(ja).length === words.length && li(ja).every((w, i) => w && w !== li(zh)[i]) && zh.includes('要先完成') && ja.includes('先に設定してください'), 'reason: bot_connect_japanese_words_missing ' + li(ja).filter((w, i) => w === li(zh)[i]).slice(0, 3).join(' / '));
+    // 填進去的值也換:備用送法的名字、卡在哪一段
+    const v = await show('en', 'claude', (() => { const s = full(); s.shared.items = [{ id: 'a', title: '信箱 repo', ok: true, say: '已設好：第二大腦資料夾 ~/v。每個 bot 席在「aib-bots」底下有自己的資料夾，aibd 只讀寫裡面的 inbox 和 outbox，第二大腦的其他檔一律不碰；GitHub 信箱、Email 改成備用（給連不到這台電腦的雲端 bot）' }]; return s; })());
+    ok(v.includes('Set: the Second brain folder ~/v. Each bot seat has its own folder under &quot;aib-bots&quot;') && v.includes('GitHub mailbox, Email are the fallback'), 'reason: bot_connect_values_inside_a_line_not_translated');
+  }
+  ok(r.count && r.count[0][0].includes('24 小時內已送 7 封 · 每日上限 100 封') && r.count[0][0].includes('上次同步:') && r.count[0][1].includes('共送出 4 封、收回 3 封 · 還在等 1 封')
+    && r.count[1][0].includes('每日用量紀錄讀不到') && !r.count[1][0].includes('已送 0 封') && r.count[1][1].includes('送信紀錄讀不到') && !r.count[1][1].includes('共送出 0 封') && !r.grok.includes('每日上限'),
+  'reason: bot_connect_says_how_many_letters_went');
   const apiSent = (r.sent || []).filter((s) => s[0] === 'bot_api_set');
   ok(r.grok.includes('網址與模型:<span class="bc-st dim">還沒設') && r.grok.includes('data-bcapi="base_url"') && r.grok.includes('data-bcapi="model"') && r.grok.includes('改網址要本人確認')
     && r.apiEmpty.includes('網址和模型都要填') && apiSent.length === 1 && apiSent[0][1].bot === 'grokapi' && apiSent[0][1].base_url === 'https://api.example.test/v1' && apiSent[0][1].model === 'm-1'

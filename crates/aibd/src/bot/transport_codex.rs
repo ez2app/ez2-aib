@@ -202,6 +202,26 @@ pub fn fingerprint(text: &str) -> String {
         .collect()
 }
 
+/// The UUID a letter's submission carries (`clientUserMessageId`), made from the letter's id, so
+/// the same letter tried again (the line dropped before the answer came) names the same message.
+/// Whether the App Server drops the second one is not known (not tested against a real one).
+pub fn client_id(letter: &str) -> String {
+    let d = sha2::Sha256::digest(format!("aibd letter {letter}").as_bytes());
+    let mut uid = [0u8; 16];
+    uid.copy_from_slice(&d[..16]);
+    uid[6] = (uid[6] & 0x0f) | 0x40;
+    uid[8] = (uid[8] & 0x3f) | 0x80;
+    let h: String = uid.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
+}
+
 /// A JSON-RPC conversation with the App Server (the 1.x wire: `id`, `method`, `params`, no
 /// `jsonrpc` member).
 pub struct Rpc {
@@ -313,20 +333,13 @@ impl Rpc {
     }
 
     /// Put `text` in the thread's queue; the queued submission's id ("" when not given).
-    pub fn queue_add(&mut self, thread: &str, text: &str) -> Result<String, Failure> {
-        let mut uid = [0u8; 16];
-        getrandom::fill(&mut uid).map_err(|_| Failure::Lost)?;
-        uid[6] = (uid[6] & 0x0f) | 0x40;
-        uid[8] = (uid[8] & 0x3f) | 0x80;
-        let h: String = uid.iter().map(|b| format!("{b:02x}")).collect();
-        let client_id = format!(
-            "{}-{}-{}-{}-{}",
-            &h[..8],
-            &h[8..12],
-            &h[12..16],
-            &h[16..20],
-            &h[20..]
-        );
+    /// `client_id` is [`client_id`] of the letter.
+    pub fn queue_add(
+        &mut self,
+        thread: &str,
+        text: &str,
+        client_id: &str,
+    ) -> Result<String, Failure> {
         let r = self.call(
             "thread/queue/add",
             json!({"threadId": thread, "clientUserMessageId": client_id,
@@ -467,20 +480,35 @@ pub struct Pending {
     /// Whether its turn has started.
     #[serde(default)]
     pub read: bool,
+    /// The turn that took it, once seen.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub turn: String,
 }
 
-/// What the turns say about the letters in the queue: each letter is matched to the oldest turn
-/// not matched yet whose user message has its fingerprint; a turn that started is 已讀, a
-/// finished one is the reply (its agent messages, or a line saying it stopped).
-pub fn match_turns(pending: &[Pending], turns: &[TurnView]) -> Vec<Response> {
-    let mut taken = vec![false; turns.len()];
+/// What the turns say about the letters in the queue: each letter is matched to the turn that
+/// took it, or else to the oldest turn not matched yet whose user message has its fingerprint; a
+/// turn that started is 已讀, a finished one is the reply (its agent messages, or a line saying
+/// it stopped). `used` are the turns that answered earlier letters: the same words sent again
+/// wait for a turn of their own, never the old answer. Each response comes with its turn's id.
+pub fn match_turns(
+    pending: &[Pending],
+    turns: &[TurnView],
+    used: &[String],
+) -> Vec<(Response, String)> {
+    let known = |t: &TurnView| {
+        !t.id.is_empty() && (used.contains(&t.id) || pending.iter().any(|p| p.turn == t.id))
+    };
+    let mut taken: Vec<bool> = turns.iter().map(known).collect();
     let mut out = Vec::new();
     let mut order: Vec<&Pending> = pending.iter().collect();
     order.sort_by_key(|p| p.at);
     for p in order {
-        let Some(i) =
+        let own = turns
+            .iter()
+            .position(|t| !p.turn.is_empty() && t.id == p.turn);
+        let Some(i) = own.or_else(|| {
             (0..turns.len()).find(|&i| !taken[i] && fingerprint(&turns[i].user_text) == p.sha)
-        else {
+        }) else {
             continue;
         };
         taken[i] = true;
@@ -496,14 +524,20 @@ pub fn match_turns(pending: &[Pending], turns: &[TurnView]) -> Vec<Response> {
                     t.status
                 )
             };
-            out.push(Response::Reply {
-                letter: p.id.clone(),
-                text: text.chars().take(REPLY_MAX).collect(),
-            });
+            out.push((
+                Response::Reply {
+                    letter: p.id.clone(),
+                    text: text.chars().take(REPLY_MAX).collect(),
+                },
+                t.id.clone(),
+            ));
         } else if !p.read {
-            out.push(Response::Read {
-                letter: p.id.clone(),
-            });
+            out.push((
+                Response::Read {
+                    letter: p.id.clone(),
+                },
+                t.id.clone(),
+            ));
         }
     }
     out
@@ -525,24 +559,40 @@ pub fn queued_text(cap: &Cap, letter: &Letter) -> String {
     }
 }
 
-/// The pending letters as [`super::codex_pass`] keeps them in `data_dir`.
-pub type PendingOf = dyn Fn() -> Vec<Pending> + Send + Sync;
+/// The queue's record as the transport reads it ([`super::codex_pass`] keeps it).
+pub trait Record: Send + Sync {
+    /// The letters in the queue.
+    fn pending(&self) -> Vec<Pending> {
+        Vec::new()
+    }
+    /// The turns that answered earlier letters.
+    fn used(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The turn `turn` took the letter `letter`.
+    fn took(&self, _letter: &str, _turn: &str) {}
+}
+
+/// No record: a transport that is only asked whether it is reached.
+pub struct NoRecord;
+
+impl Record for NoRecord {}
 
 /// The Codex desktop transport for one bot row.
 pub struct Codex {
     cap: &'static Cap,
     data_dir: PathBuf,
-    pending: Box<PendingOf>,
+    record: Box<dyn Record>,
 }
 
 impl Codex {
-    /// The transport of row `cap`, reading its settings in `data_dir`; `pending` gives the
+    /// The transport of row `cap`, reading its settings in `data_dir`; `record` gives the
     /// letters in the queue when it looks for replies.
-    pub fn new(cap: &'static Cap, data_dir: PathBuf, pending: Box<PendingOf>) -> Self {
+    pub fn new(cap: &'static Cap, data_dir: PathBuf, record: Box<dyn Record>) -> Self {
         Codex {
             cap,
             data_dir,
-            pending,
+            record,
         }
     }
 
@@ -557,13 +607,13 @@ impl Codex {
         let s = self.settings()?;
         let text = queued_text(self.cap, letter);
         let mut rpc = Rpc::open(&s.ep()?)?;
-        let r = rpc.queue_add(&s.thread_id, &text);
+        let r = rpc.queue_add(&s.thread_id, &text, &client_id(&letter.id));
         rpc.close();
         r.map(|_| fingerprint(&text))
     }
 
     fn look(&self) -> Result<Vec<Response>, Failure> {
-        let pending = (self.pending)();
+        let pending = self.record.pending();
         if pending.is_empty() {
             return Ok(Vec::new());
         }
@@ -571,7 +621,12 @@ impl Codex {
         let mut rpc = Rpc::open(&s.ep()?)?;
         let turns = rpc.turns(&s.thread_id);
         rpc.close();
-        Ok(match_turns(&pending, &turns?))
+        let found = match_turns(&pending, &turns?, &self.record.used());
+        for (r, turn) in &found {
+            let (Response::Read { letter } | Response::Reply { letter, .. }) = r;
+            self.record.took(letter, turn);
+        }
+        Ok(found.into_iter().map(|(r, _)| r).collect())
     }
 
     /// Steps 1 and 2 of the health check: the settings, then the App Server reached and the
@@ -836,6 +891,15 @@ mod tests {
             sha: fingerprint(text),
             at,
             read: false,
+            turn: String::new(),
+        }
+    }
+
+    /// A record the test fills.
+    struct Kept(Arc<Mutex<Vec<Pending>>>);
+    impl Record for Kept {
+        fn pending(&self) -> Vec<Pending> {
+            self.0.lock().unwrap().clone()
         }
     }
 
@@ -877,11 +941,7 @@ mod tests {
         let (d, _) = setup(&w);
         let kept: Arc<Mutex<Vec<Pending>>> = Arc::default();
         let k = kept.clone();
-        let t = Codex::new(
-            cap(),
-            d.path().to_path_buf(),
-            Box::new(move || k.lock().unwrap().clone()),
-        );
+        let t = Codex::new(cap(), d.path().to_path_buf(), Box::new(Kept(k)));
         let letter = Letter {
             seat: "seat_x".into(),
             id: "q_0000000000000001".into(),
@@ -952,7 +1012,7 @@ mod tests {
         );
         rpc.close();
         // the health check's first two steps: reached and known
-        let t = Codex::new(cap(), d.path().to_path_buf(), Box::new(Vec::new));
+        let t = Codex::new(cap(), d.path().to_path_buf(), Box::new(NoRecord));
         let h = t.health();
         assert_eq!(h.steps[0].ok, Some(true));
         assert_eq!(h.steps[1].ok, Some(true));
@@ -961,7 +1021,7 @@ mod tests {
     #[test]
     fn nothing_listening_is_said_plainly() {
         let d = tempfile::tempdir().unwrap();
-        let t = Codex::new(cap(), d.path().to_path_buf(), Box::new(Vec::new));
+        let t = Codex::new(cap(), d.path().to_path_buf(), Box::new(NoRecord));
         assert_eq!(t.health().stuck_at().map(|s| s.step), Some(Step::Settings));
         // a port nothing listens on
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -998,16 +1058,19 @@ mod tests {
                 agent: vec![],
             },
         ];
-        let r = match_turns(&p, &turns);
+        let r = match_turns(&p, &turns, &[]);
         assert_eq!(r.len(), 2);
         assert_eq!(
             r[0],
-            Response::Reply {
-                letter: "q_a".into(),
-                text: "第一".into()
-            }
+            (
+                Response::Reply {
+                    letter: "q_a".into(),
+                    text: "第一".into()
+                },
+                "t1".into()
+            )
         );
-        let Response::Reply { letter, text } = &r[1] else {
+        let Response::Reply { letter, text } = &r[1].0 else {
             panic!()
         };
         assert_eq!(letter, "q_b");
@@ -1021,7 +1084,47 @@ mod tests {
             user_text: "還在跑".into(),
             agent: vec![],
         };
-        assert!(match_turns(&[seen, pending("q_d", "沒排到", 40)], &[running]).is_empty());
+        assert!(match_turns(&[seen, pending("q_d", "沒排到", 40)], &[running], &[]).is_empty());
+    }
+
+    /// The same words sent twice: the second letter waits for its own turn; the turn that
+    /// answered the first never answers it too.
+    #[test]
+    fn the_same_words_again_wait_for_a_turn_of_their_own() {
+        let t = |id: &str, status: &str, said: &str| TurnView {
+            id: id.into(),
+            status: status.into(),
+            user_text: "繼續".into(),
+            agent: vec![said.into()],
+        };
+        let used = vec!["t1".to_owned()];
+        let old = [t("t1", "completed", "舊的回答")];
+        let p = [pending("q_b", "繼續", 20)];
+        assert!(
+            match_turns(&p, &old, &used).is_empty(),
+            "reason: old_answer_given_again"
+        );
+        let both = [
+            t("t1", "completed", "舊的回答"),
+            t("t2", "completed", "新的回答"),
+        ];
+        let r = match_turns(&p, &both, &used);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].1, "t2");
+        // a letter whose turn is known keeps it, whatever else matches
+        let mut mine = pending("q_a", "繼續", 10);
+        mine.turn = "t2".into();
+        let r = match_turns(&[mine, pending("q_b", "繼續", 20)], &both, &[]);
+        assert_eq!((r[0].1.as_str(), r[1].1.as_str()), ("t2", "t1"));
+    }
+
+    /// A letter tried again after the line dropped names the same message.
+    #[test]
+    fn a_letter_tried_again_carries_the_same_message_id() {
+        let a = client_id("q_0000000000000001");
+        assert!(uuid_ok(&a));
+        assert_eq!(a, client_id("q_0000000000000001"));
+        assert_ne!(a, client_id("q_0000000000000002"));
     }
 
     #[test]
