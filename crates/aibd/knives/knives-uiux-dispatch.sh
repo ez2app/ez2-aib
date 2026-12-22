@@ -98,7 +98,7 @@ k r40/r40-data.js 'if (!(dp && dp.unswapped && dp.unswapped(a, e, why)) && e && 
 # UD44 接回來但模型沒換成照樣送(uiux_dispatch_model_not_changed_not_sent)
 k r40/r40-dispatch.js 'if (r && r.modelBad) { j.say = r.model; settle(j, '"'"'back'"'"'); return false; }' ''
 # UD45 先不開，選過的權限又回來(uiux_dispatch_cancelled_permission_forgotten)
-k r40/r40-dispatch.js 'if (!X.keep) { X.md = {}; X.repo = {}; X.dig = {}; }' ''
+k r40/r40-dispatch.js 'if (!X.keep) { X.md = {}; X.tp = {}; X.tr = {}; X.repo = {}; X.dig = {}; }' ''
 # UD46 按登入回來，選好的不見(uiux_dispatch_login_keeps_choice)
 k r40/r40-dispatch.js 'X.nl = {}; X.ql = {}; X.keep = true;' 'X.nl = {}; X.ql = {};'
 # UD47 正在選字就換掉那一格(uiux_dispatch_repaint_waits_for_typing)

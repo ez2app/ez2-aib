@@ -55,6 +55,8 @@
     const no = (say) => ({ go: false, btn, say, fg });
     if (!N) return no('先點一位 AI');
     if (V.some((v) => v.stop)) return no('先處理上面紅框那一項');
+    if (V.some((v) => v.bad === 'tpl')) return no('剛才選的範本現在不能用，重新選一種');
+    if (V.some((v) => v.bad === 'tplc')) return no('選的範本改過了，再點一次才用新的');
     if (V.some((v) => v.bad)) return no('有一位不能用這種權限，換一種');
     if (fg && lim) return no(`確認的次數用完了，${lim} 後再按`);
     const say = miss.length ? { miss: miss.map((v) => v.n).join('、') } : fg ? `要按 ${fg} 次指紋` : ne.length ? (V.some((v) => v.kind === 'open') ? '不用按指紋。已經開著的直接交給它，不會另開一位' : '不用按指紋') : N > 1 ? '它們已經開著，直接交給它們，不會另開' : '它已經開著，直接交給它，不會另開一位';
@@ -120,7 +122,7 @@
   const D = { act: null, get: null, ver: () => null, refresh: null }, KEY = 'aib.r40.dispatch', $o = () => document.getElementById('over');
   const later = (ms, f) => { const t = setTimeout(f, ms); if (t && t.unref) t.unref(); return t; };
   const say40 = (s) => (window.r40i18n && typeof window.r40i18n.t === 'function' ? window.r40i18n.t(s) : s);
-  const fresh = () => ({ txt: '', each: {}, split: false, md: {}, repo: {}, dig: {}, cv: '', more: false, all: false, say: null, lim: 0, no: {}, nl: {}, ql: {}, seat: {}, card: null, back: '', box: '', keep: false });
+  const fresh = () => ({ txt: '', each: {}, split: false, md: {}, tp: {}, tr: {}, repo: {}, dig: {}, cv: '', more: false, all: false, say: null, lim: 0, no: {}, nl: {}, ql: {}, seat: {}, card: null, back: '', box: '', keep: false });
   let X = fresh(), MP = null, TAKE = null, WANT = null, limT = 0, PARK = [], PEND = {}, COMP = null, LATE = false; // MP:我自己畫的小選單(權限、在哪裡做、用哪個帳號)
   const FULL = () => window.R40_FULL || {};
   const rnd = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(16).slice(2));
@@ -143,6 +145,8 @@
     if (kind === 'new') {
       const d = b ? { m: 'safe', why: '' } : dflt(a, m, P), w = X.md[a.u]; v.mode = !b && w && !noFor(w, m, a.brand, P) ? w : d.m; v.why = w === v.mode ? '' : d.why;
       v.bad = b ? '' : noFor(v.mode, m, a.brand, P); v.repo = repoOf(a, v.mode); v.fp = v.mode === 'dgrs' || !!v.repo;
+      const tu = !b && X.tp[a.u], t = tu && TPL() ? TPL().of(tu) : null;
+      if (tu) { v.tpl = t || { uid: tu, name: '', on: [] }; v.why = ''; v.repo = ''; if (TPL() && TPL().usable(t)) { v.mode = t.base; v.bad = noFor(t.base, m, a.brand, P) || (TPL().noBrand(t, a.brand) ? 'tplb' : ''); v.fp = TPL().asks(t); if (t.rev !== X.tr[a.u]) v.bad = 'tplc'; } else v.bad = 'tpl'; }
     } else { v.mode = (sx && sx.mode) || ''; v.fp = (kind === 'back' && ['dgrs', 'host', 'site'].includes(v.mode)) || (kind === 'open' && !!(window.r40model && window.r40model.asks && window.r40model.asks(a))); }
     if (kind === 'open') { const f = window.r40src && window.r40src.full && !b ? window.r40src.full(a.seat) : null; if (f && f.at && !f.why) v.stop = { k: 'quota', at: f.at }; } else {
       const q = window.r40src && window.r40src.brand ? window.r40src.brand(a.brand) : null, t = Date.now() / 1000, ql = X.ql[a.brand];
@@ -153,6 +157,8 @@
     }
     return v;
   }
+  /** 自己的權限範本(r40-tpl.js):這一位選了哪一個。不在了、這一版給不了 = bad,要重選,不換成比較大的 */
+  const TPL = () => window.r40tpl || null;
   const views = () => { const L = picks(), m = M(); return L.map((a) => view(a, m, L.length)); };
   const repos = () => { const v = D.ver(); return v && Array.isArray(v.repos) ? v.repos.map((x) => String((x && x.name) || x || '')).filter(Boolean) : []; };
   const canRepo = (a, mode) => { const v = D.ver(); return a.brand !== 'codex' && !!repos().length && Array.isArray(v && v.repo_modes) && v.repo_modes.includes(mode); };
@@ -188,14 +194,17 @@
     return `<div class="r40nb" role="alert"><p>${nm}<strong>這一家 AI 現在開不了</strong>${v.stop.why ? `<small>${esc(v.stop.why)}</small>` : ''}</p><div>${sw(' g')}${rm}</div></div>`;
   }
   function modeNo(k, NV, m) { const x = NV.map((v) => [v, noFor(k, m, v.brand, prov(v.brand))]).filter((y) => y[1]); if (!x.length) return m[k] || ''; const names = x.map((y) => y[0].n).join('、'); return x[0][1] === 'machine' ? m[k] : x[0][1] === 'box' ? `${names} 在這台電腦還沒有沙盒` : `${names} 沒有這一種，只有 Claude 能用`; }
+  /** 這個範本這幾位能不能用:先看那一種,再看這一家關不關得掉它關的項目 */
+  const tplNo = (t, NV, m) => modeNo(t.base, NV, m) || ((L) => (L.length ? L.map((v) => v.n).join('、') + (L.every((v) => TPL().noBrand(t, v.brand) === 'no') ? ' 在這台電腦關不掉它關的項目' : ' 能不能用它，AIB 沒說，先不能選') : ''))(NV.filter((v) => TPL().noBrand(t, v.brand)));
   const DW = { unread: '讀不到上次的權限，先選了「討論研究」', unk: '這一版 AIB 沒說這台能不能開沙盒，先選了「討論研究」', machine: '這台電腦還不能從頁面開沙盒，先選了「討論研究」。這樣它不會改檔', box: '這一家在這台電腦還沒有沙盒，先選了「討論研究」。這樣它不會改檔', lower: '這台電腦還不能從頁面開「完全權限」，先選了「沙盒開發」' };
   function perms(V, m) {
-    const NV = V.filter((v) => v.kind === 'new' && !v.bot), old = V.filter((v) => v.kind === 'back'), ps = new Set(NV.map((v) => v.mode));
+    const NV = V.filter((v) => v.kind === 'new' && !v.bot), old = V.filter((v) => v.kind === 'back'), ps = new Set(NV.map((v) => (v.tpl ? (v.bad === 'tplc' ? '!' : 't:' + v.tpl.uid) : v.mode))), one = ps.size === 1 ? [...ps][0] : '';
     const back = old.length ? `<p class="hint">${old.length === 1 ? (NM[old[0].mode] ? `接回原本的席位，照它原本的「${NM[old[0].mode]}」。要改，開好後到它的「權限」` : '接回原本的席位，權限照它原本的。要改，開好後到它的「權限」') : `接回原本席位的 ${old.length} 位，權限照它們原本的`}</p>` : '';
     if (V.length && !NV.length) return back ? `<h3>可以做到哪裡</h3>${back}` : '';
-    const note = ps.size > 1 ? '每位不同，照它們上次的。點一格就全部改成一樣。' : NV.some((v) => v.why === 'win') ? (m.dgrs || NV.some((v) => v.brand !== 'claude') ? 'Windows 還沒有沙盒，先選了「討論研究」。這樣它不會改檔' : '現在只能討論。要它改檔，選「完全權限」') : DW[(NV.find((v) => DW[v.why]) || {}).why] || (NV.length ? '現在選好最省事。開好以後要放寬，得按指紋再重新啟動。' : '');
+    const note = NV.some((v) => v.bad === 'tpl') ? '剛才選的範本現在不能用，重新選一種。沒有自動換成別的。' : NV.some((v) => v.bad === 'tplc') ? '這個範本改過了，再點一次才用新的。' : ps.size > 1 ? (NV.some((v) => v.tpl) ? '每位不同。點一格就全部改成一樣。' : '每位不同，照它們上次的。點一格就全部改成一樣。') : NV.some((v) => v.tpl && X.repo[v.u]) ? '用自己的範本開時，這一版只能用自己的新資料夾。' : one.startsWith('t:') ? '' : NV.some((v) => v.why === 'win') ? (m.dgrs || NV.some((v) => v.brand !== 'claude') ? 'Windows 還沒有沙盒，先選了「討論研究」。這樣它不會改檔' : '現在只能討論。要它改檔，選「完全權限」') : DW[(NV.find((v) => DW[v.why]) || {}).why] || (NV.length ? '現在選好最省事。開好以後要放寬，得按指紋再重新啟動。' : '');
     return `<h3>可以做到哪裡</h3><div class="r40pm" role="group" aria-label="可以做到哪裡">${['safe', 'work', 'dgrs'].map((k) => { const no = modeNo(k, NV, m); return `<button type="button" data-dpp="${k}" data-k="p-${k}" aria-pressed="${ps.size === 1 && ps.has(k)}"${no || !NV.length ? ' aria-disabled="true"' : ''}><b>${NM[k]}</b><small>${esc(no || WHAT[k])}</small></button>`; }).join('')}</div>`
-      + `${note ? `<p class="hint">${note}</p>` : ''}${back}`; // 自己存的權限範本放在三格和這一句中間(下一批)
+      + (TPL() ? TPL().row(one.startsWith('t:') ? one.slice(2) : '', (t) => tplNo(t, NV, m), !!NV.length) : '') // 自己存的那幾組
+      + `${note ? `<p class="hint">${note}</p>` : ''}${back}`;
   }
   /** 「會帶」:只寫這一頁真的知道的。人格一定帶;角色、大腦的總結要 aibd 說它會帶才寫會帶 */
   function carry(v) {
@@ -204,10 +213,10 @@
     if (bn && dg && !off) L.push(`<em data-no-t>${esc(bn)}</em><em>的總結</em><small>${esc(`會送到 ${cloud}`)}</small>`);
     const what = a.brain && window.r40data && window.r40data._br && Array.isArray(window.r40data._br.brains) ? (window.r40data._br.brains.find((x) => x && String(x.uid) === String(a.brain)) || {}).what : '';
     return `<div class="r40cv"><button type="button" class="r40cvb" data-dp="cv" data-u="${esc(a.u)}" data-k="cv-${esc(a.u)}" aria-expanded="${op}"><b>會帶</b><span>${L.join('<i>・</i>')}</span></button>${bn && dg && dg.skip ? btn('dig', off ? '加回來' : '不要帶', ' r40lt', ` data-u="${esc(a.u)}" data-k="dig-${esc(a.u)}"`) : ''}`
-      + (off ? `<p>這一席不帶總結${v.mode === 'work' ? '，新的記憶照樣寫進它綁的大腦' : ''}</p>` : '')
+      + (off ? `<p>這一席不帶總結${v.mode === 'work' && !(v.tpl && !v.tpl.on.includes('brain')) ? '，新的記憶照樣寫進它綁的大腦' : ''}</p>` : '')
       + (op ? `<div class="r40c3"><div><small>人格：它是誰</small><b data-no-t>${esc(a.n)}</b></div><div><small>角色：這次負責什麼</small><b>${role ? esc(role) : '沒有選'}</b>${role && !takesRole() ? '<small>這一版 AIB 沒說會不會交給它，要它負責的事請寫在上面</small>' : ''}</div><div><small>第二大腦：它知道什麼</small><b${bn ? ' data-no-t' : ''}>${bn ? esc(bn) : '沒有選'}</b>${what ? `<small data-no-t>${esc(what)}</small>` : ''}<small>${!bn ? '要的話，到「進階」選' : off ? '這一席不帶總結' : dg ? esc(`總結會送到 ${cloud}`) : '這一版 AIB 沒說會不會帶總結過去'}</small></div></div>` : '') + ((t) => (t ? `<p class="r40go">${esc(t)}</p>` : ''))(window.r40data && window.r40data.goes ? window.r40data.goes(a) : '') + '</div>'; // 人格送到哪家公司:換品牌跟著換
   }
-  const mine = (v, f) => { const a = v.a, t = { P: NM[v.mode] || '', repo: v.mode === 'safe' ? '不用' : v.repo || '自己的新資料夾', acct: '照「AI 登入」排的順序' }[f], F = { P: '權限', repo: '在哪裡做', acct: '用哪個帳號' }[f]; return `<button type="button" class="fd" data-dpf="${f}" data-u="${esc(a.u)}" data-k="f-${f}-${esc(a.u)}" aria-haspopup="dialog"><em>${F}</em><b${f === 'repo' && v.repo ? ' data-no-t' : ''}>${esc(t)}</b></button>`; };
+  const mine = (v, f) => { const a = v.a, t = { P: v.tpl ? v.tpl.name || '重新選一種' : NM[v.mode] || '', repo: v.mode === 'safe' ? '不用' : v.repo || '自己的新資料夾', acct: '照「AI 登入」排的順序' }[f], F = { P: '權限', repo: '在哪裡做', acct: '用哪個帳號' }[f]; return `<button type="button" class="fd" data-dpf="${f}" data-u="${esc(a.u)}" data-k="f-${f}-${esc(a.u)}" aria-haspopup="dialog"><em>${F}</em><b${(f === 'repo' && v.repo) || (f === 'P' && v.tpl && v.tpl.name) ? ' data-no-t' : ''}>${esc(t)}</b></button>`; };
   function adv(V) {
     const N = V.length, one = N === 1 ? V[0] : null, pn = one ? T(one.a.pj) : '', per = 10, n = Math.ceil(N / per), pg = S.rp = Math.max(0, Math.min(S.rp || 0, n - 1)), F = ['pj', 'seat', 'brand', 'model', 'brain', 'role'];
     const head = `<button type="button" class="r40cf" data-dp="more" data-k="more" aria-expanded="${X.more}"><span>${one ? (pn ? `<em>進階：專案</em> <em data-no-t>${esc(pn)}</em><em>，其他照上次，不用改也能開</em>` : '進階：都照上次，不用改也能開') : `進階：${N} 位都照上次，不用改也能開`}</span><i>${X.more ? '收起' : '要改再點'}</i></button>`;
@@ -260,7 +269,7 @@
       if (!X.split && cur.length) { const L = cur.map((a) => [a.u, own(a.u, cur.length), textOf(a.u, cur.length)]); for (const [u, o, t] of L) if (!o && t) X.each[u] = t; if (L.some((x) => !x[1])) X.txt = ''; }
       X.split = true; for (const j of T0) put(j.u, j.text);
     }
-    for (const j of B) { S.as.add(j.u); if (j.md) X.md[j.u] = j.md; if (j.add.repo) X.repo[j.u] = j.add.repo; }
+    for (const j of B) { S.as.add(j.u); if (j.tp) { X.tp[j.u] = j.tp; X.tr[j.u] = j.add.rev; } else if (j.md) X.md[j.u] = j.md; if (j.add.repo) X.repo[j.u] = j.add.repo; }
     X.say = sorry(B);
   }
   const sorry = (B) => { const w = B.find((j) => !j.halt) || B[0]; return { n: B.map((j) => j.n).join('、'), t: [w.say || '沒有開成', ...(B.some((j) => j.text) ? ['寫的字還在，還沒送出。'] : [])], pair: B.some((j) => j.pair) }; };
@@ -268,13 +277,21 @@
   function open(from) {
     if (from === '+' && S.tab === 'talk' && !has() && !X.say) { S.as.clear(); S.ps.clear(); S.only = null; S.pjKey = null; S.auto = new Set(); X.split = false; } // 在專案、AI 那兩頁按的:你剛勾的都算
     if (S.ps.size && typeof pjAuto === 'function') pjAuto();
-    if (from !== 'keep') { S.rp = 0; S.mn = ''; X.more = false; X.all = false; X.cv = ''; if (!X.keep) { X.md = {}; X.repo = {}; X.dig = {}; } } X.keep = false; // 上次選了又沒開的權限不帶回來
+    if (from !== 'keep') { S.rp = 0; S.mn = ''; X.more = false; X.all = false; X.cv = ''; if (!X.keep) { X.md = {}; X.tp = {}; X.tr = {}; X.repo = {}; X.dig = {}; } } X.keep = false; // 上次選了又沒開的權限不帶回來
     X.box = ''; if (!S.as.size) for (const a of S.A) if ((X.each[a.u] || '').trim()) { S.as.add(a.u); X.split = true; } // 還沒送的字是誰的,就先選好誰
     unpark(); paint();
     const again = () => { if (isUp()) paint(); }, man = from !== 'keep';
+    if (TPL()) TPL().load().then(again, () => {});
     if (window.r40src && window.r40src.acct) window.r40src.acct().then(() => { if (man) loosen('ql'); again(); }, () => {}); // 帳號用量:頁面那一份,一分鐘內不重讀
     if (typeof D.refresh === 'function') Promise.resolve(D.refresh()).then(() => { for (const b of Object.keys(X.nl)) { const p = prov(b); if (p && p.open === true) delete X.nl[b]; } if (man) loosen('no'); again(); }, () => {});
   }
+  /** 這一位用哪一種:原本三種之一,或 't:' + 範本 */
+  const perm = (u, k) => { if (k.startsWith('t:')) { const id = k.slice(2); X.tp[u] = id; X.tr[u] = (TPL().of(id) || {}).rev; delete X.md[u]; } else { X.md[u] = k; delete X.tp[u]; delete X.tr[u]; } }; // 你看到的是第幾版也記著
+  /** 這一頁剛改好存的那一組:本來就選著它的(看的也是改之前那一版)跟著換到新的一版 */
+  const tplSaved = (uid, was, now) => { for (const u of Object.keys(X.tp)) if (X.tp[u] === uid && X.tr[u] === was) X.tr[u] = now; };
+  /** 剛存好的那一組:這次要新開的都用它(不能用的那幾位不動) */
+  const useTpl = (uid) => { const t = TPL().of(uid), m = M(); if (TPL().usable(t)) for (const v of views()) if (v.kind === 'new' && !v.bot && !noFor(t.base, m, v.brand, prov(v.brand)) && !TPL().noBrand(t, v.brand)) perm(v.u, 't:' + uid); };
+  const baseNow = () => (views().find((v) => v.kind === 'new' && !v.bot) || {}).mode || '';
   /** 在派工單裡點人:開著的就交給開著的那一席;沒開著的開新席位(從專案來的接回那個專案的席位)。在 AI 頁自己挑過席位的不動 */
   function pick(a) {
     X.box = ''; if (S.as.has(a.u)) { S.as.delete(a.u); if (S.auto) S.auto.delete(a.u); return; }
@@ -296,11 +313,11 @@
   function popO(b) {
     const a = S.A.find((x) => x.u === b.dataset.u), f = b.dataset.dpf, box = document.getElementById('pop'); if (!a || !box) return; popX();
     const v = view(a), m = M(), r = b.getBoundingClientRect(); MP = { u: a.u, f, k: b.dataset.k }; let L = [], note = '';
-    if (f === 'P') L = ['safe', 'work', 'dgrs'].map((k) => [k, NM[k], modeNo(k, [v], m) || WHAT[k], !!modeNo(k, [v], m), v.mode === k]);
+    if (f === 'P') L = ['safe', 'work', 'dgrs'].map((k) => [k, NM[k], modeNo(k, [v], m) || WHAT[k], !!modeNo(k, [v], m), !v.tpl && v.mode === k]).concat(TPL() ? TPL().list().filter((t) => TPL().usable(t)).map((t) => ['t:' + t.uid, t.name, tplNo(t, [v], m) || TPL().line(t), !!tplNo(t, [v], m), !!v.tpl && v.tpl.uid === t.uid && v.bad !== 'tplc']) : []);
     else if (f === 'acct') note = '先用「AI 登入」裡排第一個能用的帳號。要換，開好後在它的頭像左下角換，會要一次指紋。';
-    else { L = [['', '自己的新資料夾', '', false, !v.repo]]; if (v.mode === 'safe') { L = []; note = '「討論研究」不改檔，所以不用選。'; } else if (a.brand === 'codex') note = 'Codex 的沙盒現在只能用自己的新資料夾。'; else if (canRepo(a, v.mode)) L.push(...repos().map((x) => [x, x, '自己的一份，不動到原本那份。要按 1 次指紋', false, v.repo === x])); else note = '還沒有連上倉庫。要用倉庫，先到左下「GitHub」連一個。'; }
+    else { L = [['', '自己的新資料夾', '', false, !v.repo]]; if (v.mode === 'safe') { L = []; note = '「討論研究」不改檔，所以不用選。'; } else if (v.tpl) note = '用自己的範本開時，這一版只能用自己的新資料夾。'; else if (a.brand === 'codex') note = 'Codex 的沙盒現在只能用自己的新資料夾。'; else if (canRepo(a, v.mode)) L.push(...repos().map((x) => [x, x, '自己的一份，不動到原本那份。要按 1 次指紋', false, v.repo === x])); else note = '還沒有連上倉庫。要用倉庫，先到左下「GitHub」連一個。'; }
     const w = Math.min(320, innerWidth - 24), up = r.top > innerHeight - r.bottom;
-    box.innerHTML = `<div class="shade" data-dp="popx"></div><div class="pop" role="dialog" aria-label="${{ P: '權限', repo: '在哪裡做', acct: '用哪個帳號' }[f]}" data-st="width:${w}px;left:${Math.max(12, Math.min(r.left, innerWidth - w - 12))}px;${up ? `bottom:${innerHeight - r.top + 8}px` : `top:${r.bottom + 8}px`};max-height:${Math.max(200, Math.round(up ? r.top - 20 : innerHeight - r.bottom - 24))}px">${note ? `<p class="hint">${note}</p>` : ''}<div class="tiles">${L.map(([k, t, s, off, on]) => `<button type="button" class="tile${on ? ' on' : ''}${off ? ' off' : ''}" data-dpv="${esc(k)}" aria-pressed="${on}"${off ? ' aria-disabled="true"' : ''}><b${f === 'repo' && k ? ' data-no-t' : ''}>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</button>`).join('')}<button type="button" class="tile" data-dp="popx"><b>關閉</b></button></div></div>`;
+    box.innerHTML = `<div class="shade" data-dp="popx"></div><div class="pop" role="dialog" aria-label="${{ P: '權限', repo: '在哪裡做', acct: '用哪個帳號' }[f]}" data-st="width:${w}px;left:${Math.max(12, Math.min(r.left, innerWidth - w - 12))}px;${up ? `bottom:${innerHeight - r.top + 8}px` : `top:${r.bottom + 8}px`};max-height:${Math.max(200, Math.round(up ? r.top - 20 : innerHeight - r.bottom - 24))}px">${note ? `<p class="hint">${note}</p>` : ''}<div class="tiles">${L.map(([k, t, s, off, on]) => `<button type="button" class="tile${on ? ' on' : ''}${off ? ' off' : ''}" data-dpv="${esc(k)}" aria-pressed="${on}"${off ? ' aria-disabled="true"' : ''}><b${(f === 'repo' && k) || k.startsWith('t:') ? ' data-no-t' : ''}>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</button>`).join('')}<button type="button" class="tile" data-dp="popx"><b>關閉</b></button></div></div>`;
     const e = box.querySelector('.tile.on') || box.querySelector('.tile'); if (e) e.focus();
   }
 
@@ -320,11 +337,12 @@
   /** openAll(r40-data.js)來拿這一批每一位的權限和要做的事;拿一次就清掉,別的入口開席拿到的是 null */
   const take = () => { const t = TAKE; TAKE = null; return t; };
   function go() {
-    if (S.locked) return; const V = views(), p = plan(V, limS()); if (!p.go || !D.act) return;
+    if (S.locked) return; const V = views(), p = plan(V, limS()); if (!p.go || !D.act) return; if (TPL()) TPL().forget();
     const B = { left: V.length, V: [], quiet: false }, J = new Map();
     for (const v of V) {
       const add = {}; if (v.repo) add.repo = v.repo; const dg = digest(); if (v.kind === 'new' && dg && dg.skip && X.dig[v.u]) add.brain_digest = false;
-      const j = { u: v.u, n: v.n, text: v.text, key: 'r40-say-' + rnd(), at: Date.now(), st: '', sid: '', code: '', md: v.kind === 'new' ? v.mode : '', add, b: B, how: '' }; J.set(v.u, j); B.V.push(j);
+      if (v.kind === 'new' && v.tpl) { add.tpl_uid = v.tpl.uid; add.rev = v.tpl.rev; } // 只送是哪一個、第幾版;項目由 aibd 自己讀
+      const j = { u: v.u, n: v.n, text: v.text, key: 'r40-say-' + rnd(), at: Date.now(), st: '', sid: '', code: '', md: v.kind === 'new' ? v.mode : '', tp: add.tpl_uid || '', tn: add.tpl_uid ? v.tpl.name : '', add, b: B, how: '' }; J.set(v.u, j); B.V.push(j);
       if (v.kind === 'back') S.open = S.open.filter((o) => o.code !== v.a.seat); // 左欄那一列(已關閉)換成「開啟中」的新一列
       if (v.kind === 'open') { j.sid = FULL()[v.a.seat] || ''; j.code = v.a.seat; j.swap = v.swap; j.open = true; }
     }
@@ -350,17 +368,18 @@
   }
   /** openAll:確定沒有開成(沒有席位)⇒ 回派工單,字留著。結果不明、上一次還在開 ⇒ 那一列留著(false) */
   function refused(o, e, say) {
-    const j = o.job, c = String((e && e.code) || ''), a = o.re; if (!j || o.lost || (e && e.lost) || c === 'idempotency_conflict' || c === 'left' || c === 'no_seat') return false;
+    const j = o.job, c = TPL() ? TPL().code(e) : String((e && e.code) || ''), a = o.re; if (!j || o.lost || (e && e.lost) || c === 'idempotency_conflict' || c === 'left' || c === 'no_seat') return false;
     if (a.seat !== 'new' && !/^(finger_|pair_|carried_|reconfirm|halted$|owner_check|not_logged_in$|accounts_all|account_disabled$|dgrs_needs_switch$)/.test(c)) return false; // 接回原本席位時程式沒開起來:那一列留著,可以再試
     const b = (e && e.body) || {}, pv = b.provider || a.brand;
     if (c === 'not_logged_in') X.nl[pv] = true; else if (c === 'accounts_all_limited') X.ql[pv] = { at: Number(b.until) || 0 }; else if (c === 'dgrs_needs_switch') X.no[j.md || 'dgrs'] = true;
     else if (c === 'pair_touch_limited') X.lim = Number(b.retry_at) > 0 ? Number(b.retry_at) * 1000 : 0;
+    if (/^template/.test(c) && TPL()) say = TPL().why(c) || say; // 範本剛被改過、不在了:說是範本的事;重新打開時會再讀一次清單
     j.say = say; j.halt = c === 'halted'; j.pair = PAIR.test(c); settle(j, 'back'); return true;
   }
   /** openAll:那一列留著、沒開好(建好了但程式沒開起來,或不知道有沒有開成)。不知道的:不用指紋的自己用同一把 idem_key 再問一次 */
   function stuck(o) {
     const j = o.job; if (!j) return;
-    if (o.lost && !j.asked && j.md !== 'dgrs' && !j.add.repo) { j.asked = true; later(3000, () => { if (S.open.includes(o) && o.st === 'bad') retry(o, true); }); return; }
+    if (o.lost && !j.asked && j.md !== 'dgrs' && !j.add.repo && !j.add.tpl_uid) { j.asked = true; later(3000, () => { if (S.open.includes(o) && o.st === 'bad') retry(o, true); }); return; }
     settle(j, 'card');
   }
   function retry(o, quiet) { const i = S.open.indexOf(o); if (i < 0) return; const j = o.job; S.open.splice(i, 1); if (j && j.how) { j.b = { left: 1, V: [j] }; j.how = ''; } TAKE = { md: () => '', job: () => null, quiet: !!quiet }; openAll([o.re], o); TAKE = null; }
@@ -431,7 +450,7 @@
 
   // ---------- 按 ----------
   const ACT = {
-    open() { open('+'); }, pj() { open('pj'); }, close() { const c = X.card; shut(); if (!c) { X.say = null; X.md = {}; X.repo = {}; X.dig = {}; stow(); side(); } },
+    open() { open('+'); }, pj() { open('pj'); }, close() { const c = X.card; shut(); if (!c) { X.say = null; X.md = {}; X.tp = {}; X.tr = {}; X.repo = {}; X.dig = {}; if (TPL()) TPL().forget(); stow(); side(); } },
     all() { X.all = true; paint(); }, more() { X.more = !X.more; paint('more'); }, same() { X.split = false; if (!X.txt.trim()) { const a = picks().find((y) => (X.each[y.u] || '').trim()); if (a) { X.txt = X.each[a.u]; delete X.each[a.u]; } } paint('same'); },
     split() { const L = picks(); X.split = true; if (L[0] && !L.some((a) => (X.each[a.u] || '').trim())) { X.each[L[0].u] = X.txt; X.txt = ''; } paint('split'); },
     cv(b) { const u = b.dataset.u; X.cv = X.cv === u ? '' : u; paint(); }, dig(b) { const u = b.dataset.u; X.dig[u] = !X.dig[u]; paint(); }, popx() { popX(true); },
@@ -440,7 +459,7 @@
     login() { stow(); shut(); X.nl = {}; X.ql = {}; X.keep = true; if (window.r40acct && window.r40acct.openLb) window.r40acct.openLb('ai'); }, pair() { stow(); const A0 = typeof AIB_PAGE === 'object' && AIB_PAGE && AIB_PAGE._auth; if (A0) A0.relogin(); },
     go() { X.say = null; go(); }, cards() { cards(true); },
     retry(b) { const x = jobOf(b); shut(); if (x && x.o) retry(x.o); },
-    edit(b) { const x = jobOf(b); if (!x || !x.o) return; const a = S.A.find((y) => y.u === x.j.u), i = S.open.indexOf(x.o); shut(); if (i >= 0) S.open.splice(i, 1); if (!a) return; S.as.clear(); S.as.add(a.u); pickSeat(a, 'new'); X.seat[a.u] = 'new'; if (!has()) { X.txt = x.j.text; X.split = false; } else if (x.j.text) put(a.u, x.j.text); if (x.j.md) X.md[a.u] = x.j.md; X.say = { ok: true, n: a.n, t: ['會開一個新席位。寫的字也帶回來了'] }; draw(); open('keep'); X.more = true; paint(); },
+    edit(b) { const x = jobOf(b); if (!x || !x.o) return; const a = S.A.find((y) => y.u === x.j.u), i = S.open.indexOf(x.o); shut(); if (i >= 0) S.open.splice(i, 1); if (!a) return; S.as.clear(); S.as.add(a.u); pickSeat(a, 'new'); X.seat[a.u] = 'new'; if (!has()) { X.txt = x.j.text; X.split = false; } else if (x.j.text) put(a.u, x.j.text); if (x.j.tp) X.tp[a.u] = x.j.tp; else if (x.j.md) X.md[a.u] = x.j.md; X.say = { ok: true, n: a.n, t: ['會開一個新席位。寫的字也帶回來了'] }; draw(); open('keep'); X.more = true; paint(); },
     see(b) { const x = jobOf(b); shut(); if (x) { to('talk'); room(x.j.code); } },
     resend(b) { const x = jobOf(b); if (!x) return; b.disabled = true; MQ.again(x.j).then(() => { if (X.card) cards(); }); },
     toss(b) { const x = jobOf(b); if (x) MQ.drop(x.j); stow(); if (left().length) cards(); else shut(); side(); },
@@ -452,9 +471,9 @@
     if (!S.first) S.clicks++; e.stopImmediatePropagation(); // 外框的「按了幾下」照算
     if (d.dpa) { const a = S.A.find((x) => x.u === d.dpa); if (!a) return; X.say = null; pick(a); return paint(S.as.size === 1 && S.as.has(a.u) && !has() ? 'job' : ''); }
     if (b.getAttribute('aria-disabled') === 'true') return;
-    if (d.dpp) { for (const v of views()) if (v.kind === 'new' && !v.bot) X.md[v.u] = d.dpp; return paint(); }
+    if (d.dpp) { for (const v of views()) if (v.kind === 'new' && !v.bot) perm(v.u, d.dpp); return paint(); }
     if (d.dpf) return popO(b);
-    if ('dpv' in d) { const m = MP; if (!m) return; if (m.f === 'P') X.md[m.u] = d.dpv; else if (d.dpv) X.repo[m.u] = d.dpv; else delete X.repo[m.u]; popX(); return paint(m.k); }
+    if ('dpv' in d) { const m = MP; if (!m) return; if (m.f === 'P') perm(m.u, d.dpv); else if (d.dpv) X.repo[m.u] = d.dpv; else delete X.repo[m.u]; popX(); return paint(m.k); }
     if (ACT[d.dp]) ACT[d.dp](b);
   }, true);
   document.addEventListener('input', (e) => { const t = e.target; if (!t || !t.dataset) return; if (t.id === 'r40job') { const L = picks(), u = L.length === 1 && own(L[0].u, 1) ? L[0].u : ''; if (u) { X.box = u; X.each[u] = t.value; } else X.txt = t.value; } else if (t.dataset.dpe) X.each[t.dataset.dpe] = t.value; else return; refoot(); });
@@ -465,6 +484,6 @@
   if (typeof draw === 'function') { const d0 = draw; draw = function () { const r = d0.apply(this, arguments); woke(); return r; }; } // eslint-disable-line no-global-assign
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && AIB_PAGE.keep) AIB_PAGE.keep('r40.dispatch', packed); // 換新版、重新配對前:字交給 aib-page.js 留著,像密碼的它會先說
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && AIB_PAGE.busy) AIB_PAGE.busy('r40.dispatch', () => MQ.Q.some((j) => j.st === 'going')); // 正在送第一句:等它送完再換新版
-  window.r40dispatch = { draw: paint, open, btn: btnHtml, take, opened, refused, stuck, cards: () => cards(true), sess: (L) => { MQ.sess(L); if (WANT) poke(); }, nw: nwCard, init(o) { Object.assign(D, o); restore(); if (has() || X.say) side(); }, _t: api, _x: () => X, _mq: MQ, _go: go };
+  window.r40dispatch = { draw: paint, useTpl, tplSaved, baseNow, open, btn: btnHtml, take, opened, refused, stuck, cards: () => cards(true), sess: (L) => { MQ.sess(L); if (WANT) poke(); }, nw: nwCard, init(o) { Object.assign(D, o); restore(); if (has() || X.say) side(); }, _t: api, _x: () => X, _mq: MQ, _go: go };
   if (window.__r40dispatchHook) window.__r40dispatchHook();
 })();
