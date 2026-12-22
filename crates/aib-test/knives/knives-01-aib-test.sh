@@ -259,7 +259,7 @@ ko crates/aib-test/src/run.rs '(sum_of_it.is_none() && its == w.was)' 'its == w.
 # AT126 a program that has not begun yet is not waited for
 ko crates/aib-test/src/run.rs 'let on = !all_begun || ' 'let on = (!all_begun && false) || ' what_begins_after_the_test_finds_its_folder
 # AT127 output under a new name is somebody's work
-ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now, copy))' '(false && at_end.iter().any(|f| output(f, now, copy)))' output_that_moves_on_is_not_told
+ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now, copy))' 'false && at_end.iter().any(|f| output(f, now, copy))' output_that_moves_on_is_not_told
 # AT128 and so is what is removed under it
 ko crates/aib-test/src/run.rs 'std::iter::once(&w.file).chain(&w.names)' 'std::iter::once(&w.file)' output_that_moves_on_is_not_told
 # AT129 a name that begins with - is an option
