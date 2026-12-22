@@ -67,6 +67,8 @@ fn home_of(dir: &Path) {
     std::env::remove_var("CODEX_HOME");
 }
 
+static STARTS: AtomicUsize = AtomicUsize::new(0);
+
 /// aibd's own stores, opened beside it.
 struct Beside {
     msgs: aib_store::MessageDb,
@@ -148,7 +150,7 @@ impl Beside {
             &self.msgs,
             &self.store,
             seat,
-            &format!("ev_start_{seat}_{}", self.on(seat)),
+            &format!("ev_start_{seat}_{}", STARTS.fetch_add(1, Ordering::SeqCst)),
             "2026-12-23T00:00:01.000Z",
         )
         .unwrap();
@@ -167,6 +169,23 @@ async fn preview(d: &Daemon, page: &str) -> Reply {
     r
 }
 
+/// Merge one brain into another; the batch's id.
+async fn merge(d: &Daemon, page: &str, n: &AtomicUsize, keep: &str, gone: &str) -> String {
+    let ask = json!({"type": "merge_preview", "kind": "brain",
+                     "groups": [{"keep": keep, "merge": [gone]}]});
+    let r = act(d, page, ask).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let run = json!({"type": "merge_run", "plan_sha": r.json["plan_sha"], "plan": r.json["plan"]});
+    let r = with_ticket(d, page, n, run).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["seats"]["count"], 1,
+        "reason: not_followed {}",
+        r.body
+    );
+    r.json["batch_id"].as_str().unwrap().to_owned()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_undo() {
     let n = Arc::new(AtomicUsize::new(0));
@@ -181,7 +200,10 @@ async fn seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_und
         data.join("registry.json"),
         json!({"roles": [], "brains": [
             {"uid": "b_one", "name": "研究筆記", "route_key": "rk-one"},
-            {"uid": "b_two", "name": "研究筆記-2", "route_key": "rk-two"}
+            {"uid": "b_two", "name": "研究筆記-2", "route_key": "rk-two"},
+            {"uid": "c_2", "name": "甲", "route_key": "rk-c2"},
+            {"uid": "c_1", "name": "乙", "route_key": "rk-c1"},
+            {"uid": "c_0", "name": "丙", "route_key": "rk-c0"}
         ]})
         .to_string(),
     )
@@ -305,5 +327,81 @@ async fn seats_follow_a_merged_brain_at_their_next_open_and_go_back_with_the_und
             "reason: choice_written_over"
         );
     }
+    // two merges, one into the next (c_2 to c_1, then c_1 to c_0), both undone: in either order,
+    // and whether or not the seat started between, it ends on the brain it had first
+    for (round, starts, newest_first) in [
+        (1, true, true),
+        (2, true, false),
+        (3, false, true),
+        (4, false, false),
+    ] {
+        let say = format!("round {round} started {starts} newest first {newest_first}");
+        // (one brain is archived at most once a second)
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        b.bind(runs, "rk-c2", 10 + round);
+        assert_eq!(b.next(runs), None, "{say}");
+        let first = merge(&d, &page, &n, "c_1", "c_2").await;
+        if starts {
+            b.start(runs);
+        }
+        let second = merge(&d, &page, &n, "c_0", "c_1").await;
+        if starts {
+            b.start(runs);
+            assert_eq!(b.on(runs), "rk-c0", "{say}");
+        }
+        let order = if newest_first {
+            [&second, &first]
+        } else {
+            [&first, &second]
+        };
+        let mut last = Value::Null;
+        for batch in order {
+            let ask = json!({"type": "merge_undo", "batch_id": batch});
+            let r = with_ticket(&d, &page, &n, ask).await;
+            assert_eq!(r.code, 200, "{say} {}", r.body);
+            assert!(
+                !r.body.contains("seat_brain_changed"),
+                "reason: says_a_person_changed_it {say} {}",
+                r.body
+            );
+            last = r.json;
+            if starts {
+                b.start(runs);
+            }
+        }
+        assert_eq!(last["state"], "undone", "reason: {say} {last}");
+        assert_eq!(
+            (b.on(runs).as_str(), b.next(runs)),
+            ("rk-c2", None),
+            "reason: left_between {say} {last}"
+        );
+        // the first one, undone while the second held the seat, has nothing left to do
+        if !newest_first {
+            let ask = json!({"type": "merge_undo", "batch_id": first});
+            let r = with_ticket(&d, &page, &n, ask).await;
+            assert_eq!(r.json["state"], "undone", "{say} {}", r.body);
+            assert_eq!(b.next(runs), None, "{say}");
+        }
+    }
+    // three of them, undone the middle one, the last, then the first
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    b.bind(runs, "rk-c2", 20);
+    let mut made = Vec::new();
+    for (keep, gone) in [("c_1", "c_2"), ("c_0", "c_1"), ("b_one", "c_0")] {
+        made.push(merge(&d, &page, &n, keep, gone).await);
+        b.start(runs);
+    }
+    assert_eq!(b.on(runs), "rk-one");
+    for i in [1, 2, 0] {
+        let ask = json!({"type": "merge_undo", "batch_id": made[i]});
+        let r = with_ticket(&d, &page, &n, ask).await;
+        assert_eq!(r.code, 200, "{}", r.body);
+        b.start(runs);
+    }
+    assert_eq!(
+        (b.on(runs).as_str(), b.next(runs)),
+        ("rk-c2", None),
+        "reason: left_between"
+    );
     d.shutdown().await;
 }

@@ -16,7 +16,7 @@ use crate::merge_cut;
 use crate::merge_find::{self, Item};
 use crate::merge_notes;
 use crate::merge_plan::{self, StepState};
-use crate::merge_seats::{self, Half};
+use crate::merge_seats;
 use aib_store::registry_archive::{ArchivedItem, MergeBatch, MergeStep};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -535,7 +535,7 @@ fn normalize_preview(st: &AppState, body: &Value) -> Result<NormalizedPreview, B
             for sid in seat_to.keys() {
                 let code = crate::seats::seat_code(sid);
                 let text =
-                    format!("@{code} 下次開改用第二大腦「{merged_name}」，現在開著的不會中途換");
+                    format!("@{code} 下次開（包括自動換帳號時）改用第二大腦「{merged_name}」，現在開著的不會中途換");
                 steps_text.push(text.clone());
                 effects.push(json!({"kind": merge_seats::OP, "seat": code, "name": merged_name, "tag": "換第二大腦", "text": text}));
             }
@@ -958,6 +958,8 @@ fn execute_merge(
         batch_id: &batch_id,
         seq: 0,
     };
+    // a seat's note waits, and is then told the brain is archived
+    let _notes = (kind == "brain").then(crate::brain_note::hold);
     let ran = run_steps(&mut j, kind, groups, &data, at, keep_until).and_then(|()| {
         match st.messages.merge_batch_state(&batch_id, "done") {
             Ok(true) => Ok(()),
@@ -1179,10 +1181,12 @@ fn seats_follow(
         }) else {
             continue;
         };
+        let before = merge_seats::before(&st.messages, &st.store, row.as_ref(), &meta)
+            .map_err(|_| "seat_next_failed")?;
         j.step(
             merge_seats::OP,
             sid,
-            &merge_seats::before(row.as_ref(), &meta),
+            &before,
             &json!({"brain_next": kept}),
             || {
                 st.messages
@@ -1283,19 +1287,14 @@ fn copy_all(
             let s = j.seq;
             let mpath =
                 merge_notes::manifest_path(data, j.batch_id, s).ok_or("notes_copy_failed")?;
-            let hidden = merge_cut::staging(j.batch_id, s);
+            let after = merge_cut::plan(keep, &keep_rk, &rk, j.batch_id, s);
             j.step(
                 "notes_copy",
                 old_uid,
                 &json!({"copied": false}),
-                &json!({"copied": true, "into": keep, "route": keep_rk, "staging": hidden}),
+                &after,
                 || {
-                    let c = merge_notes::copy_as(&dir, &keep_dir, &rk, root, &hidden, |c| {
-                        merge_notes::write_manifest(&mpath, &keep_rk, c)
-                    })
-                    .inspect_err(|_| {
-                        let _ = std::fs::remove_file(&mpath);
-                    })?;
+                    let c = merge_cut::copy(&dir, &keep_dir, root, &after, &mpath, || {})?;
                     made.push((keep_dir.clone(), c, mpath.clone(), s));
                     Ok(())
                 },
@@ -1504,7 +1503,7 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<(Vec<Value>, 
                 };
                 let planned = after["persona_next"].as_str().unwrap_or_default();
                 let ours = now.as_ref().is_some_and(|r| {
-                    merge_seats::is_ours(&st.messages, r, Half::Persona, batch_id, planned)
+                    merge_seats::persona_is_ours(&st.messages, r, batch_id, planned)
                 });
                 // a run cut before the step's `done` mark, and the seat started since: it was made
                 let taken = state == StepState::Pending
@@ -1514,10 +1513,9 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<(Vec<Value>, 
                 match (merge_plan::seat_back(state, ours), now) {
                     (merge_plan::SeatBack::Skip, _) => {}
                     (merge_plan::SeatBack::Restore, Some(r)) => {
-                        let did = merge_seats::put_back(
+                        let did = merge_seats::persona_put_back(
                             &st.messages,
                             &r,
-                            Half::Persona,
                             batch_id,
                             &before["row"],
                         );
@@ -1533,6 +1531,9 @@ fn undo_steps(st: &AppState, kind: &str, batch_id: &str) -> Result<(Vec<Value>, 
             merge_seats::OP if state != StepState::Undone => {
                 let did = merge_seats::undo(&st.messages, &st.store, s, state, &before, &after, at);
                 match did {
+                    merge_seats::Undone::TakenOn => {
+                        kept_changed.push(merge_seats::taken_on_entry(&s.target));
+                    }
                     merge_seats::Undone::Changed => {
                         kept_changed.push(merge_seats::changed_entry(&s.target));
                     }

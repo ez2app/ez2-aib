@@ -36,8 +36,8 @@ mu '    if !steps.iter().any(|s| s.op == OP) {' \
    '    if !steps.is_empty() {' \
    merge_cut::tests::a_cut_batch_gets_one_mark_even_when_the_start_itself_was_cut
 # MC6 a step that does not say where its copy is counts as undone
-mu '        return Pending::Unknown;' \
-   '        return Pending::Took(TookBack::default());' \
+mu 'return Pending::Unknown; // an older aibd' \
+   'return Pending::Took(TookBack::default()); // an older aibd' \
    merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed
 # MC7 any folder a step names is removed
 python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs \
@@ -45,3 +45,26 @@ python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs \
   '    if !piece_ok(hidden) {' \
   --expect-fail merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed \
   -- cargo test -p aibd --locked --lib merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed
+CUT=merge_cut::tests::a_copy_cut_between_its_manifest_and_its_rename_is_taken_back
+mn() { python3 -I scripts/knife.py crates/aibd/src/merge_notes.rs "$1" "$2" --expect-fail "$CUT" \
+        -- cargo test -p aibd --locked --lib "$CUT"; }
+# MC8 the rename comes before the manifest
+mn '        let put = named(&name)' \
+   '        let _ = std::fs::rename(staging, &at); let put = named(&name)'
+# MC9 the hidden folder is not the one the step names
+mn '    let staging = k.join(hidden);' \
+   '    let staging = k.join(format!("{hidden}x"));'
+# MC10 the manifest is not there before the rename
+mu '        merge_notes::write_manifest(manifest, route, c)?;' \
+   '        let _ = (manifest, route, c);' \
+   merge_cut::tests::a_copy_cut_between_its_manifest_and_its_rename_is_taken_back
+# MC11 a copy no manifest lists is passed over
+mu '            if left && !hidden_there {' \
+   '            if left && hidden_there {' \
+   merge_cut::tests::a_pending_copy_is_taken_back_from_what_it_left_and_never_guessed
+# MC12 a note may be written between the copy and the archive
+python3 -I scripts/knife.py crates/aibd/src/merge_acts.rs \
+  '    let _notes = (kind == "brain").then(crate::brain_note::hold);' \
+  '    let _notes = (kind == "none").then(crate::brain_note::hold);' \
+  --expect-fail merge_cut::tests::notes_wait_while_a_brain_is_copied_and_archived \
+  -- cargo test -p aibd --locked --lib merge_cut::tests::notes_wait_while_a_brain_is_copied_and_archived

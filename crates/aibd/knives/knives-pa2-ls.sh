@@ -24,8 +24,8 @@ python3 -I scripts/knife.py crates/aibd/src/brain_note.rs \
   -- cargo test -p aibd --locked --lib 'brain_note::tests::a_take_back_moves_only_a_path_aibd_writes'
 # pa2-l1-row (the take-back of a row moves before the path is checked)
 python3 -I scripts/knife.py crates/aibd/src/brain_note.rs \
-  '    if !note_rel_ok(rel, code) {' \
-  '    if false && !note_rel_ok(rel, code) {' \
+  '    if !(note_rel_ok(rel, own.code) || crate::note_file::rel_ok(rel)) {' \
+  '    if false && !note_rel_ok(rel, own.code) {' \
   --expect-fail 'brain_note::tests::a_take_back_moves_only_a_path_aibd_writes' \
   -- cargo test -p aibd --locked --lib 'brain_note::tests::a_take_back_moves_only_a_path_aibd_writes'
 # pa2-l2-line (L-a: the name back before the brand and the uid, where a long or copied name pushes them out)
@@ -66,8 +66,8 @@ python3 -I scripts/knife.py crates/aibd/src/perm_apply.rs \
   -- cargo test -p aibd --locked --lib 'perm_apply::tests::a_take_back_window_names_the_template_as_it_is_now'
 # pa2-lc-delete (L-c: the page's 收回 of a note moves a file its row's path does not let it)
 python3 -I scripts/knife.py crates/aibd/src/brain_note.rs \
-  '            library().and_then(|root| take_back_row(&root, &rel, &code, &sha, &keep))' \
-  '            library().and_then(|root| take_back_row(&root, &rel, &code, &sha, &keep).or_else(|_| take_back(&root, &rel, &sha, &keep)))' \
+  '            library().and_then(|root| take_back_row(&root, &rel, own, &keep))' \
+  '            library().and_then(|root| take_back_row(&root, &rel, own, &keep).or_else(|_| take_back(&root, &rel, own, &keep)))' \
   --expect-fail 'a_take_back_moves_only_aibds_own_note_of_the_rows_seat' \
   -- cargo test -p aibd --locked --test brain_note_take_back_row 'a_take_back_moves_only_aibds_own_note_of_the_rows_seat'
 # pa2-lc-revoke (L-c: the take-back's window does not get the template's name as it is now)
