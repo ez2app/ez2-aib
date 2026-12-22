@@ -1,6 +1,6 @@
 # 第二大腦、人格、角色：現在到哪裡（每小時更新）
 
-狀態：開發中（程式先寫在備份分支，不開 PR、不進 27，待安全審查）。更新：12-23 01:45（台北時間），第 6 輪。
+狀態：開發中（程式先寫在備份分支，不開 PR、不進 27，待安全審查）。更新：12-23 01:46（台北時間），第 6 輪。
 
 這條線專門修「第二大腦、人格、角色」三塊的使用邏輯。到 12-23 01:00 為止只讀程式、整理問題、做設計；之後開始在備份分支寫程式。
 這條分支只放交接文件，不開 PR。設計檔在頻道檔案夾，不在這個 repo。
@@ -9,10 +9,10 @@
 
 程式在三條備份分支，都從 27 的最後提交開，**都沒有 PR、還沒過安全審查，不能合併**：
 
-| 分支 | 40 碼（01:45） | 是什麼 |
+| 分支 | 40 碼（01:46） | 是什麼 |
 |---|---|---|
-| `claude/wip-brain-1223-ejeddf` | `45411ec002446692be256c413cc8a4f15a52a3a1` | 人格送到五家（下面第 1 項）和測試。寫好，正接著做第 7 項和卡片被手改的問題 |
-| `claude/wip-brain-notes-1223` | `cd266ac2f1b075e53943ebecda015fadd6d38324` | 筆記格式、開席重點、角色卡。全是新檔，只處理文字，還沒接線，正接著寫 |
+| `claude/wip-brain-1223-ejeddf` | `31e02c96dff81b03bc4961e7ddc6bfe1bf3d5807` | 人格送到五家（下面第 1 項）和測試；席位清單會說真正綁的大腦（第 7 項）；人格卡被手改或封存時，開著的席照上次確認的版本接著跑。都寫好 |
+| `claude/wip-brain-notes-1223` | `096d12457a5fa7291f8453de92117bea65c5f9ac` | 筆記格式、開席重點、角色卡、六個內建角色的四語文字等。全是新檔，只處理文字和判斷，還沒接線，正接著寫 |
 | `claude/wip-brain-fixes-1223` | `1cf6e334e19c8e9dfdd499e7a0329367ed701f10` | 合併大腦的重複編號（第 18 項）、Claude 對話用量的百分比 |
 
 另外有一個修正等負責人同意才推，不在這個 repo。
@@ -119,7 +119,9 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 |---|---|---|
 | 人格 | `cargo test -p aibd --locked --test seat_first_words` | 沒改的 27 紅，改完過 |
 | 人格 | `cargo test -p aibd --locked --test seats_open --test seat_restart --test seat_codex --test builtin_persona_revive --test seat_clear` | 28 過 |
+| 人格 | `--test seat_persona_kept`、`--test brain_library`（後來加的） | 還沒看到結果，接手先跑 |
 | 筆記 | `cargo test --locked -p aibd --test note_fmt --test brain_brief --test role_card` | 34 過 |
+| 筆記 | `cargo test --locked -p aibd --test seat_draft --test role_builtin --test role_card --test memo_steps` | 47 過 |
 | 小錯 | `cargo test -p aibd --locked --lib -- usage merge_ slots::` | 172 過 |
 | 小錯 | `cargo test -p aibd --locked --test usage --test merge_notes_owner --test merge_acts_owner` | 4 過 |
 | 小錯 | `node apps/web/test/ws-static.test.cjs` | 10231 項過 |
@@ -161,7 +163,7 @@ git fetch origin claude/relay-auto-continue-1222-final claude/wip-brain-1223-eje
 - 改人格卡後接回舊席的實測：步驟已備好，等測試機。
 
 ## 等誰
-- 帳號登入接力那條線：preview.27 測完的結果，和 `revive.rs` 改的兩處請他們看。進度看 `claude/handover-relay-preview27` 分支的 `docs/handover/`。
+- 帳號登入接力那條線：preview.27 測完的結果，和人格那條在 `revive.rs` 的改動請他們看。進度看 `claude/handover-relay-preview27` 分支的 `docs/handover/`。
 - 省時外掛那條線：跑刀的新分組方式。
 - 安全審查：三條分支都要。
 - 專案負責人：那個等同意才推的修正，和幾個小選擇。
