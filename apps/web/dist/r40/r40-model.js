@@ -9,7 +9,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // R22 四語(39ac5 12-17,9ad07 r41):中文那句就是鍵;en / ja / ko 照表換,{x} 換成值;語言看 <html lang>(同 r40-fold、r40data.brainWhy),表裡沒有的照中文
   const TR = {
-    en: { '這個帳號不能用這個模型': 'This account cannot use this model', '這個名字對不到模型': 'This name does not match a model', '這個帳號沒有列預設的模型': 'This account lists no default model', '這一席還沒記到是哪個帳號;哪些不能用還不知道': 'No account is recorded for this seat yet, so which models are unavailable is not known', '已經是 {m},沒有送出': 'Already {m}; nothing sent', '從 {a} 換成 {b} · 比較貴': 'From {a} to {b} · costs more', '從 {a} 換成 {b}': 'From {a} to {b}', '當場換，不用重新啟動': 'Switches right away; no restart', '已換好:{m} · 當場換,沒有重新啟動': 'Done: {m} · switched right away, no restart', '已換好:{m} · 重新啟動過,對話接回來了': 'Done: {m} · restarted, the conversation continues', '已換成 {m} · 這一輪做完就用新的': 'Changed to {m} · used once this turn finishes', '已換好:{m}': 'Done: {m}', '它正在做事,等這一輪做完再換': 'It is busy. Change it after this turn finishes', '模型名稱不對': 'The model name is not valid', '送出的內容不對,請重新整理再試': 'What was sent is not valid. Reload the page and try again', '只有這台內建的頁面能換模型': 'Only the built-in page on this computer can change the model',
+    en: { '預設 · {v}': 'Default · {v}', '已換好:{m} · 重新啟動過,這是新的一段對話': 'Done: {m} · restarted, this is a new conversation', '換了會重新啟動這一位,它不會記得前面聊的;原本的對話留在紀錄裡': 'This restarts this AI and it won\'t remember the earlier conversation; the old one stays in the record', '重新啟動這一位,它不會記得前面聊的': 'Restarts this AI; it won\'t remember the earlier conversation', '這個帳號沒有列出模型;有沒有這些,開了才知道': 'This account doesn\'t list its models. You\'ll know which ones work once the seat opens', '會換成新的模型,對話接著。可能要重新啟動一次': 'Changes to the new model and keeps the conversation. It may restart once', '會接回同一段對話,改用新的模型': 'Goes back to the same conversation with the new model', '會重新啟動一次,它不會記得前面聊的': 'Restarts once and won\'t remember the earlier conversation', '會用新的模型開,它不會記得前面聊的': 'Opens with the new model and won\'t remember the earlier conversation', '。重新啟動要按 1 次指紋': '. A restart needs 1 fingerprint', '。': '.', '這個帳號不能用這個模型': 'This account cannot use this model', '這個名字對不到模型': 'This name does not match a model', '這個帳號沒有列預設的模型': 'This account lists no default model', '這一席還沒記到是哪個帳號;哪些不能用還不知道': 'No account is recorded for this seat yet, so which models are unavailable is not known', '已經是 {m},沒有送出': 'Already {m}; nothing sent', '從 {a} 換成 {b} · 比較貴': 'From {a} to {b} · costs more', '從 {a} 換成 {b}': 'From {a} to {b}', '當場換，不用重新啟動': 'Switches right away; no restart', '已換好:{m} · 當場換,沒有重新啟動': 'Done: {m} · switched right away, no restart', '已換好:{m} · 重新啟動過,對話接回來了': 'Done: {m} · restarted, the conversation continues', '已換成 {m} · 這一輪做完就用新的': 'Changed to {m} · used once this turn finishes', '已換好:{m}': 'Done: {m}', '它正在做事,等這一輪做完再換': 'It is busy. Change it after this turn finishes', '模型名稱不對': 'The model name is not valid', '送出的內容不對,請重新整理再試': 'What was sent is not valid. Reload the page and try again', '只有這台內建的頁面能換模型': 'Only the built-in page on this computer can change the model',
       '這一位沒有模式,換不了': 'This AI has no mode, so it cannot be changed', '找不到這一位': 'This AI cannot be found', '這一位已封存': 'This AI is archived', '這個版本不在清單裡,重開這個窗讀新清單再選': 'This version is not on the list. Reopen this window to load the new list, then choose again',
       '模型換了,但重新啟動沒成功;請按「開啟本席」': 'The model was changed, but the restart failed. Press "Open this seat"', '模型換了,但沒確認它停了;請到它那格看一下': 'The model was changed, but it was not confirmed to have stopped. Check its panel', '模型換了,正在重新啟動': 'The model was changed. Restarting',
       '換 AI 模型': 'Change AI model', '把 {n} 從 {a} 換成 {b}?': 'Change {n} from {a} to {b}?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': 'This restarts this AI. Changing the Grok model starts a new conversation (Grok cannot continue the old one); the old conversation stays in the record',
@@ -17,7 +17,7 @@
       '沒換成:找不到這一位的完整席號,請重新整理': 'Not changed: the full seat id of this AI was not found. Reload the page', '沒換成:讀不到預設是哪個版本,請直接選一個版本': 'Not changed: could not tell which version the default is. Pick a version directly',
       '換成 {m}:送出中…': 'Changing to {m}: sending…', '把 {n}({c})從 {a} 換成 {b}': 'Change {n} ({c}) from {a} to {b}', '之後': 'After', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'Restarts this AI; Grok starts a new conversation and the old one stays in the record',
       '重新啟動這一位,對話會接回來': 'Restarts this AI; the conversation continues', '這一席的資料還沒讀到,沒有送出;請再選一次': "This seat's data hasn't loaded yet; nothing was sent. Please choose again", '上一次換模型還在送,這次沒有送出;等它寫好再選': 'The previous model change is still being sent; this one was not sent. Choose again when it finishes', '換成 {m}:確認中…': 'Switching to {m}: checking…', '{b} 換模型要重新啟動這一位;請在席位設定換': 'Changing the {b} model restarts this AI; change it in the seat settings', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'This seat cannot switch to {m} right away (it needs a restart); change it in the seat settings', '沒換成:{w}': 'Not changed: {w}', '這次沒換:你後來又選了別的版本,照後來那次換': 'Not changed this time: you picked another version right after, so that one is used', '沒有通過本人驗證': 'The owner check was not passed', '沒有回應': 'No response' },
-    ja: { '這個帳號不能用這個模型': 'このアカウントではこのモデルを使えません', '這個名字對不到模型': 'この名前に合うモデルがありません', '這個帳號沒有列預設的模型': 'このアカウントには既定のモデルがありません', '這一席還沒記到是哪個帳號;哪些不能用還不知道': 'この席のアカウントはまだ記録されていません。使えないモデルはまだ分かりません', '已經是 {m},沒有送出': 'すでに {m} です。送信していません', '從 {a} 換成 {b} · 比較貴': '{a} から {b} へ · 料金が高くなります', '從 {a} 換成 {b}': '{a} から {b} へ', '當場換，不用重新啟動': 'その場で切り替えます。再起動しません', '已換好:{m} · 當場換,沒有重新啟動': '切り替え完了:{m} · その場で切り替え、再起動なし', '已換好:{m} · 重新啟動過,對話接回來了': '切り替え完了:{m} · 再起動し、会話は続いています', '已換成 {m} · 這一輪做完就用新的': '{m} に変更 · このターンが終わると新しい版を使います', '已換好:{m}': '切り替え完了:{m}', '它正在做事,等這一輪做完再換': '作業中です。このターンが終わってから変更してください', '模型名稱不對': 'モデル名が正しくありません', '送出的內容不對,請重新整理再試': '送信内容が正しくありません。再読み込みしてもう一度お試しください', '只有這台內建的頁面能換模型': 'モデルを変更できるのは、このパソコンの内蔵ページだけです',
+    ja: { '預設 · {v}': '既定 · {v}', '已換好:{m} · 重新啟動過,這是新的一段對話': '切り替え完了:{m} · 再起動し、新しい会話になりました', '換了會重新啟動這一位,它不會記得前面聊的;原本的對話留在紀錄裡': 'このAIを再起動します。これまでの会話は引き継がれません。元の会話は記録に残ります', '重新啟動這一位,它不會記得前面聊的': 'このAIを再起動します。これまでの会話は引き継がれません', '這個帳號沒有列出模型;有沒有這些,開了才知道': 'このアカウントはモデルの一覧を出していません。使えるかどうかは開くと分かります', '會換成新的模型,對話接著。可能要重新啟動一次': '新しいモデルに切り替え、会話は続きます。一度再起動することがあります', '會接回同一段對話,改用新的模型': '同じ会話に戻り、新しいモデルを使います', '會重新啟動一次,它不會記得前面聊的': '一度再起動し、これまでの会話は引き継がれません', '會用新的模型開,它不會記得前面聊的': '新しいモデルで開きます。これまでの会話は引き継がれません', '。重新啟動要按 1 次指紋': '。再起動には指紋が 1 回必要です', '。': '。', '這個帳號不能用這個模型': 'このアカウントではこのモデルを使えません', '這個名字對不到模型': 'この名前に合うモデルがありません', '這個帳號沒有列預設的模型': 'このアカウントには既定のモデルがありません', '這一席還沒記到是哪個帳號;哪些不能用還不知道': 'この席のアカウントはまだ記録されていません。使えないモデルはまだ分かりません', '已經是 {m},沒有送出': 'すでに {m} です。送信していません', '從 {a} 換成 {b} · 比較貴': '{a} から {b} へ · 料金が高くなります', '從 {a} 換成 {b}': '{a} から {b} へ', '當場換，不用重新啟動': 'その場で切り替えます。再起動しません', '已換好:{m} · 當場換,沒有重新啟動': '切り替え完了:{m} · その場で切り替え、再起動なし', '已換好:{m} · 重新啟動過,對話接回來了': '切り替え完了:{m} · 再起動し、会話は続いています', '已換成 {m} · 這一輪做完就用新的': '{m} に変更 · このターンが終わると新しい版を使います', '已換好:{m}': '切り替え完了:{m}', '它正在做事,等這一輪做完再換': '作業中です。このターンが終わってから変更してください', '模型名稱不對': 'モデル名が正しくありません', '送出的內容不對,請重新整理再試': '送信内容が正しくありません。再読み込みしてもう一度お試しください', '只有這台內建的頁面能換模型': 'モデルを変更できるのは、このパソコンの内蔵ページだけです',
       '這一位沒有模式,換不了': 'このAIにはモードがないため変更できません', '找不到這一位': 'このAIが見つかりません', '這一位已封存': 'このAIはアーカイブ済みです', '這個版本不在清單裡,重開這個窗讀新清單再選': 'このバージョンは一覧にありません。このウィンドウを開き直し、新しい一覧から選んでください',
       '模型換了,但重新啟動沒成功;請按「開啟本席」': 'モデルは変更しましたが、再起動に失敗しました。「この席を開く」を押してください', '模型換了,但沒確認它停了;請到它那格看一下': 'モデルは変更しましたが、停止を確認できませんでした。このAIの枠を確認してください', '模型換了,正在重新啟動': 'モデルを変更しました。再起動しています',
       '換 AI 模型': 'AIモデルを変更', '把 {n} 從 {a} 換成 {b}?': '{n} を {a} から {b} に変更しますか?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': 'このAIを再起動します。Grok はモデルを変えると新しい会話になります(Grok は元の会話を引き継げません)。元の会話は記録に残ります',
@@ -25,7 +25,7 @@
       '沒換成:找不到這一位的完整席號,請重新整理': '変更していません:このAIの完全な席番号が見つかりません。再読み込みしてください', '沒換成:讀不到預設是哪個版本,請直接選一個版本': '変更していません:既定がどのバージョンか読み取れません。バージョンを直接選んでください',
       '換成 {m}:送出中…': '{m} に変更:送信中…', '把 {n}({c})從 {a} 換成 {b}': '{n}({c})を {a} から {b} に変更', '之後': 'その後', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'このAIを再起動します。Grok は新しい会話を始め、元の会話は記録に残ります',
       '重新啟動這一位,對話會接回來': 'このAIを再起動します。会話は続きます', '這一席的資料還沒讀到,沒有送出;請再選一次': 'この席の情報をまだ読み込めていないため送信していません。もう一度選んでください', '上一次換模型還在送,這次沒有送出;等它寫好再選': '前回のモデル変更を送信中のため、今回は送信していません。終わってから選んでください', '換成 {m}:確認中…': '{m} に切り替え:確認中…', '{b} 換模型要重新啟動這一位;請在席位設定換': '{b} のモデル変更にはこの AI の再起動が必要です。席の設定で変えてください', '這一席沒辦法當場換成 {m}(要重新啟動);請在席位設定換': 'この席はその場で {m} に切り替えられません(再起動が必要)。席の設定で変えてください', '沒換成:{w}': '変更していません:{w}', '這次沒換:你後來又選了別的版本,照後來那次換': '今回は変更していません。直後に別の版を選んだので、そちらを使います', '沒有通過本人驗證': '本人確認を通過しませんでした', '沒有回應': '応答がありません' },
-    ko: { '這個帳號不能用這個模型': '이 계정에서는 이 모델을 쓸 수 없습니다', '這個名字對不到模型': '이 이름과 맞는 모델이 없습니다', '這個帳號沒有列預設的模型': '이 계정에는 기본 모델이 없습니다', '這一席還沒記到是哪個帳號;哪些不能用還不知道': '이 자리의 계정이 아직 기록되지 않아 어떤 모델을 쓸 수 없는지 아직 모릅니다', '已經是 {m},沒有送出': '이미 {m}입니다. 보내지 않았습니다', '從 {a} 換成 {b} · 比較貴': '{a}에서 {b}(으)로 · 더 비쌉니다', '從 {a} 換成 {b}': '{a}에서 {b}(으)로', '當場換，不用重新啟動': '바로 바꿉니다. 다시 시작하지 않습니다', '已換好:{m} · 當場換,沒有重新啟動': '바꿨습니다: {m} · 바로 바꿈, 다시 시작 안 함', '已換好:{m} · 重新啟動過,對話接回來了': '바꿨습니다: {m} · 다시 시작했고 대화는 이어집니다', '已換成 {m} · 這一輪做完就用新的': '{m}(으)로 바꿈 · 이번 차례가 끝나면 새 버전을 씁니다', '已換好:{m}': '바꿨습니다: {m}', '它正在做事,等這一輪做完再換': '작업 중입니다. 이번 차례가 끝난 뒤 바꾸세요', '模型名稱不對': '모델 이름이 올바르지 않습니다', '送出的內容不對,請重新整理再試': '보낸 내용이 올바르지 않습니다. 새로 고친 뒤 다시 시도하세요', '只有這台內建的頁面能換模型': '모델은 이 컴퓨터의 내장 페이지에서만 바꿀 수 있습니다',
+    ko: { '預設 · {v}': '기본 · {v}', '已換好:{m} · 重新啟動過,這是新的一段對話': '바꿨습니다: {m} · 다시 시작했고 새 대화입니다', '換了會重新啟動這一位,它不會記得前面聊的;原本的對話留在紀錄裡': '이 AI를 다시 시작하며 이전 대화는 기억하지 못합니다. 원래 대화는 기록에 남습니다', '重新啟動這一位,它不會記得前面聊的': '이 AI를 다시 시작합니다. 이전 대화는 기억하지 못합니다', '這個帳號沒有列出模型;有沒有這些,開了才知道': '이 계정은 모델 목록을 알려 주지 않습니다. 쓸 수 있는지는 열어 봐야 압니다', '會換成新的模型,對話接著。可能要重新啟動一次': '새 모델로 바꾸고 대화는 이어집니다. 한 번 다시 시작할 수 있습니다', '會接回同一段對話,改用新的模型': '같은 대화로 돌아가 새 모델을 씁니다', '會重新啟動一次,它不會記得前面聊的': '한 번 다시 시작하며 이전 대화는 기억하지 못합니다', '會用新的模型開,它不會記得前面聊的': '새 모델로 열며 이전 대화는 기억하지 못합니다', '。重新啟動要按 1 次指紋': '. 다시 시작하려면 지문 1회가 필요합니다', '。': '.', '這個帳號不能用這個模型': '이 계정에서는 이 모델을 쓸 수 없습니다', '這個名字對不到模型': '이 이름과 맞는 모델이 없습니다', '這個帳號沒有列預設的模型': '이 계정에는 기본 모델이 없습니다', '這一席還沒記到是哪個帳號;哪些不能用還不知道': '이 자리의 계정이 아직 기록되지 않아 어떤 모델을 쓸 수 없는지 아직 모릅니다', '已經是 {m},沒有送出': '이미 {m}입니다. 보내지 않았습니다', '從 {a} 換成 {b} · 比較貴': '{a}에서 {b}(으)로 · 더 비쌉니다', '從 {a} 換成 {b}': '{a}에서 {b}(으)로', '當場換，不用重新啟動': '바로 바꿉니다. 다시 시작하지 않습니다', '已換好:{m} · 當場換,沒有重新啟動': '바꿨습니다: {m} · 바로 바꿈, 다시 시작 안 함', '已換好:{m} · 重新啟動過,對話接回來了': '바꿨습니다: {m} · 다시 시작했고 대화는 이어집니다', '已換成 {m} · 這一輪做完就用新的': '{m}(으)로 바꿈 · 이번 차례가 끝나면 새 버전을 씁니다', '已換好:{m}': '바꿨습니다: {m}', '它正在做事,等這一輪做完再換': '작업 중입니다. 이번 차례가 끝난 뒤 바꾸세요', '模型名稱不對': '모델 이름이 올바르지 않습니다', '送出的內容不對,請重新整理再試': '보낸 내용이 올바르지 않습니다. 새로 고친 뒤 다시 시도하세요', '只有這台內建的頁面能換模型': '모델은 이 컴퓨터의 내장 페이지에서만 바꿀 수 있습니다',
       '這一位沒有模式,換不了': '이 AI는 모드가 없어 바꿀 수 없습니다', '找不到這一位': '이 AI를 찾을 수 없습니다', '這一位已封存': '이 AI는 보관되었습니다', '這個版本不在清單裡,重開這個窗讀新清單再選': '이 버전은 목록에 없습니다. 이 창을 다시 열어 새 목록에서 고르세요',
       '模型換了,但重新啟動沒成功;請按「開啟本席」': '모델은 바꿨지만 다시 시작하지 못했습니다. 「이 자리 열기」를 누르세요', '模型換了,但沒確認它停了;請到它那格看一下': '모델은 바꿨지만 멈췄는지 확인하지 못했습니다. 해당 칸을 확인하세요', '模型換了,正在重新啟動': '모델을 바꿨습니다. 다시 시작하는 중입니다',
       '換 AI 模型': 'AI 모델 바꾸기', '把 {n} 從 {a} 換成 {b}?': '{n}을(를) {a}에서 {b}(으)로 바꿀까요?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': '이 AI를 다시 시작합니다. Grok은 모델을 바꾸면 새 대화가 시작됩니다(Grok은 원래 대화를 이어 가지 못합니다). 원래 대화는 기록에 남습니다',
@@ -50,7 +50,10 @@
   let ask0 = null, busy = '', note = null, shut = 0; // note = {code, text, bad, until};shut = 到 until 時收掉那一句的單發計時(不輪詢)
   const OK_MS = 6000; // 換好那一句留 6 秒就收(9ad07 r45 P3:10 秒後還寫著不對)
   // 換好以後照 aibd 回的那條路寫(model_live.rs / seat_model.rs):restart ⇒ 重新啟動過;live + at next_turn ⇒ 這一輪做完才用;live ⇒ 當場換;其他 ⇒ 只寫換好
+  //   重新啟動以後只有 claude 接得回原本的對話(revive.rs rejoin_with;codex 只送 thread/start,沒實測過 ⇒ 當成不記得):別家照實寫
+  const keeps = (b) => b === 'claude';
   const doneText = (r, m) => (r && r.restart === true ? tr('已換好:{m} · 重新啟動過,對話接回來了', { m }) : r && r.live === true && r.at === 'next_turn' ? tr('已換成 {m} · 這一輪做完就用新的', { m }) : r && r.live === true ? tr('已換好:{m} · 當場換,沒有重新啟動', { m }) : tr('已換好:{m}', { m }));
+  const doneOf = (r, m, b) => (r && r.restart === true && !keeps(b) ? tr('已換好:{m} · 重新啟動過,這是新的一段對話', { m }) : doneText(r, m));
   const arm = () => { if (shut && typeof clearTimeout === 'function') clearTimeout(shut); shut = note ? setTimeout(() => { shut = 0; inject(); }, Math.max(0, note.until - Date.now()) + 50) : 0; };
   // 按完驗證，驗證窗把設定窗換掉了 ⇒ 結果沒人看得到(aeb5c r44 實走 L,9ad07 C):
   //   做完(換好或沒換成)把那一位的設定窗開回來，結果寫在原本那格下面;別的窗正開著就不搶，只在那一位的對話裡留一行(r40-cmd 的淡字)
@@ -73,6 +76,8 @@
   function seatModel(sid, m, chat) {
     if (!sid || typeof m !== 'string') return false;
     const c5 = String(sid).replace(/^seat_/, '').slice(0, 5); let ch = false;
+    // AI 頁那一位選的正是這一席、選的又是原本的模型 ⇒ 跟著改;不改的話下次「一起開啟」會把別處換好的模型當成「你要換回去」送出去
+    try { for (const p of S.A || []) if (p && p.seat && (full(p.seat) ? full(p.seat) === sid : p.seat === c5)) { const x = (p.s || []).find((y) => y && y.id === p.seat); if (x && x.m !== m && String(p.model || '') === String(x.m || '')) p.model = m; } } catch (e) { /* 外框還沒好 */ }
     try {
       for (const o of S.open) {
         const f = full(o.code); if (f ? f !== sid : o.code !== c5) continue; // afb95 N2:知道完整席號就比完整的,不只比前 5 碼
@@ -146,7 +151,7 @@
       return;
     }
     box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40mt"><h2 id="r40mt">${esc(tr('換 AI 模型'))}</h2>`
-      + `<p data-r40mq>${esc(tr('把 {n} 從 {a} 換成 {b}?', { n: o.n, a: nameOf(b, was), b: nameOf(b, m) }))}${esc(b === 'grok' ? tr('換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') : tr('換了會重新啟動這一位,對話會接回來'))}</p>`
+      + `<p data-r40mq>${esc(tr('把 {n} 從 {a} 換成 {b}?', { n: o.n, a: nameOf(b, was), b: nameOf(b, m) }))}${esc(b === 'grok' ? tr('換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') : keeps(b) ? tr('換了會重新啟動這一位,對話會接回來') : tr('換了會重新啟動這一位,它不會記得前面聊的;原本的對話留在紀錄裡'))}</p>`
       + `<small>${esc(tr('席位 {c}', { c: o.code }))}</small>`
       + `<div class="acts"><button class="s" type="button" data-r40m="no">${esc(tr('取消'))}</button><button class="s g" type="button" data-r40m="yes">${esc(tr('確定'))}</button></div></div></div>`;
     box.querySelector('[data-r40m="no"]').focus();
@@ -164,9 +169,10 @@
     if (!m) { busy = ''; note = { code: a.code, text: tr('沒換成:讀不到預設是哪個版本,請直接選一個版本'), bad: true, until: Date.now() + 60000 }; return back(); }
     note = { code: a.code, text: tr('換成 {m}:送出中…', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 }; back();
     try {
-      const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: a.n, c: a.code, a: nameOf(a.b, a.was), b: nameOf(a.b, a.m) }), [[tr('之後'), a.live ? tr('當場換，不用重新啟動') : a.b === 'grok' ? tr('重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡') : tr('重新啟動這一位,對話會接回來')]]);
+      const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: a.n, c: a.code, a: nameOf(a.b, a.was), b: nameOf(a.b, a.m) }), [[tr('之後'), a.live ? tr('當場換，不用重新啟動') : a.b === 'grok' ? tr('重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡') : keeps(a.b) ? tr('重新啟動這一位,對話會接回來') : tr('重新啟動這一位,它不會記得前面聊的')]]);
       put(); note = { code: a.code, text: doneText(r, nameOf(a.b, a.m)), bad: false, until: Date.now() + OK_MS };
       if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {}); // M2:換過去之後 aibd 可能剛知道這個別名是哪一版;重讀 /version,左欄與下拉不用 ⌘R
+      note.text = doneOf(r, nameOf(a.b, a.m), a.b); // 照品牌寫有沒有接回對話
     } catch (e) {
       const c = codeOf(e);
       // 18992:同一席 5 秒內連換兩次,第一次回 409 model_superseded(restart:false):不是失敗,不寫「沒換成」,等後來那次的結果(那次自己會寫)
@@ -274,16 +280,49 @@
     const base = (Array.isArray(L) ? L : []).map(([k, n]) => [k, n, '', false]), r = moLoad(b, seat);
     if (!r || !r.account) return base;
     const d = base.filter((x) => x[0] === '').map(([k, n]) => {
-      const v = r.default_resolves; if (v && typeof v === 'object' && (okId(v.model_id) || okId(v.model))) return [k, moName({ id: v.model || v.model_id, model_id: v.model_id, version_label: v.version_label }), '', false];
+      // 第一列是「預設」,要寫出來:只寫型號的話,清單裡會有兩個一樣的名字
+      const v = r.default_resolves; if (v && typeof v === 'object' && (okId(v.model_id) || okId(v.model))) return [k, tr('預設 · {v}', { v: moName({ id: v.model || v.model_id, model_id: v.model_id, version_label: v.version_label }) }), '', false];
       return [k, n, r.default_why === 'no_default_listed' ? tr('這個帳號沒有列預設的模型') : '', false];
     });
     const seen = new Set(), rows = [];
     for (const m of r.models) { if (!m || !okId(m.id) || m.id === 'default' || seen.has(m.id)) continue; seen.add(m.id); rows.push([m.id, moName(m), m.unavailable === true ? tr(MO_WHY[m.why] || MO_WHY.not_available) : '', m.unavailable === true]); }
-    return d.concat(rows);
+    // 有帳號、但帳號一個模型都沒列(沒讀到過、這一家不給清單):照頁面自己的清單,不能讓選單是空的;上面那一句說開了才知道(mNote)
+    return d.concat(rows.length ? rows : base.filter((x) => x[0] !== ''));
   }
   // 對話框 /model 選單(r40-cmd):這一次讀完(或本來就沒在讀)時 resolve,選單開著就照新的重畫;不輪詢
   function mReady(b, seat) { if (!moHas()) return Promise.resolve(); moLoad(b, seat); const o = MO.get(moKey(b, seat)); return o ? o.p.then(() => {}, () => {}) : Promise.resolve(); }
   // 挑選窗上面那一句:這一席沒記到帳號 ⇒ 實話;其他 ⇒ ''
-  function mNote(b, seat) { const r = moLoad(b, seat); return r && !r.account && r.why === 'no_account_recorded' ? tr('這一席還沒記到是哪個帳號;哪些不能用還不知道') : ''; }
-  window.r40model = { differs, ask, go, inject, cmdSet, cmdLoad, cmdKnown, seatModel, sync, mRows, mNote, moLoad, mReady, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
+  function mNote(b, seat) { const r = moLoad(b, seat); if (r && r.account && !r.models.some((m) => m && okId(m.id) && m.id !== 'default')) return tr('這個帳號沒有列出模型;有沒有這些,開了才知道'); return r && !r.account && r.why === 'no_account_recorded' ? tr('這一席還沒記到是哪個帳號;哪些不能用還不知道') : ''; }
+  // 「一次設定好,一起開啟」裡,開過的席位選了別的模型(原本按了沒有送出,也沒有說):
+  //   swap(a) = 要換 ⇒ {was, m};沒改 / 開新席位 / 已封存 / 換了別家 ⇒ null。同一版的另一個寫法不算換(同 differs)
+  function swap(a) {
+    if (!a || !a.seat || a.seat === 'new') return null;
+    const x = (a.s || []).find((y) => y && y.id === a.seat); if (!x || x.old || (x.ai && x.ai !== a.brand)) return null;
+    const R = window.r40data, was = String(x.m || ''), m = String(a.model || ''), mm = m || (R && R.dfltId ? R.dfltId(a.brand) : '');
+    return m === was || (R && R.sameVer && R.sameVer(a.brand, mm, was)) ? null : { was, m, on: !!x.on, mode: x.mode || '' };
+  }
+  // 按下去之前就寫會怎樣(shell.js hint):照品牌、照它現在在跑還是停著;完全權限重新啟動要本人驗證
+  function hint(a) {
+    const w = swap(a); if (!w) return '';
+    const t = keeps(a.brand) ? (w.on ? tr('會換成新的模型,對話接著。可能要重新啟動一次') : tr('會接回同一段對話,改用新的模型')) : w.on ? tr('會重新啟動一次,它不會記得前面聊的') : tr('會用新的模型開,它不會記得前面聊的');
+    return t + (w.mode === 'dgrs' ? tr('。重新啟動要按 1 次指紋') : '') + tr('。');
+  }
+  // 送出同一條 act seat_model_set(要指紋的走 r40owner);回 aibd 的回應,換不成就丟出來(e.say = 給人看的一句)。模型寫進去了但沒重新啟動成功的(HALF):頁面照樣改成新的,再丟
+  async function put1(sid, b, w, n) {
+    const R = window.r40data, m = w.m || (R && R.dfltId ? R.dfltId(b) : ''), nm = nameOf(b, m), bad = (code, say) => Object.assign(new Error(code), { code, say });
+    if (!sid) throw bad('seat_not_found', tr('沒換成:找不到這一位的完整席號,請重新整理'));
+    if (!m) throw bad('no_default', tr('沒換成:讀不到預設是哪個版本,請直接選一個版本'));
+    if (!window.r40owner) throw bad('no_owner', tr('沒換成:{w}', { w: tr('沒有回應') }));
+    const id = window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2), c5 = String(sid).replace(/^seat_/, '').slice(0, 5);
+    try {
+      const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n, c: c5, a: nameOf(b, w.was), b: nm }), [[tr('之後'), keeps(b) ? tr('重新啟動這一位,對話會接回來') : tr('重新啟動這一位,它不會記得前面聊的')]]);
+      seatModel(sid, m); chatReload(); if (R && typeof R.verRefresh === 'function') R.verRefresh().catch(() => {});
+      return Object.assign({ say: doneOf(r, nm, b) }, r && typeof r === 'object' ? r : {});
+    } catch (e) {
+      const c = codeOf(e); if (HALF[c]) seatModel(sid, m); chatReload();
+      if (c === 'model_superseded') return { say: tr('這次沒換:你後來又選了別的版本,照後來那次換') };
+      throw Object.assign(e, { code: (e && e.code) || c, busy: c === 'seat_busy', say: HALF[c] ? tr(HALF[c]) : tr('沒換成:{w}', { w: (window.r40owner && window.r40owner.said(e)) || (NOT[c] && tr(NOT[c])) || (/^(finger|owner_check)_/.test(c) ? tr('沒有通過本人驗證') : '') || c || tr('沒有回應') }) });
+    }
+  }
+  window.r40model = { differs, ask, go, inject, cmdSet, cmdLoad, cmdKnown, seatModel, sync, mRows, mNote, moLoad, mReady, swap, hint, put1, keeps, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
 })();

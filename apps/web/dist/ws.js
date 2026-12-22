@@ -383,6 +383,7 @@
   // r44 問答鈕(r40-qa-btn.js,b58db 12-17):現在是哪一席的窗('shared' / 'node' / seat_id)、aibd 有沒有那個動作;S 在這支裡面，外面讀不到
   if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); window.__typedClear = () => typedClear(); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
+  if (typeof window !== 'undefined') window.__seatQueueAt = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')), q = s && !isLegacy(s) && queuedOf(s); return (q && q.pos) || 0; }; // 排第幾位;不知道 = 0
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
   const isStopped = (s) => !!s && !isLegacy(s) && !(typeof isBotProv === 'function' ? isBotProv(s.provider) : s.provider === 'claudebot' || s.provider === 'grokapi') && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」
