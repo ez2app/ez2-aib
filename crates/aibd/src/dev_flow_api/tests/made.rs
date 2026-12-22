@@ -206,6 +206,14 @@ fn a_letter_that_did_not_go_is_said_and_sent_once() {
     ok(h.page(&again("m4")));
     h.machine(None).made_again();
     assert_eq!(h.called(DO_CLAIM), [A], "reason: told_twice");
+    // one taken back before it went is said no more
+    *h.notes.mute.lock().expect("mute") = true;
+    ok(h.page(&assign(&t, "write", C, "mw2")));
+    let to_c = |w: &Value| w["seat"] == json!(C);
+    assert!(waiting(&h, &p).iter().any(to_c), "precondition: said");
+    ok(h.page(&cancel(&t, "write", C, "mw3")));
+    assert!(!waiting(&h, &p).iter().any(to_c), "reason: said_of_no_call");
+    *h.notes.mute.lock().expect("mute") = false;
     // of a seat that is not there, nothing is sent
     let none = json!({ "type": CALL_AGAIN, "seat": "seat_none", "idem_key": "m5" });
     assert_eq!(code(&h.page(&none)).1, "seat_not_open");
@@ -244,10 +252,7 @@ fn an_id_that_is_no_letters_is_said_and_not_sent() {
         how: CALL_LETTER.to_owned(),
     };
     let turn = h.db.calls_turn(C, AT, |_| Ok(Some(vec![want])));
-    if turn.is_err() {
-        // the file itself takes no call of an item it does not have
-        return;
-    }
+    assert!(turn.expect("turn").is_some());
     assert_eq!(h.steps.desk().send_due(C).expect("send"), 0);
     let left = h.db.calls_untold().expect("read");
     assert_eq!(left.len(), 1, "reason: not_said");

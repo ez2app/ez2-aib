@@ -563,8 +563,9 @@
     try {
       const r = await call('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(of) + '/items');
       if (of !== openId) return; // 讀的時候換了專案、關了:不畫到別的專案底下,也不說給別支聽(afb95 0f6ba4991 L1)
+      if (r.ok && r.body && !openName && typeof r.body.name === 'string') openName = r.body.name; // 只帶 id 打開的(dfw:go)
       // 讀不到的情形和清單同一種畫法(draw);404:專案不在了,回清單
-      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; if (!openName && typeof tree.name === 'string') openName = tree.name; drawTree(); loadProg(); loadRb(); loadSide(); }
+      if (r.ok && r.body && Array.isArray(r.body.items)) { tree = r.body; drawTree(); loadProg(); loadRb(); loadSide(); }
       else if (r.status === 404) closeProject();
       else if (r.code === 'plugin_off' || r.code === 'dev_flow_unavailable' || r.code === 'offline' || r.status === 401 || r.status === 403) {
         draw(r.code === 'plugin_off' ? 'plugin_off' : r.code === 'dev_flow_unavailable' ? 'unavailable' : r.code === 'offline' ? 'offline' : 'no_credential', null, r.message);

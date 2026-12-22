@@ -233,16 +233,10 @@ kt '    if cannot_collect(cx.store, &b.seat) {' \
 kt '        *tell = Some(intro);' \
    '        *tell = Some(intro).filter(|i| i.seat.is_empty());' \
    a_collector_can_collect_and_is_told_the_project
-# DDR51 (DDR25) the same key again tells it again
-kt '    if matches!(w, Put::New(_)) {
-        *tell' \
-   '    if matches!(w, Put::New(_) | Put::Same(_)) || !talk_id_is_new(&key2) {
-        *tell' \
-   a_collector_can_collect_and_is_told_the_project
-# DDR52 (DDR12) a sentence ends at the dot of add.mjs
+# DDR51 (DDR12) a sentence ends at the dot of add.mjs
 kt "is_none_or(|(_, n)| n.is_whitespace() || !n.is_ascii())" \
    "is_none_or(|(_, n)| n.is_whitespace() || !n.is_ascii() || c == '.')" \
-   DDR12TEST
+   a_draft_is_made_from_the_points_and_says_who_said_it
 
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DDR0 \

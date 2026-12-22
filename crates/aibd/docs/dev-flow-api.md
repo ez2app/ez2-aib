@@ -215,6 +215,7 @@ How far every AI of one project is (3.3.7 做法 r3 甲; `crates/aibd/src/dev_fl
 | `do` | what it is to do on `item`, the one judgement the seats are called by: `claim`, `done`, `cell_report`, `receipt_ask` (no `do` of the tool `dev_flow`: it asks for a test receipt of its head with `seat_receipt`), `lookback`, or `review` (its own work looked at again) |
 | `item`, `item_name`, `cell`, `task_ms`, `worked_ms`, `est_min` | the task of `state` or `do`; its cell as the card's `at`; how long its ended spans are in all, how long of that was worked (no wait, no stop: what may be put beside the estimate), and its estimate in minutes |
 | `reviews` | `{"n", "items"}`: the tasks here that wait for its review |
+| `untold` | why the letter that calls it to a task here did not go (the `why` of `not_told`, `…/waiting`); the page has 「再叫一次」 there |
 | `waits`, `why` | with nothing to do and not at work: `needs`, `review`, `space` or `person`, and what the person is to do (a kind of `…/waiting`, or a later AIB's) |
 | `elsewhere` | true: it is at work in another project, or not at work and next called there, or what it waits for there comes before what there is for it here. One that only waits there and is called to something here is here. Nothing else of that project is said, and none of the five rows above this one |
 
@@ -586,6 +587,8 @@ A project's talk is one free thread of the threads API (`thread_open`, `thread_s
 
 `{"project", "talk", "points", "drafts"}`. `talk` is null before `dev_flow_talk_open`, else `{"thread_id", "collector", "set_by", "at"}`. Each point is its last rev `{"id", "rev", "text", "state", "source", "post_id", "quote", "who", "at", "earlier"}`, `earlier` its earlier revs the same way, oldest first. Each draft `{"id", "version", "sha256", "made_at", "locked_at", "locked_by", "open_left", "rows"}`, `open_left` the rows still `open` (還有 N 件沒定), each row `{"point", "rev", "item", "text", "quote", "said_by", "state", "source", "post_id", "who", "at"}`.
 
+The built-in page is given `can_collect` too: the open seats that can collect (a mode that works the flow, a brand AIB gives the flow's tool), or null when that could not be read.
+
 The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote`) are given as the threads API gives a post's text: to the built-in page and to a member of the thread now (a dgrs seat: a quoted post as a dgrs seat reads it, the page's own words with this machine's dgrs switch on, an AI's words its own only). A user folder page and a seat not a member get `{"len", "sha256"}` instead. Unknown project: 404 `not_found`.
 
 | Field | Values |
@@ -596,11 +599,11 @@ The person's words (a point's `text` and `quote`, a row's `item`, `text`, `quote
 
 ### `act dev_flow_talk_open`
 
-`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`): 200 `{"talk", "existing": false}`.
+`talk_field dev_flow_talk_open.project`, `talk_field dev_flow_talk_open.members` (1-32 seat ids, each once, the collector first), `talk_field dev_flow_talk_open.lang` (`zh-TW`, `en`, `ja`, `ko`: the language of the collector's fixed words; none, `zh-TW`), `talk_field dev_flow_talk_open.idem_key`. A project with a talk: 200 `{"talk", "existing": true}`, nothing opened. Opens of one project run one at a time inside AIB (18992 r1 L2), so two sends at once open one thread and the second gets it. Else aibd opens a thread titled with the project's name through `thread_open` (its checks and its refusals as they are), writes the talk with the first member as the collector, and posts the collector's fixed words, with the project's id in them, in the thread as itself (`system:aibd`, `flow: "collector_intro"`; calls nobody; the four languages are `ui.devflow.talk.collector_intro` in `docs/i18n/GLOSSARY-aib2.json`, `{project}` where the id goes); to a seat that cannot collect nothing is posted: 200 `{"talk", "existing": false}`.
 
 ### `act dev_flow_collector_set`
 
-`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on. 200 `{"talk"}`.
+`talk_field dev_flow_collector_set.project`, `talk_field dev_flow_collector_set.seat`, `talk_field dev_flow_collector_set.lang` (as `dev_flow_talk_open`'s), `talk_field dev_flow_collector_set.idem_key`. The seat is a member of the talk's thread now, else 400 `collector_not_member`; one that cannot collect is 400 `collector_cannot_collect`; no talk: 404 `no_talk`. A new row; the seat collecting before is refused from then on, and the one named is told as at the opening. Naming the one that collects now tells it again: how a talk opened before the words named the project goes on. 200 `{"talk"}`.
 
 ### `act dev_flow_point_put`
 

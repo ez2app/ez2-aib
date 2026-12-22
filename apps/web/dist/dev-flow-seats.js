@@ -1,6 +1,7 @@
 // AI 開發流程:每個 AI 走到哪(dev-flow.html「開發」那一站的一段;FLOW 3.3.7 做法 r3 甲)。
 // 規矩:
-//   1. 誰在做、該做什麼、在等什麼,全是 AIB 算的(GET /api/v1/dev-flow/projects/{id}/seats),這裡只排順序、換成一句話;名字另讀 GET /api/v1/seats?all=1(收掉的也有名字)。只讀不寫。
+//   1. 誰在做、該做什麼、在等什麼,全是 AIB 算的(GET /api/v1/dev-flow/projects/{id}/seats),這裡只排順序、換成一句話;名字另讀 GET /api/v1/seats?all=1(收掉的也有名字)。
+//      寫只有一種:「再叫一次」 POST /api/v1/act {type:'dev_flow_call_again', seat, idem_key}(叫它的信沒寄出去的那一位)。
 //   2. 收著不讀:外框的 'dfw:seen' 說這一段看得到(seats)才讀,外框重讀過(fresh)才重讀。不輪詢、不計時(R2、R15、R16);藏起來不讀不畫。
 //   3. 讀不到就寫讀不到,不留舊的、不寫 0(R25)。在別的專案的只寫「在別的專案」;有單要審的不寫成沒在做事。名字讀不到不寫成沒有名字。
 //   4. 名稱是別人的字:一律 textContent。畫面不出現內部名字(R23);字四語(R22),同 docs/i18n/GLOSSARY-aib2.json 的 ui.devflow.seats.*;等你的那幾種用外框同一組字(window.dfKind)。
@@ -8,10 +9,10 @@
 (() => {
   const KEY = 'aib.page_credential'; // 同 dev-flow.js:配對交換頁存在這個分頁的 sessionStorage
   const W_ALL = {
-    'zh-TW': { head: '每個 AI 走到哪', all: '一共 {n} 位', none: '這個專案還沒有派 AI。', reading: '讀取中…', e_read: '讀不到每個 AI 走到哪。收起來再打開會再讀一次,其他的照常可以用。', e_judge: 'AIB 現在判斷不出誰該做什麼。收起來再打開會再讀一次,其他的照常可以用。', someone: '沒有名字的 AI', unread: '讀不到名字', unnamed: '還有 {n} 件讀不到名字', s_working: '在做', s_waiting: '在等', s_waiting_back: '停過,等它回來', s_waiting_callback: '中斷了,等你叫它回來', s_interrupted: '外掛關著,先停', s_wait_resource: '等空間', unknown: '在等,原因這一版看不懂', idle: '沒有在做事', elsewhere: '在別的專案', gone: '已收掉', removed: '已拿掉,還沒結束', reviews: '有 {n} 件要審', d_claim: '該領任務', d_done: '該交完成單', d_review: '該再看一次自己的', d_cell_report: '該回報自己的格子', d_receipt_ask: '該去要收據', d_lookback: '該寫回頭看', w_needs: '等要先做完的那一項', w_review: '等別的 AI 審', w_tester: '等測的 AI', w_receipt: '等收據', w_space: '等磁碟空間', y_rollback_running: '等退回做完', y_no_copy_of_its_own: '它沒有自己的資料夾,要換一位寫', since: '{at} 起', before: '前面已做 {d}', est: '估 {d}', go: '去看', call: '去工作區叫它' },
-    'en': { head: 'Where each AI is', all: '{n} in all', none: 'No AI is assigned to this project yet.', reading: 'Reading…', e_read: 'Could not read where each AI is. Fold and open this again to retry; everything else still works.', e_judge: 'AIB cannot tell right now who is to do what. Fold and open this again to retry; everything else still works.', someone: 'An AI with no name', unread: 'Name could not be read', unnamed: '{n} more whose name could not be read', s_working: 'Working', s_waiting: 'Waiting', s_waiting_back: 'Stopped; waiting for it to be back', s_waiting_callback: 'Cut off; waiting for you to call it back', s_interrupted: 'Paused: the plugin is off', s_wait_resource: 'Waiting for space', unknown: 'Waiting, for a reason this version does not know', idle: 'Nothing to do', elsewhere: 'In another project', gone: 'Put away', removed: 'Taken off, not finished yet', reviews: '{n} to review', d_claim: 'To take its task', d_done: 'To hand in its work', d_review: 'To look at its own work again', d_cell_report: 'To report on your own cell', d_receipt_ask: 'To ask for a test receipt', d_lookback: 'To write its look back', w_needs: 'Waiting for what is needed first', w_review: 'Waiting for another AI to review', w_tester: 'Waiting for the AI that tests it', w_receipt: 'Waiting for a test receipt', w_space: 'Waiting for disk space', y_rollback_running: 'Waiting for the rollback to finish', y_no_copy_of_its_own: 'It has no folder of its own; choose another writer', since: 'since {at}', before: '{d} worked before', est: 'estimated {d}', go: 'Show me', call: 'Call it in the workspace' },
-    'ja': { head: '各 AI の進み具合', all: '全部で {n} 人', none: 'このプロジェクトにはまだ AI が割り当てられていません。', reading: '読み込み中…', e_read: '各 AI の進み具合を読み取れません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', e_judge: 'だれが何をするべきか、いま AIB には判断できません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', someone: '名前のない AI', unread: '名前を読み取れません', unnamed: '名前を読み取れないものがあと {n} 件', s_working: '作業中', s_waiting: '待機中', s_waiting_back: '一度止まり、戻るのを待っています', s_waiting_callback: '中断しました。あなたが呼び戻すのを待っています', s_interrupted: 'プラグインがオフのため停止中', s_wait_resource: '空き待ち', unknown: '待機中(理由はこの版では分かりません)', idle: 'いまは作業なし', elsewhere: '別のプロジェクトにいます', gone: '片付け済み', removed: '担当から外れましたが、まだ終わっていません', reviews: 'レビュー待ち {n} 件', d_claim: 'タスクを受け取る番', d_done: '完了票を出す番', d_review: '自分の分を見直す番', d_cell_report: '自分のマスを報告する番', d_receipt_ask: 'テストのレシートを頼む番', d_lookback: '振り返りを書く番', w_needs: '先に必要な項目を待っています', w_review: 'ほかの AI のレビュー待ち', w_tester: 'テストする AI を待っています', w_receipt: 'テストのレシート待ち', w_space: 'ディスクの空き待ち', y_rollback_running: '巻き戻しが終わるのを待っています', y_no_copy_of_its_own: '自分のフォルダーがありません。書く AI を替えてください', since: '{at} から', before: 'これまでに {d} 作業', est: '見積もり {d}', go: '見る', call: 'ワークスペースで呼ぶ' },
-    'ko': { head: 'AI마다 어디까지 왔나', all: '모두 {n}명', none: '이 프로젝트에는 아직 배정된 AI가 없습니다.', reading: '읽는 중…', e_read: 'AI마다 어디까지 왔는지 읽지 못했습니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', e_judge: '누가 무엇을 해야 하는지 지금 AIB가 판단하지 못합니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', someone: '이름 없는 AI', unread: '이름을 읽지 못함', unnamed: '이름을 읽지 못한 것이 {n}건 더 있음', s_working: '작업 중', s_waiting: '대기 중', s_waiting_back: '멈췄다가 돌아오기를 기다리는 중', s_waiting_callback: '중단됨. 당신이 다시 부르기를 기다립니다', s_interrupted: '플러그인이 꺼져 있어 멈춤', s_wait_resource: '공간을 기다리는 중', unknown: '대기 중(이유는 이 버전에서 알 수 없음)', idle: '지금은 할 일 없음', elsewhere: '다른 프로젝트에 있음', gone: '정리됨', removed: '담당에서 빠졌지만 아직 끝나지 않음', reviews: '검토할 것 {n}건', d_claim: '작업을 받을 차례', d_done: '완료표를 낼 차례', d_review: '자기 것을 다시 볼 차례', d_cell_report: '자기 칸을 보고할 차례', d_receipt_ask: '테스트 영수증을 요청할 차례', d_lookback: '돌아보기를 쓸 차례', w_needs: '먼저 필요한 항목을 기다리는 중', w_review: '다른 AI의 검토를 기다리는 중', w_tester: '테스트할 AI를 기다립니다', w_receipt: '테스트 영수증을 기다리는 중', w_space: '디스크 공간을 기다리는 중', y_rollback_running: '되돌리기가 끝나기를 기다리는 중', y_no_copy_of_its_own: '자기 폴더가 없습니다. 작성할 AI를 바꾸세요', since: '{at}부터', before: '앞서 {d} 작업', est: '예상 {d}', go: '보기', call: '작업 공간에서 부르기' },
+    'zh-TW': { head: '每個 AI 走到哪', all: '一共 {n} 位', none: '這個專案還沒有派 AI。', reading: '讀取中…', e_read: '讀不到每個 AI 走到哪。收起來再打開會再讀一次,其他的照常可以用。', e_judge: 'AIB 現在判斷不出誰該做什麼。收起來再打開會再讀一次,其他的照常可以用。', someone: '沒有名字的 AI', unread: '讀不到名字', unnamed: '還有 {n} 件讀不到名字', s_working: '在做', s_waiting: '在等', s_waiting_back: '停過,等它回來', s_waiting_callback: '中斷了,等你叫它回來', s_interrupted: '外掛關著,先停', s_wait_resource: '等空間', unknown: '在等,原因這一版看不懂', idle: '沒有在做事', elsewhere: '在別的專案', gone: '已收掉', removed: '已拿掉,還沒結束', reviews: '有 {n} 件要審', d_claim: '該領任務', d_done: '該交完成單', d_review: '該再看一次自己的', d_cell_report: '該回報自己的格子', d_receipt_ask: '該去要收據', d_lookback: '該寫回頭看', w_needs: '等要先做完的那一項', w_review: '等別的 AI 審', w_tester: '等測的 AI', w_receipt: '等收據', w_space: '等磁碟空間', y_rollback_running: '等退回做完', y_no_copy_of_its_own: '它沒有自己的資料夾,要換一位寫', since: '{at} 起', before: '前面已做 {d}', est: '估 {d}', go: '去看', call: '去工作區叫它', untold: '還沒叫到它', u_not_a_letter: '這一件的編號 AIB 認不得,再叫也沒用,要更新 AIB', u_mode: '它的權限不能收信,要換一位', u_other: '信沒送進去', again: '再叫一次', againing: '正在叫…', again_ok: '叫到了,它開始做就會顯示', again_no: '還是沒叫到', again_bad: '沒送成,請再按一次' },
+    'en': { head: 'Where each AI is', all: '{n} in all', none: 'No AI is assigned to this project yet.', reading: 'Reading…', e_read: 'Could not read where each AI is. Fold and open this again to retry; everything else still works.', e_judge: 'AIB cannot tell right now who is to do what. Fold and open this again to retry; everything else still works.', someone: 'An AI with no name', unread: 'Name could not be read', unnamed: '{n} more whose name could not be read', s_working: 'Working', s_waiting: 'Waiting', s_waiting_back: 'Stopped; waiting for it to be back', s_waiting_callback: 'Cut off; waiting for you to call it back', s_interrupted: 'Paused: the plugin is off', s_wait_resource: 'Waiting for space', unknown: 'Waiting, for a reason this version does not know', idle: 'Nothing to do', elsewhere: 'In another project', gone: 'Put away', removed: 'Taken off, not finished yet', reviews: '{n} to review', d_claim: 'To take its task', d_done: 'To hand in its work', d_review: 'To look at its own work again', d_cell_report: 'To report on your own cell', d_receipt_ask: 'To ask for a test receipt', d_lookback: 'To write its look back', w_needs: 'Waiting for what is needed first', w_review: 'Waiting for another AI to review', w_tester: 'Waiting for the AI that tests it', w_receipt: 'Waiting for a test receipt', w_space: 'Waiting for disk space', y_rollback_running: 'Waiting for the rollback to finish', y_no_copy_of_its_own: 'It has no folder of its own; choose another writer', since: 'since {at}', before: '{d} worked before', est: 'estimated {d}', go: 'Show me', call: 'Call it in the workspace', untold: 'Not told yet', u_not_a_letter: 'AIB does not know this task’s number; calling again will not help. Update AIB', u_mode: 'Its permissions do not let it take messages; choose another AI', u_other: 'The message did not get through', again: 'Call again', againing: 'Calling…', again_ok: 'Told. It will show here once it starts', again_no: 'Still not told', again_bad: 'Not sent; press again' },
+    'ja': { head: '各 AI の進み具合', all: '全部で {n} 人', none: 'このプロジェクトにはまだ AI が割り当てられていません。', reading: '読み込み中…', e_read: '各 AI の進み具合を読み取れません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', e_judge: 'だれが何をするべきか、いま AIB には判断できません。たたんでもう一度開くと読み直します。ほかは通常どおり使えます。', someone: '名前のない AI', unread: '名前を読み取れません', unnamed: '名前を読み取れないものがあと {n} 件', s_working: '作業中', s_waiting: '待機中', s_waiting_back: '一度止まり、戻るのを待っています', s_waiting_callback: '中断しました。あなたが呼び戻すのを待っています', s_interrupted: 'プラグインがオフのため停止中', s_wait_resource: '空き待ち', unknown: '待機中(理由はこの版では分かりません)', idle: 'いまは作業なし', elsewhere: '別のプロジェクトにいます', gone: '片付け済み', removed: '担当から外れましたが、まだ終わっていません', reviews: 'レビュー待ち {n} 件', d_claim: 'タスクを受け取る番', d_done: '完了票を出す番', d_review: '自分の分を見直す番', d_cell_report: '自分のマスを報告する番', d_receipt_ask: 'テストのレシートを頼む番', d_lookback: '振り返りを書く番', w_needs: '先に必要な項目を待っています', w_review: 'ほかの AI のレビュー待ち', w_tester: 'テストする AI を待っています', w_receipt: 'テストのレシート待ち', w_space: 'ディスクの空き待ち', y_rollback_running: '巻き戻しが終わるのを待っています', y_no_copy_of_its_own: '自分のフォルダーがありません。書く AI を替えてください', since: '{at} から', before: 'これまでに {d} 作業', est: '見積もり {d}', go: '見る', call: 'ワークスペースで呼ぶ', untold: 'まだ伝わっていません', u_not_a_letter: 'この項目の番号を AIB が認識できません。もう一度呼んでも届かないので、AIB を更新してください', u_mode: '権限の都合でメッセージを受け取れません。別の AI に替えてください', u_other: 'メッセージが届きませんでした', again: 'もう一度呼ぶ', againing: '呼んでいます…', again_ok: '伝わりました。作業を始めるとここに表示されます', again_no: 'まだ伝わっていません', again_bad: '送信できませんでした。もう一度押してください' },
+    'ko': { head: 'AI마다 어디까지 왔나', all: '모두 {n}명', none: '이 프로젝트에는 아직 배정된 AI가 없습니다.', reading: '읽는 중…', e_read: 'AI마다 어디까지 왔는지 읽지 못했습니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', e_judge: '누가 무엇을 해야 하는지 지금 AIB가 판단하지 못합니다. 접었다가 다시 열면 다시 읽습니다. 나머지는 그대로 쓸 수 있습니다.', someone: '이름 없는 AI', unread: '이름을 읽지 못함', unnamed: '이름을 읽지 못한 것이 {n}건 더 있음', s_working: '작업 중', s_waiting: '대기 중', s_waiting_back: '멈췄다가 돌아오기를 기다리는 중', s_waiting_callback: '중단됨. 당신이 다시 부르기를 기다립니다', s_interrupted: '플러그인이 꺼져 있어 멈춤', s_wait_resource: '공간을 기다리는 중', unknown: '대기 중(이유는 이 버전에서 알 수 없음)', idle: '지금은 할 일 없음', elsewhere: '다른 프로젝트에 있음', gone: '정리됨', removed: '담당에서 빠졌지만 아직 끝나지 않음', reviews: '검토할 것 {n}건', d_claim: '작업을 받을 차례', d_done: '완료표를 낼 차례', d_review: '자기 것을 다시 볼 차례', d_cell_report: '자기 칸을 보고할 차례', d_receipt_ask: '테스트 영수증을 요청할 차례', d_lookback: '돌아보기를 쓸 차례', w_needs: '먼저 필요한 항목을 기다리는 중', w_review: '다른 AI의 검토를 기다리는 중', w_tester: '테스트할 AI를 기다립니다', w_receipt: '테스트 영수증을 기다리는 중', w_space: '디스크 공간을 기다리는 중', y_rollback_running: '되돌리기가 끝나기를 기다리는 중', y_no_copy_of_its_own: '자기 폴더가 없습니다. 작성할 AI를 바꾸세요', since: '{at}부터', before: '앞서 {d} 작업', est: '예상 {d}', go: '보기', call: '작업 공간에서 부르기', untold: '아직 전달되지 않음', u_not_a_letter: 'AIB가 이 항목의 번호를 알지 못합니다. 다시 불러도 소용없으니 AIB를 업데이트하세요', u_mode: '권한 때문에 메시지를 받을 수 없습니다. 다른 AI로 바꾸세요', u_other: '메시지가 전달되지 않았습니다', again: '다시 부르기', againing: '부르는 중…', again_ok: '전달되었습니다. 시작하면 여기에 표시됩니다', again_no: '여전히 전달되지 않음', again_bad: '보내지 못했습니다. 다시 누르세요' },
   };
   const lang = (() => { try { const v = localStorage.getItem('aib.ws.lang'); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) { /* 讀不到就看瀏覽器 */ } const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; })();
   const W = W_ALL[lang];
@@ -32,8 +33,20 @@
     } catch (e) { return { code: 0, body: null }; }
   }
 
-  // on:這一段看得到;got:讀到的那幾列(null:還沒讀或讀不到);bad:讀不到的那一句;names:席 → 名字('' 沒取名字,null 讀不到);ask:打開後還沒重讀名字;rev:哪一位的「要審」攤開著
-  const S = { id: '', on: false, got: null, bad: '', names: {}, ask: true, rev: '', busy: false, again: false, drawn: '' };
+  async function act(body) {
+    let t = '';
+    try { t = sessionStorage.getItem(KEY) || ''; } catch (e) { /* 沒有憑證 */ }
+    if (!t) return null;
+    try {
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h);
+      const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + t }), body: JSON.stringify(body), cache: 'no-store', credentials: 'omit' });
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; }
+  }
+  const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  // on:這一段看得到;got:讀到的那幾列(null:還沒讀或讀不到);bad:讀不到的那一句;names:席 → 名字('' 沒取名字,null 讀不到);ask:打開後還沒重讀名字;rev:哪一位的「要審」攤開著;calling:正在再叫的那一位;called:席 → 再叫之後的那一句
+  const S = { id: '', on: false, got: null, bad: '', names: {}, ask: true, rev: '', busy: false, again: false, drawn: '', calling: '', called: {} };
 
   // ── 一列:先說最要緊的那一句,其餘放後面 ──
   // 順序:等你 → 在做 → 停了 → 輪到它 → 等別的 → 沒有事(做法第 8 點)
@@ -45,6 +58,7 @@
   function mainOf(r) {
     const st = r.state ? String(r.state) : '', waits = r.waits ? String(r.waits) : '';
     if (st === 'waiting_callback') return [YOU, W.s_waiting_callback];
+    if (r.untold) return [YOU, W.untold]; // 派了任務,叫它的信沒寄出去:它不會自己開始
     if (st === 'working') return [WORK, W.s_working];
     if (waits === 'person') return [NOT_YOURS.includes(String(r.why)) ? WAIT : YOU, whyWord(String(r.why || ''))];
     if (r.gone) return [STOP, W.gone];
@@ -69,6 +83,18 @@
     if (Number(r.est_min) > 0) out.push(fill(W.est, { d: H.dur(r.est_min * 60000) }));
     return out.join(' · ');
   }
+  // 為什麼沒叫到:不認得的代碼只說信沒送進去(R23)
+  const NO_INPUT = ['seat_mode_takes_no_input', 'origin_not_allowed', 'safe_cannot_send_to_dgrs'];
+  const untoldWhy = (r) => (!r.untold ? '' : r.untold === 'not_a_letter' ? W.u_not_a_letter : NO_INPUT.includes(String(r.untold)) ? W.u_mode : W.u_other);
+  async function callAgain(seat) {
+    if (S.calling) return;
+    S.calling = seat; delete S.called[seat]; draw();
+    const id = S.id, v = await act({ type: 'dev_flow_call_again', seat, idem_key: newKey() });
+    S.calling = '';
+    if (S.id !== id) return;
+    S.called[seat] = !v ? W.again_bad : Number(v.left) > 0 ? W.again_no : W.again_ok;
+    draw(); load();
+  }
   const nameOf = (id) => S.names[id] || (S.names[id] === '' ? W.someone : W.unread); // 沒有名字和讀不到是兩回事(R25)
   const toReview = (r) => (S.rev === r.seat && Array.isArray(r.reviews.items) ? r.reviews.items.map((id) => [id, (window.dfName && window.dfName(id)) || '']) : null);
   const brandOf = (r) => (r.brand && window.dfHelp ? window.dfHelp.brand(r) : '');
@@ -76,7 +102,7 @@
   // 等你、AIB 沒說是哪一項的:那一種只有一件就寫那一項(aeb5c ede5d241e L3)
   const oneOf = (r) => { const id = r.why && !r.item && window.dfWaitOne ? window.dfWaitOne(r.why) : '', name = id && window.dfName ? window.dfName(id) : ''; return name ? [id, name] : null; };
   function lines() {
-    const all = S.got.map((r) => { const [rank, main] = mainOf(r); return { r, rank, main, one: rank === YOU ? oneOf(r) : null, more: moreOf(r, main), n: reviewsOf(r), open: reviewsOf(r) ? toReview(r) : null, name: nameOf(r.seat), brand: brandOf(r), cell: cellOf(r), time: timeOf(r) }; });
+    const all = S.got.map((r) => { const [rank, main] = mainOf(r); return { r, rank, main, one: rank === YOU ? oneOf(r) : null, more: moreOf(r, main), n: reviewsOf(r), open: reviewsOf(r) ? toReview(r) : null, name: nameOf(r.seat), brand: brandOf(r), cell: cellOf(r), time: timeOf(r), why: untoldWhy(r), calling: S.calling === r.seat, called: S.called[r.seat] || '' }; });
     return [YOU, WORK, STOP, TURN, WAIT, NONE].flatMap((k) => all.filter((x) => x.rank === k)); // 同一類照 AIB 給的順序
   }
   function rowOf(x) {
@@ -90,7 +116,7 @@
       const b = btn(fill(W.reviews, { n: x.n }), 'dfser', () => { S.rev = x.open ? '' : r.seat; draw(); });
       b.setAttribute('aria-expanded', x.open ? 'true' : 'false'); is.appendChild(b);
     }
-    for (const t of x.more) is.appendChild(el('span', 'dfst', t));
+    for (const t of x.more.concat(x.why, x.called)) if (t) is.appendChild(el('span', 'dfst', t));
     if (r.item) what.appendChild(btn(String(r.item_name || ''), 'dfseo', () => tell('dfw:open-card', { id: r.item }))); // 這顆鈕鋪滿整列:點哪裡都是開卡片
     else if (x.one) what.appendChild(btn(x.one[1], 'dfseo', () => tell('dfw:open-card', { id: x.one[0] })));
     if (x.cell) what.appendChild(el('span', 'dfst', x.cell));
@@ -98,6 +124,8 @@
     for (const e of [who, is, what]) li.appendChild(e);
     if (x.rank === YOU && r.state === 'waiting_callback') {
       const a = el('a', 'k', W.call); a.setAttribute('href', './#seat=' + encodeURIComponent(String(r.seat))); li.appendChild(a);
+    } else if (r.untold) {
+      const b = btn(x.calling ? W.againing : W.again, 'k g', () => callAgain(String(r.seat))); b.disabled = x.calling; li.appendChild(b);
     } else if (x.rank === YOU) li.appendChild(btn(W.go, 'k g', () => tell('dfw:lead', { kind: String(r.why || ''), item: r.item || '' })));
     if (x.open) {
       const of = el('div', 'dfsev');
@@ -149,7 +177,7 @@
     }
   }
 
-  function reset(id) { Object.assign(S, { id, on: false, got: null, bad: '', rev: '', drawn: '' }); $('dfSeats').textContent = ''; $('dfSeatsNote').textContent = ''; }
+  function reset(id) { Object.assign(S, { id, on: false, got: null, bad: '', rev: '', drawn: '', calling: '', called: {} }); $('dfSeats').textContent = ''; $('dfSeatsNote').textContent = ''; }
   document.addEventListener('dfw:open', (ev) => reset(String((ev.detail && ev.detail.id) || '')));
   document.addEventListener('dfw:close', () => reset(''));
   document.addEventListener('dfw:seen', (ev) => {
