@@ -17,7 +17,7 @@ ip "        (b'-', dashed)," "        (b'~', dashed)," every_sample_reads_as_it_
 # IP5 numbers inside an SVG path are read as addresses
 ip '            if !in_svg(i) && o.iter()' '            if o.iter()' every_sample_reads_as_it_should
 # IP6 an IPv6 network written with two groups passes
-ip '        && (network || s.ends_with("::")' '        && (s.ends_with("::")' every_sample_reads_as_it_should
+ip '        && (network || s.ends_with("::")' '        && (network && false || s.ends_with("::")' every_sample_reads_as_it_should
 # IP7 the whole unique-local range is let through
 ip '        || g[..4] == [0xfd00, 0, 0, 0]' '        || g[0] & 0xfe00 == 0xfc00' every_sample_reads_as_it_should
 # IP8 the marker does nothing (a kept line turns the check red)
