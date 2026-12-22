@@ -40,6 +40,8 @@ pub struct Heard {
     pub thread_started: bool,
     /// The turn under way ended.
     pub turn_ended: bool,
+    /// It ended in an error (the account's limit, no connection).
+    pub turn_failed: bool,
     /// A line to write back at once (the refusal of a request codex made).
     pub reply: Option<Vec<u8>>,
 }
@@ -134,7 +136,10 @@ impl Codex {
                     h.thread_started = self.thread.set(t.to_owned()).is_ok();
                 }
             }
-            (None, Some("turn/completed")) => h.turn_ended = true,
+            (None, Some("turn/completed")) => {
+                h.turn_ended = true;
+                h.turn_failed = v["params"]["turn"]["status"] == "failed";
+            }
             _ => {}
         }
         h

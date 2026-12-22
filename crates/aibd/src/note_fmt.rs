@@ -2,7 +2,7 @@
 //! is known by and its file name, the title is only shown; properties, category, tags, links
 //! `[[uid|title]]` and Markdown are what Obsidian reads.
 //!
-//! Text in, text out: nothing here opens, writes or moves a file, and nothing calls it yet.
+//! Text in, text out: nothing here opens, writes or moves a file.
 //! `brain_note` writes its own form as before.
 //!
 //! - The properties are aib's alone. A seat gives a title, a kind, tags, links and its text.
@@ -259,6 +259,15 @@ impl Uids {
             !u.bytes().all(|b| b.is_ascii_digit() || b == b'e') && self.0.insert(u.clone())
         })
     }
+}
+
+/// The moment a uid says, in ms ([`Uids::new_at`] the other way round).
+pub fn uid_ms(uid: &str) -> Option<i64> {
+    if !uid_ok(uid) {
+        return None;
+    }
+    let secs = i64::from_str_radix(uid, 36).ok()?;
+    Some(secs * 1000 + UID_EPOCH_MS)
 }
 
 fn base36(mut n: u64) -> Option<String> {

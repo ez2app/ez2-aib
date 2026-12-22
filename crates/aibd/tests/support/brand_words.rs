@@ -84,6 +84,16 @@ pub struct Given {
     pub message: String,
 }
 
+/// The words of a message, one block after the other: aibd may put blocks before the person's.
+fn blocks(v: &Value) -> Option<String> {
+    let all: Vec<&str> = v
+        .as_array()?
+        .iter()
+        .filter_map(|b| b["text"].as_str())
+        .collect();
+    (!all.is_empty()).then(|| all.join("\n"))
+}
+
 fn json_lines(at: &Path) -> Vec<Value> {
     std::fs::read_to_string(at)
         .unwrap_or_default()
@@ -112,10 +122,10 @@ pub fn given(brand: &str, cwd: &Path, user: &Path) -> (Vec<Given>, String) {
                 .iter()
                 .filter_map(|(pid, l)| {
                     let v: Value = serde_json::from_slice(l).ok()?;
-                    let text = v["message"]["content"][0]["text"].as_str()?;
+                    let text = blocks(&v["message"]["content"])?;
                     Some(Given {
                         rules: of(pid),
-                        message: text.to_owned(),
+                        message: text,
                     })
                 })
                 .collect();
@@ -133,10 +143,7 @@ pub fn given(brand: &str, cwd: &Path, user: &Path) -> (Vec<Given>, String) {
                     }
                     Some("turn/start") => got.push(Given {
                         rules: rules.clone(),
-                        message: v["params"]["input"][0]["text"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
+                        message: blocks(&v["params"]["input"]).unwrap_or_default(),
                     }),
                     _ => {}
                 }

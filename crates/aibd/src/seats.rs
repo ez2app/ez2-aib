@@ -1501,6 +1501,7 @@ pub async fn list(
             crate::seat_brain::fill(&mut v, &st.store.seat_metas()?, || {
                 crate::seat_brain::Brains::read(&crate::registry::data_of(&st), &st.messages)
             });
+            crate::seat_brief::fill(&mut v, st.sessions.private_dir());
         }
         if let Some(page) = page {
             // unreadable ⇒ no counts, the list still shows (as contacts); read again only when
@@ -4239,6 +4240,18 @@ async fn open_checked_inner(
                     }
                 }
             }
+            // its brain's newest notes, for the first words it gets (seat_brief; security review
+            // pending)
+            response["brain_told"] = {
+                let of = crate::seat_brief::Seat {
+                    id: &seat_id,
+                    provider: &req.provider,
+                    mode: &req.mode,
+                    route: req.brain_route.as_deref(),
+                    goes_on: false,
+                };
+                crate::seat_brief::at_start(&st, of).await
+            };
             // account-relay: the account this seat uses, written before it starts (none = first).
             // Its errors said, not dropped (council seatacct A, 08de5 11-28): a book not written
             // starts nothing (the seat would run on an account no one chose); every account

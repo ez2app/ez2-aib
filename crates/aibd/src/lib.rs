@@ -291,6 +291,7 @@ pub mod sealed_key;
 pub mod search;
 pub mod seat_brain;
 pub mod seat_brand;
+pub mod seat_brief;
 pub mod seat_carry;
 pub mod seat_clear;
 mod seat_diff;

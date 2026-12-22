@@ -95,7 +95,7 @@ fn attrs_of(m: &std::fs::Metadata) -> u32 {
     }
 }
 
-fn classify(name: &str, m: &std::fs::Metadata) -> Entry {
+pub(crate) fn classify(name: &str, m: &std::fs::Metadata) -> Entry {
     entry_kind(name, attrs_of(m), m.file_type().is_symlink())
 }
 

@@ -947,6 +947,15 @@ async fn rejoin_with(
             return Err(Skip::Provider);
         }
     }
+    // its brain's newest notes, read again (seat_brief; security review pending)
+    let of = crate::seat_brief::Seat {
+        id: &seat.seat_id,
+        provider: &meta.provider,
+        mode: &mode,
+        route: meta.brain_route.as_deref(),
+        goes_on: resume,
+    };
+    crate::seat_brief::at_start(st, of).await;
     let session = crate::seats::start_session(st, &seat.seat_id, &card, Ok(argv), &meta.cwd, &mode)
         .await
         .map_err(|e| {

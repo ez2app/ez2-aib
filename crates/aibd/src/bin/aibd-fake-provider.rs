@@ -123,7 +123,7 @@ fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
                     );
                     continue;
                 }
-                if text == "used up" {
+                if text.lines().last() == Some("used up") {
                     // codex's own words on a plan at its limit (0.173.0)
                     say(
                         &mut out,

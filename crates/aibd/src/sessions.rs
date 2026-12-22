@@ -1155,6 +1155,8 @@ pub struct Sessions {
     seat_code: std::sync::OnceLock<SeatCode>,
     /// S89-live-2: what a seat's next session is told first ([`Sessions::set_persona`]).
     personas: Mutex<std::collections::HashMap<String, String>>,
+    /// What a seat is told of its second brain with the next words to it ([`Sessions::set_brief`]).
+    briefs: Arc<Mutex<std::collections::HashMap<String, Brief>>>,
     me: std::sync::Weak<Sessions>,
 }
 
@@ -1270,6 +1272,30 @@ impl InputError {
 
 fn lock(m: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What a seat is told of its second brain, and whether it went out with a turn that is on.
+struct Brief {
+    text: String,
+    sent: bool,
+}
+
+fn brief_sent(all: &Mutex<std::collections::HashMap<String, Brief>>, seat_id: &str, sent: bool) {
+    if let Some(b) = lock_map(all).get_mut(seat_id) {
+        b.sent = sent;
+    }
+}
+
+/// The turn it went out with is over: not told again, unless the turn ended in an error.
+fn brief_heard(all: &Mutex<std::collections::HashMap<String, Brief>>, seat_id: &str, failed: bool) {
+    let mut all = lock_map(all);
+    if failed {
+        if let Some(b) = all.get_mut(seat_id) {
+            b.sent = false;
+        }
+    } else if all.get(seat_id).is_some_and(|b| b.sent) {
+        all.remove(seat_id);
+    }
 }
 
 fn lock_map<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1395,6 +1421,7 @@ impl Sessions {
             qa: std::sync::OnceLock::new(),
             seat_code: std::sync::OnceLock::new(),
             personas: Mutex::default(),
+            briefs: Arc::default(),
             me: me.clone(),
         })
     }
@@ -1663,6 +1690,18 @@ impl Sessions {
         lock_map(&self.personas).remove(seat_id)
     }
 
+    /// What the seat is told of its second brain ([`crate::seat_brief`], security review
+    /// pending), in front of the words that start its next turn. It goes again with the turn after
+    /// one that ended in an error, and no more once one did not. Set before the seat starts.
+    pub fn set_brief(&self, seat_id: &str, text: String) {
+        let b = Brief { text, sent: false };
+        lock_map(&self.briefs).insert(seat_id.to_owned(), b);
+    }
+
+    pub fn forget_brief(&self, seat_id: &str) {
+        lock_map(&self.briefs).remove(seat_id);
+    }
+
     /// Set the catch-up (once; the server does it with the message library).
     /// See the `seat_code` field. Later calls are ignored.
     pub fn set_seat_code(&self, f: SeatCode) {
@@ -1837,6 +1876,14 @@ impl Sessions {
             .as_deref()
             .and_then(|n| crate::catch_up::prepend(&line, n))
             .unwrap_or(line);
+        // its brain's newest notes, in front of all of these; every brand's program is given this
+        // line, so this is the one place
+        let brief = starts
+            .then(|| lock_map(&self.briefs).get(seat_id).map(|b| b.text.clone()))
+            .flatten()
+            .and_then(|b| crate::catch_up::prepend(&line, &b));
+        let briefed = brief.is_some();
+        let line = brief.unwrap_or(line);
         // S89-live-2: a codex seat takes the same line as its turn/start, once its thread is
         // there; before that nothing is written and the text waits (seat_starting)
         let line = match pipe.codex.as_ref() {
@@ -1870,6 +1917,10 @@ impl Sessions {
             (Some(q), None) => q.other_writes(seat_id, fresh),
             (None, _) => crate::qa_pairs::Undo::Nothing,
         };
+        if briefed {
+            brief_sent(&self.briefs, seat_id, true);
+        }
+        let briefs = briefed.then(|| self.briefs.clone());
         let (qa2, qa_undo2) = (qa.clone(), qa_undo.clone());
         let done = Arc::new((Mutex::new(0u64), std::sync::Condvar::new()));
         let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
@@ -1896,6 +1947,9 @@ impl Sessions {
                     turns.ended(&seat);
                     if let Some(q) = &qa2 {
                         q.undo(&qa_undo2);
+                    }
+                    if let Some(b) = &briefs {
+                        brief_sent(b, &seat, false);
                     }
                 }
                 p2.busy.store(false, SeqCst);
@@ -2537,6 +2591,7 @@ impl Sessions {
                 // FLOW 3.3.4: what its turns take; a turn still on when its output ends is over
                 let usage = crate::dev_flow_usage::listen(self.store.clone(), &id, &seat);
                 let qa = self.qa.get().cloned();
+                let briefs = self.briefs.clone();
                 Box::new(move |line: &[u8], cut: bool| match &codex {
                     None => {
                         // c44: Claude prints an init line of its own at each turn's start;
@@ -2566,6 +2621,7 @@ impl Sessions {
                             }
                             crate::dev_flow_summary::turn_ended(&seat, line, cut);
                             crate::dev_flow_council::turn_ended(&seat, line, cut);
+                            brief_heard(&briefs, &seat, crate::turns::failed(line, cut));
                             if turns.ended(&seat) {
                                 wake(&tx);
                             }
@@ -2591,6 +2647,9 @@ impl Sessions {
                             // codex asked aibd something: answered "no" at once
                             let mut w = p.w.lock().unwrap_or_else(|e| e.into_inner());
                             let _ = w.write_all(r).and_then(|()| w.flush());
+                        }
+                        if h.turn_ended {
+                            brief_heard(&briefs, &seat, h.turn_failed);
                         }
                         // the thread is there: what waited for it is written now
                         if h.thread_started || (h.turn_ended && turns.ended(&seat)) {
