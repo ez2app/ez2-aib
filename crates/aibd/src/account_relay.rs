@@ -13973,7 +13973,11 @@ mod tests {
         let again = stop.find(asked).expect("reason: stopped_meanwhile_started");
         assert!(again < stop.find("stop_forced(").unwrap());
         let runs = of("fn seat_runs(");
-        assert!(runs.contains("r.state == \"running\" &&") && runs.contains("!person_stopped("));
+        assert!(runs.contains("r.state == \"running\" &&"));
+        assert!(
+            runs.contains("\n    !person_stopped(seat_id)\n"),
+            "reason: started_after_its_persons_stop"
+        );
         // stopped by its person while the relay stops it, or right after: not started
         for f in ["async fn relay_rejoin(", "async fn relay_go("] {
             let b = of(f);
