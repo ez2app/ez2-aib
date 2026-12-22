@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
-//! A role's card (`role_card`): written and read back the same, told to a seat without where
-//! things came from, and no property on it is a permission. All data here is made up. Taken in
+//! A role's card (`role_card`): written and read back the same, found
+//! by what it says, and no property on it is a permission. All data here is made up. Taken in
 //! by path, as in `note_fmt.rs`: not wired yet.
 
 #[allow(dead_code)]
@@ -125,26 +125,6 @@ fn a_card_reads_back_the_same() {
     }
 }
 
-/// RC3: what a seat is told: no sources, no empty parts, experience last and named so.
-#[test]
-fn what_a_seat_is_told() {
-    let mut c = card();
-    c.parts[1].clear();
-    let t = c.for_ai().unwrap();
-    assert_eq!(
-        t,
-        "- 負責什麼：把指定的頁面翻成英文。\n\
-         - 交件的樣子：譯好的頁面，和不確定的詞的清單。\n\
-         - 交件前自己檢查：每一段都翻完，不確定的詞有標出來。\n\
-         - 做完交給誰：審查。\n\
-         - 學到的做法（經驗，只供參考，和上面衝突時照上面）：\n  \
-           - 按鈕的字先問有沒有固定譯法。"
-    );
-    assert!(!t.contains("3n2abc"), "reason: source_told");
-    c.ways.clear();
-    assert!(!c.for_ai().unwrap().contains(WAYS));
-}
-
 /// RC4: words that will not do are refused, the longest that fits is taken.
 #[test]
 fn words_are_checked() {
@@ -165,6 +145,18 @@ fn words_are_checked() {
             .unwrap()
             .parts[2],
         "a ## 不要做什麼 b"
+    );
+    // two of a-z are as wide as one 字
+    let ascii = "x".repeat(LINE_MAX * 2);
+    assert_eq!(at(&|c| c.parts[4] = ascii.clone()).unwrap().parts[4], ascii);
+    let one_more = format!("{ascii}x");
+    assert_eq!(
+        at(&|c| c.parts[4] = one_more.clone()),
+        Err("role_line_too_long")
+    );
+    assert_eq!(
+        at(&|c| c.name = "x".repeat(NAME_MAX + 1)),
+        Err("role_name_too_long")
     );
     type Change<'a> = &'a dyn Fn(&mut RoleCard);
     let bad: [(Change<'_>, &str); 19] = [
@@ -237,10 +229,8 @@ fn a_card_changed_by_hand() {
             learnt: None
         }
     );
-    let told = g.card.for_ai().unwrap();
     for hid in ["上網", "dgrs", "may", "一段話"] {
-        assert!(!told.contains(hid), "reason: told {hid}");
-        assert!(!g.card.write().unwrap().contains(hid));
+        assert!(!g.card.write().unwrap().contains(hid), "reason: kept {hid}");
     }
     for (from, to, want) in [
         ("## 交件的樣子", "## 負責什麼", "role_part_twice"),

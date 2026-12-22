@@ -8,8 +8,8 @@
 //! - A card is known by its properties (`custom.aib.card`, `custom.aib.role_uid`), never by the
 //!   folder it lies in: a folder that was moved or renamed loses no role. Two cards of one role
 //!   are none ([`find`]).
-//! - What was learnt is told as experience, after the five parts and below them in rank; where it
-//!   came from is for the owner and is not told.
+//! - Where a thing learnt came from is for the owner and is not told to a seat
+//!   ([`crate::role_builtin::told`]).
 //! - Whether a card in the library is the one the owner confirmed is the caller's to settle: a
 //!   card that reads well is not yet one to use.
 
@@ -22,7 +22,7 @@ use aib_approve::text::is_bad_char;
 pub const FOLDER: &str = "AIB-RoleCards";
 /// The longest name of a role, in characters (`registry::NAME_MAX`).
 pub const NAME_MAX: usize = 20;
-/// The longest part, and the longest thing learnt, in characters.
+/// The longest part, and the longest thing learnt, counted as [`wide`] does.
 pub const LINE_MAX: usize = 80;
 /// Things learnt on one card.
 pub const WAYS_MAX: usize = 10;
@@ -91,8 +91,17 @@ pub fn role_uid_ok(s: &str) -> bool {
     BUILTIN.contains(&s) || s.strip_prefix("rol_").is_some_and(uid_ok)
 }
 
+/// How long a line is, in characters as wide as a Chinese one: two of a-z, a digit or a space are
+/// one. Eighty of them say about as much in each language.
+pub fn wide(s: &str) -> usize {
+    s.chars()
+        .map(|c| if c.is_ascii() { 1 } else { 2 })
+        .sum::<usize>()
+        .div_ceil(2)
+}
+
 /// One line of the owner's or of a seat's: line breaks become spaces, what cannot be seen goes,
-/// at most `max` characters. Too long is refused, not cut: the end may be what matters.
+/// at most `max` long by [`wide`]. Too long is refused, not cut: the end may be what matters.
 pub fn clean_line(s: &str, max: usize) -> Result<String, &'static str> {
     let s: String = s
         .chars()
@@ -100,7 +109,7 @@ pub fn clean_line(s: &str, max: usize) -> Result<String, &'static str> {
         .filter(|c| !is_bad_char(*c))
         .collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.chars().count() > max {
+    if wide(&s) > max {
         return Err("role_line_too_long");
     }
     Ok(s)
@@ -161,7 +170,7 @@ fn learnt_ok(l: &Learnt) -> bool {
 
 impl RoleCard {
     /// The card with its words cleaned, or why it will not do.
-    fn checked(&self) -> Result<RoleCard, &'static str> {
+    pub fn checked(&self) -> Result<RoleCard, &'static str> {
         if !uid_ok(&self.uid) {
             return Err("role_card_uid_bad");
         }
@@ -171,7 +180,10 @@ impl RoleCard {
         if self.version == 0 {
             return Err("role_version_bad");
         }
-        let name = clean_line(&self.name, NAME_MAX).map_err(|_| "role_name_too_long")?;
+        let name = clean_line(&self.name, NAME_MAX)
+            .ok()
+            .filter(|n| n.chars().count() <= NAME_MAX)
+            .ok_or("role_name_too_long")?;
         if name.is_empty() {
             return Err("role_name_empty");
         }
@@ -239,23 +251,6 @@ impl RoleCard {
             s.push_str(&format!("- {}{t}\n", put_line(&w.text)));
         }
         Ok(s)
-    }
-
-    /// The lines a seat is told of its role: the parts that say something, then what was learnt
-    /// without where it came from.
-    pub fn for_ai(&self) -> Result<String, &'static str> {
-        let c = self.checked()?;
-        let mut out: Vec<String> = PARTS
-            .iter()
-            .zip(&c.parts)
-            .filter(|(_, p)| !p.is_empty())
-            .map(|(head, p)| format!("- {head}：{p}"))
-            .collect();
-        if !c.ways.is_empty() {
-            out.push(format!("- {WAYS}（經驗，只供參考，和上面衝突時照上面）："));
-            out.extend(c.ways.iter().map(|w| format!("  - {}", w.text)));
-        }
-        Ok(out.join("\n"))
     }
 }
 
