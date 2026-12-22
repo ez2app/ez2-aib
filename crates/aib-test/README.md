@@ -3,10 +3,12 @@
 `aib test` in Rust: runs a project's tests, says at every moment where each one stands, and uses the
 last green again only when nothing at all has changed. Anything it cannot tell is run.
 
-**State (2026-12-22): not to be acted on yet, anywhere: show `reused` and run the test all the same.**
-On Linux seven reviews by AI found no wrong reuse any more (the last with 61 new cases and 84 random
-suites). But how a person's files are looked after ("The project's own files" below) has not passed its
-review, and until it has nobody is given it. On macOS and Windows nothing has been built or tested.
+**State (2026-12-22): on Linux a caller may act on `reused`.** Seven reviews by AI looked for a way
+past it; the last, with 61 new cases and 84 random suites, found no wrong reuse. How a person's files
+are looked after ("The project's own files" below) took nine more; the last, with 35 new cases and
+72 random ones, found none lost without a word outside the limits listed there. Not on macOS or
+Windows yet, where nothing has been built or tested: show the answer there and run the test all the
+same.
 
 ## When a green is used again
 
