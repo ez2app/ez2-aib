@@ -53,6 +53,19 @@
     err: ['外掛清單讀不到', 'The plugin list cannot be read', 'プラグインの一覧を読めません', '플러그인 목록을 읽을 수 없어요'],
     errs: ['已經開著的外掛不受影響，只是這裡看不到。過一下再試一次。', 'Plugins that are on are not affected; only this list is missing. Try again in a moment.', 'オンのプラグインに影響はなく、一覧が見えないだけです。少し待ってもう一度お試しください。', '켜져 있는 플러그인에는 영향이 없고 목록만 안 보여요. 잠시 후 다시 해 보세요.'],
     again: ['再讀一次', 'Read again', 'もう一度読む', '다시 읽기'],
+    ground: ['底色', 'Background', '背景色', '배경색'],
+    accent: ['重點色', 'Accent color', '強調色', '강조색'],
+    accs: ['按鈕、選到的東西、等你處理的提醒，都用這個顏色。', 'Used for buttons, what you picked, and things waiting for you.', 'ボタン、選んだもの、あなたを待つ通知に使う色です。', '버튼, 선택한 것, 기다리는 알림에 이 색을 써요.'],
+    size: ['字的大小', 'Text size', '文字の大きさ', '글자 크기'],
+    own: ['＋ 自訂', '＋ Custom', '＋ カスタム', '＋ 직접 만들기'],
+    auto: ['跟著電腦自動換深淺', 'Follow the computer’s light or dark mode', 'パソコンの明暗に合わせる', '컴퓨터의 밝기 모드 따르기'],
+    autos: ['電腦切成深色，這裡就跟著變深。', 'When the computer turns dark, this turns dark too.', 'パソコンがダークになると、ここも暗くなります。', '컴퓨터가 어두워지면 여기도 어두워져요.'],
+    back: ['換回剛才的', 'Undo this change', 'さっきの見た目に戻す', '방금 전으로 되돌리기'],
+    changed: ['已經換好了，不喜歡可以換回去。', 'Changed. You can go back if you don’t like it.', '変更しました。気に入らなければ戻せます。', '바꿨어요. 마음에 안 들면 되돌릴 수 있어요.'],
+    look: ['現在看起來像這樣', 'This is how it looks now', '今の見た目', '지금은 이렇게 보여요'],
+    sm1: ['官網首頁改好了，要不要看一下？', 'The home page is done. Want to take a look?', 'トップページができました。見ますか？', '첫 화면을 고쳤어요. 볼까요?'],
+    sm2: ['好，先給我看手機版。', 'Yes, show me the phone version first.', 'はい、まずスマホ版を見せて。', '네, 휴대폰 화면부터 보여 줘요.'],
+    wait: ['等你', 'Waiting for you', 'あなた待ち', '기다리는 중'],
     nosum: ['AIB 沒辦法確認它的程式是不是裝進來時的那一份，所以先不執行。重新安裝會從官方目錄下載一份。', 'AIB cannot tell whether its program is the one that was installed, so it does not run it. Reinstalling downloads it from the official list.', 'インストール時と同じプログラムか確認できないため、実行を止めています。再インストールすると公式の一覧から入れ直します。', '설치할 때의 프로그램과 같은지 확인할 수 없어 실행하지 않아요. 다시 설치하면 공식 목록에서 받아요.'],
     nofix: ['官方目錄裡沒有它，這裡沒辦法重新安裝。', 'It is not on the official list, so it cannot be reinstalled here.', '公式の一覧にないため、ここでは再インストールできません。', '공식 목록에 없어서 여기서는 다시 설치할 수 없어요.'],
     same: ['和 AIB 內建的外掛同名，所以沒有用它。內建的照常能用。', 'It has the same name as one of AIB’s own plugins, so it is not used. The built-in one works as usual.', 'AIB 内蔵のプラグインと同じ名前なので使っていません。内蔵のものは普段どおり使えます。', 'AIB 내장 플러그인과 이름이 같아 쓰지 않아요. 내장된 것은 그대로 쓸 수 있어요.'],
@@ -74,6 +87,7 @@
     unk: ['說明檔寫了這裡不認得的權限：', 'Its file asks for something this page does not know: ', 'このページが知らない権限が書かれています：', '이 화면이 모르는 권한이 적혀 있어요: '],
     quota: ['會用到你的 AI 額度', 'It uses your AI quota', 'AI の利用枠を使います', 'AI 사용량을 써요'],
     money: ['會花錢', 'It costs money', '費用がかかります', '돈이 들어요'],
+    edit: ['改現在選的這一個', 'Edit the one selected now', '今選んでいるものを編集', '지금 고른 것 편집'],
     pages: ['功能的四頁', 'The four tools pages', '機能の 4 ページ', '기능 네 화면'],
     gone: ['它的程式檔不見了，所以沒有在跑。重新安裝會從官方目錄下載一份。', 'Its program file is gone, so it is not running. Reinstalling downloads it from the official list.', 'プログラムのファイルが見つからないため、動いていません。再インストールすると公式の一覧から入れ直します。', '프로그램 파일이 없어져서 실행되지 않아요. 다시 설치하면 공식 목록에서 내려받아요.'],
     differs: ['它的程式和裝進來時登記的不一樣，可能被改過，所以 AIB 不執行。不是你改的話，重新安裝會換成官方那一份。', 'Its program is not the one recorded when it was installed and may have been changed, so AIB does not run it. If you did not change it, reinstalling puts the official one back.', 'プログラムがインストール時の記録と違い、変更された可能性があるため、AIB は実行しません。自分で変えていなければ、再インストールで公式のものに戻せます。', '프로그램이 설치할 때 기록한 것과 달라요. 누가 바꿨을 수 있어서 AIB는 실행하지 않아요. 직접 바꾼 게 아니라면 다시 설치해 공식 것으로 되돌리세요.'],
@@ -82,6 +96,7 @@
   // 每一頁開頭的介紹:i 圖示、t 標題、s 是什麼、w 什麼時候用
   const INTRO = {
     plug: { i: 'plug', t: ['外掛替 AIB 多加一項本事', 'A plugin gives AIB one more ability', 'プラグインは AIB にできることを増やします', '플러그인은 AIB에 기능을 하나 더해요'], s: ['像手機裝 App。打開就能用，關掉就收起來。', 'Like an app on a phone. Turn it on to use it, turn it off to put it away.', 'スマホのアプリと同じです。オンで使え、オフでしまえます。', '휴대폰 앱과 같아요. 켜면 쓰고, 끄면 치워 둘 수 있어요.'], w: ['想讓 AIB 多做一件事，例如清空間、看主機忙不忙。', 'When you want AIB to do one more thing, such as free up space or watch your hosts.', '空き容量を増やす、ホストの様子を見るなど、もう 1 つ任せたいとき。', '공간 정리나 호스트 확인처럼 한 가지를 더 맡기고 싶을 때.'] },
+    theme: { i: 'theme', t: ['佈景只換顏色和字的大小', 'Theme changes only colors and text size', 'テーマで変わるのは色と文字の大きさだけ', '테마는 색과 글자 크기만 바꿔요'], s: ['按下去馬上看得到，不會動到你的席位、對話和檔案。', 'You see it at once. Your seats, chats and files are not touched.', '押すとすぐ反映されます。席、会話、ファイルはそのままです。', '누르면 바로 보여요. 자리, 대화, 파일은 그대로예요.'], w: ['覺得太亮、太暗，或字太小看不清楚。', 'When it is too bright, too dark, or the text is too small.', 'まぶしい、暗い、文字が小さいと感じるとき。', '너무 밝거나 어둡거나 글자가 작을 때.'] },
   };
   // 權限的白話(字表 = crates/aib-plugin/src/info.rs 的 PERMISSIONS;不在表上的照原字寫出來)
   const PERM = {
@@ -113,6 +128,18 @@
     'pending-review': { n: ['訊息待審區', 'Message review', 'メッセージ確認待ち', '메시지 검토함'], s: ['訊息先放在待審框，你看過再放行。', 'Holds messages until you have looked and let them through.', 'メッセージをいったん預かり、確認してから通します。', '메시지를 모아 두고 확인한 뒤 보내요.'] },
     'pixel-studio': { n: ['像素工坊', 'Pixel studio', 'ピクセル工房', '픽셀 공방'], s: ['畫像素圖。真的生圖時，每一次都要你本人確認。', 'Makes pixel art. Each real image needs your confirmation.', 'ドット絵を作ります。実際の生成は毎回あなたの確認が必要です。', '픽셀 그림을 만들어요. 실제로 만들 때마다 본인 확인이 필요해요.'] },
   };
+  const GR = {
+    dark: { n: ['深色', 'Dark', 'ダーク', '다크'], s: ['晚上或暗的房間', 'At night or in a dim room', '夜や暗い部屋に', '밤이나 어두운 방에서'] },
+    light: { n: ['淺色', 'Light', 'ライト', '라이트'], s: ['白天、燈光亮的地方', 'By day or in a bright room', '昼間や明るい部屋に', '낮이나 밝은 곳에서'] },
+    paper: { n: ['奶油', 'Cream', 'クリーム', '크림'], s: ['底色偏黃，沒有白色那麼亮', 'Warmer and softer than white', '白よりやわらかい黄みの色', '흰색보다 부드러운 노란 바탕'] },
+  };
+  const AC = {
+    gold: ['金', 'Gold', 'ゴールド', '골드'],
+    blue: ['藍', 'Blue', 'ブルー', '블루'],
+    green: ['綠', 'Green', 'グリーン', '그린'],
+    rose: ['粉玫瑰金', 'Rose gold', 'ローズゴールド', '로즈 골드'],
+  };
+  const FZ = [[13, ['小', 'Small', '小', '작게']], [15, ['中', 'Medium', '中', '보통']], [18, ['大', 'Large', '大', '크게']], [22, ['特大', 'Extra large', '特大', '아주 크게']]];
 
   /* ---------- 圖示:48×48，全部自己畫。主色跟重點色(--gold)走;<g class="r4m-…"> 是會動的部分，動作在 r40-four.css。沒動時就是完整的一張靜態圖 ---------- */
   const ICO = {
@@ -250,6 +277,25 @@
     S.fix = ''; paint('plug');
   }
 
+  /* ---------- 佈景 ---------- */
+  function theme() {
+    const K = root.r40look, Th = K._theme, Z = K._fz, L = K._read(), E = K._eff(L), gk = E.ground || (doc.documentElement.dataset.theme === 'light' ? 'light' : 'dark'), ed = K._ed();
+    const hexA = (Th.BA.concat(L.myA).find((b) => b[0] === L.accent) || Th.BA[0])[2];
+    const g = Th.BG.map((b) => [b[0], b[2], L.names[b[0]] ? esc(L.names[b[0]]) : t(GR[b[0]].n), t(GR[b[0]].s)]).concat(L.myG.map((b) => [b[0], b[2], esc(b[1]), '']));
+    const a = Th.BA.map((b) => [b[0], b[2], L.names[b[0]] ? esc(L.names[b[0]]) : t(AC[b[0]])]).concat(L.myA.map((b) => [b[0], b[2], esc(b[1])]));
+    const thumb = (hex) => { const G = hex === '#0c0d10' ? Th.GROUND.dark : hex === '#f4f5f7' ? Th.GROUND.light : Th.ground(hex); return `<span class="r4-th" data-st="background:${G.bg}"><i data-st="left:0;top:0;bottom:0;width:30%;border-radius:0;background:${G.panel}"></i><i data-st="left:36%;top:10px;width:46%;height:8px;background:${G.line}"></i><i data-st="right:7%;bottom:9px;width:38%;height:9px;background:${hexA}"></i></span>`; };
+    const pick = (on) => ` class="${on ? 'on' : ''}" aria-pressed="${on}"`;
+    const more = (k, n) => (n < 12 ? `<button type="button" class="r4-cu" data-r40lknew="${k}">${x('own')}</button>` : '');
+    const edit = (k) => (ed ? '' : `<div class="r4-ac">${link(x('edit'), `data-r4ed="${k}"`)}</div>`);
+    const h1 = intro('theme') + `<section class="r4-pv" aria-hidden="true"><h3>${x('look')}</h3><p>${x('sm1')}</p><p class="me">${x('sm2')}</p><span>${x('wait')}</span></section>`
+      + (K._prev() && !ed ? box('dash', `<p>${x('changed')}</p><div class="r4-ac">${btn(x('back'), 'data-r4back')}</div>`) : '')
+      + head('ground') + `<div class="r4-gs">${g.map((b) => `<button type="button"${pick(b[0] === gk)} data-r40gnd="${esc(b[0])}">${thumb(b[1])}<b>${b[2]}</b>${b[3] ? `<small>${b[3]}</small>` : ''}</button>`).join('')}${more('g', L.myG.length)}</div>${L.auto ? '' : edit('g')}`;
+    const h2 = `<section class="r4-box r4-sw"><h3>${x('auto')}</h3><small>${x('autos')}</small>${tog(!!L.auto, x('auto'), 'data-r4auto')}</section>`
+      + head('accent') + `<p class="r4-sm d">${x('accs')}</p><div class="r4-as">${a.map((b) => `<button type="button"${pick(b[0] === L.accent)} data-r40acc="${esc(b[0])}"><i data-st="background:${b[1]}"></i><b>${b[2]}</b></button>`).join('')}${more('a', L.myA.length)}</div>${edit('a')}`;
+    const h3 = head('size') + `<div class="r4-fs">${FZ.map((b) => `<button type="button"${pick(L.fz === b[0])} data-r40fzs="${b[0]}"><i data-st="font-size:${b[0]}px">${['字', 'Aa', '字', '가'][li()]}</i><small>${t(b[1])}</small></button>`).join('')}</div>`;
+    return done('theme', wrap(h1) + (ed && ed.k === 'g' ? K._editor(L) : '') + wrap(h2) + (ed && ed.k === 'a' ? K._editor(L) : '') + wrap(h3) + Z.own(L) + K._soon);
+  }
+
   /* ---------- 重畫:捲到哪、停在哪一顆、打到一半的字都留著 ---------- */
   const LAST = {}; // 每一頁最近一次畫的字:剛打開時對得上，就不再畫一次
   const mark = (el) => { for (const a of el.attributes || []) if (/^data-(r4|lb)/.test(a.name)) return [a.name, a.value]; return null; };
@@ -288,22 +334,25 @@
   doc.addEventListener('click', (e) => {
     const c = e.target.closest ? (q) => e.target.closest(q) : () => null;
     if (c('[data-lbfx]') && doc.querySelector('#lbp.up .r4-dock')) { const z = doc.querySelector('#lbp [data-lbx]'); if (z) { e.preventDefault(); e.stopPropagation(); z.click(); return; } } // 四頁開著時四顆已經在下面，再按「功能」= 收起來
-    if (c('[data-lbk],[data-lbx]')) { S.msg = {}; return; }
-    const b = c('[data-r4intro],[data-r4again],[data-r4open],[data-r4fix],[data-r4f],[data-r4leg]'); if (!b || b.disabled) return;
+    if (c('[data-lbk],[data-lbx]')) { S.msg = {}; if (root.r40look && root.r40look._forget) root.r40look._forget(); return; }
+    const b = c('[data-r4intro],[data-r4again],[data-r4open],[data-r4fix],[data-r4f],[data-r4leg],[data-r4back],[data-r4auto],[data-r4ed]'); if (!b || b.disabled) return;
     e.preventDefault(); e.stopPropagation();
-    const d = b.dataset;
+    const d = b.dataset, K = root.r40look;
     if ('r4intro' in d) { flip(d.r4intro); paint(d.r4intro); }
     else if ('r4again' in d) root.r40plug._load();
     else if ('r4open' in d) { S.open[d.r4open] = !S.open[d.r4open]; paint('plug'); }
     else if ('r4fix' in d) reinstall(d.r4fix);
     else if ('r4f' in d) { S.f = d.r4f; paint('plug'); }
     else if ('r4leg' in d) { if (S.q) { S.q = ''; S.leg = false; } else S.leg = !S.leg; paint('plug'); }
+    else if ('r4back' in d) K._back();
+    else if ('r4auto' in d) { const L = K._read(); L.auto = !L.auto; K._set(L); }
+    else if ('r4ed' in d) { const L = K._read(); K._open(d.r4ed, d.r4ed === 'g' ? L.ground || (doc.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : L.accent); paint('theme'); const n = doc.querySelector('.pb [data-r40lkname]'); if (n) n.focus(); }
   }, true);
   const typed = (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r4q') && !e.isComposing) { S.q = String(e.target.value); paint('plug'); } }; // 注音、拼音選字中先不重畫
   doc.addEventListener('input', typed, true); doc.addEventListener('compositionend', typed, true);
   // 換語言:四頁照新的語言重畫
   if (typeof MutationObserver === 'function') new MutationObserver(() => { const n = doc.querySelector('.r4-dock'); if (n) n.remove(); PAGES.forEach(paint); }).observe(doc.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
-  root.r40four = { plug, swap, _s: S, _fix: reinstall, _dock: dock, _words: { X, INTRO, PERM, PLUGS, LEG }, _ico: ICO };
+  root.r40four = { plug, theme, swap, _s: S, _fix: reinstall, _dock: dock, _words: { X, INTRO, PERM, PLUGS, LEG, GR, AC, FZ }, _ico: ICO };
   PAGES.forEach(paint); // 比那四支晚載到:已經開著的那一頁換成新的畫面
 })(typeof window !== 'undefined' ? window : globalThis);

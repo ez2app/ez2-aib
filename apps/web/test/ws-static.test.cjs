@@ -15723,9 +15723,16 @@ lateChecks.push((async () => {
   sw = false; P._st.d = { state: 'ok', plugins: list.map((p) => (p.name ? Object.assign({}, p, { on: null }) : p)), switches_readable: false }; ok(P.body().includes('開關紀錄讀不懂') && !P.body().includes('data-r40plg='), 'reason: r40_four_switches_unread');
   P._st.d = { state: 'ok', plugins: [bi('ai-dev-flow', false), bi('perf-thermal', false), bi('disk-clean', false)], switches_readable: true }; { const d = P.body(); ok(d.includes('第一次用，可以先開這兩個') && d.indexOf('"disk-clean"') < d.indexOf('"ai-dev-flow"') && d.indexOf('"perf-thermal"') < d.indexOf('"ai-dev-flow"') && !d.includes('data-r4q'), 'reason: r40_four_first_time'); }
   P._st.err = '外掛區讀不到'; ok(P.body().includes('外掛清單讀不到') && P.body().includes('data-r4again'), 'reason: r40_four_unreadable'); P._st.err = '';
-  A.click('data-r4intro', 'plug'); ok(P.body().includes('aria-expanded="false"') && A.LS['aib.r40.four'] === '{"plug":1}', 'reason: r40_four_intro_folds');
+  A.click('data-r4intro', 'plug'); ok(P.body().includes('aria-expanded="false"') && A.LS['aib.r40.four'] === '{"plug":1}' && A.box.r40four.theme().includes('佈景只換顏色和字的大小'), 'reason: r40_four_intro_folds');
+  // 佈景:換回剛才的、跟著電腦換深淺(預設關，關著就不寫進設定)
+  { const K = A.box.r40look, st = () => JSON.parse(A.LS['aib.r40.look'] || '{}'); let b = K.body(); ok(!b.includes('data-r4back') && b.includes('data-r40gnd="paper"') && b.includes('data-r40fzs="22"') && b.includes('即將開放') && b.includes('data-r40fz '), 'reason: r40_four_theme');
+    K._set(Object.assign(K._read(), { ground: 'light' })); b = K.body(); ok(b.includes('data-r4back') && A.doc.documentElement.dataset.theme === 'light' && !('auto' in st()), 'reason: r40_four_theme_change'); A.click('data-r4back'); ok(!A.doc.documentElement.dataset.theme && !K.body().includes('data-r4back'), 'reason: r40_four_theme_back');
+    K._set(Object.assign(K._read(), { ground: 'light' })); A.click('data-r4auto'); ok(st().auto === true && st().ground === 'light' && !A.doc.documentElement.dataset.theme && /class="on" aria-pressed="true" data-r40gnd="dark"/.test(K.body()), 'reason: r40_four_theme_auto'); }
+    // 沒選過底色的:關掉「跟著電腦」、或預覽了又取消，都回到原來的樣子
+  { const B = mk(), K = B.box.r40look, T = () => B.doc.documentElement.dataset.theme || ''; K._set(Object.assign(K._read(), { auto: true })); const a = T(); K._set(Object.assign(K._read(), { auto: false })); ok(T() === '' && !K._read().auto, 'reason: r40_four_theme_auto_off ' + a);
+    K._apply(Object.assign(K._read(), { ground: 'light' })); const b = T(); K._apply(K._read()); ok(b === 'light' && T() === '', 'reason: r40_four_theme_preview_off'); }
   // 換語言;沒載到這支時四頁照舊;外框有載;四顆固定在內容下面
-  A.click('data-lbk', 'plug'); A.doc.documentElement.lang = 'en'; ok(P.body().includes('New here? Start with these two') && !/[\u4e00-\u9fff]/.test(P.body().replace(/<div class="r40ps[\s\S]*?<\/div>/, '')), 'reason: r40_four_lang');
+  A.click('data-lbk', 'plug'); A.doc.documentElement.lang = 'en'; ok(P.body().includes('New here? Start with these two') && !/[\u4e00-\u9fff]/.test(P.body().replace(/<div class="r40ps[\s\S]*?<\/div>/, '')) && A.box.r40look.body().includes('Follow the computer'), 'reason: r40_four_lang');
   { const O = mk(false); O.box.r40plug.init({ act: async (b) => answer(b) }); await tick(); ok(!O.box.r40plug.body().includes('r4-') && !O.box.r40look.body().includes('r4-'), 'reason: r40_four_old_view_stays'); }
   ok(dt.includes("f4.src = 'r40-four.js';") && dt.includes("f4c.href = 'r40-four.css';") && css.includes('body:has(#lbp.up .r4-dock) .lbst{display:none}') && F4.includes("p.querySelector('.r4-dock')) return;") && !/setInterval|innerHTML \+=/.test(F4), 'reason: r40_four_wired');
 })().catch((e) => ok(false, 'reason: r40_four ' + (e && e.stack))));

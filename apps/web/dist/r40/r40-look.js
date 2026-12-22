@@ -80,14 +80,18 @@
   const nm = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').trim().slice(0, NMAX); // 控制字、零寬、雙向控制都拿掉(跟 ws.js updPlain 同一組;afb95 L1)
   const IDOK = (v) => typeof v === 'string' && /^my[0-9a-z]{1,24}$/.test(v);
   const myList = (L) => (Array.isArray(L) ? L : []).filter((x) => Array.isArray(x) && IDOK(x[0]) && nm(x[1]) && OKC(x[2])).slice(0, MYMAX).map((x) => [x[0], nm(x[1]), x[2].toLowerCase()]);
+  let MEM = null; // 瀏覽器不給存時，這一頁先記在這裡
   function read() {
-    let o = {}; try { o = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { o = {}; }
+    let o = {}; try { o = JSON.parse(MEM || localStorage.getItem(KEY) || '{}') || {}; } catch (e) { o = {}; }
     const myG = myList(o.myG), myA = myList(o.myA), names = {};
     if (o.names && typeof o.names === 'object') for (const [k, v] of Object.entries(o.names)) if ([...BG, ...BA].some((b) => b[0] === k) && nm(v)) names[k] = nm(v);
     const has = (L, my, v) => L.some((b) => b[0] === v) || my.some((x) => x[0] === v);
-    return { accent: has(BA, myA, o.accent) ? o.accent : 'gold', ground: has(BG, myG, o.ground) ? o.ground : '', names, myG, myA, fz: FZOK(o.fz) ? o.fz : FZ0 };
+    return { accent: has(BA, myA, o.accent) ? o.accent : 'gold', ground: has(BG, myG, o.ground) ? o.ground : '', names, myG, myA, fz: FZOK(o.fz) ? o.fz : FZ0, auto: o.auto === true };
   }
-  function save(L) { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, ground: L.ground || undefined, accent: L.accent, names: L.names, myG: L.myG, myA: L.myA, fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined })); } catch (e) { /* 存不了:這一頁照樣換 */ } }
+  // 跟著電腦自動換深淺(預設關):開著就照電腦現在的深淺，自己選的底色留著，關掉再用
+  const DK = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+  const eff = (L) => (L.auto && DK ? Object.assign({}, L, { ground: DK.matches ? 'dark' : 'light' }) : L);
+  function save(L) { let s = ''; try { localStorage.setItem(KEY, s = JSON.stringify({ v: 2, ground: L.ground || undefined, accent: L.accent, names: L.names, myG: L.myG, myA: L.myA, auto: L.auto ? true : undefined, fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined })); MEM = null; } catch (e) { MEM = s; /* 存不了:這一頁照樣換 */ } }
   const findG = (L, k) => BG.find((b) => b[0] === k) || L.myG.find((x) => x[0] === k) || null;
   const findA = (L, k) => BA.find((b) => b[0] === k) || L.myA.find((x) => x[0] === k) || BA[0];
   /* ---------- 套用 ---------- */
@@ -120,10 +124,13 @@
     if (on && !l) { const x = document.createElement('link'); x.id = 'r40fz'; x.rel = 'stylesheet'; x.href = 'r40-size-' + DOC + '.css'; (document.head || h).append(x); }
     else if (!on && l) l.remove();
   }
-  let SET = [];
+  let SET = [], T0 = null;
   function apply(L) {
     const h = document && document.documentElement; if (!h) return null;
-    size(L); if (DOC === 'flow') return null;
+    L = eff(L); size(L); if (DOC === 'flow') return null;
+    // 沒選過底色的人:預覽或跟著電腦蓋上去之前，記下原本是深是淺;拿掉時換回來
+    if (L.ground && T0 === null && !read().ground) T0 = h.dataset.theme === 'light' ? 'light' : 'dark';
+    else if (!L.ground && T0 !== null) { if (T0 === 'light') h.dataset.theme = 'light'; else delete h.dataset.theme; T0 = null; }
     const P = plan(L, h.dataset.theme === 'light' ? 'light' : '');
     if (L.ground) { if (P.theme) h.dataset.theme = 'light'; else delete h.dataset.theme; }
     if (P.accent) h.dataset.accent = P.accent; else delete h.dataset.accent;
@@ -154,12 +161,15 @@
   }
   // 字的大小:三格 + 自訂(整數 px,11–22;打完就套,超出範圍不套、寫原因)
   function fzRow(L) {
+    return `<div class="seg">${FZS.map((x) => `<button type="button" class="${L.fz === x[2] ? 'on' : ''}" aria-pressed="${L.fz === x[2]}" data-r40fzs="${x[0]}">${x[1]}</button>`).join('')}</div>` + fzOwn(L);
+  }
+  function fzOwn(L) {
     const own = !FZS.some((x) => x[2] === L.fz);
-    return `<div class="seg">${FZS.map((x) => `<button type="button" class="${L.fz === x[2] ? 'on' : ''}" aria-pressed="${L.fz === x[2]}" data-r40fzs="${x[0]}">${x[1]}</button>`).join('')}</div>`
-      + `<label class="lkfz${own ? ' on' : ''}"><span>自訂</span><input type="number" min="${FZMIN}" max="${FZMAX}" step="1" inputmode="numeric" data-r40fz value="${L.fz}" aria-label="自訂字的大小(px)"><span>px</span></label><p class="dim lkfzs" data-r40fzsay role="status">${FZSAY || ''}</p><div data-r40fzwarn>${fzWarn(L.fz)}</div>`;
+    return `<label class="lkfz${own ? ' on' : ''}"><span>自訂</span><input type="number" min="${FZMIN}" max="${FZMAX}" step="1" inputmode="numeric" data-r40fz value="${L.fz}" aria-label="自訂字的大小(px)"><span>px</span></label><p class="dim lkfzs" data-r40fzsay role="status">${FZSAY || ''}</p><div data-r40fzwarn>${fzWarn(L.fz)}</div>`;
   }
   let FZSAY = '';
   function body() {
+    if (root.r40four) return root.r40four.theme(); // 新的畫面(r40-four.js);沒載到就照下面這樣畫
     const L = read();
     return `<h4>底色</h4>${row(L, 'g')}${ED && ED.k === 'g' ? editor(L) : ''}<h4>重點色</h4>${row(L, 'a')}${ED && ED.k === 'a' ? editor(L) : ''}<h4>字的大小</h4>${fzRow(L)}${SOON}`;
   }
@@ -173,10 +183,15 @@
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
       if (!lbIs(p)) continue;
       const b = p.querySelector('.pb'), h = body();
+      if (root.r40four && b) { root.r40four.swap(b, h); continue; }
       if (b && b.innerHTML !== h) b.innerHTML = h;
     }
   }
-  function set(L) { save(L); apply(L); paint(); }
+  // 換回剛才的:只記上一次;打開別頁或收起面板就忘掉
+  let PREV = null;
+  const now = () => { const p = read(); if (!p.ground) p.ground = T0 || (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'); return p; }; // 沒選過底色的，記下現在是深是淺，才換得回來
+  function set(L) { PREV = now(); save(L); apply(L); paint(); }
+  const back = () => { const p = PREV; if (!p) return; PREV = null; save(p); apply(p); paint(); };
   const newId = () => 'my' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   function open(k, id) {
     const L = read(), base = k === 'g' ? BG : BA, my = k === 'g' ? L.myG : L.myA, b = base.find((x) => x[0] === id), m = my.find((x) => x[0] === id);
@@ -187,7 +202,7 @@
   // 編輯中先套上去看(不存);取消 / 存起來再照存的套
   function preview() {
     if (!ED || ED.builtin) return; const L = read(), id = '_pv';
-    if (ED.k === 'g') { L.myG = L.myG.concat([[id, 'x', ED.hex]]); L.ground = id; } else { L.myA = L.myA.concat([[id, 'x', ED.hex]]); L.accent = id; }
+    if (ED.k === 'g') { L.myG = L.myG.concat([[id, 'x', ED.hex]]); L.ground = id; L.auto = false; } else { L.myA = L.myA.concat([[id, 'x', ED.hex]]); L.accent = id; }
     apply(L);
   }
   function onClick(e) {
@@ -197,9 +212,9 @@
     const L = read(), d = t.dataset;
     if ('r40fzs' in d) { const v = Number(d.r40fzs); if (FZOK(v)) { L.fz = v; FZSAY = ''; set(L); } const f = document.querySelector('#lbp.up [data-r40fzs].on, .lbfull [data-r40fzs].on'); if (f) f.focus(); return; }
     if ('r40acc' in d || 'r40gnd' in d) {
-      const k = 'r40gnd' in d ? 'g' : 'a', v = k === 'g' ? d.r40gnd : d.r40acc, cur = k === 'g' ? L.ground || (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : L.accent;
+      const k = 'r40gnd' in d ? 'g' : 'a', v = k === 'g' ? d.r40gnd : d.r40acc, cur = k === 'g' ? eff(L).ground || (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark') : L.accent;
       if (v === cur && !ED) { open(k, v); paint(); } // 已選中的再點一下 = 開編輯
-      else { ED = null; if (k === 'g') L.ground = findG(L, v) ? v : L.ground; else L.accent = findA(L, v)[0]; set(L); }
+      else { ED = null; if (k === 'g') { L.ground = findG(L, v) ? v : L.ground; L.auto = false; } else L.accent = findA(L, v)[0]; set(L); }
     } else if ('r40lknew' in d) { open(d.r40lknew === 'g' ? 'g' : 'a', ''); preview(); paint(); }
     else if ('r40lkcancel' in d) { ED = null; apply(L); paint(); }
     else if ('r40lkdel' in d && ED && !ED.builtin && ED.id) { const k = ED.k; if (k === 'g') { L.myG = L.myG.filter((x) => x[0] !== ED.id); if (L.ground === ED.id) L.ground = 'dark'; } else { L.myA = L.myA.filter((x) => x[0] !== ED.id); if (L.accent === ED.id) L.accent = 'gold'; } ED = null; set(L); }
@@ -207,10 +222,10 @@
       const box = t.closest('[data-r40lked]'), n = nm(box && box.querySelector('[data-r40lkname]') ? box.querySelector('[data-r40lkname]').value : ED.name);
       if (!n) { ED.say = '先取一個名稱'; paint(); return; }
       if (ED.builtin) { const b = (ED.k === 'g' ? BG : BA).find((x) => x[0] === ED.id); if (b && n === T(b[1])) delete L.names[ED.id]; else L.names[ED.id] = n; }
-      else { if (!OKC(ED.hex)) { ED.say = '色碼要像 #d9a3ac 這樣'; paint(); return; } const my = ED.k === 'g' ? L.myG : L.myA, id = ED.id || newId(), i = my.findIndex((x) => x[0] === id); if (i >= 0) my[i] = [id, n, ED.hex.toLowerCase()]; else my.push([id, n, ED.hex.toLowerCase()]); if (ED.k === 'g') L.ground = id; else L.accent = id; }
+      else { if (!OKC(ED.hex)) { ED.say = '色碼要像 #d9a3ac 這樣'; paint(); return; } const my = ED.k === 'g' ? L.myG : L.myA, id = ED.id || newId(), i = my.findIndex((x) => x[0] === id); if (i >= 0) my[i] = [id, n, ED.hex.toLowerCase()]; else my.push([id, n, ED.hex.toLowerCase()]); if (ED.k === 'g') { L.ground = id; L.auto = false; } else L.accent = id; }
       ED = null; set(L);
     }
-    const p = document.querySelector('#lbp.up, .lbfull'), f = p && p.querySelector('[data-r40acc].on,[data-r40gnd].on'); if (f && !ED) f.focus();
+    const p = document.querySelector('#lbp.up, .lbfull'), f = p && p.querySelector('[data-r40acc].on,[data-r40gnd].on'); if (f && !ED && !root.r40four) f.focus(); // r40-four 重畫時自己把焦點放回原本那顆
   }
   function onInput(e) {
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r40fz')) { fzInput(e.target); return; }
@@ -226,18 +241,19 @@
     const raw = String(t.value || '').trim(), v = Number(raw), say = t.closest && t.closest('.pb') && t.closest('.pb').querySelector('[data-r40fzsay]');
     if (!raw) return;
     if (!FZOK(v)) { if (!done) return; FZSAY = '字的大小要是 ' + FZMIN + ' 到 ' + FZMAX + ' 的整數'; if (say) say.textContent = T(FZSAY); return; }
-    FZSAY = ''; if (say) say.textContent = ''; const L = read(); L.fz = v; save(L); apply(L);
-    const p = t.closest && t.closest('.pb'); if (p) { const w = p.querySelector('[data-r40fzwarn]'); if (w) w.innerHTML = fzWarn(v); for (const b of p.querySelectorAll('[data-r40fzs]')) { const on = Number(b.dataset.r40fzs) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lb = t.closest('.lkfz'); if (lb) lb.classList.toggle('on', !FZS.some((x) => x[2] === v)); }
+    FZSAY = ''; if (say) say.textContent = ''; const L = read(); if (L.fz !== v) PREV = now(); L.fz = v; save(L); apply(L);
+    const p = t.closest && t.closest('.pb'); if (p) { p.__h = null; const w = p.querySelector('[data-r40fzwarn]'); if (w) w.innerHTML = fzWarn(v); for (const b of p.querySelectorAll('[data-r40fzs]')) { const on = Number(b.dataset.r40fzs) === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } const lb = t.closest('.lkfz'); if (lb) lb.classList.toggle('on', !FZS.some((x) => x[2] === v)); }
   }
   // 預覽中沒按取消就把佈景面板關掉(點外面 / Esc / 換格):照存的值套回去、收掉編輯(afb95 L2)。只在編輯中、點或按鍵之後看一次
   const edGone = () => { if (!ED) return; for (const p of document.querySelectorAll('#lbp.up, .lbfull')) if (lbIs(p)) return; ED = null; apply(read()); };
   const edWatch = () => { if (ED && typeof requestAnimationFrame === 'function') requestAnimationFrame(edGone); };
   apply(read());
+  if (DK && DK.addEventListener) DK.addEventListener('change', () => { if (read().auto && !(ED && !ED.builtin)) { apply(read()); paint(); } });
   addEventListener('click', edWatch); addEventListener('keydown', edWatch);
   addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
   addEventListener('input', onInput, true);
   addEventListener('change', (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r40fz')) fzInput(e.target, true); }, true); // 打到一半(例如 18 的 1)不報錯,離開框才說
-  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC, nixie, NXK }, _fz: { FZ0, FZMIN, FZMAX, FZS, FZWARN, fzWarn, DOC, size, fzIn: fzInput } };
+  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _eff: eff, _set: set, _back: back, _prev: () => PREV, _forget: () => { PREV = null; }, _editor: editor, _soon: SOON, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC, nixie, NXK }, _fz: { FZ0, FZMIN, FZMAX, FZS, FZWARN, fzWarn, DOC, size, fzIn: fzInput, own: fzOwn } };
   if (root.__r40lookHook) root.__r40lookHook();
 })(typeof window !== 'undefined' ? window : globalThis);

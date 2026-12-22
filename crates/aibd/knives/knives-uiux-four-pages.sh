@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# 左下「功能」四頁的新畫面(外掛、佈景、SKILL、GitHub):錨 r40-four.js、r40-four.css、r40-plug.js
+# 左下「功能」四頁的新畫面(外掛、佈景、SKILL、GitHub):錨 r40-four.js、r40-four.css、r40-look.js、r40-plug.js
 # 每一把改壞一處,要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;括號裡是要紅的那一條
 # 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
 set -u
@@ -23,6 +23,10 @@ k r40/r40-four.js "else if (!it || !it.supported) no(" "else if (false) no("
 k r40/r40-four.js "canSet = p.on !== null && ST.d.switches_readable !== false;" "canSet = true;"
 # FP7 一個都沒開時不推薦(r40_four_first_time)
 k r40/r40-four.js "first = !all.some((p) => p.on === true) && !q;" "first = false;"
+# FP8 換了佈景沒有退路(r40_four_theme_change)
+k r40/r40-look.js "function set(L) { PREV = now(); save(L);" "function set(L) { save(L);"
+# FP9 跟著電腦換深淺沒有真的套用(r40_four_theme_auto)
+k r40/r40-look.js "    L = eff(L); size(L);" "    size(L);"
 # FP13 圖示一直動(r40_four_icons)
 k r40/r40-four.css ".r4m-plug{animation:r4k-plug 1.4s ease-in-out both}" ".r4m-plug{animation:r4k-plug 1.4s ease-in-out infinite}"
 # FP14 四顆又浮在內容上面(r40_four_wired)
@@ -31,6 +35,8 @@ k r40/r40-four.css "body:has(#lbp.up .r4-dock) .lbst{display:none}" ""
 k r40/r40-plug.js "    if (window.r40four) return window.r40four.plug();" "    if (false) return window.r40four.plug();"
 # FP16 裝完還沒在跑也說裝好了(r40_four_reinstall_not_running)
 k r40/r40-four.js "fine = !!row && !stuck(row);" "fine = true;"
+# FP17 關掉「跟著電腦」回不到原來的樣子(r40_four_theme_preview_off)
+k r40/r40-look.js "else if (!L.ground && T0 !== null) {" "else if (false) {"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-four-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-four-pages: 全咬"
