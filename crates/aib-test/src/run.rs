@@ -1283,9 +1283,10 @@ impl Project {
             .filter(|f| !followed.contains(*f))
             .filter_map(|f| Some((f.as_str(), std::fs::read_to_string(mark(f)).ok()?)))
             .collect();
-        let output = |f: &String, is: &str| {
+        // `copy`: there is one, so that nothing need be said (what the test itself left needs none)
+        let output = |f: &String, is: &str, copy: bool| {
             let had = marks.get(f.as_str());
-            had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))
+            had.is_some_and(|h| h == is || (copy && *h == format!("{TWICE}{is}")))
         };
         // whose the bytes were that stood there, and which had a name of their own before the test
         let (mut theirs, mut before) = (BTreeSet::new(), BTreeSet::new());
@@ -1302,9 +1303,9 @@ impl Project {
             let ours = w.new
                 || went
                 || (!followed.contains(&w.file)
-                    && was.as_ref().is_some_and(|w| {
-                        names.any(|f| marks.get(f.as_str()) == Some(w) || (copy && output(f, w)))
-                    }));
+                    && was
+                        .as_ref()
+                        .is_some_and(|w| names.any(|f| output(f, w, copy))));
             if !ours {
                 theirs.extend(was.clone());
                 before.extend(was.clone().filter(|_| !w.born));
@@ -1348,9 +1349,11 @@ impl Project {
                 // (a program may have made it a moment ago: then it counts as what a program left)
                 let dim = unseen || w.lent;
                 let whose = theirs.contains(now);
-                let now = if (whose && !dim) || (read(&file, now) && !output(&file, now)) {
+                let now = if (whose && !dim) || (read(&file, now) && !output(&file, now, true)) {
                     None
-                } else if (left && !whose && !taken(now)) || at_end.iter().any(|f| output(f, now)) {
+                } else if (left && !whose && !taken(now))
+                    || at_end.iter().any(|f| output(f, now, true))
+                {
                     Some(now.clone())
                 } else if (left || dim) && is != was {
                     let n = if ours || once { TWICE } else { ONCE };

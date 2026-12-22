@@ -1746,6 +1746,33 @@ fn output_of_what_a_test_starts_is_not_told_each_time() {
     }
 }
 
+/// Written beside, linked to its place and the first name removed: it is still the test's own, and
+/// as the file ends as git has it there is nothing to say.
+#[cfg(unix)]
+#[test]
+fn a_followed_file_put_back_through_a_link_is_no_red() {
+    for go in [
+        "fs.unlinkSync(j('tmp'))",
+        "await fs.promises.unlink(j('tmp'))",
+        "fs.rmSync(j('tmp'))",
+    ] {
+        let b = Bench::new();
+        b.put("a.t", "OURS");
+        b.case(
+            "t.test.mjs",
+            &format!("const was = fs.readFileSync(j('a.t')); fs.rmSync(j('a.t')); fs.writeFileSync(j('tmp'), 'T'); fs.linkSync(j('tmp'), j('a.t')); {go}; fs.writeFileSync(j('a.t'), 'TT'); fs.writeFileSync(j('a.t'), was);"),
+        );
+        b.git(&["add", "-A"]);
+        let (r, said) = heard(&b, "t.test.mjs");
+        assert_eq!(
+            (r.state, said.len()),
+            ("bit".to_owned(), 0),
+            "{go}: {said:?} {:?}",
+            r.fails
+        );
+    }
+}
+
 /// Taken away by a test with a program in it, round after round: of what there is no copy, it is
 /// told each time.
 #[test]

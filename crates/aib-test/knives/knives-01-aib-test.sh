@@ -194,7 +194,7 @@ ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && ro
 # AT93 a release takes the window's settings away
 ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_takes_no_setting_away
 # AT94 what a test had left there is told as somebody's work
-ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))' 'had.is_some_and(|h| *h == format!("{TWICE}{is}"))' what_tests_make_themselves_is_not_told
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| (copy' what_tests_make_themselves_is_not_told
 # AT95 the same bytes are kept and told each time
 ko crates/aib-test/src/run.rs '                if had.is_some() && !followed {' '                if false {' what_tests_make_themselves_is_not_told
 # AT96 a green release makes the red one before it forgotten
@@ -222,11 +222,11 @@ ko crates/aib-test/hook/record.cjs "this.a = real !== a && inRoot(real) ? real :
 # AT107 a folder that is moved out of the project is not kept
 ko crates/aib-test/hook/record.cjs "      if (kind(from) === 'dir' && !inRoot(to)) writeAll(from); // out of the project" "" work_that_gets_into_its_own_folder_is_kept
 # AT108 what other programs write is told every time
-ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || *h == format!("{TWICE}{is}"))' 'had.is_some_and(|h| h == is)' output_is_not_told_each_time
+ko crates/aib-test/src/run.rs 'had.is_some_and(|h| h == is || (copy' 'had.is_some_and(|h| h == is)' output_is_not_told_each_time
 # AT109 what goes in by a handle is told every time
 ko crates/aib-test/hook/record.cjs "look(() => (own ? wrote(w, h.fd) : ends(w)));" "look(() => ends(w));" output_is_not_told_each_time
 # AT110 what was read first and is put back is output from then on
-ko crates/aib-test/src/run.rs '(read(&file, now) && !output(&file, now))' '(read(&file, now) && !output(&file, now) && false)' what_is_put_back_after_a_program_changed_it_is_still_theirs
+ko crates/aib-test/src/run.rs '(read(&file, now) && !output(&file, now, true))' '(read(&file, now) && !output(&file, now, true) && false)' what_is_put_back_after_a_program_changed_it_is_still_theirs
 # AT111 what has moved away and back is not looked after any more
 ko crates/aib-test/hook/record.cjs "if (below(p, from) || below(p, to)) keptOf.delete(p);" "" what_was_swapped_away_and_back_is_still_theirs
 # AT112 what somebody saves between two writes is lost
@@ -254,7 +254,7 @@ ko crates/aib-test/src/run.rs '(sum_of_it.is_none() && its == w.was)' 'its == w.
 # AT126 a program that has not begun yet is not waited for
 ko crates/aib-test/src/run.rs 'let on = !all_begun || ' 'let on = (!all_begun && false) || ' what_begins_after_the_test_finds_its_folder
 # AT127 output under a new name is somebody's work
-ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now))' '(false && at_end.iter().any(|f| output(f, now)))' output_that_moves_on_is_not_told
+ko crates/aib-test/src/run.rs 'at_end.iter().any(|f| output(f, now, true))' '(false && at_end.iter().any(|f| output(f, now, true)))' output_that_moves_on_is_not_told
 # AT128 and so is what is removed under it
 ko crates/aib-test/src/run.rs 'std::iter::once(&w.file).chain(&w.names)' 'std::iter::once(&w.file)' output_that_moves_on_is_not_told
 # AT129 a name that begins with - is an option
@@ -318,6 +318,6 @@ ko crates/aib-test/src/run.rs 'let copy = w.kept.is_some() && w.sum().is_some();
 # AT159 a save under one name while the other goes is taken for the test's own
 ko crates/aib-test/hook/record.cjs "if (!now || !was || [0, 1, 3].some((i) => now[i] !== was[i])) continue;" "if (!now || !was) continue;" what_a_person_saves_while_the_test_runs_is_kept
 # AT160 what is over 256 MB and changed twice goes without a word and without a copy
-ko crates/aib-test/src/run.rs '(copy && output(f, w))' '(copy || output(f, w))' what_there_is_no_copy_of_is_told_each_time
-# AT161 what the test wrote while another name went is taken for somebody's
-ko crates/aib-test/hook/record.cjs "if (time() - o.t <= SLOW) last.set(q, now);" "if (time() < 0) last.set(q, now);" output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/src/run.rs '(copy && *h == format!(' '(copy | true && *h == format!(' what_there_is_no_copy_of_is_told_each_time
+# AT161 with one name of a file gone the other is taken for somebody's
+ko crates/aib-test/hook/record.cjs "if (time() - o.t <= SLOW) last.set(q, now);" "if (time() < 0) last.set(q, now);" a_followed_file_put_back_through_a_link_is_no_red
