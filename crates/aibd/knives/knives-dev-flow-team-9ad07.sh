@@ -49,11 +49,11 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow.js \
 kp "      if (said !== 'approved') return teamNot(r, said === 'no_stream' ? 'stream' : 'finger');" \
    "      if (said === 'no_stream') return teamNot(r, 'stream');"
 # DFTP2 every chosen seat is named on the item, opened or not
-kp "      for (const r of queue.filter((x) => x.state === 'opened')) await teamName(item, r);" \
-   "      for (const r of queue) await teamName(item, r);"
+kp "await teamOpen(r); if (r.state === 'opened') await teamName(item, r);" \
+   "await teamOpen(r); await teamName(item, r);"
 # DFTP3 one seat not opened stops the rest
-kp "      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); }" \
-   "      for (const r of queue) { r.state = 'opening'; r.why = ''; teamDraw(); await teamOpen(r); teamDraw(); if (r.state === 'not') break; }"
+kp "await teamName(item, r); teamDraw(); }" \
+   "await teamName(item, r); teamDraw(); if (r.state === 'not') break; }"
 # DFTP4 every seat is opened under one key (a second open replays the first)
 kp "    if (!r.key) r.key = newKey();" \
    "    r.key = 'one';"
