@@ -27,6 +27,10 @@ k r40/r40-four.js "first = !all.some((p) => p.on === true) && !q;" "first = fals
 k r40/r40-look.js "function set(L) { PREV = now(); save(L);" "function set(L) { save(L);"
 # FP9 跟著電腦換深淺沒有真的套用(r40_four_theme_auto)
 k r40/r40-look.js "    L = eff(L); size(L);" "    size(L);"
+# FP10 看內容時不標出看不見的字元(r40_four_skill_read)
+k r40/r40-four.js "  const plain = (s) => esc(s).replace(" "  const plain = (s) => esc(s).normalize().split('').join('') || esc(s).replace("
+# FP11 後端不會的也給按鈕(r40_four_skill_old_backend)
+k r40/r40-four.js "Array.isArray(c.acts) && c.acts.includes(a)); };" "true) || a !== ''; };"
 # FP13 圖示一直動(r40_four_icons)
 k r40/r40-four.css ".r4m-plug{animation:r4k-plug 1.4s ease-in-out both}" ".r4m-plug{animation:r4k-plug 1.4s ease-in-out infinite}"
 # FP14 四顆又浮在內容上面(r40_four_wired)
@@ -37,6 +41,8 @@ k r40/r40-plug.js "    if (window.r40four) return window.r40four.plug();" "    i
 k r40/r40-four.js "fine = !!row && !stuck(row);" "fine = true;"
 # FP17 關掉「跟著電腦」回不到原來的樣子(r40_four_theme_preview_off)
 k r40/r40-look.js "else if (!L.ground && T0 !== null) {" "else if (false) {"
+# FP18 檔案在外面被改過，換回舊版前沒有說(r40_four_skill_changed_outside)
+k r40/r40-four.js "h = (D.r.external === true && V.length ?" "h = (false ?"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-four-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-four-pages: 全咬"
