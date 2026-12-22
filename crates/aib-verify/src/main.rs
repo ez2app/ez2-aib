@@ -15,6 +15,7 @@ mod g1;
 mod http;
 mod judge;
 mod queue;
+mod smoke;
 
 const USAGE: &str = "usage: aib-verify g1 --head <40 hex> --bin <abs aibd> --fixture <abs aib-fixture-tree> --out <dir>
                   [--baseline-bin <abs aibd of a known-broken head>]
@@ -44,12 +45,13 @@ fn dispatch(args: &[String]) -> i32 {
                 2
             }
         },
+        Some(kind @ ("api-smoke" | "sessions-smoke")) => smoke::run(kind, &args[1..]),
         Some("-h" | "--help") => {
-            println!("{USAGE}");
+            println!("{USAGE}\n{}", smoke::USAGE);
             0
         }
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{USAGE}\n{}", smoke::USAGE);
             2
         }
     }

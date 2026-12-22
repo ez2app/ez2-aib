@@ -64,6 +64,34 @@ pub fn parse(raw: &[u8]) -> Result<(u16, Value), String> {
     Ok((code, v))
 }
 
+/// The status code of an answer, whatever its body is.
+pub fn status(raw: &[u8]) -> Option<u16> {
+    if !raw.starts_with(b"HTTP/1.") {
+        return None;
+    }
+    std::str::from_utf8(raw.get(9..12)?).ok()?.parse().ok()
+}
+
+/// Whether the whole answer is here by its own account (`Content-Length`, or the last chunk).
+/// An answer that says neither ends when the connection does.
+pub fn whole(raw: &[u8]) -> bool {
+    let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
+    let body = &raw[end + 4..];
+    let field = |name: &str| {
+        head.lines()
+            .find_map(|l| l.strip_prefix(name).map(str::trim))
+    };
+    if field("transfer-encoding:").is_some_and(|v| v.contains("chunked")) {
+        return body.ends_with(b"\r\n0\r\n\r\n") || body == b"0\r\n\r\n";
+    }
+    field("content-length:")
+        .and_then(|v| v.parse::<usize>().ok())
+        .is_some_and(|n| body.len() >= n)
+}
+
 fn dechunk(mut s: &str) -> Result<String, String> {
     let mut out = String::new();
     loop {
@@ -89,7 +117,21 @@ fn dechunk(mut s: &str) -> Result<String, String> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)] // test code: a panic is the failure report
 mod tests {
-    use super::parse;
+    use super::{parse, status, whole};
+
+    #[test]
+    fn an_answer_is_whole_when_it_says_so() {
+        let len = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(whole(len));
+        assert!(!whole(&len[..len.len() - 1]), "reason: half_a_body_taken");
+        assert!(!whole(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n"));
+        let chunked = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n";
+        assert!(whole(chunked));
+        assert!(!whole(&chunked[..chunked.len() - 5]));
+        assert!(!whole(b"HTTP/1.0 200 OK\r\n\r\n{}"), "reason: end_guessed");
+        assert_eq!(status(b"HTTP/1.1 403 Forbidden\r\n\r\nno"), Some(403));
+        assert_eq!(status(b"SSH-2.0-x 403 y"), None);
+    }
 
     #[test]
     fn content_length_body() {
