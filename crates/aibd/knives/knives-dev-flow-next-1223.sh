@@ -67,9 +67,9 @@ ks '        Some(v) if !db.started(project)? => Some(v),' '        Some(v) => So
 kn '    if f.done && f.merge_left > 0 {' '    if f.done && f.merge_left > 9 {' the_next_thing_goes_from_nothing_to_done
 # NX22 停著的照「等你」的清單數:放幾天的專案又說 AI 自己在走
 kx '    let stopped = called_stopped(&db, &around.places, &named, there, &tasks);' '    let stopped = called_stopped(&db, &around.places, &named, |s| listed > 0 && there(s), &tasks);' a_stopped_seat_whose_turn_it_is_is_said
-kd() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked --lib dev_flow_; }
+kd() { python3 -I scripts/knife.py "crates/aibd/src/$1.rs" "$2" "$3" --expect-fail "$4" -- cargo test -p aibd --locked --lib "$1::"; }
 # NX23 交不出拆解的也讓它加進討論
-kd dev_flow_split.rs '    crate::dev_flow_api::works_ok(cx.store, &b.seat)?;' '' only_the_breaker_hands_in_the_breakdown
+kd dev_flow_split '    crate::dev_flow_api::works_ok(cx.store, &b.seat)?;' '' only_the_breaker_hands_in_the_breakdown
 # NX24 換了收整理的人,沒有信叫它
-kd dev_flow_talk.rs '        letter: Some(letter),' '        letter: Some(letter).filter(|_| false),' a_collector_can_collect_and_is_told_the_project
+kd dev_flow_talk '        letter: Some(letter),' '        letter: Some(letter).filter(|_| false),' a_collector_can_collect_and_is_told_the_project
 echo "knives-dev-flow-next-1223: 全咬"

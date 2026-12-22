@@ -194,6 +194,7 @@ impl Ai {
 
     /// At work for as long as the test leaves a file `hold` beside this program: time to be
     /// stopped in, or for the plugin to be switched off.
+    #[allow(clippy::disallowed_methods)] // a stand-in for tests: it looks again until told
     fn hold(&mut self) {
         let there = || beside("hold").is_some_and(|f| f.exists());
         if there() {
@@ -277,7 +278,7 @@ impl Ai {
                 Some(p) => self.break_down(&p),
                 None => self.note("NO", "the letter names no tool this seat has"),
             }
-        } else if text.contains("在共同對話 t_") {
+        } else if text.contains("在共同對話 t_") || text.contains("「收整理」") {
             if let Some(t) = id_in(text, "t_") {
                 self.talk(&t);
             }

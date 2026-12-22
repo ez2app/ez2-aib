@@ -1,13 +1,15 @@
-//! AI Dev Flow walked whole: from the first word of a talk to 完成, three times, with stand-ins for the
-//! AIs (`src/bin/aibd-fake-flow-ai.rs`) that move only when a letter of aibd's reaches them.
+//! AI Dev Flow walked whole: from the first word of a talk to 完成, three times, with stand-ins
+//! for the AIs (`src/bin/aibd-fake-flow-ai.rs`) that move only when a letter of aibd's reaches them.
 //!
 //! What is real here: aibd with its routes, its judgement, its letters and its git; each AI is a
 //! program of its own that aibd started, with a token of its own, and works through aibd's tool
 //! server. Nothing is put into a database by this file. The person here does what
 //! `GET …/next` says and nothing else, each by the act the page's own button sends.
 //!
-//! The first has one reviewer missing, the second a task that needs another's work, and the
-//! writer of the third is stopped at work, then the plugin is switched off and on.
+//! 1. the second reviewer does not open at the first press, and is opened after;
+//! 2. another collects than the talk was opened with, both reviewers open at once, and one of
+//!    two tasks needs the other's work;
+//! 3. the writer is stopped at work, then the plugin is switched off and on.
 //!
 //! What is not: the AIs' wits (what they write is fixed), the person's finger (this process
 //! answers yes by [`aibd::owner_ok::set_presence`], which only a test calls), the page itself
@@ -59,9 +61,11 @@ struct Person {
 struct Walk {
     /// The first words said in its talk.
     says: &'static str,
-    /// 「同意,開始做」 opens the first who reviews only, as the page did before both were
-    /// planned: `next` has to say that one is missing.
-    one_reviewer: bool,
+    /// Who of the plan does not open at the first 「同意,開始做」 (`who` of `…/team`'s
+    /// `opened`): `next` has to say that one is missing, and the button to open that one.
+    misses: Option<&'static str>,
+    /// The one that collects stops before a word is said, and another is let in to collect.
+    hands_over: bool,
     /// Its writer is stopped while it works, and then the plugin is switched off and on.
     broken_off: bool,
 }
@@ -117,14 +121,23 @@ impl Person {
             "invite" => {
                 let lead = self.open_seat("w0rker", json!({})).await;
                 self.act(json!({"type": "dev_flow_talk_open", "project": project,
-                                "members": [lead], "lang": "zh-TW"}))
+                                "members": [&lead], "lang": "zh-TW"}))
                     .await;
                 let talk = self.get(&flow("/talk")).await;
+                if w.hands_over {
+                    self.stop(&json!(lead)).await;
+                }
                 self.act(
                     json!({"type": "thread_send", "thread_id": talk["talk"]["thread_id"],
                                 "body": w.says, "to": "all"}),
                 )
                 .await;
+                if w.hands_over {
+                    let other = self.open_seat("w0rker", json!({})).await;
+                    let set = json!({"type": "dev_flow_collector_set", "project": project,
+                                     "seat": other, "join": true, "lang": "zh-TW"});
+                    self.act(set).await;
+                }
             }
             "make_draft" => {
                 self.act(json!({"type": "dev_flow_draft_make", "project": project}))
@@ -164,17 +177,10 @@ impl Person {
                     "adds": {"roles": [], "personas": [], "brains": []}}))
                     .await;
             }
-            "agree_team" => self.agree(project, w.one_reviewer).await,
+            "agree_team" => return self.agree(project, w.misses).await,
             // the card of the second reviewer: one more is opened and given what lacks one
-            "reviewers" => {
-                let v = self.get(&flow("/next")).await;
-                let seat = self.open_seat("strict", json!({})).await;
-                for t in v["review"]["tasks"].as_array().unwrap() {
-                    self.act(json!({"type": "dev_flow_item_assign", "item": t,
-                                    "role": "review", "seat": seat}))
-                        .await;
-                }
-            }
+            // the same button again: it opens the ones that are not
+            "reviewers" => return self.agree(project, None).await,
             "merge_left" => {
                 self.act(json!({"type": "dev_flow_merge_back", "item": next["item"]}))
                     .await;
@@ -194,8 +200,10 @@ impl Person {
         true
     }
 
-    /// 「同意,開始做」: everyone the plan names is opened and given its tasks.
-    async fn agree(&self, project: &str, one_reviewer: bool) {
+    /// 「同意,開始做」, and again 「補開還沒開的」: everyone of the plan aibd says is not open is
+    /// opened, and each is given what aibd says it lacks. `misses`: that one does not open.
+    /// `false`: nobody was missing, the button does nothing.
+    async fn agree(&self, project: &str, misses: Option<&str>) -> bool {
         let flow = |rest: &str| format!("/api/v1/dev-flow/projects/{project}{rest}");
         let folder = self.get(&flow("/folder")).await;
         let mut owner = folder["owner"]["seat"].as_str().map(str::to_owned);
@@ -214,36 +222,46 @@ impl Person {
             .await;
             owner = Some(to.to_owned());
         }
-        let plan = self.get(&flow("/team")).await["team"]["plan"].clone();
-        let items = self.get(&flow("/breakdown")).await;
-        let tasks = |minors: &Value| -> Vec<String> {
-            let m = minors.as_array().unwrap();
-            (items["items"].as_array().unwrap().iter())
-                .filter(|i| i["layer"] == "task" && m.contains(&i["parent"]))
-                .map(|i| i["id"].as_str().unwrap().to_owned())
-                .collect()
-        };
-        let mut all = Vec::new();
-        for s in plan["seats"].as_array().unwrap() {
-            let body = json!({"with_seat": owner, "own_tree": true});
-            all.push((s, "write", tasks(&s["minors"]), body));
-        }
-        let every: Vec<String> = all.iter().flat_map(|a| a.2.clone()).collect();
-        for k in ["reviewer", "reviewer2"] {
-            if plan[k].is_object() && !(one_reviewer && k == "reviewer2") {
-                all.push((&plan[k], "review", every.clone(), json!({})));
+        let team = self.get(&flow("/team")).await;
+        let plan = &team["team"]["plan"];
+        let mut pressed = false;
+        for o in team["opened"].as_array().unwrap() {
+            let who = o["who"].as_str().unwrap();
+            let writer = who.parse::<usize>().ok();
+            let (one, role, body) = match writer {
+                Some(n) => {
+                    let body = json!({"with_seat": owner, "own_tree": true});
+                    (&plan["seats"][n], "write", body)
+                }
+                None => (&plan[who], "review", json!({})),
+            };
+            let left = o["left"].as_array().unwrap();
+            if misses == Some(who) || !o["seat"].is_null() && left.is_empty() {
+                continue;
             }
-        }
-        for (s, role, tasks, body) in all {
-            let seat = self.open_seat(s["persona"].as_str().unwrap(), body).await;
-            for t in tasks {
+            pressed = true;
+            let seat = match o["seat"].as_str() {
+                Some(s) => s.to_owned(),
+                None => self.open_seat(one["persona"].as_str().unwrap(), body).await,
+            };
+            for t in left {
                 self.act(
-                    json!({"type": "dev_flow_item_assign", "item": t, "role": role,
-                                "seat": seat}),
+                    json!({"type": "dev_flow_item_assign", "item": t, "role": role, "seat": seat}),
                 )
                 .await;
             }
         }
+        pressed
+    }
+
+    /// The program of `seat` ended, as 關閉本席 ends it.
+    async fn stop(&self, seat: &Value) {
+        let all = self.get("/api/v1/sessions").await;
+        let mut on = all["sessions"].as_array().unwrap().iter();
+        let on = on.find(|s| s["seat_id"] == *seat).unwrap();
+        let stop = format!("/api/v1/sessions/{}", on["id"].as_str().unwrap());
+        let r = self.d.call("DELETE", &stop, None, None).await;
+        assert!((200..300).contains(&r.code), "{} {}", r.code, r.body);
     }
 
     /// A Claude of `persona`'s that works, opened as the page opens it.
@@ -312,12 +330,7 @@ impl Person {
         let task = task["id"].as_str().unwrap();
         let item = self.get(&format!("/api/v1/dev-flow/items/{task}")).await;
         let writer = item["roles"]["write"][0].clone();
-        let all = self.get("/api/v1/sessions").await;
-        let mut on = all["sessions"].as_array().unwrap().iter();
-        let on = on.find(|s| s["seat_id"] == writer).unwrap();
-        let stop = format!("/api/v1/sessions/{}", on["id"].as_str().unwrap());
-        let r = self.d.call("DELETE", &stop, None, None).await;
-        assert!((200..300).contains(&r.code), "{} {}", r.code, r.body);
+        self.stop(&writer).await;
 
         let end = Instant::now() + STILL;
         let next = loop {
@@ -378,9 +391,8 @@ impl Person {
             if kind == "done" {
                 return (id, kinds);
             }
-            if self.follow(&id, &next, w).await {
-                since = Instant::now();
-            } else {
+            // pressing the same again and again is standing still too
+            if !self.follow(&id, &next, w).await {
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             assert!(
@@ -405,7 +417,16 @@ impl Person {
             let item = self.get(&format!("/api/v1/dev-flow/items/{id}")).await;
             let r = &item["review"];
             assert_eq!(r["lit"], true, "not passed by two: {r}");
-            println!("{r}");
+            // the two of the plan, not the same one twice
+            let mut by = Vec::new();
+            for s in r["passed"].as_array().unwrap() {
+                let seats = self.get("/api/v1/seats").await;
+                let mut one = seats["seats"].as_array().unwrap().iter();
+                let one = one.find(|x| x["seat_id"] == *s).unwrap();
+                by.push(one["persona"]["uid"].as_str().unwrap().to_owned());
+            }
+            by.sort();
+            assert_eq!(by, ["r1even", "strict"], "reviewed by others than planned");
         }
         let folder = self.get(&format!("{at}/folder")).await;
         assert_eq!(folder["merged"], tasks.len(), "work left behind: {folder}");
@@ -490,17 +511,20 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
         .await;
     let one = Walk {
         says: "要一個 add.mjs,add(a, b) 回傳兩數相加",
-        one_reviewer: true,
+        misses: Some("reviewer2"),
+        hands_over: false,
         broken_off: false,
     };
     let two = Walk {
         says: "要一個 add.mjs,再一個 sum.mjs 用它把一串數字加起來",
-        one_reviewer: false,
+        misses: None,
+        hands_over: true,
         broken_off: false,
     };
     let three = Walk {
         says: "再要一個 add.mjs,做到一半會被打斷",
-        one_reviewer: false,
+        misses: None,
+        hands_over: false,
         broken_off: true,
     };
     let (id, kinds) = p.walk("兩數相加", &one).await;
