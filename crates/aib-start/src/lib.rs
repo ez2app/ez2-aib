@@ -24,6 +24,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+/// The icon the build puts in the program (build.rs reads the same file).
+pub mod icon_res;
+
 /// The starter's file name, beside aibd.exe.
 pub const NAME: &str = "aib-start.exe";
 /// The Run value's argument.

@@ -22,7 +22,7 @@ k r40/r40-stop.js "if (e && (e.status === 404 || e.status === 400)) FOLD_OLD = t
 # LC6 封存按一下就送(r44_stopped_archive_two_clicks)
 k r40/r40-stop.js "if (ask !== id) { ask = id; paint(); return; }" ""
 # LC7 封存不走 r40owner(本人驗證;r44_stopped_archive_two_clicks)
-k r40/r40-stop.js "try { await window.r40owner.act('seat_archive'," "try { await Promise.resolve('seat_archive',"
+k r40/r40-stop.js "try { await window.r40owner.act('seat_archive', { seat_id: id," "try { await Promise.resolve('seat_archive', { seat_id: id,"
 # LC8 共同對話那列沒有收合(shell.js 產生檔，先紅在 r40_regen_equals_dist;r44_leftcol_shared_hooked)
 k r40/shell.js "window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?" "false?"
 # LC9 封存幾句不在翻譯表(r44_leftcol_lang)
