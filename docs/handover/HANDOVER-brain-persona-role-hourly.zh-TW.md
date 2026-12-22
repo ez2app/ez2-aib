@@ -1,6 +1,6 @@
 # 第二大腦、人格、角色：現在到哪裡（每小時更新）
 
-狀態：開發中，以下一版為目標（程式在備份分支，不開 PR，待安全審查）。更新：12-23 05:54（台北時間），第 10 輪。
+狀態：開發中，以下一版為目標（程式在備份分支，不開 PR，待安全審查）。更新：12-23 06:53（台北時間），第 11 輪。
 
 這條線專門修「第二大腦、人格、角色」三塊的使用邏輯。到 12-23 01:00 為止只讀程式、整理問題、做設計；之後開始在備份分支寫程式。
 這條分支只放交接文件，不開 PR。設計檔在頻道檔案夾，不在這個 repo。
@@ -11,7 +11,7 @@
 
 程式在備份分支，都從 27 的最後提交開，**都沒有 PR、還沒過安全審查，不能合併**：
 
-| 分支 | 40 碼（05:54） | 是什麼 |
+| 分支 | 40 碼（06:53） | 是什麼 |
 |---|---|---|
 | `claude/wip-brain-28-1223` | `e06c141a3c2031ba3e6fa2d5a34f87ad475c3352` | 下一版的共用底：人格、小錯、筆記合在一起。人格最後的提交已合進來，小錯最後的還沒 |
 | `claude/wip-brain-1223-ejeddf` | `c334a5d22d572aec0477710c8c080fc4f96ce99b`（凍結） | 人格送到五家（下面第 1 項）；席位清單會說真正綁的大腦（第 7 項）；人格卡被手改或封存時，開著的一般席照上次確認的版本接著跑；重新啟動時可選全新開或接回舊對話（只有後端）。自己初審過，等正式安全審查 |
@@ -50,7 +50,7 @@ git fetch origin claude/wip-brain-28-1223 && git switch --detach e06c141a3c2031b
 
 - 25 ＝ `base/r40-ui-same` 的 `902a4b03`。下面的行號都是這一版的。
 - 27 ＝ 草稿 PR #1038 的 `05f4a215`。開席窗在 27 沒改，所以下面的問題 27 都還在。
-- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。#1038 現在也是這個提交，檢查還在上面跑（05:53 看：24 項過、3 項在跑、16 項紅：依賴漏洞檢查、Windows、Python 3.9、3.12、3.14 的煙霧測試，和 11 組 Linux 刀。那 11 組裡有 9 組是跑滿 300 分鐘被切掉，沒有跑完，不是刀測出錯；第 1、2 組原因沒查）。12-23 凌晨已經換上使用，新開的席和接回舊對話都試過有回（別條線說的，這條線沒有自己驗）。Windows 還沒測完，大輪跑刀還沒跑。這兩條分支都不要推，一推就會取消正在跑的測試。
+- 27 的最後提交是 `68167a1f2823292ea7acaaa8d7278bca0df49e15`，分支 `claude/relay-auto-continue-1222-final`。它和 `05f4a215` 比，只多了測試和刀，產品程式一樣。#1038 現在也是這個提交，檢查已經跑完（06:53 看：25 項過、20 項紅：依賴漏洞檢查、Windows、Python 3.9、3.12、3.14 的煙霧測試，和全部的 `crate knives`。Linux 刀 14 組裡有 12 組是跑滿 300 分鐘被切掉，沒有跑完，不是刀測出錯；第 1、2 組原因沒查；macOS 那項是跟著 Linux 紅的）。12-23 凌晨已經換上使用，新開的席和接回舊對話都試過有回（別條線說的，這條線沒有自己驗）。Windows 還沒測完，大輪跑刀還沒跑。這兩條分支都不要推，一推就會重新跑一輪。
 - 標【按過】的是在預覽 25 的畫面上實際操作過；其他都是讀程式得到的，沒有開席實測。
 
 ## 三塊現在實際的樣子
@@ -135,11 +135,12 @@ git fetch origin claude/wip-brain-28-1223 && git switch --detach e06c141a3c2031b
 | 小錯（較早的提交） | `cargo test -p aibd --locked --test usage`；`cargo test -p aib-store --locked --lib registry_archive`；`node apps/web/test/ws-static.test.cjs` | 2 過；15 過；10234 項過 |
 | 新筆記格式 | `cargo test -p aibd --locked --test brain_note_new_form --test brain_note_take_back_row --test note_fmt --test merge_notes_owner --test merge_cut_owner --test merge_seats_owner` | 1、1、21、1、1、1 過；相關單元 344 過 |
 | 各塊合成一個提交 | 26 組整合測試、相關的單元測試、`node apps/web/test/ws-static.test.cjs` | 109 支全過；361 過、1 略過；過 |
+| 刀檔寫法和名單照規則修好之後 | `cargo test -p aib-xtask`；改過寫法的 29 把刀重切 | 261 過（修之前 3 支不過）；29 把都抓得到 |
 | 再疊上另一條線收好的下一版 | 37 支整合測試、相關的單元測試、`ws-static` | 107 條全過；804 過、1 略過；10698 項過 |
 
-各條都說 clippy 過。後兩列是在本機跑的，沒有推。疊上另一條線時只有兩個測試用的檔會撞：`apps/web/test/ws-static.test.cjs` 檔尾兩段都留；`src/bin/aibd-fake-provider.rs` 兩邊的行為都留。產品程式沒有衝突。
+各條都說 clippy 過。後三列是在本機跑的，沒有推。疊上另一條線時只有兩個測試用的檔會撞：`apps/web/test/ws-static.test.cjs` 檔尾兩段都留；`src/bin/aibd-fake-provider.rs` 兩邊的行為都留。產品程式沒有衝突。
 
-**跑 `tests/seat_input.rs` 時，編譯資料夾的路徑不要有「claude」這個字，** 不然 11 支會有 8 支不過，27 上也一樣。用 `CARGO_TARGET_DIR` 換一個路徑就全過。
+**跑 `tests/seat_input.rs` 時，編譯資料夾的路徑不要有「claude」這個字，** 不然 11 支會有 8 支不過，27 上也一樣。用 `CARGO_TARGET_DIR` 換一個路徑就全過。**跑 `cargo test -p aib-xtask` 時正好相反，不要設 `CARGO_TARGET_DIR`，** 不然 `suite_run` 會假紅。兩組分開跑。
 
 用 root 跑，`persona_write` 有一個靠唯讀資料夾的測試會紅，是環境問題。
 
@@ -175,6 +176,7 @@ git fetch origin claude/wip-brain-28-1223 && git switch --detach e06c141a3c2031b
 - 算差異檔的 sha256 一定要加 `--full-index`，兩個提交都用 40 碼：`git diff --binary --full-index <40碼> <40碼> | sha256sum`。不加的話，每台電腦的 git 縮寫長度不同，同一個提交會算出不同值。
 - 同一秒寫兩則筆記，編號會一樣。測試裡連寫兩則會偶爾失敗，讓第一則早一分鐘就好。
 - 兩塊各測各的都會過，不代表接起來會動。要有一支測試從這塊寫、到那塊讀。
+- 刀檔裡，測試名要直接寫出來，不要先存成變數，`aib-xtask` 才讀得懂。程式讀到自己套件資料夾外面的檔，要列進 `xtask/src/knife_affected.rs` 的 `EXTRA_INPUTS`。交出去前跑一次 `cargo test -p aib-xtask`。
 - GitHub 的 `crate knives` 紅了，先看是不是跑滿 300 分鐘被切掉。那是沒跑完，不是有刀沒抓到，但也不能算過。
 - 測試直接寫資料庫，剛好撞到 aib 自己在寫就會偶爾失敗。改成撞到再試。
 - 推分支前，先看自己那一席的設定准推哪些分支。沒寫就先問，不要推。
