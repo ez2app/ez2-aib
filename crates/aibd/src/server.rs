@@ -360,6 +360,9 @@ pub async fn run(
              which a same-account AI can also type, can drive a seat that asks no tool permission"
         );
     }
+    // a seat is told its brain's newest notes only where this computer turned it on
+    let brief_on = std::env::var(crate::seat_brief::ENV_ON).ok();
+    crate::seat_brief::set_on(crate::seat_brief::on_from_env_value(brief_on.as_deref()));
     let pairing = Arc::new(crate::pairing::Pairing::default().with_channel(channel));
     // a preview takes the passes its parent hands down stdin (Andy 11-19 08:5x)
     if crate::preview::is_preview() {

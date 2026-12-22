@@ -249,6 +249,16 @@ pub fn told(provider: &str, words: bool) -> Value {
     })
 }
 
+/// `capabilities.persona_told`: every brand's [`place`] by its word, null for none, so a page can
+/// say before a seat is opened how its persona will go. Of the brand alone: no card, no seat.
+pub fn by_brand() -> Value {
+    aib_seatopen::AIB2_BRANDS
+        .iter()
+        .map(|b| ((*b).to_owned(), json!(place(b).map(Place::as_str))))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// The words of a [`Place::FirstMessage`] seat for as long as they are still to be given: in
 /// front of each message until a turn that carried them was answered. A first turn that failed
 /// (not signed in, the account at its limit) may have reached nobody, so the next one carries
@@ -340,6 +350,30 @@ mod tests {
             }
         }
         assert_eq!(place("nope"), None, "reason: a_guessed_place");
+    }
+
+    /// What the page reads before an open is what an open does: the word an open itself answers,
+    /// and where the card's words are put.
+    #[test]
+    fn the_table_of_brands_is_what_an_open_does() {
+        let v = by_brand();
+        let mut named: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        named.sort_unstable();
+        assert_eq!(
+            named,
+            ["agy", "claude", "codex", "copilot", "grok"],
+            "reason: brand_left_out"
+        );
+        for b in aib_seatopen::AIB2_BRANDS {
+            assert_eq!(v[*b], told(b, true)["by"], "reason: other_than_an_open {b}");
+            let in_message = rules(b, "work", Some(CARD)).starts_with("【AIB 開席說明 ");
+            let does = match (by_session(b), in_message) {
+                (false, _) => "system_prompt",
+                (true, false) => "developer_instructions",
+                (true, true) => "first_message",
+            };
+            assert_eq!(v[*b], does, "reason: said_another_way {b}");
+        }
     }
 
     /// claude's list of commands is claude's own: a work seat of a brand with other tools is not

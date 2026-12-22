@@ -151,7 +151,7 @@ fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
                     );
                     continue;
                 }
-                if said == "used up" {
+                if said == "used up" || text.lines().last() == Some("used up") {
                     // codex's own words on a plan at its limit (0.173.0)
                     say(
                         &mut out,
@@ -605,7 +605,8 @@ fn main() {
             match refused(&text) {
                 Some(why) => serde_json::json!({"type": "result", "subtype": "success",
                     "is_error": true, "result": why}),
-                None => serde_json::json!({"type": "result", "subtype": "success"}),
+                None => serde_json::json!({"type": "result", "subtype": "success", "usage": {},
+                    "modelUsage": {"claude-fake": {"contextWindow": 200_000}}}),
             },
         ]
         .iter()

@@ -502,6 +502,9 @@ pub fn version_body_with(
             // DESIGN-model-live r1: a claude seat's model is changed live where its session said its
             // models (seat_model_set answers {live, restart, at, from, to})
             "seat_model_live": true,
+            // how each brand is given a persona, `{brand: word or null}`: a page says it before the
+            // first open, when the persona already goes to that company
+            "persona_told": crate::seat_pack::by_brand(),
             // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
             // and takes `?history=`
             "now_rooms": true,
@@ -2260,6 +2263,16 @@ mod tests {
                 "events_tail"
             ]),
             "reason: reads_not_named"
+        );
+    }
+
+    #[test]
+    fn the_page_is_told_how_each_brand_is_given_a_persona() {
+        let v = version_body_with(false, &policy_with(&[]), &|_| false);
+        assert_eq!(
+            v["capabilities"]["persona_told"],
+            crate::seat_pack::by_brand(),
+            "reason: persona_way_not_said"
         );
     }
 

@@ -9,6 +9,8 @@
 //!   `merged-from-<route key>` (`-2`, `-3`… when taken). Anything going wrong on the way removes
 //!   the hidden folder: never half a copy. Nothing is ever written over; the merged brain's own
 //!   folder is only read.
+//! - A copied note gets a uid of its own ([`crate::merge_uids`]): the library never holds two
+//!   notes with one uid because of a merge.
 //! - Links are not followed (a link or a junction is skipped); on unix a file is opened with
 //!   `O_NOFOLLOW`. aibd and a dgrs seat are the same user, so this keeps out mistakes, not a
 //!   seat (GUIDE-same-user-ai-threat-model).
@@ -93,7 +95,7 @@ fn attrs_of(m: &std::fs::Metadata) -> u32 {
     }
 }
 
-fn classify(name: &str, m: &std::fs::Metadata) -> Entry {
+pub(crate) fn classify(name: &str, m: &std::fs::Metadata) -> Entry {
     entry_kind(name, attrs_of(m), m.file_type().is_symlink())
 }
 
@@ -165,13 +167,9 @@ impl Copied {
     }
 }
 
-fn tail6() -> Result<String, &'static str> {
-    const ABC: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut b = [0u8; 6];
-    getrandom::fill(&mut b).map_err(|_| "notes_copy_failed")?;
-    Ok(b.iter()
-        .map(|x| ABC[usize::from(*x) % ABC.len()] as char)
-        .collect())
+/// The name a copy from the brain `tag` is put in place under, when it is free.
+pub fn copy_name(tag: &str) -> String {
+    format!("merged-from-{}", plain_tag(tag))
 }
 
 /// `tag` as one plain folder-name piece (a route key already is; anything else becomes `_`).
@@ -268,9 +266,15 @@ fn copy_tree(src: &Path, to: &Path) -> Result<Vec<(String, String)>, &'static st
     Ok(out)
 }
 
-/// Rename the finished hidden folder to the first free `merged-from-<tag>[-n]`.
-fn place(staging: &Path, keep_dir: &Path, tag: &str) -> Result<String, &'static str> {
-    let base = format!("merged-from-{}", plain_tag(tag));
+/// Rename the finished hidden folder to the first free `merged-from-<tag>[-n]`; `named` is told
+/// the name once it is taken and before the rename.
+fn place(
+    staging: &Path,
+    keep_dir: &Path,
+    tag: &str,
+    named: impl FnOnce(&str) -> Result<(), &'static str>,
+) -> Result<String, &'static str> {
+    let base = copy_name(tag);
     for n in 1..=NAME_TRIES {
         let name = if n == 1 {
             base.clone()
@@ -281,10 +285,12 @@ fn place(staging: &Path, keep_dir: &Path, tag: &str) -> Result<String, &'static 
         if !claim(&at)? {
             continue;
         }
-        if std::fs::rename(staging, &at).is_err() {
+        let put = named(&name)
+            .and_then(|()| std::fs::rename(staging, &at).map_err(|_| "notes_copy_failed"));
+        if let Err(e) = put {
             #[cfg(unix)]
             let _ = std::fs::remove_dir(&at);
-            return Err("notes_copy_failed");
+            return Err(e);
         }
         return Ok(name);
     }
@@ -323,20 +329,69 @@ fn real_dir(p: &Path) -> Result<PathBuf, &'static str> {
     std::fs::canonicalize(p).map_err(|_| "brain_path_unsafe")
 }
 
-/// Copy the notes of the brain at `src` into the kept brain at `keep_dir`, all or nothing.
-pub fn copy_into(src: &Path, keep_dir: &Path, tag: &str) -> Result<Copied, &'static str> {
+/// Copy the notes of the brain at `src` into the kept brain at `keep_dir`, all or nothing. The
+/// copies get uids no note of `library` has ([`crate::merge_uids`]). The copy is made in the
+/// hidden folder `hidden` of the kept brain ([`STAGING`]); `named` is told what is about to be
+/// put in place just before it is (the manifest), so a run ended right there can be undone.
+pub fn copy_as(
+    src: &Path,
+    keep_dir: &Path,
+    tag: &str,
+    library: &Path,
+    hidden: &str,
+    named: impl FnOnce(&Copied) -> Result<(), &'static str>,
+) -> Result<Copied, &'static str> {
     let (s, k) = (real_dir(src)?, real_dir(keep_dir)?);
     if s.starts_with(&k) || k.starts_with(&s) {
         return Err("notes_nested");
     }
-    let staging = k.join(format!(".merge-staging-{}", tail6()?));
+    let staging = k.join(hidden);
     std::fs::create_dir(&staging).map_err(|_| "notes_copy_failed")?;
-    let made = copy_tree(&s, &staging)
-        .and_then(|files| place(&staging, &k, tag).map(|folder| Copied { folder, files }));
+    let made = copy_tree(&s, &staging).and_then(|mut files| {
+        crate::merge_uids::renumber(&staging, &mut files, library)?;
+        let mut c = Copied {
+            folder: String::new(),
+            files,
+        };
+        c.folder = place(&staging, &k, tag, |folder| {
+            named(&Copied {
+                folder: folder.to_string(),
+                files: c.files.clone(),
+            })
+        })?;
+        Ok(c)
+    });
     if made.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
     made
+}
+
+#[cfg(test)]
+pub fn copy_into(
+    src: &Path,
+    keep_dir: &Path,
+    tag: &str,
+    library: &Path,
+) -> Result<Copied, &'static str> {
+    copy_as(src, keep_dir, tag, library, ".merge-staging-t", |_| Ok(()))
+}
+
+/// How the hidden folder of a copy is named (`.merge-staging-<batch>-<seq>`).
+pub const STAGING: &str = ".merge-staging-";
+
+/// Remove the hidden folder a copy ended midway left in the kept brain: it only ever held
+/// copies, as when the copy fails. `false` = it is still there, or `hidden` is not one.
+pub fn remove_staging(keep_dir: &Path, hidden: &str) -> bool {
+    if !hidden.starts_with(STAGING) || !piece_ok(hidden) {
+        return false;
+    }
+    let p = keep_dir.join(hidden);
+    match std::fs::symlink_metadata(&p) {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => std::fs::remove_dir_all(&p).is_ok(),
+        Ok(_) => false,
+    }
 }
 
 /// Remove a copy just made (the run failed later): the whole folder, as it was made.
@@ -518,7 +573,7 @@ mod tests {
     #[test]
     fn mg13_notes_are_copied_whole_into_a_new_folder_and_never_over_one() {
         let (_t, src, keep) = tree();
-        let c = copy_into(&src, &keep, "old.brain").unwrap();
+        let c = copy_into(&src, &keep, "old.brain", &keep).unwrap();
         assert_eq!(c.folder, "merged-from-old_brain");
         assert_eq!(c.files.len(), 2);
         assert_eq!(c.files[0].0, "a.md");
@@ -530,7 +585,7 @@ mod tests {
         // the merged brain's own folder is only read
         assert_eq!(names(&src), vec!["a.md", "sub"]);
         // a second copy takes the next free name; nothing hidden is left behind
-        let c2 = copy_into(&src, &keep, "old.brain").unwrap();
+        let c2 = copy_into(&src, &keep, "old.brain", &keep).unwrap();
         assert_eq!(c2.folder, "merged-from-old_brain-2");
         assert_eq!(
             names(&keep),
@@ -545,7 +600,10 @@ mod tests {
         let (_t, src, keep) = tree();
         std::fs::write(src.join(".c.md.icloud"), "x").unwrap();
         assert_eq!(scan(&src).cloud_placeholders, 1);
-        assert_eq!(copy_into(&src, &keep, "k"), Err("notes_cloud_placeholder"));
+        assert_eq!(
+            copy_into(&src, &keep, "k", &keep),
+            Err("notes_cloud_placeholder")
+        );
         assert!(names(&keep).is_empty(), "{:?}", names(&keep));
 
         std::fs::remove_file(src.join(".c.md.icloud")).unwrap();
@@ -555,7 +613,7 @@ mod tests {
         )
         .unwrap();
         assert!(scan(&src).over_limit);
-        assert_eq!(copy_into(&src, &keep, "k"), Err("notes_over_limit"));
+        assert_eq!(copy_into(&src, &keep, "k", &keep), Err("notes_over_limit"));
         assert!(names(&keep).is_empty(), "{:?}", names(&keep));
     }
 
@@ -563,8 +621,8 @@ mod tests {
     fn mg13_a_kept_brain_inside_the_merged_one_is_refused() {
         let (_t, src, _keep) = tree();
         let inner = src.join("sub");
-        assert_eq!(copy_into(&src, &inner, "k"), Err("notes_nested"));
-        assert_eq!(copy_into(&inner, &src, "k"), Err("notes_nested"));
+        assert_eq!(copy_into(&src, &inner, "k", &inner), Err("notes_nested"));
+        assert_eq!(copy_into(&inner, &src, "k", &src), Err("notes_nested"));
     }
 
     #[test]
@@ -599,7 +657,7 @@ mod tests {
     #[test]
     fn mg14_undo_takes_back_what_is_unchanged_and_lists_what_was_changed() {
         let (t, src, keep) = tree();
-        let c = copy_into(&src, &keep, "k").unwrap();
+        let c = copy_into(&src, &keep, "k", &keep).unwrap();
         std::fs::write(keep.join(&c.folder).join("a.md"), "edited").unwrap();
         let undo = t.path().join("undo");
         let r = take_back(&keep, &c, &undo);
@@ -616,7 +674,7 @@ mod tests {
     #[test]
     fn a_manifest_is_written_once_and_reads_back() {
         let (t, src, keep) = tree();
-        let c = copy_into(&src, &keep, "k").unwrap();
+        let c = copy_into(&src, &keep, "k", &keep).unwrap();
         let p = manifest_path(t.path(), "mb_x", 3).unwrap();
         write_manifest(&p, "route-k", &c).unwrap();
         assert_eq!(read_manifest(&p), Some(("route-k".to_string(), c.clone())));
@@ -632,7 +690,7 @@ mod tests {
         std::fs::create_dir_all(&from).unwrap();
         std::fs::create_dir_all(keep.join("merged-from-rk")).unwrap();
         std::fs::write(from.join("a.md"), "a").unwrap();
-        let c = copy_into(&from, &keep, "rk").unwrap();
+        let c = copy_into(&from, &keep, "rk", &keep).unwrap();
         assert_eq!(c.folder, "merged-from-rk-2");
         assert_eq!(
             std::fs::read_dir(keep.join("merged-from-rk"))
@@ -650,7 +708,7 @@ mod tests {
         let outside = t.path().join("outside.md");
         std::fs::write(&outside, "secret").unwrap();
         std::os::unix::fs::symlink(&outside, src.join("link.md")).unwrap();
-        let c = copy_into(&src, &keep, "k").unwrap();
+        let c = copy_into(&src, &keep, "k", &keep).unwrap();
         assert!(c.files.iter().all(|(r, _)| r != "link.md"), "{c:?}");
         assert!(!keep.join(&c.folder).join("link.md").exists());
     }
@@ -677,7 +735,7 @@ mod tests {
         assert!(ok, "mklink /J failed");
         assert!(is_link(&std::fs::symlink_metadata(&j).unwrap()));
         let before = scan(&src);
-        let c = copy_into(&src, &keep, "k").unwrap();
+        let c = copy_into(&src, &keep, "k", &keep).unwrap();
         assert!(c.files.iter().all(|(r, _)| !r.starts_with("jdir")), "{c:?}");
         assert!(!keep.join(&c.folder).join("jdir").exists());
         assert_eq!(before.files, c.files.len(), "{before:?}");

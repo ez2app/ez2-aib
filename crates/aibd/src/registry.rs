@@ -699,6 +699,11 @@ pub fn root_checked(p: &Path) -> Result<(), &'static str> {
 /// why not. The path is checked to stay inside the library: `/`-separated pieces, none empty,
 /// `.` or `..`, no `\`, not absolute; the caller still walks it without following a link.
 pub fn brain_folder(root: &Path, route_key: &str) -> Result<String, &'static str> {
+    brain_place(root, route_key).map(|(folder, _)| folder)
+}
+
+/// [`brain_folder`], and the folder's 1.x id (`fld_…`; empty when the index has none).
+pub fn brain_place(root: &Path, route_key: &str) -> Result<(String, String), &'static str> {
     let b = std::fs::read(root.join(".ez2").join("index").join("folder-id-index.json"))
         .map_err(|_| "brain_index_unreadable")?;
     let v: Value = serde_json::from_slice(&b).map_err(|_| "brain_index_unreadable")?;
@@ -718,7 +723,8 @@ pub fn brain_folder(root: &Path, route_key: &str) -> Result<String, &'static str
         .and_then(Value::as_str)
         .ok_or("brain_unknown")?;
     if aib_store::brain_notes::rel_path_ok(p) {
-        Ok(p.to_string())
+        let id = hit.get("folderId").and_then(Value::as_str).unwrap_or("");
+        Ok((p.to_string(), id.to_string()))
     } else {
         Err("brain_path_unsafe")
     }

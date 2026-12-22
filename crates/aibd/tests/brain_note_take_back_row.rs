@@ -6,7 +6,9 @@
 //! (`brain_note_delete`) moves a file only when its row's path is a place aibd writes a note of
 //! that row's seat. The message library is a file an AI of the same account can write: a row
 //! naming another file of the brain library, with that file's own SHA-256, is answered
-//! `note_path_not_aibs` and the file stays; a row of aibd's own shape is taken back as before.
+//! `note_path_not_aibs` and the file stays; one whose name could be aibd's and which is a
+//! person's own is answered `note_not_aibs` and stays; aibd's own note, in the form before the
+//! 1.x one and where that one was kept, is taken back as before.
 //! Its own binary: the brain library is the default under HOME, set once before aibd starts.
 
 #[path = "support/seat_input_harness.rs"]
@@ -68,7 +70,22 @@ async fn a_take_back_moves_only_aibds_own_note_of_the_rows_seat() {
     std::fs::write(&other, b"mine").unwrap();
     let own_rel = "fld_a/AIB-notes/2026-11/20261125-121500-ab12c-a1b2c3.md";
     let own = lib.join(own_rel);
-    std::fs::write(&own, b"one").unwrap();
+    let one = aibd::brain_note::render(
+        &aibd::brain_note::Head {
+            note_id: "bn_own00001",
+            seat_code: "ab12c",
+            persona_uid: None,
+            mode: "work",
+            written_at: "2026-11-25T12:15:00.000Z",
+            title: Some("一"),
+        },
+        "one",
+    );
+    std::fs::write(&own, &one).unwrap();
+    // a person's own note, named by its uid as 1.x does
+    let theirs = lib.join("fld_a").join("3aaaa1.md");
+    let their_text = "---\nuid: 3aaaa1\ntitle: \"我的\"\n---\nmine\n";
+    std::fs::write(&theirs, their_text).unwrap();
     let db = aib_store::MessageDb::open(&dir.path().join("data").join(aib_store::MESSAGES_FILE))
         .unwrap();
     db.brain_note_add(row(
@@ -78,8 +95,15 @@ async fn a_take_back_moves_only_aibds_own_note_of_the_rows_seat() {
         b"mine",
     ))
     .unwrap();
-    db.brain_note_add(row("bn_own00001", "seat_ab12cxyz", own_rel, b"one"))
+    db.brain_note_add(row("bn_own00001", "seat_ab12cxyz", own_rel, one.as_bytes()))
         .unwrap();
+    db.brain_note_add(row(
+        "bn_forged02",
+        "seat_ab12cxyz",
+        "fld_a/3aaaa1.md",
+        their_text.as_bytes(),
+    ))
+    .unwrap();
 
     let take = |id: &str| {
         let b = json!({"type": "brain_note_delete", "note_id": id}).to_string();
@@ -97,6 +121,19 @@ async fn a_take_back_moves_only_aibds_own_note_of_the_rows_seat() {
         std::fs::read(&other).ok().as_deref(),
         Some(&b"mine"[..]),
         "reason: other_file_moved"
+    );
+
+    let r = take("bn_forged02").await;
+    assert_eq!(
+        (r.code, &r.json["results"][0]["result"]),
+        (200, &json!("note_not_aibs")),
+        "reason: a_persons_note_taken_back {}",
+        r.body
+    );
+    assert_eq!(
+        std::fs::read_to_string(&theirs).ok().as_deref(),
+        Some(their_text),
+        "reason: a_persons_note_moved"
     );
 
     // the control: aibd's own note is taken back as before

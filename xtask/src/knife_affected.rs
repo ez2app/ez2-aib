@@ -110,6 +110,8 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aibd", "aib/src/memory/"),
     ("aibd", "crates/aib-cloud-host/fixtures/"),
     ("aibd", "crates/aib-start/src/lib.rs"),
+    // memo_steps.rs the marks a seat writes at are the ones 1.x hands over by
+    ("aibd", "aib/policy/ctx-thresholds.json"),
 ];
 
 /// Does a closure entry (a crate folder or an [`EXTRA_INPUTS`] pattern) cover `path`?

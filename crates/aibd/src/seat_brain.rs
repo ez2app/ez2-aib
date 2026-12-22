@@ -99,10 +99,11 @@ pub fn fill(rows: &mut [Value], metas: &[aib_store::SeatMeta], read: impl FnOnce
     }
 }
 
-/// A seat's own list: neither field is there at all (a null would say 「none」).
+/// A seat's own list: none of these fields is there at all (a null would say 「none」).
 pub fn leave_out(rows: &mut [Value]) {
     for o in rows.iter_mut().filter_map(Value::as_object_mut) {
         o.remove("brain");
+        o.remove("brain_told");
         o.remove("persona_used");
     }
 }

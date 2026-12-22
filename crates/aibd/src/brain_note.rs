@@ -5,8 +5,9 @@
 //! - Only a seat opened in `work` with a brain bound may write (`safe` writes nothing; a `dgrs`
 //!   seat has no sandbox and is not given a door that looks like aibd vouched for its text).
 //!   The seat is the token's, the brain is the seat's meta (`brain_route`), never the body's.
-//! - Only added, never written over: aibd names the file
-//!   (`<brain>/AIB-notes/<YYYY-MM>/<YYYYMMDD-HHMMSS>-<seat code>-<6 random>.md`; nothing the
+//! - Only added, never written over: aibd names the file (`<uid>.md` in the 1.x form,
+//!   [`crate::note_file`]; where that cannot be made, as before:
+//!   `<brain>/AIB-notes/<YYYY-MM>/<YYYYMMDD-HHMMSS>-<seat code>-<6 random>.md`; nothing the
 //!   seat typed is in the name) and opens it create-new; the walk to it follows no link
 //!   (unix: one open folder at a time with `O_NOFOLLOW`; Windows: no link or reparse point on
 //!   the way).
@@ -16,7 +17,8 @@
 //!   same-user threat model); what holds is that a work seat can only add files here.
 //! - Each note is a row in the message library ([`aib_store::BrainNote`]); a page lists them
 //!   and takes one back, or every note of a seat, with one press: the file moves into aibd's
-//!   own archive while its SHA-256 is still the one written, else it is left alone.
+//!   own archive while its SHA-256 is still the one written and it says that row's note id and
+//!   seat, else it is left alone.
 //! - Quota: [`PER_HOUR`] notes a seat writes in an hour, [`LIVE_MAX`] not taken back.
 
 use crate::api::AppState;
@@ -34,12 +36,15 @@ pub const LIST: &str = "brain_note_list";
 /// The page's: take back one note, or every note of a seat.
 pub const DELETE: &str = "brain_note_delete";
 
-/// The folder in a brain the notes go in.
+/// The folder in a brain the notes of the earlier form go in.
 pub const FOLDER: &str = "AIB-notes";
 /// The longest text one note takes, in bytes.
 pub const TEXT_MAX: usize = 16 * 1024;
 /// The longest title, in characters.
 pub const TITLE_MAX: usize = 40;
+/// The most a note's file is, in bytes: the text three times (each of the fences round one of
+/// nothing but backticks is as long as it), and the head.
+const FILE_MAX: u64 = TEXT_MAX as u64 * 4;
 /// Notes one seat writes in an hour.
 pub const PER_HOUR: i64 = 60;
 /// Notes of one seat not taken back.
@@ -53,6 +58,12 @@ pub const DATA_LINE: &str =
 
 /// One note's writes at a time, so the quota is counted before the next one is kept.
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Hold every seat's notes back while a merge copies a brain and archives it: a note written in
+/// between would be in neither the copy nor the list. Not from an async thread.
+pub(crate) fn hold() -> tokio::sync::MutexGuard<'static, ()> {
+    LOCK.blocking_lock()
+}
 
 pub fn is_seat_act(body: &Value) -> bool {
     body.get("type").and_then(Value::as_str) == Some(NOTE)
@@ -163,19 +174,26 @@ pub fn note_rel_ok(rel: &str, code: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
-/// One row of a take-back: its path must be one of aibd's notes of its seat ([`note_rel_ok`])
-/// before anything is moved (pa2 L1); then [`take_back`].
+/// The note a row of aibd's own record is of: what a file must say and be to be moved for it.
+#[derive(Debug, Clone, Copy)]
+pub struct Own<'a> {
+    pub note_id: &'a str,
+    pub code: &'a str,
+    pub sha: &'a str,
+}
+
+/// One row of a take-back: its path must be one of aibd's notes of its seat ([`note_rel_ok`],
+/// [`crate::note_file::rel_ok`]) before anything is moved (pa2 L1); then [`take_back`].
 pub fn take_back_row(
     root: &Path,
     rel: &str,
-    code: &str,
-    sha: &str,
+    own: Own<'_>,
     keep: &Path,
 ) -> Result<Took, &'static str> {
-    if !note_rel_ok(rel, code) {
+    if !(note_rel_ok(rel, own.code) || crate::note_file::rel_ok(rel)) {
         return Err("note_path_not_aibs");
     }
-    take_back(root, rel, sha, keep)
+    take_back(root, rel, own, keep)
 }
 
 /// A value for the head: only `A-Za-z0-9_.:-`, at most 64, else `-`.
@@ -296,7 +314,7 @@ fn pieces(rel: &str) -> Result<Vec<&str>, &'static str> {
 
 #[cfg(unix)]
 mod fsops {
-    use super::{pieces, Took};
+    use super::{pieces, Own, Took};
     use crate::seat_carry::at;
     use nix::errno::Errno;
     use nix::fcntl::{openat, OFlag};
@@ -337,18 +355,19 @@ mod fsops {
         Ok(d)
     }
 
-    /// Write `bytes` as a new `name` in `<root>/<folder>/<month>/`, never over a file there.
-    /// `Ok(false)`: the name is taken.
+    /// Write `bytes` as a new `name` in the brain's `folder` of `root`, inside `dirs` (made when
+    /// not there), never over a file there. `Ok(false)`: the name is taken.
     pub fn write_new(
         root: &Path,
         folder: &str,
-        month: &str,
+        dirs: &[&str],
         name: &str,
         bytes: &[u8],
     ) -> Result<bool, &'static str> {
-        let brain = walk(root, &pieces(folder)?, false)?;
-        let notes = at::dir(&brain, super::FOLDER, true).map_err(|_| "brain_path_unsafe")?;
-        let dir = at::dir(&notes, month, true).map_err(|_| "brain_path_unsafe")?;
+        let mut dir = walk(root, &pieces(folder)?, false)?;
+        for d in dirs {
+            dir = at::dir(&dir, d, true).map_err(|_| "brain_path_unsafe")?;
+        }
         let flags =
             OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
         let fd = match openat(&dir, name, flags, at::file_mode()) {
@@ -365,9 +384,15 @@ mod fsops {
         Ok(true)
     }
 
-    /// Take back the note at `rel` in `root` when its SHA-256 is `sha`: its bytes are written
-    /// as `keep` first, then it is removed.
-    pub fn take_back(root: &Path, rel: &str, sha: &str, keep: &Path) -> Result<Took, &'static str> {
+    /// Take back the note at `rel` in `root` when its SHA-256 is the row's and it says it is
+    /// the row's note ([`crate::note_file::is_note`]): its bytes are written as `keep` first,
+    /// then it is removed.
+    pub fn take_back(
+        root: &Path,
+        rel: &str,
+        own: Own<'_>,
+        keep: &Path,
+    ) -> Result<Took, &'static str> {
         let p = pieces(rel)?;
         let (name, dirs) = p.split_last().ok_or("brain_path_unsafe")?;
         let dir = match walk(root, dirs, false) {
@@ -386,11 +411,11 @@ mod fsops {
             return Err("brain_path_unsafe");
         }
         let mut bytes = Vec::new();
-        file.take(super::TEXT_MAX as u64 * 2 + 4096)
+        file.take(super::FILE_MAX)
             .read_to_end(&mut bytes)
             .map_err(|_| "note_read_failed")?;
-        if super::sha_hex(&bytes) != sha {
-            return Ok(Took::Changed);
+        if let Some(not) = super::not_ours(rel, &bytes, own) {
+            return not;
         }
         super::keep_copy(keep, &bytes)?;
         unlinkat(&dir, *name, UnlinkatFlags::NoRemoveDir).map_err(|_| "note_remove_failed")?;
@@ -412,7 +437,7 @@ fn refused_as_link(symlink: bool, attrs: u32) -> bool {
 
 #[cfg(not(unix))]
 mod fsops {
-    use super::{pieces, Took};
+    use super::{pieces, Own, Took};
     use std::io::{Read, Write};
     use std::path::{Path, PathBuf};
 
@@ -481,12 +506,12 @@ mod fsops {
     pub fn write_new(
         root: &Path,
         folder: &str,
-        month: &str,
+        dirs: &[&str],
         name: &str,
         bytes: &[u8],
     ) -> Result<bool, &'static str> {
         let brain = walk(root, &pieces(folder)?, false)?;
-        let dir = walk(&brain, &[super::FOLDER, month], true)?;
+        let dir = walk(&brain, dirs, true)?;
         let p = dir.join(name);
         let mut f = match open_new(&p) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
@@ -500,8 +525,7 @@ mod fsops {
         }
         // 8b09a M1 (c): no handle-relative folder open here; walk again and check the file is
         // still inside the library, else take it back (a short window stays: DESIGN r1 §5)
-        let again = walk(root, &pieces(folder)?, false)
-            .and_then(|b| walk(&b, &[super::FOLDER, month], false));
+        let again = walk(root, &pieces(folder)?, false).and_then(|b| walk(&b, dirs, false));
         let inside = match (std::fs::canonicalize(&p), std::fs::canonicalize(root)) {
             (Ok(f), Ok(r)) => f.starts_with(r),
             _ => false,
@@ -513,7 +537,12 @@ mod fsops {
         Ok(true)
     }
 
-    pub fn take_back(root: &Path, rel: &str, sha: &str, keep: &Path) -> Result<Took, &'static str> {
+    pub fn take_back(
+        root: &Path,
+        rel: &str,
+        own: Own<'_>,
+        keep: &Path,
+    ) -> Result<Took, &'static str> {
         let p = pieces(rel)?;
         let (name, dirs) = p.split_last().ok_or("brain_path_unsafe")?;
         let dir = match walk(root, dirs, false) {
@@ -531,11 +560,11 @@ mod fsops {
         let mut bytes = Vec::new();
         std::fs::File::open(&f)
             .map_err(|_| "note_read_failed")?
-            .take(super::TEXT_MAX as u64 * 2 + 4096)
+            .take(super::FILE_MAX)
             .read_to_end(&mut bytes)
             .map_err(|_| "note_read_failed")?;
-        if super::sha_hex(&bytes) != sha {
-            return Ok(Took::Changed);
+        if let Some(not) = super::not_ours(rel, &bytes, own) {
+            return not;
         }
         super::keep_copy(keep, &bytes)?;
         std::fs::remove_file(&f).map_err(|_| "note_remove_failed")?;
@@ -544,6 +573,17 @@ mod fsops {
 }
 
 pub use fsops::{take_back, write_new};
+
+/// Why the file at `rel` is not moved for the row `own` is of; `None` when it is that note.
+fn not_ours(rel: &str, bytes: &[u8], own: Own<'_>) -> Option<Result<Took, &'static str>> {
+    if sha_hex(bytes) != own.sha {
+        return Some(Ok(Took::Changed));
+    }
+    if !crate::note_file::is_note(rel, bytes, own.note_id, own.code) {
+        return Some(Err("note_not_aibs"));
+    }
+    None
+}
 
 /// `bytes` as the archive copy `keep` (its folder made owner-only first). L4: writes to a
 /// temp file beside `keep`, `sync_all`, `rename`, then `sync_all` the parent dir; removes the
@@ -767,6 +807,20 @@ fn brain_archived(data: &Path, db: &aib_store::MessageDb, route: &str) -> Result
     Ok(())
 }
 
+/// The brain was merged into another and this seat goes to that one at its next open: "restore
+/// it first" would be the wrong thing to do.
+const BRAIN_WAITS_SAY: &str =
+    "這個第二大腦已經併到另一個;這位夥伴重新開啟後就會改用留下的那個,到時候再寫";
+
+async fn brain_waits(st: &AppState, seat_id: &str) -> bool {
+    let (db, id) = (st.messages.clone(), seat_id.to_owned());
+    tokio::task::spawn_blocking(
+        move || matches!(db.seat_next(&id), Ok(Some(r)) if r.brain_next.is_some()),
+    )
+    .await
+    .unwrap_or(false)
+}
+
 fn event(kind: &str, payload: Value) -> Option<aib_store::NewEvent> {
     crate::sessions::new_id("ev_")
         .ok()
@@ -864,9 +918,39 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     .await
 }
 
+/// A note's file as it was written.
+struct Wrote {
+    rel: String,
+    title: String,
+    len: usize,
+    sha: String,
+    /// Why it is not in the 1.x form, when it is not.
+    not_new: Option<&'static str>,
+}
+
+/// The note in the form before the 1.x one ([`render`]).
+fn before(
+    s: &crate::note_file::Said<'_>,
+    stamp: &str,
+) -> Result<crate::note_file::File, &'static str> {
+    let head = Head {
+        note_id: s.note_id,
+        seat_code: s.seat_code,
+        persona_uid: s.persona_uid,
+        mode: s.mode,
+        written_at: s.written_at,
+        title: s.title,
+    };
+    Ok(crate::note_file::File {
+        name: file_name(stamp, s.seat_code, &tail6()?),
+        title: s.title.unwrap_or_default().to_owned(),
+        bytes: render(&head, s.text).into_bytes(),
+    })
+}
+
 /// A note's write once the writer's own checks passed (a work seat's act above; a Claude Duet
 /// (bot) seat's reply through its mailbox, [`crate::duet_mailbox`]): the brain not archived, the
-/// quota, aibd's file name in the brain's `AIB-notes`, the row, the event. `mode` is what the
+/// quota, aibd's file name in the brain, the row, the event. `mode` is what the
 /// note's head says wrote it (`work`, `bot`).
 pub(crate) async fn keep_note(
     st: &AppState,
@@ -887,6 +971,13 @@ pub(crate) async fn keep_note(
     );
     match tokio::task::spawn_blocking(move || brain_archived(&data, &db, &r_check)).await {
         Ok(Ok(())) => {}
+        Ok(Err("brain_archived")) if brain_waits(&st, seat_id).await => {
+            return refuse(
+                status_of("brain_archived"),
+                "brain_archived",
+                BRAIN_WAITS_SAY,
+            )
+        }
         Ok(Err(c)) => return refuse(status_of(c), c, message_of(c)),
         Err(_) => {
             return refuse(
@@ -928,32 +1019,19 @@ pub(crate) async fn keep_note(
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "random");
     };
     let code = crate::seats::seat_code(seat_id);
-    let doc = render(
-        &Head {
-            note_id: &note_id,
-            seat_code: &code,
-            persona_uid: persona_uid.as_deref(),
-            mode,
-            written_at: &written_at,
-            title: title.as_deref(),
-        },
-        &text,
-    );
-    let bytes = doc.into_bytes();
-    let sha = sha_hex(&bytes);
-
-    let (r, c, b, m, s) = (
+    let (r, c, id, per, m, at) = (
         route.clone(),
         code.clone(),
-        bytes.clone(),
-        month.clone(),
-        stamp,
+        note_id.clone(),
+        persona_uid.clone(),
+        mode.to_owned(),
+        written_at.clone(),
     );
     let st2 = st.clone();
-    let wrote = tokio::task::spawn_blocking(move || -> Result<String, &'static str> {
+    let wrote = tokio::task::spawn_blocking(move || -> Result<Wrote, &'static str> {
         let root = library()?;
         let root_real = std::fs::canonicalize(&root).map_err(|_| "brain_root_missing")?;
-        let folder = crate::registry::brain_folder(&root, &r)?;
+        let (folder, folder_id) = crate::registry::brain_place(&root, &r)?;
         let brain_real = std::fs::canonicalize(
             folder
                 .split('/')
@@ -966,17 +1044,54 @@ pub(crate) async fn keep_note(
         if overlaps_protected(&brain_real, &protected_paths(&st2)?) {
             return Err("brain_overlaps_protected");
         }
+        let said = crate::note_file::Said {
+            route: &r,
+            folder_id: &folder_id,
+            note_id: &id,
+            seat_code: &c,
+            persona_uid: per.as_deref(),
+            mode: &m,
+            written_at: &at,
+            title: title.as_deref(),
+            text: &text,
+        };
+        let mut uids = crate::note_uids::in_use(&root);
         for _ in 0..3 {
-            let name = file_name(&s, &c, &tail6()?);
-            if write_new(&root, &folder, &m, &name, &b)? {
-                return Ok(format!("{folder}/{FOLDER}/{m}/{name}"));
+            let made = match &mut uids {
+                Ok(u) => crate::note_file::file(&said, u),
+                Err(why) => Err(*why),
+            };
+            let (dirs, f, not_new) = match made {
+                Ok(f) => (crate::note_file::folders(&month), f, None),
+                Err(why) => {
+                    let dirs = vec![FOLDER.to_owned(), month.clone()];
+                    (dirs, before(&said, &stamp)?, Some(why))
+                }
+            };
+            let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
+            if write_new(&root, &folder, &dirs, &f.name, &f.bytes)? {
+                return Ok(Wrote {
+                    rel: [&[folder.as_str()], dirs.as_slice(), &[&f.name]]
+                        .concat()
+                        .join("/"),
+                    title: f.title,
+                    len: f.bytes.len(),
+                    sha: sha_hex(&f.bytes),
+                    not_new,
+                });
             }
         }
         Err("note_name_taken")
     })
     .await;
-    let rel = match wrote {
-        Ok(Ok(rel)) => rel,
+    let Wrote {
+        rel,
+        title,
+        len,
+        sha,
+        not_new,
+    } = match wrote {
+        Ok(Ok(w)) => w,
         Ok(Err(c)) => return refuse(status_of(c), c, message_of(c)),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "write"),
     };
@@ -989,7 +1104,7 @@ pub(crate) async fn keep_note(
         brain_route: route.clone(),
         rel_path: rel.clone(),
         sha256: sha.clone(),
-        bytes: bytes.len() as i64,
+        bytes: len as i64,
         written_at: written_at.clone(),
         written_unix: now_unix,
         deleted_at: None,
@@ -999,10 +1114,15 @@ pub(crate) async fn keep_note(
     let kept = tokio::task::spawn_blocking(move || db.brain_note_add(row)).await;
     if !matches!(kept, Ok(Ok(()))) {
         // a note with no row could never be taken back: remove it again
-        let (rel2, sha2) = (rel.clone(), sha.clone());
+        let (rel2, sha2, id) = (rel.clone(), sha.clone(), note_id.clone());
         let tmp = archive_path(&crate::registry::data_of(&st), &note_id);
         let rolled = tokio::task::spawn_blocking(move || {
-            library().and_then(|root| take_back(&root, &rel2, &sha2, &tmp))
+            let own = Own {
+                note_id: &id,
+                code: &code,
+                sha: &sha2,
+            };
+            library().and_then(|root| take_back(&root, &rel2, own, &tmp))
         })
         .await;
         if !matches!(rolled, Ok(Ok(_))) {
@@ -1027,7 +1147,8 @@ pub(crate) async fn keep_note(
     }
     let ev = event(
         "brain.note.add",
-        json!({"seat_id": seat_id, "note_id": note_id, "len": bytes.len(), "sha256": sha}),
+        json!({"seat_id": seat_id, "note_id": note_id, "len": len, "sha256": sha,
+               "not_new_form": not_new}),
     );
     let store = st.store.clone();
     let _ = tokio::task::spawn_blocking(move || ev.map(|ev| store.append(vec![ev]))).await;
@@ -1036,7 +1157,7 @@ pub(crate) async fn keep_note(
         .await
         .unwrap_or(false);
     Json(
-        json!({"note_id": note_id, "file": name, "bytes": bytes.len(), "sha256": sha,
+        json!({"note_id": note_id, "file": name, "title": title, "bytes": len, "sha256": sha,
                 "synced": synced}),
     )
     .into_response()
@@ -1149,15 +1270,21 @@ pub async fn delete(st: AppState, body: Value, by: String) -> Response {
     let data = crate::registry::data_of(&st);
     let mut out = Vec::new();
     for n in rows.into_iter().take(DELETE_MAX) {
-        let (rel, sha, keep, code) = (
+        let (rel, sha, id, keep, code) = (
             n.rel_path.clone(),
             n.sha256.clone(),
+            n.note_id.clone(),
             archive_path(&data, &n.note_id),
             crate::seats::seat_code(&n.seat_id),
         );
         let took = tokio::task::spawn_blocking(move || {
             // pa2 L1: a row whose path is not one of aibd's notes of its seat moves nothing
-            library().and_then(|root| take_back_row(&root, &rel, &code, &sha, &keep))
+            let own = Own {
+                note_id: &id,
+                code: &code,
+                sha: &sha,
+            };
+            library().and_then(|root| take_back_row(&root, &rel, own, &keep))
         })
         .await
         .unwrap_or(Err("internal"));
@@ -1367,11 +1494,11 @@ mod tests {
     fn a_note_is_never_written_over() {
         let (_d, root) = brain();
         assert_eq!(
-            write_new(&root, "fld_a", "2026-11", "n.md", b"one"),
+            write_new(&root, "fld_a", &[FOLDER, "2026-11"], "n.md", b"one"),
             Ok(true)
         );
         assert_eq!(
-            write_new(&root, "fld_a", "2026-11", "n.md", b"two"),
+            write_new(&root, "fld_a", &[FOLDER, "2026-11"], "n.md", b"two"),
             Ok(false),
             "reason: written_over"
         );
@@ -1384,13 +1511,13 @@ mod tests {
     fn a_missing_or_outside_folder_is_refused() {
         let (_d, root) = brain();
         assert_eq!(
-            write_new(&root, "fld_none", "2026-11", "n.md", b"x"),
+            write_new(&root, "fld_none", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_folder_missing")
         );
         assert!(!root.join("fld_none").exists(), "reason: brain_made");
         for bad in ["../out", "/abs", "a/../b", ""] {
             assert_eq!(
-                write_new(&root, bad, "2026-11", "n.md", b"x"),
+                write_new(&root, bad, &[FOLDER, "2026-11"], "n.md", b"x"),
                 Err("brain_path_unsafe"),
                 "reason: outside_taken {bad:?}"
             );
@@ -1406,18 +1533,18 @@ mod tests {
         std::fs::create_dir_all(&away).unwrap();
         std::os::unix::fs::symlink(&away, root.join("fld_a").join(FOLDER)).unwrap();
         assert_eq!(
-            write_new(&root, "fld_a", "2026-11", "n.md", b"x"),
+            write_new(&root, "fld_a", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_path_unsafe")
         );
         std::fs::create_dir_all(root.join("fld_b").join(FOLDER)).unwrap();
         std::os::unix::fs::symlink(&away, root.join("fld_b").join(FOLDER).join("2026-11")).unwrap();
         assert_eq!(
-            write_new(&root, "fld_b", "2026-11", "n.md", b"x"),
+            write_new(&root, "fld_b", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_path_unsafe")
         );
         std::os::unix::fs::symlink(&away, root.join("fld_c")).unwrap();
         assert_eq!(
-            write_new(&root, "fld_c", "2026-11", "n.md", b"x"),
+            write_new(&root, "fld_c", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_path_unsafe")
         );
         assert_eq!(
@@ -1436,7 +1563,7 @@ mod tests {
         let link = d.path().join("Vault");
         std::os::unix::fs::symlink(&root, &link).unwrap();
         assert_eq!(
-            write_new(&link, "fld_a", "2026-11", "n.md", b"x"),
+            write_new(&link, "fld_a", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_path_unsafe"),
             "reason: root_link_followed"
         );
@@ -1446,10 +1573,19 @@ mod tests {
             "reason: root_link_followed"
         );
         assert_eq!(
-            write_new(&d.path().join("none"), "fld_a", "2026-11", "n.md", b"x"),
+            write_new(
+                &d.path().join("none"),
+                "fld_a",
+                &[FOLDER, "2026-11"],
+                "n.md",
+                b"x"
+            ),
             Err("brain_root_missing")
         );
-        assert_eq!(write_new(&root, "fld_a", "2026-11", "n.md", b"x"), Ok(true));
+        assert_eq!(
+            write_new(&root, "fld_a", &[FOLDER, "2026-11"], "n.md", b"x"),
+            Ok(true)
+        );
     }
 
     /// ebab8 11-25 19:25: a link or a junction is refused, a pinned / downloaded OneDrive
@@ -1490,7 +1626,7 @@ mod tests {
             .success();
         assert!(ok, "mklink /J failed");
         assert_eq!(
-            write_new(&root, "fld_a", "2026-11", "n.md", b"x"),
+            write_new(&root, "fld_a", &[FOLDER, "2026-11"], "n.md", b"x"),
             Err("brain_path_unsafe")
         );
         assert_eq!(
@@ -1500,36 +1636,162 @@ mod tests {
         );
     }
 
+    /// A note of seat 08de5 as aibd wrote it before the 1.x form, and the new one.
+    fn notes(note_id: &str) -> [(Vec<&'static str>, String, String); 2] {
+        let h = Head {
+            note_id,
+            seat_code: "08de5",
+            persona_uid: None,
+            mode: "work",
+            written_at: "2026-11-25T12:15:00.000Z",
+            title: Some("t"),
+        };
+        let new = crate::note_file::Said {
+            route: "k.a",
+            folder_id: "fld_a01",
+            note_id,
+            seat_code: h.seat_code,
+            persona_uid: None,
+            mode: h.mode,
+            written_at: h.written_at,
+            title: h.title,
+            text: "one",
+        };
+        let new = crate::note_file::file(&new, &mut Default::default()).unwrap();
+        [
+            (
+                vec![FOLDER, "2026-11"],
+                file_name("20261125-121500", "08de5", "a1b2c3"),
+                render(&h, "one"),
+            ),
+            (vec![], new.name, String::from_utf8(new.bytes).unwrap()),
+        ]
+    }
+
     /// BN8: a take-back keeps the note in the archive and removes it; a note someone changed is
-    /// left alone; one already gone is gone.
+    /// left alone; one already gone is gone. The same for a note of either form.
     #[test]
     fn a_take_back_archives_only_the_note_written() {
+        for (dirs, name, text) in notes("bn_1") {
+            let (d, root) = brain();
+            assert_eq!(
+                write_new(&root, "fld_a", &dirs, &name, text.as_bytes()),
+                Ok(true)
+            );
+            let rel = [&["fld_a"], dirs.as_slice(), &[&name]].concat().join("/");
+            let keep = archive_path(&d.path().join("data"), "bn_1");
+            let f = root.join(&rel);
+            let sha = sha_hex(text.as_bytes());
+            let own = Own {
+                note_id: "bn_1",
+                code: "08de5",
+                sha: &sha,
+            };
+            std::fs::write(&f, format!("{text}changed")).unwrap();
+            assert_eq!(take_back_row(&root, &rel, own, &keep), Ok(Took::Changed));
+            assert!(f.exists(), "reason: changed_note_removed");
+            assert!(!keep.exists());
+            std::fs::write(&f, &text).unwrap();
+            assert_eq!(take_back_row(&root, &rel, own, &keep), Ok(Took::Archived));
+            assert!(!f.exists(), "reason: note_left");
+            assert_eq!(std::fs::read_to_string(&keep).unwrap(), text);
+            assert_eq!(take_back_row(&root, &rel, own, &keep), Ok(Took::Gone));
+        }
+    }
+
+    /// The record, the SHA-256 and the note id: a file any one of them does not fit stays, a
+    /// person's own note above all, whatever a row says of it.
+    #[test]
+    fn a_take_back_needs_the_record_the_sha_and_the_note_id() {
+        for (dirs, name, text) in notes("bn_1") {
+            let (d, root) = brain();
+            write_new(&root, "fld_a", &dirs, &name, text.as_bytes()).unwrap();
+            let rel = [&["fld_a"], dirs.as_slice(), &[&name]].concat().join("/");
+            let f = root.join(&rel);
+            let keep = archive_path(&d.path().join("data"), "bn_x");
+            let (sha, no_sha) = (sha_hex(text.as_bytes()), sha_hex(b""));
+            let own = |note_id, code, sha| Own { note_id, code, sha };
+            for (why, o, said) in [
+                ("sha", own("bn_1", "08de5", &no_sha), Ok(Took::Changed)),
+                ("note_id", own("bn_2", "08de5", &sha), Err("note_not_aibs")),
+            ] {
+                assert_eq!(
+                    take_back_row(&root, &rel, o, &keep),
+                    said,
+                    "reason: moved_without_its_{why}"
+                );
+                assert!(f.exists() && !keep.exists(), "reason: moved {why}");
+            }
+            let other = take_back_row(&root, &rel, own("bn_1", "zz999", &sha), &keep);
+            assert!(other.is_err() && f.exists(), "reason: other_seats_moved");
+        }
+        // a person's own notes, each named by a row with that file's own SHA-256
         let (d, root) = brain();
-        assert_eq!(
-            write_new(&root, "fld_a", "2026-11", "n.md", b"one"),
-            Ok(true)
-        );
-        let rel = format!("fld_a/{FOLDER}/2026-11/n.md");
-        let keep = archive_path(&d.path().join("data"), "bn_1");
-        let f = root.join("fld_a").join(FOLDER).join("2026-11").join("n.md");
-        std::fs::write(&f, b"changed").unwrap();
-        assert_eq!(
-            take_back(&root, &rel, &sha_hex(b"one"), &keep),
-            Ok(Took::Changed)
-        );
-        assert!(f.exists(), "reason: changed_note_removed");
-        assert!(!keep.exists());
-        std::fs::write(&f, b"one").unwrap();
-        assert_eq!(
-            take_back(&root, &rel, &sha_hex(b"one"), &keep),
-            Ok(Took::Archived)
-        );
-        assert!(!f.exists(), "reason: note_left");
-        assert_eq!(std::fs::read(&keep).unwrap(), b"one");
-        assert_eq!(
-            take_back(&root, &rel, &sha_hex(b"one"), &keep),
-            Ok(Took::Gone)
-        );
+        std::fs::create_dir_all(root.join("fld_a").join(FOLDER).join("2026-11")).unwrap();
+        let keep = archive_path(&d.path().join("data"), "bn_x");
+        for (rel, text) in [
+            (
+                "fld_a/3aaaa1.md",
+                "---\nuid: 3aaaa1\ntitle: \"mine\"\n---\nmine",
+            ),
+            ("fld_a/202612.md", "mine"),
+            (
+                "fld_a/AIB-notes/2026-11/20261125-121500-08de5-a1b2c3.md",
+                "mine",
+            ),
+        ] {
+            std::fs::write(root.join(rel), text).unwrap();
+            let sha = sha_hex(text.as_bytes());
+            let own = Own {
+                note_id: "bn_x",
+                code: "08de5",
+                sha: &sha,
+            };
+            assert_eq!(
+                take_back_row(&root, rel, own, &keep),
+                Err("note_not_aibs"),
+                "reason: a_persons_note_moved {rel}"
+            );
+            assert_eq!(std::fs::read_to_string(root.join(rel)).unwrap(), text);
+        }
+        assert!(!keep.exists(), "reason: a_persons_note_moved");
+    }
+
+    /// The longest note there can be is read whole again: one of nothing but backticks has
+    /// fences as long as itself.
+    #[test]
+    fn the_largest_note_can_be_taken_back() {
+        let text = "`".repeat(TEXT_MAX);
+        let (d, root) = brain();
+        let said = crate::note_file::Said {
+            route: "k.a",
+            folder_id: "fld_a01",
+            note_id: "bn_1",
+            seat_code: "08de5",
+            persona_uid: None,
+            mode: "work",
+            written_at: "2026-11-25T12:15:00.000Z",
+            title: None,
+            text: &text,
+        };
+        let new = crate::note_file::file(&said, &mut Default::default()).unwrap();
+        let old = super::before(&said, "20261125-121500").unwrap();
+        for (dirs, f) in [(vec![], new), (vec![FOLDER, "2026-11"], old)] {
+            write_new(&root, "fld_a", &dirs, &f.name, &f.bytes).unwrap();
+            let rel = [&["fld_a"], dirs.as_slice(), &[&f.name]].concat().join("/");
+            let sha = sha_hex(&f.bytes);
+            let own = Own {
+                note_id: "bn_1",
+                code: "08de5",
+                sha: &sha,
+            };
+            let keep = archive_path(&d.path().join("data"), &f.name);
+            assert_eq!(
+                take_back_row(&root, &rel, own, &keep),
+                Ok(Took::Archived),
+                "reason: read_short"
+            );
+        }
     }
 
     /// pa2 L1 (f163c REVIEW-pa2-postmerge L1): a take-back moves only a file at the place aibd
@@ -1605,8 +1867,11 @@ mod tests {
             take_back_row(
                 &root,
                 "fld_a/重要筆記.md",
-                "08de5",
-                &sha_hex(b"mine"),
+                Own {
+                    note_id: "bn_x",
+                    code: "08de5",
+                    sha: &sha_hex(b"mine")
+                },
                 &keep
             ),
             Err("note_path_not_aibs"),
@@ -1614,18 +1879,6 @@ mod tests {
         );
         assert!(other.exists(), "reason: other_file_moved");
         assert!(!keep.exists());
-
-        // aibd's own note of that seat: taken back
-        let name = file_name("20261125-121500", "08de5", "a1b2c3");
-        assert_eq!(
-            write_new(&root, "fld_a", "2026-11", &name, b"one"),
-            Ok(true)
-        );
-        let rel = format!("fld_a/{FOLDER}/2026-11/{name}");
-        assert_eq!(
-            take_back_row(&root, &rel, "08de5", &sha_hex(b"one"), &keep),
-            Ok(Took::Archived)
-        );
     }
 
     /// BN9: the brain's folder comes from the library's index by route key, active only, and a
@@ -1735,7 +1988,12 @@ mod tests {
         let fifo = d.path().join("pipe.md");
         nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
         let keep = d.path().join("keep.md");
-        let r = take_back(d.path(), "pipe.md", &"0".repeat(64), &keep);
+        let own = Own {
+            note_id: "bn_1",
+            code: "08de5",
+            sha: &"0".repeat(64),
+        };
+        let r = take_back(d.path(), "pipe.md", own, &keep);
         assert_eq!(r, Err("brain_path_unsafe"));
         assert!(!keep.exists());
     }
