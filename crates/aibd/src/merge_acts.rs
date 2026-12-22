@@ -1206,7 +1206,7 @@ fn copy_all(
                 &json!({"copied": false}),
                 &json!({"copied": true, "into": keep}),
                 || {
-                    let c = merge_notes::copy_into(&dir, &keep_dir, &rk)?;
+                    let c = merge_notes::copy_into(&dir, &keep_dir, &rk, root)?;
                     if let Err(e) = merge_notes::write_manifest(&mpath, &keep_rk, &c) {
                         merge_notes::remove_copy(&keep_dir, &c);
                         return Err(e);

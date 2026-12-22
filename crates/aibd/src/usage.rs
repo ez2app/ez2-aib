@@ -3,8 +3,8 @@
 //!
 //! - The rule is 1.x `seat_fork.context_usage`: the last `assistant` message's `usage`,
 //!   `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` (a total of 0 is not
-//!   a reading); the window is not told by the model name, so over [`SMALL_WINDOW`] it is
-//!   [`LARGE_WINDOW`], otherwise [`SMALL_WINDOW`] (careful: a 1M seat reads full early).
+//!   a reading); the window is what Claude says at the end of a turn ([`crate::usage_window`]),
+//!   and until it does there is no percent (1.x guessed it, and a 1M seat read full early).
 //! - [`HANDOFF_PCT`] / [`RED_PCT`] are 1.x `aib/policy/ctx-thresholds.json` (85: hand over;
 //!   95: stop new work). From 85 a seat is a slot-3 card ([`crate::slots`]).
 //! - Kept in memory per session (gone on restart, like the seats' lines), at most
@@ -36,8 +36,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-pub const SMALL_WINDOW: u64 = 200_000;
-pub const LARGE_WINDOW: u64 = 1_000_000;
 pub const HANDOFF_PCT: u8 = 85;
 pub const RED_PCT: u8 = 95;
 pub const MAX_SESSIONS: usize = 256;
@@ -111,15 +109,6 @@ pub fn model_shape(s: &str) -> Option<&str> {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || " .-_()/".contains(c));
     ok.then_some(s)
-}
-
-/// 1.x: over the small window it can only be the large one.
-pub fn window_of(used: u64) -> u64 {
-    if used > SMALL_WINDOW {
-        LARGE_WINDOW
-    } else {
-        SMALL_WINDOW
-    }
 }
 
 /// Whole percent used, at most 100.
@@ -472,21 +461,41 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
     let Ok(v) = serde_json::from_slice::<Value>(raw) else {
         return;
     };
-    if let Some(m) = model_of(&v) {
+    if crate::usage_window::is_subagents(&v) {
+        return;
+    }
+    // `<synthetic>`: claude's own words for an error, no model
+    if let Some(m) = model_of(&v).filter(|m| !m.starts_with('<')) {
+        let other = |had: &str| !crate::usage_window::same_model(had, &m);
+        // (codex says its window beside each reading, so a new name there loses nothing)
+        if v.get("type").is_some() && row.model.as_deref().is_some_and(other) {
+            row.window = None;
+            row.pct = None;
+        }
         row.model = Some(m);
     }
-    let reading = context_of(&v)
-        .map(|used| {
-            let w = window_of(used);
-            (used, w, pct(used, w))
-        })
-        .or_else(|| codex_context_of(&v));
-    if let Some((used, w, p)) = reading {
+    if let Some((used, w, p)) = codex_context_of(&v) {
         row.used = Some(used);
         row.window = Some(w);
         row.pct = Some(p);
         row.at = Some(at.to_owned());
+        return;
     }
+    let read = context_of(&v);
+    let said = row
+        .model
+        .as_deref()
+        .and_then(|m| crate::usage_window::said(&v, m));
+    if read.is_none() && said.is_none() {
+        return;
+    }
+    if read.is_some() {
+        row.used = read;
+        row.at = Some(at.to_owned());
+    }
+    let used = row.used.unwrap_or(0);
+    row.window = said.or(row.window).filter(|w| used <= *w);
+    row.pct = row.used.and(row.window).map(|w| pct(used, w));
 }
 
 fn has(hay: &[u8], needle: &[u8]) -> bool {
@@ -1527,6 +1536,9 @@ mod tests {
         );
     }
 
+    /// The end of a turn, where claude says the seat's window.
+    const WINDOW_200K: &[u8] = br#"{"type":"result","subtype":"success","usage":{},"modelUsage":{"claude-opus-5-5":{"contextWindow":200000}}}"#;
+
     fn assistant(i: u64, r: u64, c: u64) -> String {
         json!({"type":"assistant","message":{"model":"claude-opus-5-5","content":[],
             "usage":{"input_tokens":i,"cache_read_input_tokens":r,"cache_creation_input_tokens":c,
@@ -1552,12 +1564,10 @@ mod tests {
     }
 
     #[test]
-    fn the_window_is_guessed_from_the_size_as_in_1x() {
-        assert_eq!(window_of(200_000), SMALL_WINDOW);
-        assert_eq!(window_of(200_001), LARGE_WINDOW);
-        assert_eq!(pct(170_000, SMALL_WINDOW), 85);
-        assert_eq!(pct(169_999, SMALL_WINDOW), 84, "reason: rounded_up");
-        assert_eq!(pct(5_000_000, LARGE_WINDOW), 100);
+    fn a_percent_is_rounded_down_and_never_past_100() {
+        assert_eq!(pct(170_000, 200_000), 85);
+        assert_eq!(pct(169_999, 200_000), 84, "reason: rounded_up");
+        assert_eq!(pct(5_000_000, 1_000_000), 100);
         assert_eq!(pct(1, 0), 100);
     }
 
@@ -1582,9 +1592,10 @@ mod tests {
         assert_eq!(r.model.as_deref(), Some("claude-opus-5-5"));
         assert_eq!(r.used, None);
         apply(&mut r, assistant(170_000, 0, 0).as_bytes(), AT);
+        apply(&mut r, WINDOW_200K, AT);
         assert_eq!(
             (r.used, r.window, r.pct),
-            (Some(170_000), Some(SMALL_WINDOW), Some(85))
+            (Some(170_000), Some(200_000), Some(85))
         );
         assert_eq!(r.at.as_deref(), Some(AT));
         apply(&mut r, b"plain text, not json", "2026-11-18T03:00:00.000Z");
@@ -1601,10 +1612,11 @@ mod tests {
     fn the_board_binds_a_seat_and_forgets_the_oldest_past_the_cap() {
         let b = Board::default();
         b.bind("s1", Some("seat_1"));
-        b.observe("s1", assistant(300_000, 0, 0).as_bytes(), AT);
+        b.observe("s1", assistant(60_000, 0, 0).as_bytes(), AT);
+        b.observe("s1", WINDOW_200K, AT);
         let r = b.all().into_iter().find(|u| u.session_id == "s1").unwrap();
         assert_eq!(r.seat_id.as_deref(), Some("seat_1"));
-        assert_eq!((r.window, r.pct), (Some(LARGE_WINDOW), Some(30)));
+        assert_eq!((r.window, r.pct), (Some(200_000), Some(30)));
         for i in 0..MAX_SESSIONS + 5 {
             b.observe(&format!("x{i}"), b"x", AT);
         }

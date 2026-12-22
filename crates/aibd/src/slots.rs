@@ -2515,8 +2515,10 @@ mod tests {
     fn usage_of(seat: &str, session: &str, used: u64, at: &str) -> crate::usage::Usage {
         let b = crate::usage::Board::default();
         b.bind(session, Some(seat));
-        let l = json!({"type":"assistant","message":{"usage":{"input_tokens":used}}}).to_string();
-        b.observe(session, l.as_bytes(), at);
+        let l = json!({"type":"assistant","message":{"model":"m","usage":{"input_tokens":used}}});
+        b.observe(session, l.to_string().as_bytes(), at);
+        let end = json!({"type":"result","usage":{},"modelUsage":{"m":{"contextWindow":200_000}}});
+        b.observe(session, end.to_string().as_bytes(), at);
         b.all().remove(0)
     }
 

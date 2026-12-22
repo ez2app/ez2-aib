@@ -556,7 +556,8 @@ fn main() {
                 "usage": {"input_tokens": tokens, "cache_read_input_tokens": 0,
                     "cache_creation_input_tokens": 0, "output_tokens": 5}},
                 "len": text.len()}),
-            serde_json::json!({"type": "result", "subtype": "success"}),
+            serde_json::json!({"type": "result", "subtype": "success", "usage": {},
+                "modelUsage": {"claude-fake": {"contextWindow": 200_000}}}),
         ]
         .iter()
         // c44: `mute` prints the init only (a provider that took the text, no word from the model)
