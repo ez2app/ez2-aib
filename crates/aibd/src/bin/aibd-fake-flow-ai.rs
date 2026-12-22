@@ -11,9 +11,9 @@
 //! - what it is to do next it reads off the words of the letter and of `task_read`, never off the
 //!   test.
 //!
-//! What it writes is fixed: `add.mjs` with its test. One of the two who review is strict
-//! (its persona's uid ends in `strict`): it sends a way of working back that does not say
-//! `node --test`, which the first claim of the writer leaves out.
+//! What it writes is fixed: `add.mjs` with its test. Whoever reviews sends a way of
+//! working back that does not say `node --test`, which the writer's first claim leaves out: one of
+//! the two is enough to let it through, and which of them answers first is not fixed.
 //!
 //! Every text it got and every call it made is appended to `<folder of this program>/flow-ai/
 //! <seat>.log`, where that folder is there. Never shipped: the release copies only `aibd`.
@@ -436,8 +436,7 @@ impl Ai {
         let plan = read["about"] == read["claim"]["id"];
         let ok = if plan {
             let how = &read["claim"]["form"]["how_to_test"];
-            let says = how.as_str().is_some_and(|h| h.contains("node --test"));
-            says || !self.persona.ends_with("strict")
+            how.as_str().is_some_and(|h| h.contains("node --test"))
         } else {
             let list = self.flow("diff", json!({ "item": item })).json();
             let mut seen = String::new();

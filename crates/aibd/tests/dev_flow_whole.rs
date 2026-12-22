@@ -553,10 +553,10 @@ async fn a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by
         ["was_off"],
         "asked again by hand\n{log}"
     );
-    // the strict one sent a way of working back, but in the first project, where it came late
+    // in each project a way of working was sent back, by whoever answered first
     let back = r#"\"verdict\":\"fail\""#;
     assert!(
-        log.matches(back).count() >= 2,
+        log.matches(back).count() >= 3,
         "nothing was sent back\n{log}"
     );
     let kept = |l: &&str| l.starts_with("NO ") || l.contains("this seat ");
