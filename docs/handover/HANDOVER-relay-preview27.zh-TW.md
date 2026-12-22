@@ -9,7 +9,7 @@
    ```sh
    git clone https://github.com/ez2app/ez2-aib /build/src && cd /build/src && git switch claude/relay-auto-continue-1222
    ```
-3. **確認是對的提交**:寫這份時 `git rev-parse HEAD` 是 `07e4982f4a472993d1e4bcb91882e043dba8aa32`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
+3. **確認是對的提交**:寫這份時 `git rev-parse HEAD` 是 `05f4a215838f80c5c838cc28115698aca098532b`;`git merge-base HEAD 3373c7675` 是 3373c7675;`Cargo.toml` 的版號是 0.2.0-preview.27。
 4. **接著做**:第 9 節。
 5. **不要動**:別人在跑的刀;沙箱與讀取名單、aib-knife、xtask、收據工具、換版腳本、*.sql、aib-sys、aib-core、aib-store、crates/aibd/tests/common。只開草稿 PR,不合併。
 
@@ -60,10 +60,37 @@
 11. **帳號恢復**：等候中的席 `resume_freed`，送 `RESUME_LINE`。
 12. **手動**：`pin_act`（seat_acct_pin，帶 `now`）→ 指紋窗 → `switch_now`。停用帳號：`disable_act` → `disable_stop_one` → `disable_rejoin`。
 
+### 五個品牌怎麼說「不能用了」，aib 怎麼接
+「倒數後換」＝先等 30 秒的時鐘看到、再顯示 30 秒倒數（可按「這次不換」），所以實際約 1 到 2 分鐘；要有同品牌、可自動用的另一個帳號。第二、第三席跟第一席一樣，除非另外寫。
+
+| 品牌 | 怎麼說 | 原文（出處） | 認得 | 會怎樣 |
+|---|---|---|---|---|
+| Claude | result 行：額滿 | You've hit your weekly limit · resets …（實機錄到，測試台檔） | 是 | 馬上換，對話帶過去 |
+| Claude | result 行：429、402、登入失效 | API Error: 429 …、payment is past due、authentication_failed、Not logged in（實機） | 是 | 馬上換，對話帶過去 |
+| Codex | `turn/completed` 失敗：額滿 | You've hit your usage limit …（實機；codex 0.173.0 對測試伺服器跑，dev.to its-tahir） | 是（這次才接上） | 倒數後換 |
+| Codex | 同上，`codexErrorInfo` = `usageLimitExceeded` | openai/codex 62416、pingdotgg/t3code 10472 | 是 | 倒數後換 |
+| Codex | 團隊方案沒有額度、到花費上限 | Your workspace is out of credits …、You hit your spend cap …（t3code 10472、dev.to） | 是 | 倒數後換 |
+| Codex | 登入失效 | `unauthorized`、access token could not be refreshed（t3code 23720） | 是 | 第一次：等 15 分鐘；第二次被拒：倒數後換 |
+| Codex | 只寫 429 | exceeded retry limit … 429 | 是 | 先等，最多一小時，再叫它接著做；帳號已知還要一小時以上才恢復：倒數後換 |
+| Agy | result 行：額滿 | Individual quota reached … Resets in 118h1m6s（1.5.19 實測；google-antigravity/antigravity-cli 1018） | 是（這次才認得，也讀得到時間） | 倒數後換 |
+| Agy | 只寫 RESOURCE_EXHAUSTED | 同上 1018 | 是 | 先等；帳號已知要更久：倒數後換 |
+| Agy | 登入失效 | authentication failed or timed out（1.5.19 實測） | 是（這次才認得） | 第一次等 15 分鐘，第二次倒數後換 |
+| Copilot | `session.error` 後面接空的 result | 402 {"error":{"message":"You have no quota","code":"quota_exceeded"}}、Quota exceeded. Upgrade to increase your limit（github/copilot-cli 730、3431） | 是（這次才把兩行接起來） | 倒數後換 |
+| Copilot | 只印在 stderr | 同上 | 是（只認它自己的字） | 倒數後換 |
+| Copilot | 登入失效 | No authentication information found（GitHub 官方文件） | 只有寫在 `session.error` 時 | 同 Codex；**若只印在 stderr，不認得** |
+| Grok | `error` 行：額滿 | You've reached your free Grok Build usage limit for now、403 內文 run out of credits（Pullwright/agent-ops 2246，引自 grok-build 原始碼） | 是 | 倒數後換 |
+| Grok | 付費方案用完、登入失效 | **找不到可靠原文** | 只有剛好含 429／402／usage limit 時 | 已知限制 |
+| 五個品牌 | 付款被拒 402 | status 402、payment_required、insufficient credits | 是（result 或錯誤行） | Claude 馬上換，其他倒數後換 |
+
+- **閒著的席**：Claude 照舊，帳號額滿就倒數後換。其他四個品牌只有帳號還要一小時以上才恢復時才換；一小時內會恢復就留著，不丟對話。
+- **工具印的字**：stderr 只認品牌自己的那幾句，npm、gh 印的 429 或別家的 quota 不會讓席換走（但那一輪如果剛好也失敗，帳號仍會被當成額滿一小時）。
+- **全部帳號都用完**：不會來回一直換。同一串接力每個帳號只試一次；沒寫恢復時間的，第二次起改成 6 小時才再試。
+- **要在實機上錄的**（之後遇到時，把那一行原文留下來就好，不用刻意弄到額滿）：Grok 付費方案用完、Grok 登入失效、Copilot 登入失效各印了什麼、印在哪裡。
+
 ### 新的欄位和代碼
 - 請求：`seat_acct_pin` 多 `ids`（整個順序）、`now`；`session_stop` 多 `auto`（頁面自己停的，不算本人停）。
 - 回應：`acct_list` 多 `relay_unavailable`、每個帳號的 `trouble`／`retry_at`／`not_auto`；「現在就換」成功回 `switched`。
-- `book.json` 多 `trouble`（舊版會忽略，下次寫檔時丟掉）；`seat_order`、`key_caps_usd`、`disabled` 是 preview.25 就有的。
+- `book.json` 多 `trouble`、`said_used_up`（舊版會忽略，下次寫檔時丟掉）；`seat_order`、`key_caps_usd`、`disabled` 是 preview.25 就有的。
 - 拒絕代碼：`plugin_off`、`key_no_cap`、`key_spend_not_counted`、`seat_not_running`、`seat_work_changed`、`account_full`、`order_changed`、`lease_unknown`、`receipt_unknown`、`procs_unread`、`relay_goes_on`。
 - 四種語言：頁面的字在 r40-i18n.js、r40-src.js（`moreOf`、`NO`）、r40-acct.js、r40-relay.js，中英日韓都有。aibd 打進席裡的那幾句（`SWITCH_LINE`、`ANEW_LINE`、`RESUME_LINE`）和指紋窗的字**只有中文**。
 
@@ -96,8 +123,14 @@
 | 7 | 1M 3L | 窗之後本人停的席（SGO48、49）；先休息算本人停；記號先放再放席 |
 | 8 | 2M 5L | 已知恢復時間不被縮短（SGO54）；本人停的那一輪不算失敗；換了帳號不標錯（SGO55）；登入字不蓋掉前面的上限（SGO56） |
 | 9 | 2M | 第二席也排隊；換帳號途中先休息（SGO57） |
+| 10 | 1M 4L | Grok／Copilot／Agy 的第二席撞到額滿會白等 |
+| 11 | 2H 5M | 第一種改法（多做一套倒數）不夠：**Codex 失敗的那一輪根本沒送到接力**、Agy 的額滿字認不得；改成五個品牌走同一條路（SGO58–74） |
+| 12 | 1H 3M、之後 5M | 一席的 429 不該讓同帳號閒著的席也換走（SGO75、76）；全部用完時不每小時繞一圈（SGO77）；沒開時被拒的席、停用帳號上的席也要走（SGO81–83）；工具印的字不能說帳號用完（SGO80） |
+| 13 | 1H 2M | 手上有工作的席，倒數卡會一直重複跳（SGO87） |
+| 14 | 4M | 換失敗的席十分鐘後再倒數（SGO89）；自己動不了的席不倒數（SGO90）；倒數用過就算完（SGO91） |
+| 15 | 0H，沒有擋路的 | 剩下幾個輕的，寫在已知限制 |
 
-**第九輪之後的修正沒有審查者看過**（提交 2f7394251，約 100 行）：`stderr_said` 改成保留已知時間並讓席排隊、`person_stops_moving` 和 ghost_act.rs 兩處呼叫。之後的提交只有測試。
+第九輪之後的修正，第十輪起都有沒看過的審查者看過。最後一個程式提交由第十五輪看，沒有擋路的。
 
 沒修、當成已知的 LOW：排隊等空位的席在離開佇列那一瞬間按停會回 404（舊有的）；某些開席途中送到的舊停席會讓那一席這次不自動接力，下次開就好；重試到時間用完的上限不會標帳號。
 
@@ -108,23 +141,32 @@
   - 用 root 跑：單元 passphrase_keep、persona_write 各 1；流程 linux_reaper 1
   - 這台的 git 是包裝過的：單元 seat_worktree 3、send_back 1
   - 流程 tree 1、work_folder_restart 1（原因是推測：行程樹、沒有 codex）
-- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在 07e4982f4 都過。Windows、Mac 只是檢查，不是實機。
+- 語法檢查（clippy，警告當錯誤）：Linux、Windows、Mac 三個目標在 05f4a2158 都過。Windows、Mac 只是檢查，不是實機。
 - **Mac 還沒驗**：草稿 PR 的 macOS 那格不會真的跑，綠燈不算。
 - **Windows 還沒驗**：GitHub 被別的跑刀佔滿，#1038 還在排隊。preview.26 在 Windows 是 3830 過、3 沒過，就是上面那 3 項。
 - **GitHub 的套件安全檢查（cargo-audit）是紅的，只有一筆**：fips204 0.5.0（RUSTSEC-2026-0682）。preview.26（3373c76）同樣紅、同一筆；修正在另一個 PR #1037（升到 0.5.1），不放進這版。
 - **不要在 Linux 跑沒修過的 aib-lease tests/run.rs，也不要跑整個專案的測試**：它用 `kill -KILL -<群組>`，Linux 的 procps 會把某些群組編號讀成「所有程序」，**整台機器的程式都可能被停掉**。修正是提交 54e869af70d8685e717f878fdc0fa0177ca3ca14（只在那個測試加 `--`），已放進這個分支（5dc0f31ef）；先確認你手上的版本有它。我這邊沒跑過這個檔，只確認編得過。
 
-做到一半的：
-1. **只剩等 GitHub**：#1038 的 Linux 完整測試、Windows 那 3 項、文件檢查。
-2. 89 把新的和重新定位的刀全部擋得住。第一輪有 6 把沒擋住（SGO1、SGO15、SGO33、SGO34、SGO39、SBK3），都是**測試寫得太鬆**，程式沒有漏；測試補好後單獨重跑，都擋得住。
-3. SBK3 改的是刀本身：「現在就換」的票綁兩樣東西，窗裡的字和 `ids`／`now`。刀只弄壞後者時，前者仍會擋，所以流程測試不會紅。現在弄壞的還是同一行，改由直接看票內容的單元測試來驗。窗裡的字那一道由 `owner_ok::tests::a_record_approves_only_this_act_once_before_it_expires`（other_resource）守著，有測試、沒有專屬的刀。
-4. 順手修好 4 個舊的（preview.26 就在）：host_plugin.rs 的測試沒放第二個本機名稱；static_files.rs 的 web-live 測試沒算到 r40/ez2.html，本來就紅；ws-static 少查「有卡片時不該說沒有」；knives-14-threads.sh 的 TH8 指到已經不用的那一行，改指 `move_read_mark`。舊的那個分支 `(false, None)` 現在沒有刀。
+第三版補上的事（17:13 之後）：
+1. **五個品牌都接得上了**。之前只有 Claude 完整：Codex 用 `turn/completed` 結束一輪，不是 result 行，所以失敗的原因沒人聽到；Copilot 先說原因、再給空的 result；Agy 的額滿字不在名單裡。現在三種都送到同一個地方（`turn_ended`），表在第 4 節後面。
+2. **換的方式**：Claude 馬上換、對話帶過去。Codex、Copilot、Grok、Agy 換帳號是新對話，所以先倒數、可以按「這次不換」，實際約 1 到 2 分鐘。
+3. 新增一個從頭到尾的測試 `crates/aibd/tests/codex_goes_on.rs`（約 90 秒）：額滿 → 看到倒數 → 換到第二個帳號。它抓到 aib 剛啟動的前 3 分鐘不會倒數，已修。
+4. 刀：原本 89 把都擋得住（第一輪有 6 把沒擋住，都是測試太鬆，已補）。這次新增 34 把（SGO58–91），加上這次動到的舊刀共 122 把，28 把已試過都擋得住，其餘 94 把正在試，結果看 PR #1038 開頭那段。
+5. **還沒驗**：GitHub 的 Linux 完整測試和 Windows（在排隊）；**Mac 還沒驗**；真的帳號、真的瀏覽器都還沒試。改完之後，完整的 `cargo test -p aibd` 只跑了相關的 276 項和 9 個流程測試檔。
+6. SBK3 改的是刀本身：「現在就換」的票綁窗裡的字和 `ids`／`now` 兩樣。弄壞後者時前者仍會擋，所以改由直接看票內容的單元測試來驗。窗裡的字那一道由 `owner_ok::tests::a_record_approves_only_this_act_once_before_it_expires` 守著，沒有專屬的刀。
+7. 順手修好 4 個舊的（preview.26 就在）：host_plugin.rs、static_files.rs、ws-static 的測試，和 knives-14-threads.sh 的 TH8（改指 `move_read_mark`；舊分支 `(false, None)` 現在沒有刀）。
 
 ## 6. 刀
-新的刀在 `crates/aibd/knives/knives-relay-goes-on-1222.sh`(SGO1–SGO57)、`knives-relay-back-1222.sh`(SBK1–SBK5)、`knives-work-folder-18992.sh` 的 WF25;另外有約 26 把因為程式改了而重新定位,用 `git diff 3373c7675 HEAD -- crates/aibd/knives` 看。
-共 89 把，全部擋得住：83 把在 2f7394251 試，SGO1、15、33、34、39 在 61bb33197 試，SBK3 在 a72858021 試。LV14 另外單獨試過，擋得住。
+新的刀在 `crates/aibd/knives/knives-relay-goes-on-1222.sh`(SGO1–SGO91)、`knives-relay-back-1222.sh`(SBK1–SBK5)、`knives-work-folder-18992.sh` 的 WF25;另外有約 26 把因為程式改了而重新定位,用 `git diff 3373c7675 HEAD -- crates/aibd/knives` 看。
+第二版那 89 把全部擋得住(83 把在 2f7394251 試,SGO1、15、33、34、39 在 61bb33197 試,SBK3 在 a72858021 試),LV14 也擋得住。第三版新增 SGO58–SGO91;連同動到的舊刀共 122 把要試,進度見第 5 節。
 
 ## 7. 已知限制
+- **Grok、Copilot、Agy 一直重試到 10 分鐘上限才被停**：不算額滿（分不出是工具還是帳號的 429），那一席要按「現在就換」。版本說明四種語言都寫了。
+- 額滿但沒說什麼時候恢復的（Copilot、Grok、Codex 團隊額度）：先等 1 小時，再被拒就等 6 小時。中間加買了額度，要重新登入那個帳號才會馬上再試。
+- Grok 付費方案用完、Grok 和 Copilot 登入失效的原文沒有找到，要在實機遇到時錄下來。
+- Codex「某個模型用完」的訊息，會把整個帳號當成額滿。
+- 以前按過「這次不換」的席，之後再撞額滿也不會自己倒數，要本人在那一席做點什麼才會恢復。
+- 品牌自己的額滿字如果是從檔案內容印到 stderr（例如在這個專案裡跑測試），那一輪又剛好失敗，會跳一次倒數。
 - 測試機的狀態讀不到時，自動接手照舊進行（手動換會擋）。
 - 一輪做到一半被換掉，那一輪的 Key 花費不會計入。
 - 只有 Claude 的 Key 會回報花費；其他品牌的 Key 設上限也擋不住，所以從不自動用。
@@ -143,14 +185,14 @@
 - 退回 preview.25／26 的步驟寫在 docs/aibd/RELEASE-NOTES-0.2.0-preview.27.md 的「更新前先知道」。
 
 ## 9. 接下來照這個順序
-1. 刀已經跑完。之後若改了程式或測試,只重跑受影響的刀。
+1. **第一步:看 PR #1038 開頭那段**,確認刀試完了沒有、哪個是「最後提交」。之後若改了程式或測試,只重跑受影響的刀。
 2. 看 #1038 的 GitHub 結果:Linux 完整測試、Windows 那 3 項、文件檢查。紅的先跟 3373c7675 比。
 3. 改了程式就重跑:
    ```sh
    cargo fmt --all -- --check
    cargo clippy -p aibd -p aib-seathook --all-targets --locked -- -D warnings
    cargo test -p aibd --lib --locked -- turn_wire usage:: account_relay work_folder model_seen plugin_sig reply_back copilot_box grok_box seat_input sessions ghost
-   cargo test -p aibd --locked --test seat_acct_pin --test seat_acct_order --test acct_use_owner --test limit_card_page --test turn_usage_limit --test seat_restart_account_folder --test acct_key_book
+   cargo test -p aibd --locked --test seat_acct_pin --test seat_acct_order --test acct_use_owner --test limit_card_page --test turn_usage_limit --test seat_restart_account_folder --test acct_key_book --test codex_goes_on
    node apps/web/test/ws-static.test.cjs
    python3 -I scripts/check-ip-literals.py
    cargo run -q -p aib-xtask -- knife-anchors
