@@ -1,7 +1,7 @@
 //! What a seat is told of the second brain it is bound to, put before its first words: while the
 //! brain has no summary, its newest notes, each by its title and first paragraph.
 //!
-//! Notes in, words out: nothing here reads a file or asks an AI, and nothing calls it yet.
+//! Notes in, words out: nothing here reads a file or asks an AI ([`crate::seat_brief`] reads them).
 //!
 //! - It is data. It stands between two lines with a mark drawn for this one time, which no note
 //!   can have in it, and says that it is no instruction.
@@ -11,7 +11,7 @@
 //!   ([`Read::for_ai`]).
 //! - Every note left out is counted, by why, so that the page can say so. The seat is not told.
 
-use crate::note_fmt::{clean_title, ms_of, stamp, Kind};
+use crate::note_fmt::{clean_title, ms_of, stamp, uid_ok, Kind};
 use crate::note_fmt_read::{Form, Read};
 use aib_approve::text::is_bad_char;
 use std::collections::HashMap;
@@ -44,6 +44,10 @@ pub struct Record<'a> {
 #[derive(Debug, Clone)]
 pub struct Item<'a> {
     pub note: &'a Read,
+    /// Its file's name without `.md`: what stands for a title it has not got. `None`: not known.
+    pub name: Option<&'a str>,
+    /// When its file was last changed, for one that says no time itself.
+    pub file_ms: Option<i64>,
     /// `None`: aib did not write it (a 1.x note, one of the owner's).
     pub record: Option<Record<'a>>,
     /// The name of the persona it was written as, looked up by its uid.
@@ -72,7 +76,7 @@ pub struct Ask<'a> {
 pub struct Brief {
     /// `None`: nothing to tell; the seat opens without this part.
     pub text: Option<String>,
-    /// The uids listed, in order: what the seat has been shown.
+    /// The notes listed, in order, by uid or, for one that has none, by its file's name.
     pub listed: Vec<String>,
     /// Notes that could be listed and are not, for want of room.
     pub more: usize,
@@ -80,14 +84,14 @@ pub struct Brief {
     pub replaced: usize,
     /// Notes marked as not for an AI, taken back or sent back.
     pub kept_back: usize,
-    /// Files that are no note to be told: without a uid, or whose uid two files have.
+    /// Files that are no note to be told: whose uid cannot be read or is another file's too.
     pub unknown: usize,
     /// Notes with something that looks like a password or a key.
     pub secret: usize,
 }
 
 struct Line<'a> {
-    uid: &'a str,
+    id: &'a str,
     at: Option<i64>,
     handoff: bool,
     newer: bool,
@@ -97,7 +101,8 @@ struct Line<'a> {
 
 /// What is known of an item before any of them is told.
 struct Seen<'a> {
-    uid: &'a str,
+    /// Its uid, else its file's name.
+    id: &'a str,
     /// It can be told: not kept back, nothing in it looks like a password.
     ok: bool,
     /// aib's record, when the file is still what the record is of.
@@ -124,9 +129,9 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
     let mut newer: HashMap<&str, Vec<Newer<'_>>> = HashMap::new();
     for (s, i) in seen.iter().zip(items) {
         let Some(s) = s else { continue };
-        by_uid.entry(s.uid).or_insert(s.ok);
+        by_uid.entry(s.id).or_insert(s.ok);
         for old in i.record.map_or(&[][..], |r| r.replaces) {
-            if s.ok && s.uid != *old {
+            if s.ok && s.id != *old {
                 newer.entry(*old).or_default().push(Newer {
                     held: s.held,
                     at: time(a, i),
@@ -144,7 +149,7 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
         let Some(s) = s.as_ref().filter(|s| s.ok) else {
             continue;
         };
-        let by = newer.get(s.uid).map_or(&[][..], Vec::as_slice);
+        let by = newer.get(s.id).map_or(&[][..], Vec::as_slice);
         let at = time(a, i);
         // an older one never takes a newer one's place, so no two hide each other
         if by.iter().any(|n| n.at >= at && n.takes(s.held)) {
@@ -152,7 +157,7 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
             continue;
         }
         lines.push(Line {
-            uid: s.uid,
+            id: s.id,
             at,
             handoff: i.note.kind() == Some(Kind::Handoff),
             newer: !by.is_empty(),
@@ -161,7 +166,7 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
         });
     }
     // newest first; a note whose time cannot be told comes last
-    lines.sort_by(|x, y| y.at.cmp(&x.at).then_with(|| y.uid.cmp(x.uid)));
+    lines.sort_by(|x, y| y.at.cmp(&x.at).then_with(|| y.id.cmp(x.id)));
     let all = lines.len();
     lines.truncate(WINDOW);
     lines.sort_by_key(|l| !l.handoff);
@@ -181,31 +186,40 @@ pub fn brief(a: &Ask<'_>, items: &[Item<'_>]) -> Result<Brief, &'static str> {
         told.pop();
     }
     out.more = all - told.len();
-    let uids = lines.iter().map(|l| l.uid.to_string());
+    let uids = lines.iter().map(|l| l.id.to_string());
     out.listed = uids.take(told.len()).collect();
     Ok(out)
 }
 
-/// Look at one item and count it when it cannot be told. `None`: it has no uid of its own.
-/// `title_of` answers for a note that is there once and is for an AI; the note's own marks are
+/// Look at one item and count it when it cannot be told. A note without a uid (`brain_note`'s, one
+/// the owner wrote by hand) goes by its file's name; `None`: it has a uid that cannot be read, or a
+/// name that would be another note's. `title_of` answers for a note that is there once and is for an AI; the note's own marks are
 /// looked at again.
 fn look<'a>(a: &Ask<'_>, i: &Item<'a>, out: &mut Brief) -> Option<Seen<'a>> {
-    let Some(uid) = i.note.uid() else {
+    let uid = i.note.uid();
+    let by_name = || {
+        i.name
+            .filter(|n| i.note.value("uid").is_none() && !uid_ok(n))
+    };
+    let Some(id) = uid.or_else(by_name) else {
         out.unknown += 1;
         return None;
     };
     let mut ok = false;
     if !i.note.for_ai() || i.record.is_some_and(|r| r.taken_back) {
         out.kept_back += 1;
-    } else if (a.title_of)(uid).is_none() {
+    } else if uid.is_some_and(|u| (a.title_of)(u).is_none()) {
         out.unknown += 1;
-    } else if (a.secret)(&i.note.text) || i.note.title().is_some_and(a.secret) {
+    } else if (a.secret)(&i.note.text)
+        || i.note.title().is_some_and(a.secret)
+        || i.name.is_some_and(a.secret)
+    {
         out.secret += 1;
     } else {
         ok = true;
     }
     let held = i.record.filter(|r| r.sha256 == i.note.sha256);
-    Some(Seen { uid, ok, held })
+    Some(Seen { id, ok, held })
 }
 
 /// A note that by aib's record is to take another's place; its own record, when its file still
@@ -227,9 +241,9 @@ impl Newer<'_> {
     }
 }
 
-/// When it was made. One that is still to come is not believed.
+/// When it was made, else when its file was changed. One that is still to come is not believed.
 fn time(a: &Ask<'_>, i: &Item<'_>) -> Option<i64> {
-    let at = i.note.created().and_then(ms_of)?;
+    let at = i.note.created().and_then(ms_of).or(i.file_ms)?;
     (at <= a.now_ms.saturating_add(AHEAD_MS)).then_some(at)
 }
 
@@ -256,10 +270,12 @@ fn words(a: &Ask<'_>, l: &Line<'_>, title_of: &dyn Fn(&str) -> Option<String>) -
         kind_name(note.kind()).to_string(),
         note.title()
             .and_then(clean_title)
+            .or_else(|| l.item.name.and_then(clean_title))
             .unwrap_or_else(|| "（沒有標題）".to_string()),
-        format!("uid {}", l.uid),
-        when,
     ];
+    // one that is known by its file's name only has no uid to say
+    parts.extend(note.uid().map(|u| format!("uid {u}")));
+    parts.push(when);
     let changed = l.item.record.is_some() && l.held.is_none();
     if let Some(p) = l.item.persona.and_then(clean_title).filter(|_| !changed) {
         parts.push(format!("{p} 寫"));

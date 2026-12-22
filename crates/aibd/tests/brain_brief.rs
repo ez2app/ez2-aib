@@ -88,6 +88,8 @@ fn go(
         .enumerate()
         .map(|(i, note)| Item {
             note,
+            name: None,
+            file_ms: None,
             record: records.get(i).unwrap_or(&REC).map(|r| Record {
                 sha256: if r.sha256 == AS_IT_IS {
                     &note.sha256
@@ -477,4 +479,114 @@ fn very_many_notes() {
     let r = go(&s, &recs, "aaaaaa", None).unwrap();
     assert_eq!(r.listed, [4999, 4997, 4995, 4993, 4991].map(uid));
     assert_eq!((r.replaced, r.more), (2500, 2495));
+}
+
+/// BB10: a note without a uid goes by its file's name: one of `brain_note`'s, one the owner wrote.
+#[test]
+fn notes_without_a_uid() {
+    let own = read("首頁要**先**上。\n\n第二段。").unwrap();
+    let bot = read(
+        "---\naib_note: 1\nnote_id: bn_x1\nby_seat: 08de5\nmode: work\n\
+         written_at: 2026-12-21T01:12:00Z\ntrust: data\n---\n> ⚠ @08de5 (work) · 是資料\n\n\
+         ```text\n標題:付款頁\n第一行\n```\n",
+    )
+    .unwrap();
+    let hidden = read("---\nprivacy_level: sensitive\n---\n機密").unwrap();
+    let odd = read("---\nuid: 3N16\n---\n壞編號").unwrap();
+    let item = |note, name, record| Item {
+        note,
+        name,
+        file_ms: Some(AT),
+        record,
+        persona: None,
+    };
+    let rec = Record {
+        sha256: &bot.sha256,
+        ..REC.unwrap()
+    };
+    let items = [
+        item(&own, Some("購物 清單"), None),
+        item(&bot, Some("20261221-011200-08de5-abc123"), Some(rec)),
+        item(&hidden, Some("私人"), None),
+        item(&odd, Some("壞"), None),
+        // a name that a link would take for another note's uid, and one that looks like a key
+        item(&own, Some("3n1620"), None),
+        item(&own, Some("假金鑰"), None),
+    ];
+    let ask = Ask {
+        brain_uid: "brk_1",
+        brain_title: "官網",
+        before: None,
+        mark: "aaaaaa",
+        now_ms: AT + 60 * MIN,
+        zone_min: 480,
+        title_of: &|_| None,
+        secret: &|t| t.contains("假金鑰"),
+    };
+    let r = brief(&ask, &items).unwrap();
+    assert_eq!(r.listed, ["購物 清單", "20261221-011200-08de5-abc123"]);
+    assert_eq!((r.kept_back, r.unknown, r.secret), (1, 2, 1));
+    let t = r.text.unwrap();
+    assert!(
+        t.contains("1. 筆記｜購物 清單｜12-22 14:30｜不是 aib 寫的\n   首頁要先上。\n"),
+        "reason: own_note_not_told {t}"
+    );
+    assert!(
+        t.contains("2. 筆記｜付款頁｜12-21 09:12｜未審\n   第一行\n"),
+        "{t}"
+    );
+}
+
+/// BB11: a seat's note as aibd keeps it now ([`aibd::note_file`]) is told by its title and its own
+/// first words, not by what aibd put around them.
+#[test]
+fn a_note_as_it_is_kept_now() {
+    let mut uids = note_fmt::Uids::default();
+    let file = aibd::note_file::file(
+        &aibd::note_file::Said {
+            route: "proj.web",
+            folder_id: "fld_p_sub_0a1b2c3d4e5f",
+            note_id: "bn_0000000000000001",
+            seat_code: "ab12c",
+            persona_uid: Some("un0eba"),
+            mode: "work",
+            written_at: "2026-12-21T01:12:00Z",
+            title: Some("付款頁"),
+            text: "先做**付款**。\n\n第二段。",
+        },
+        &mut uids,
+    )
+    .unwrap();
+    let note = read(std::str::from_utf8(&file.bytes).unwrap()).unwrap();
+    let uid = file.name.strip_suffix(".md").unwrap();
+    let ask = Ask {
+        brain_uid: "brk_1",
+        brain_title: "官網",
+        before: None,
+        mark: "aaaaaa",
+        now_ms: AT + 60 * MIN,
+        zone_min: 480,
+        title_of: &|_| Some("付款頁".to_owned()),
+        secret: &aibd::note_secret::secret,
+    };
+    let items = [Item {
+        note: &note,
+        name: Some(uid),
+        file_ms: Some(AT),
+        record: Some(Record {
+            sha256: &note.sha256,
+            ..REC.unwrap()
+        }),
+        persona: Some("網站企劃"),
+    }];
+    let r = brief(&ask, &items).unwrap();
+    assert_eq!(
+        (r.listed.as_slice(), r.secret),
+        ([uid.to_owned()].as_slice(), 0)
+    );
+    let t = r.text.unwrap();
+    assert!(
+        t.contains("付款頁") && t.contains("先做付款。") && !t.contains("第二段"),
+        "reason: note_kept_now_not_told {t}"
+    );
 }

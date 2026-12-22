@@ -527,6 +527,9 @@ fn uids_and_times() {
     assert_eq!(all.new_at(0), None, "reason: only_a_number_left");
     // 12000a, 12000b … are used; what comes before them reads as a number
     let ms = |uid: &str| 1_577_836_800_000 + i64::from_str_radix(uid, 36).unwrap() * 1000;
+    assert_eq!(uid_ms("3n1620"), Some(AT));
+    assert_eq!(uid_ms("zzzzzz"), Some(ms("zzzzzz")));
+    assert_eq!((uid_ms("3n162"), uid_ms("3N1620")), (None, None));
     assert_eq!(all.new_at(ms("12000a")).as_deref(), Some("12000a"));
     assert_eq!(all.new_at(ms("12000a")).as_deref(), Some("11zzzz"));
     assert_eq!(all.new_at(ms("12e345")).as_deref(), Some("12e33z"));

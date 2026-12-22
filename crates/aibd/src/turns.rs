@@ -227,12 +227,34 @@ pub fn ends_turn(line: &[u8], cut: bool) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the result line that ended a turn says it ended in an error: nothing says then that the
+/// model read what it was given. A line cut at the cap is a long answer.
+pub fn failed(line: &[u8], cut: bool) -> bool {
+    !cut && serde_json::from_slice::<serde_json::Value>(line)
+        .is_ok_and(|v| v["is_error"] == true || v["subtype"] == "error")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ends_turn_whole(line: &[u8]) -> bool {
         ends_turn(line, false)
+    }
+
+    #[test]
+    fn a_result_line_says_whether_its_turn_failed() {
+        assert!(!failed(
+            br#"{"type":"result","subtype":"success","is_error":false}"#,
+            false
+        ));
+        assert!(!failed(br#"{"type":"result","result":"done"}"#, false));
+        assert!(!failed(br#"{"type":"result","is_error":true"#, true));
+        assert!(failed(
+            br#"{"type":"result","subtype":"success","is_error":true}"#,
+            false
+        ));
+        assert!(failed(br#"{"type":"result","subtype":"error"}"#, false));
     }
 
     #[test]

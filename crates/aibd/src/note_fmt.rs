@@ -261,6 +261,15 @@ impl Uids {
     }
 }
 
+/// The moment a uid says, in ms ([`Uids::new_at`] the other way round).
+pub fn uid_ms(uid: &str) -> Option<i64> {
+    if !uid_ok(uid) {
+        return None;
+    }
+    let secs = i64::from_str_radix(uid, 36).ok()?;
+    Some(secs * 1000 + UID_EPOCH_MS)
+}
+
 fn base36(mut n: u64) -> Option<String> {
     const ABC: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     let mut b = [b'0'; 6];
