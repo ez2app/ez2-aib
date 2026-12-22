@@ -28,7 +28,7 @@ const SUMS: &str = "apps/web/tools/r40-gen.sums.json";
 /// sha256 (line ends as LF) of the file as the generator wrote it.
 const BASE: &str = "4629f684401b6d8c2f624730328d6c641fe9d72dc759df792634a68ad646c8ea";
 /// sha256 of the file with every row applied.
-const RESULT: &str = "d1be38a575e9921362f586bc8768a771087c83ef598faa5399d42072798c9080";
+const RESULT: &str = "fad6661e37dd57db175d1bf0be8fd64e287e93e7687822682948d1174cc534c4";
 
 struct Rule {
     id: &'static str,
@@ -37,11 +37,17 @@ struct Rule {
 }
 
 const RULES: &[Rule] = &[
+    // An opened seat whose model change will ask for the owner is not called unlocked.
+    Rule {
+        id: "P6b the owner's check is said before",
+        old: "${L.some(a=>a.seat==='new'?S.mode==='dgrs':",
+        new: "${L.some(a=>window.r40model&&r40model.asks&&r40model.asks(a))||L.some(a=>a.seat==='new'?S.mode==='dgrs':",
+    },
     // Another brand and back again: the model (and the seat) chosen before is still there.
     Rule {
         id: "P1 brand round trip",
         old: "const pickBrand=(a,b)=>{if(b===a.brand)return;a.brand=b;a.model=b===S.aidef?S.modef:MODELS[b][0][0];if(a.seat!=='new')a.seat='new'};",
-        new: "const pickBrand=(a,b)=>{if(b===a.brand)return;const M=a.bm=a.bm||{},o=M[b];M[a.brand]=[a.seat,a.model];a.brand=b;a.model=o?o[1]:b===S.aidef?S.modef:MODELS[b][0][0];if(a.seat!=='new')a.seat='new';if(o&&a.s.some(x=>x.id===o[0]&&x.ai===b))a.seat=o[0]};",
+        new: "const pickBrand=(a,b)=>{if(b===a.brand)return;const M=a.bm=a.bm||{},o=M[b];m=u=>a.s.find(x=>x.id===u&&!x.old)?.m||'';M[a.brand]=[a.seat,a.model,m(a.seat)];a.brand=b;a.model=o?o[1]:b===S.aidef?S.modef:MODELS[b][0][0];if(a.seat!=='new')a.seat='new';if(o&&a.s.some(x=>x.id===o[0]&&x.ai===b&&!x.old)){a.seat=o[0];if(o[1]===o[2])a.model=m(o[0])}};",
     },
     // What a model change does to an opened seat is not the same for every brand (r40-model.js).
     Rule {

@@ -31,6 +31,12 @@ k r40-data.js 'p.id = String(id); p.uid = String(id);' 'p.id = String(id);'
 k r40-data.js "const LOCKS = ['brain', 'role', 'pj'];" 'const LOCKS = [];'
 # UX11 按下去之前沒說會排隊(uiux_queue_said_before)
 k r40-data.js 'return need > free ? tr(' 'return false ? tr('
+# UX12 換模型時按了取消,後面那位還是叫窗(uiux_cancel_stops_the_rest)
+k r40-data.js '(v && v.code && (FIN' '(false && (FIN'
+# UX13 這次勾的專案寫進本來不在那裡的席位(uiux_seat_project_is_aibds)
+k r40-data.js "if (!a.seat || a.seat === 'new' || o.pj === a.pj) //" 'if (true) //'
+# UX14 管主機的席換模型要指紋,按之前沒說(uiux_asks_before_the_window)
+k r40-model.js "(w.mode === 'dgrs' || w.mode === 'host')" "(w.mode === 'dgrs')"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-uiux-batch1-pages: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-uiux-batch1-pages: 全咬"

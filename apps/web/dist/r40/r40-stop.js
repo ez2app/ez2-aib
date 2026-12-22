@@ -71,7 +71,8 @@
   const EMPTY = { shared: 'open', stopped: 'open', quiet: [] };
   function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? [...new Set(o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)))].slice(0, 200) : [] }; } // aibd 18992 d91107c16:重複或多的會 400
   function stopLook(list, F) { const c = (Array.isArray(list) ? list : []).map((x) => x.code); if (!c.length) return 'none'; if (F.stopped === 'fold') return 'slim'; return F.quiet.length && c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'; }
-  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine, leftNorm, stopLook };
+  const refusedSay = (m) => '開不起來:' + refusedWhy(m); // 整句(英日韓在 r40-i18n.js 用整句查)
+  const api = { stoppedOf, verdict, failWhy, refusedWhy, refusedSay, alive, errLine, leftNorm, stopLook };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
@@ -171,7 +172,9 @@
     const set = SETS.get(id); SETS.delete(id);
     if (busy) return { kind: 'fail', say: '另一位正在再啟動,等它好了再按' };
     let s = L.find((x) => x.id === id);
-    if (!s) { try { await load(); } catch (e) { /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s && set) { try { return { kind: 'up', say: (await set()).say }; } catch (e) { return { kind: 'fail', say: (e && e.say) || '沒有回應' }; } } if (!s) return { kind: 'up', say: '在跑' }; }
+    if (!s) { let read = true; try { await load(); } catch (e) { read = false; /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s && set && !read) return { kind: 'fail', say: '讀不到它現在有沒有在跑,沒有送出' };
+      if (!s && set) { try { return { kind: 'up', say: (await set()).say, model: 'ok' }; } catch (e) { return { kind: 'up', say: (e && e.say) || '沒有回應', model: 'bad', busy: !!(e && e.busy), code: (e && e.code) || '' }; } } // 它其實在跑:換不成也還是在跑
+      if (!s) return { kind: 'up', say: '在跑' }; }
     busy = id; delete note[id]; paint(); side();
     const t0 = Date.now();
     let sid = '';
@@ -182,7 +185,7 @@
     } catch (e) {
       const said = window.r40owner && window.r40owner.said(e);
       const RS = { seat_running: '這一席已經在跑了', seat_archived: '這一席已封存,不能再啟動', seat_not_found: '找不到這一席' };
-      note[id] = { kind: 'fail', say: (e && e.say) || said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
+      note[id] = { kind: 'fail', code: (e && e.code) || '', say: (e && e.say) || said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
       busy = ''; paint(); side(); return note[id];
     }
     busy = ''; paint(); side();
