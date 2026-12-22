@@ -500,6 +500,7 @@ pub async fn act(kind: &str, st: AppState, body: Value, by: String) -> Response 
                 add_local(&mut v, &root);
                 // Dots' address and conversation (batch 8)
                 super::connect_codex::add_codex(&mut v, &data);
+                add_counts(&mut v, &data, unix_now());
                 Some(v)
             })
             .await;
@@ -691,6 +692,40 @@ pub fn add_api(v: &mut Value, data_dir: &Path) {
     }
 }
 
+/// What has gone, beside each bot's settings: an API bot's letters of the last 24 hours and its
+/// daily cap (`api.sent_day`, null when the record does not read; `api.per_day`), a Codex desktop
+/// bot's letters and answers (`codex.sent`, `codex.replied`, `codex.waiting`; `codex.sent` null
+/// when its record does not read), and the newest sync of any seat (`synced_at`, null = none yet).
+pub fn add_counts(v: &mut Value, data_dir: &Path, now: i64) {
+    let per_day = super::day_cap::per_day(Some(&v["settings"]));
+    v["synced_at"] = json!(super::sync::synced_at(data_dir)
+        .into_values()
+        .filter(|&t| t > 0)
+        .max());
+    let day = super::day_cap::DayBook::load(data_dir);
+    let Some(tabs) = v["tabs"].as_array_mut() else {
+        return;
+    };
+    for b in tabs
+        .iter_mut()
+        .filter_map(|t| t["bots"].as_array_mut())
+        .flatten()
+    {
+        let Some(id) = b["id"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        if b["via"] == super::caps::Via::Api.word() {
+            b["api"]["sent_day"] = json!((!day.broken).then(|| day.count(&id, now)));
+            b["api"]["per_day"] = json!(per_day);
+        } else if b["via"] == super::caps::Via::CodexDesktop.word() {
+            let s = super::codex_pass::State::load(data_dir, &id).ok();
+            b["codex"]["sent"] = json!(s.as_ref().map(|s| s.tally.sent));
+            b["codex"]["replied"] = json!(s.as_ref().map(|s| s.tally.replied));
+            b["codex"]["waiting"] = json!(s.as_ref().map(|s| s.pending.len()));
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ApiBody {
@@ -811,6 +846,44 @@ mod tests {
         add_api(&mut v, d.path());
         assert_eq!(v["tabs"][0]["bots"][0]["api"]["model"], "m1");
         assert!(v["tabs"][0]["bots"][1].get("api").is_none());
+    }
+
+    #[test]
+    fn the_page_says_how_many_letters_went_and_how_many_may() {
+        let d = tempfile::tempdir().unwrap();
+        let fresh = || {
+            json!({"settings": {"values": {"api_per_day": 20}}, "tabs": [{"bots": [
+                {"id": "grokapi", "via": "api", "api": {"base_url": "x"}},
+                {"id": "codexbot", "via": "codex_desktop", "codex": {}},
+                {"id": "claudebot", "via": "github_mailbox"}]}]})
+        };
+        let now = 1_800_000_000;
+        let mut day = super::super::day_cap::DayBook::default();
+        for t in [now - 90_000, now - 60, now - 5] {
+            day.sent.entry("grokapi".into()).or_default().push(t);
+        }
+        day.save(d.path()).unwrap();
+        let mut v = fresh();
+        add_counts(&mut v, d.path(), now);
+        let b = &v["tabs"][0]["bots"];
+        assert_eq!(
+            (&b[0]["api"]["sent_day"], &b[0]["api"]["per_day"]),
+            (&json!(2), &json!(20)),
+            "reason: api_letters_of_the_day_not_said"
+        );
+        assert_eq!(b[0]["api"]["base_url"], "x", "the settings stay");
+        assert_eq!(b[1]["codex"]["sent"], 0);
+        assert_eq!(b[2].get("api"), None);
+        assert_eq!(v["synced_at"], Value::Null);
+        // a record that does not read is not "none sent"
+        std::fs::write(d.path().join(super::super::day_cap::FILE), b"{bad").unwrap();
+        let mut v = fresh();
+        add_counts(&mut v, d.path(), now);
+        assert_eq!(
+            v["tabs"][0]["bots"][0]["api"]["sent_day"],
+            Value::Null,
+            "reason: broken_day_record_said_as_none_sent"
+        );
     }
 
     fn values(sync: &str, wake: &str) -> Value {

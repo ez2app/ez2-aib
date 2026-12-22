@@ -8,6 +8,7 @@
      bot_key_set {bot, key}(要本人確認：回 202 由外框的確認窗處理);bot_key_forget {bot};bot_check {bot} → {ok, line, steps[{step,title,state,say}]}
    bot_api_set {bot, base_url, model}(第 5 批，Andy 12-20「外掛頁加兩格」):API 類 bot(Grok)的網址與模型;只改模型直接存，網址換了要本人確認(金鑰會送到那裡，回 202 由外框的確認窗處理)。
    bot_codex_set {bot, endpoint, thread_id}(第 8 批 Dots):Codex 桌面版 App Server 的位址(只收這台電腦的 ws://127.0.0.1:埠、localhost、[::1],Mac/Linux 也可 unix:///路徑)與桌面對話編號(UUID);直接存，不送金鑰。
+   用量(28):bots[].api 多 {sent_day, per_day}、bots[].codex 多 {sent, replied, waiting}、最外層 synced_at(上次同步，unix 秒);sent_day 或 sent 是 null ＝紀錄讀不到，那時不送。
    金鑰：只在送出那一刻從輸入框讀，送完就清掉;不畫回頁面、不放進狀態、不寫進錯誤字。
    第 9 批(Andy 12-20):bot 席預設的連線方式改成「本機資料夾」:預設用第二大腦外掛設定的資料夾，在裡面的 aib-bots 底下每一席一個資料夾(inbox、outbox),
    aibd 只讀寫這些，不碰第二大腦的其他檔;可以在這裡改成別的資料夾(local_folder,留空＝第二大腦的)。第二大腦沒設資料夾時，這一格變灰、寫先去設第二大腦。
@@ -53,6 +54,7 @@
         const [mark, cls] = i.ok ? ['已設好', 'ok'] : i.required ? ['要先完成', 'bad'] : ['還沒設', 'dim'];
         return `<li data-bcitem="${esc(i.id)}"><b>${esc(i.title)}</b><span class="bc-st ${cls}">${mark}</span><small>${esc(i.say)}</small></li>`;
       }).join('') + '</ul>';
+      if (Number.isInteger(S.st.synced_at)) h += `<p class="bc-dim">上次同步:${esc(new Date(S.st.synced_at * 1000).toLocaleString())}</p>`;
       const v = (S.st.settings && S.st.settings.values) || {};
       h += '<div class="bc-form">' + FIELDS.map(([k, label, type]) => {
         const cur = k in S.form ? S.form[k] : v[k] == null ? '' : v[k];
@@ -96,6 +98,7 @@
           + `<div class="bc-two"><label class="bc-lab">網址<input class="bc-in" type="url" spellcheck="false" placeholder="https://…/v1" data-bcapi="base_url" data-bcid="${esc(b.id)}" value="${esc(val('base_url'))}"${dis}></label>`
           + `<label class="bc-lab">模型名稱<input class="bc-in" type="text" spellcheck="false" data-bcapi="model" data-bcid="${esc(b.id)}" value="${esc(val('model'))}"${dis}></label>`
           + `<button type="button" class="bc-sm" data-bc="api" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'api:' + b.id ? '存檔中…' : '存網址與模型'}</button></div>`;
+        if ('sent_day' in a) h += a.sent_day == null ? '<p class="bc-bad">每日用量紀錄讀不到，為了不多花錢先不送。</p>' : `<p class="bc-dim">24 小時內已送 ${Number(a.sent_day) || 0} 封 · 每日上限 ${Number(a.per_day) || 0} 封(上方共用設定可調)</p>`;
       }
       if (b.via === 'codex_desktop') {
         const a = b.codex || {}, f = S.codex[b.id] || {}, set = a.endpoint && a.thread_id;
@@ -104,6 +107,7 @@
           + `<div class="bc-two"><label class="bc-lab">App Server 位址<input class="bc-in" type="text" spellcheck="false" placeholder="ws://127.0.0.1:…" data-bccodex="endpoint" data-bcid="${esc(b.id)}" value="${esc(val('endpoint'))}"${dis}></label>`
           + `<label class="bc-lab">桌面對話編號<input class="bc-in" type="text" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" data-bccodex="thread_id" data-bcid="${esc(b.id)}" value="${esc(val('thread_id'))}"${dis}></label>`
           + `<button type="button" class="bc-sm" data-bc="codex" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'codex:' + b.id ? '存檔中…' : '存位址與對話'}</button></div>`;
+        if ('sent' in a) h += a.sent == null ? '<p class="bc-bad">送信紀錄讀不到，為了不重複送先不送。</p>' : `<p class="bc-dim">共送出 ${Number(a.sent) || 0} 封、收回 ${Number(a.replied) || 0} 封 · 還在等 ${Number(a.waiting) || 0} 封</p>`;
       }
       h += longRunHtml(b.id, !!b.unlimited, b.paused, dis);
       h += `<button type="button" class="bc-sm" data-bc="check" data-bcid="${esc(b.id)}"${dis}>${S.busy === 'check:' + b.id ? '測試中…' : '測一下'}</button>`;

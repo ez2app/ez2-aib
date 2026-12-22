@@ -21174,6 +21174,10 @@ lateChecks.push((async () => {
     a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiEmpty = a.el.innerHTML;
     a.inputs['grokapi:base_url'] = { value: ' https://api.example.test/v1 ' }; a.inputs['grokapi:model'] = { value: 'm-1 ' };
     a.press({ 'data-bc': 'api', 'data-bcid': 'grokapi' }); await tick(); r.apiSaved = a.el.innerHTML;
+    // 28:今天送了幾封、上限幾封、上次同步;紀錄讀不到不寫成 0 封
+    const cnt = (api, codex) => { const s = ST(true); s.synced_at = 1800000000; s.tabs[1].bots[0].api = { base_url: 'u', model: 'm', ...api }; s.tabs[2].bots = [{ id: 'codexbot', name: 'Dots（bot）', wired: true, via: 'codex_desktop', needs_key: false, codex }]; return s; };
+    const n1 = mountWith(() => cnt({ sent_day: 7, per_day: 100 }, { sent: 4, replied: 3, waiting: 1 })), n2 = mountWith(() => cnt({ sent_day: null, per_day: 100 }, { sent: null })); await tick();
+    r.count = [n1, n2].map((x) => { x.press({ 'data-bctab': 'grok' }); const g1 = x.el.innerHTML; x.press({ 'data-bctab': 'codex' }); return [g1, x.el.innerHTML]; });
     a.press({ 'data-bctab': 'muse' }); r.muse = a.el.innerHTML;
     a.type('per_min', '3'); a.type('wake_times', '09:00,14:00'); a.press({ 'data-bc': 'save' }); await tick();
     r.sent = a.sent;
@@ -21195,6 +21199,9 @@ lateChecks.push((async () => {
     && keySent && keySent[1].bot === 'grokapi' && keySent[1].key === 'xai-SECRETKEY123456' && r.keyIn === '' && !r.keyed.includes('SECRETKEY') && r.keyed.includes('金鑰已存')
     && r.muse.includes('Muse 還沒開放'),
   'reason: bot_connect_key_is_sent_once_and_never_drawn');
+  ok(r.count && r.count[0][0].includes('24 小時內已送 7 封 · 每日上限 100 封') && r.count[0][0].includes('上次同步:') && r.count[0][1].includes('共送出 4 封、收回 3 封 · 還在等 1 封')
+    && r.count[1][0].includes('每日用量紀錄讀不到') && !r.count[1][0].includes('已送 0 封') && r.count[1][1].includes('送信紀錄讀不到') && !r.count[1][1].includes('共送出 0 封') && !r.grok.includes('每日上限'),
+  'reason: bot_connect_says_how_many_letters_went');
   const apiSent = (r.sent || []).filter((s) => s[0] === 'bot_api_set');
   ok(r.grok.includes('網址與模型:<span class="bc-st dim">還沒設') && r.grok.includes('data-bcapi="base_url"') && r.grok.includes('data-bcapi="model"') && r.grok.includes('改網址要本人確認')
     && r.apiEmpty.includes('網址和模型都要填') && apiSent.length === 1 && apiSent[0][1].bot === 'grokapi' && apiSent[0][1].base_url === 'https://api.example.test/v1' && apiSent[0][1].model === 'm-1'
