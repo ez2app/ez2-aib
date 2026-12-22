@@ -20,7 +20,17 @@ pub fn spots(output: &str, root: &Path, dir: &str) -> Vec<Spot> {
     let croot = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut out: Vec<Spot> = Vec::new();
     let mut elsewhere: Vec<(String, Option<String>)> = Vec::new();
-    for l in output.lines().take(LINES_MAX) {
+    // go says a file by its name alone, and below it whose it is: `FAIL\tx/api\t0.1s`
+    let lines: Vec<&str> = output.lines().take(LINES_MAX).collect();
+    let mut package = "";
+    let mut whose = vec![""; lines.len()];
+    for (n, l) in lines.iter().enumerate().rev() {
+        if let Some(p) = l.strip_prefix("FAIL\t").or(l.strip_prefix("ok  \t")) {
+            package = p.split(['\t', ' ']).next().unwrap_or("");
+        }
+        whose[n] = package;
+    }
+    for (l, package) in lines.iter().zip(whose) {
         // one that passed says where it stands too
         let well = ["✓", "✔", "√", "ok "];
         if well.iter().any(|w| l.trim_start().starts_with(w)) {
@@ -41,7 +51,20 @@ pub fn spots(output: &str, root: &Path, dir: &str) -> Vec<Spot> {
         }
         for (f, line) in found {
             let at = root.join(dir);
-            let here = ours(&f, &at, &croot).or_else(|| ours(&f, root, &croot));
+            // `api/a_test.go` for `x/api`, by the longest end of it that has the file
+            let of_go = || {
+                let bare = f.ends_with(".go") && !f.contains('/');
+                let mut end = bare.then_some(package);
+                while let Some(p) = end.filter(|p| !p.is_empty()) {
+                    if let Some(x) = ours(&f, &at.join(p), &croot) {
+                        return Some(x);
+                    }
+                    end = p.split_once('/').map(|(_, r)| r);
+                }
+                None
+            };
+            let here = of_go().or_else(|| ours(&f, &at, &croot));
+            let here = here.or_else(|| ours(&f, root, &croot));
             // said in a part of the project, seen from there
             let part = || match elsewhere.iter().find(|(n, _)| *n == f) {
                 Some((_, p)) => p.clone(),
@@ -203,6 +226,14 @@ mod tests {
             line: 3,
         };
         assert_eq!(got, [a], "reason: wrong_place_said");
+        for f in ["a_test.go", "api/a_test.go"] {
+            std::fs::create_dir_all(d.path().join("api")).unwrap();
+            std::fs::write(d.path().join(f), "x").unwrap();
+        }
+        let go = "    a_test.go:3: no\nFAIL\tx/y/api\t0.1s\n    a_test.go:4: no\nFAIL\tx/y\t0.1s";
+        let got = spots(go, d.path(), "");
+        let got: Vec<(&str, u32)> = got.iter().map(|s| (s.file.as_str(), s.line)).collect();
+        assert_eq!(got, [("api/a_test.go", 3), ("a_test.go", 4)]);
     }
 
     #[test]

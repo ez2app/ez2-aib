@@ -160,7 +160,7 @@ le ' && ms.len() == 15 && digits(pid))' ' && digits(pid))' a_long_list_is_kept_w
 tr_ '            if out.len() > FILES_MAX {' '            if out.last().is_some_and(|f| f.place == In::Packages) { out.pop(); } else if out.len() > FILES_MAX { // knife' \
    every_file_that_can_change_a_result_counts
 # TB41 a name is looked for in the wrong folder first
-wr '            let here = ours(&f, &at, &croot)' '            let here = ours(&f, root, &croot)' \
+wr '            let here = of_go().or_else(|| ours(&f, &at, &croot));' '            let here = of_go().or_else(|| ours(&f, root, &croot));' \
    a_name_is_looked_for_where_the_command_ran
 # TB42 what is missing is not in the list
 de '        for l in f.lacks.iter().filter(|l| **l != Lack::Tests || !quiet) {' '        for l in f.lacks.iter().filter(|l| **l == Lack::Tests && !quiet) { // knife' \
@@ -610,7 +610,7 @@ ss 'if tool != "npm" && !run && TAKEN.contains(&n) {' \
 # TB207 a tool called by its way is another tool
 sl '    p.strip_prefix("node_modules/.bin/").unwrap_or(x)' \
    '    p.strip_prefix("node_modules/.bin/ ").unwrap_or(x)' \
-   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+   a_plain_line_tells_the_truth
 # TB208 one started by its file is not looked through
 sl 'if let Some(n) = own.iter().find(|n| SEEN_THROUGH.contains(n)) {' \
    'if let Some(n) = own.iter().find(|n| n.is_empty() && SEEN_THROUGH.contains(n)) {' \
@@ -636,8 +636,8 @@ sm 'filter(|v| pnpm && v == "false");' \
    'filter(|v| !pnpm && v == "false");' \
    every_sample_project_is_read_as_it_was_agreed
 # TB214 the tests of a part of nx are said to be lost
-sm '                f.unreached.retain(|n| !part(n));' \
-   '                f.unreached.retain(|n| !part(n) || !n.is_empty());' \
+sm '.retain(|n| !nx_reaches(d, Path::new(n), &names, guesses));' \
+   '.retain(|n| !nx_reaches(d, Path::new(n), &names, guesses) || !n.is_empty());' \
    every_sample_project_is_read_as_it_was_agreed
 # TB215 a build that speaks of an error is well
 dd '        _ if speaks_of_errors(e.output, e.test) => {' \
@@ -670,4 +670,28 @@ ru 'if !call && !told.contains(&l) {' \
 # TB222 what the test says itself is not said
 ru 'return own.clone().into_iter().chain(all).take(2).collect();' \
    'return all.take(2).collect();' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong
+# TB223 a part of nx with no such target is taken for tested
+sm 'names.iter().any(has) || guesses' \
+   'names.iter().any(has) || !names.is_empty() || guesses' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB224 a word after a value of pnpm is part of it
+sm 'v.split(" #").next().unwrap_or(v)' \
+   'v.split(" # ").last().unwrap_or(v)' \
+   every_sample_project_is_read_as_it_was_agreed
+# TB225 a name after `import` is not looked for as a file
+sl 'for path in names.chain([from.clone()]) {' \
+   'for path in names.take(0).chain([from.clone()]) {' \
+   a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB226 what a test wrote is taken for the reason
+sa '        if own == "● Console" || starts(' \
+   '        if own.is_empty() && starts(' \
+   what_a_test_wrote_while_it_ran_is_no_reason
+# TB227 a file of go is looked for at the top only
+wr 'let here = of_go().or_else(|| ours(&f, &at, &croot));' \
+   'let here = ours(&f, &at, &croot).or_else(of_go);' \
+   a_name_said_in_a_part_is_found_there_and_one_in_two_parts_is_not
+# TB228 a password in a line is shown
+ru 'if !value.is_empty() && secret.iter().any(|s| up.ends_with(s)) {' \
+   'if !value.is_empty() && secret.iter().all(|s| up.ends_with(s)) {' \
    the_end_of_what_it_said_speaks_of_what_went_wrong

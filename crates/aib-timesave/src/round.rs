@@ -10,7 +10,7 @@ use crate::ask::{Area, Heard, Opinions};
 use crate::decide::without_command;
 use crate::item::{twice, Item, State, What, STATES};
 use crate::ledger::{history, lock, now_ms, Head, Ledger, Past, Round, GO_ON_MS};
-use crate::said::{is_sum, own_line};
+use crate::said::{is_sum, own_line, without_logs};
 use crate::saved::{sooner, tell, usual, Day, Job, Red, Saved, Told};
 use crate::tree::{look, look_again, Mark};
 use crate::wrong::{spots, Spot};
@@ -769,8 +769,9 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
                 _ => "",
             };
             // one that passed has no place to look at
+            let quiet = without_logs(text);
             let said = if now.state.red() {
-                spots(text, root, dir)
+                spots(&quiet, root, dir)
             } else {
                 Vec::new()
             };
@@ -795,7 +796,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
                 // which one it is, not what the tool said
                 last_lines.push(no_password(&aib_ledger::events::clean_text(l)));
             } else if own && now.state != State::Bit {
-                last_lines = end_of(text);
+                last_lines = end_of(&quiet);
             }
             keep_output(out, item.id(), text);
         }
@@ -840,6 +841,21 @@ pub fn no_password(l: &str) -> String {
     let word = |w: &str| -> String {
         let mut parts = w.split("://");
         let mut out = parts.next().unwrap_or("").to_owned();
+        // `DB_PASSWORD=…`
+        if let Some((name, value)) = out.split_once('=') {
+            let secret = [
+                "PASSWORD",
+                "PASSWD",
+                "SECRET",
+                "TOKEN",
+                "API_KEY",
+                "PRIVATE_KEY",
+            ];
+            let up = name.to_ascii_uppercase();
+            if !value.is_empty() && secret.iter().any(|s| up.ends_with(s)) {
+                return format!("{name}=***");
+            }
+        }
         for p in parts {
             out.push_str("://");
             match p.rsplit_once('@') {
@@ -1169,6 +1185,13 @@ mod tests {
             end_of("error at db://me:s3cret@host/x a@b:c http://h/@x"),
             ["error at db://me:***@host/x a@b:c http://:***@x"]
         );
+        assert_eq!(
+            no_password("DB_PASSWORD=a KEY=b my_token=c X=DB_PASSWORD="),
+            "DB_PASSWORD=*** KEY=b my_token=*** X=DB_PASSWORD="
+        );
+        let node =
+            "error: '1 subtest failed'\n  error: |-\n Expected values to be equal:\n\n  4 !== 3";
+        assert_eq!(end_of(node), ["Expected values to be equal:", "4 !== 3"]);
         assert_eq!(
             no_password("db://u:p/s1@h/d ?u=db://u:s2@h https://TOKEN@h http://h/a"),
             "db://u:***@h/d ?u=db://u:***@h https://:***@h http://h/a"

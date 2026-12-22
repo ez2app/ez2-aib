@@ -1291,13 +1291,14 @@ fn node(d: &Dir, mut f: Found) -> Found {
         let parts = |w: &Vec<&str>| !over_all(&w.join(" ")).is_empty();
         if commands(&line).all(|w| parts(&w)) {
             f.unreached = files();
-            // a part of nx may have its `project.json` and nothing else that says so
             if commands(&line).any(|w| w[0] == "nx") {
-                let part = |n: &String| {
-                    let mut up = Path::new(n).ancestors().skip(1);
-                    up.any(|p| p != Path::new("") && Dir::has_file(&d.path.join(p), "project.json"))
-                };
-                f.unreached.retain(|n| !part(n));
+                let names = over_all(&line);
+                let guesses = object(d, "nx.json").is_some_and(|n| {
+                    let p = n.get("plugins").and_then(Value::as_array);
+                    p.is_some_and(|p| !p.is_empty())
+                });
+                f.unreached
+                    .retain(|n| !nx_reaches(d, Path::new(n), &names, guesses));
             }
             if !f.unreached.is_empty() {
                 f.lacks.push(Lack::Unreached);
@@ -1384,6 +1385,30 @@ fn node(d: &Dir, mut f: Found) -> Found {
         f.tips.push(Tip::EslintCache);
     }
     f
+}
+
+/// Does a part of nx above this test file have a target of one of these names? It has it in its
+/// `project.json`, or a plugin of nx makes it from the settings of a tool (`guesses`).
+fn nx_reaches(d: &Dir, file: &Path, names: &[String], guesses: bool) -> bool {
+    let mut up = file.ancestors().skip(1);
+    up.any(|p| {
+        if p == Path::new("") {
+            return false;
+        }
+        let part = Dir::read(&d.path.join(p));
+        let Some(o) = object(&part, "project.json") else {
+            return false;
+        };
+        let has = |n: &String| o.get("targets").is_some_and(|t| t.get(n).is_some());
+        let tools = [
+            "vite.config.",
+            "vitest.config.",
+            "jest.config.",
+            "playwright.config.",
+        ];
+        let set = |t: &str| part.names.iter().any(|n| n.starts_with(t));
+        names.iter().any(has) || guesses && tools.iter().any(|t| set(t))
+    })
 }
 
 fn dep(p: &Map<String, Value>, n: &str) -> bool {
@@ -1879,6 +1904,7 @@ fn npm_settings(up: &[PathBuf], pnpm: bool) -> (Option<String>, Option<String>) 
                 let v = t
                     .lines()
                     .find_map(|l| l.strip_prefix(word)?.strip_prefix(':'));
+                let v = v.map(|v| v.split(" #").next().unwrap_or(v));
                 text.extend(v.map(|v| format!("{name}={}\n", v.trim())));
             }
         }
@@ -1888,8 +1914,10 @@ fn npm_settings(up: &[PathBuf], pnpm: bool) -> (Option<String>, Option<String>) 
         let mut lines = text
             .lines()
             .map(|l| l.split_once('=').unwrap_or((l, "true")));
-        let own = lines.find(|(n, _)| n.trim() == name);
-        own.map(|(_, v)| v.trim().to_owned()).or_else(|| var(name))
+        let bare = |w: &str| w.trim().trim_matches(['"', '\'']).to_owned();
+        let own = || lines.find(|(n, _)| bare(n) == name).map(|(_, v)| bare(v));
+        // what the environment says goes before every file
+        var(name).or_else(own)
     };
     let ignore = find("ignore-scripts").filter(|v| v != "false");
     let ignore = ignore.map(|v| format!("ignore-scripts={v}"));

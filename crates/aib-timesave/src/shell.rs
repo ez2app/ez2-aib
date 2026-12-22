@@ -819,9 +819,14 @@ impl Look<'_> {
                 _ => {
                     let x = x.strip_prefix("./").unwrap_or(x);
                     let known = ["artisan", "manage.py", "bin/console", "bin/phpunit"];
-                    let package = ["node_modules/", "vendor/"]
-                        .iter()
-                        .any(|p| x.starts_with(p));
+                    // of the top's packages too, seen from a part
+                    let mut up = x;
+                    while let Some(rest) = up.strip_prefix("../") {
+                        up = rest;
+                    }
+                    let packages = ["node_modules/", "vendor/"];
+                    let package = packages.iter().any(|p| up.starts_with(p));
+                    let x = if package { up } else { x };
                     let more: Vec<&str> = w.copied().collect();
                     return if package {
                         // as if it had been called by its name
@@ -853,7 +858,11 @@ impl Look<'_> {
         let mut way = vec![(file.to_owned(), t)];
         while let Some((file, t)) = way.pop() {
             let dir = file.rsplit_once('/').map_or("", |(d, _)| d);
-            for n in loaded(with, &t) {
+            let names = loaded(with, &t);
+            if names.len() > NAMES_MAX {
+                return no(&file);
+            }
+            for n in names {
                 let Some((file, t)) = text(&n, dir, self.project) else {
                     continue;
                 };
@@ -875,6 +884,8 @@ impl Look<'_> {
 
 /// How many files a program may load that are looked at.
 const LOADS_MAX: usize = 300;
+/// How many names in one of them may be asked for.
+const NAMES_MAX: usize = 5_000;
 
 /// The files a program names to load, seen from its own folder: `require("./a")`,
 /// `from "../a.js"`, `from util import x`, `require __DIR__ . '/a.php'`.
@@ -883,14 +894,23 @@ fn loaded(with: &str, t: &str) -> Vec<String> {
     if with.starts_with("py") {
         for l in t.lines().map(str::trim) {
             let mut w = l.split_whitespace();
-            let all = match w.next() {
-                Some("from") => w.next().unwrap_or(""),
-                Some("import") => l["import".len()..].trim(),
+            let first = w.next();
+            // `from a.b import c, d`: `c` is a name in `a/b.py`, or `a/b/c.py`
+            let (from, names) = match first {
+                Some("from") => {
+                    let names = l.split_once(" import ").map_or("", |(_, n)| n);
+                    (w.next().unwrap_or(""), names)
+                }
+                Some("import") => ("", l["import".len()..].trim()),
                 _ => continue,
             };
-            for m in all.split(',') {
-                let m = m.split_whitespace().next().unwrap_or("");
-                let path = m.trim_start_matches('.').replace('.', "/");
+            let from = from.trim_start_matches('.').replace('.', "/");
+            let names = names.split([',', '(', ')']).map(|n| {
+                let n = n.split_whitespace().next().unwrap_or("").replace('.', "/");
+                format!("{from}/{n}")
+            });
+            for path in names.chain([from.clone()]) {
+                let path = path.trim_matches('/');
                 if !path.is_empty() {
                     out.push(format!("{path}.py"));
                     out.push(format!("{path}/__init__.py"));
@@ -899,9 +919,14 @@ fn loaded(with: &str, t: &str) -> Vec<String> {
         }
         return out;
     }
+    // `path.join(__dirname, "run")`: any word may be one
+    let made = ["__dirname", "import.meta", "dirname("]
+        .iter()
+        .any(|w| t.contains(w));
     for q in ['"', '\'', '`'] {
         for (n, s) in t.split(q).enumerate() {
-            let js = s.starts_with("./") || s.starts_with("../");
+            let js = s.starts_with("./") || s.starts_with("../") || matches!(s, "." | "..");
+            let js = js || made && !s.is_empty() && !s.contains(char::is_whitespace);
             let php = with == "php" && s.ends_with(".php");
             // what stands in quotes, whichever half of them it is: a file of that name is there
             // or not
@@ -1517,6 +1542,12 @@ const STARTERS: &[&str] = &[
 /// in the project.
 fn text(name: &str, dir: &str, project: &dyn Project) -> Option<(String, String)> {
     let name = join(dir, name).ok()?;
+    if name.is_empty() {
+        let all = ["index.js", "index.mjs", "index.ts"];
+        return all
+            .iter()
+            .find_map(|n| project.text(n).map(|t| ((*n).to_owned(), t)));
+    }
     let ends = [
         "",
         ".js",
@@ -1616,6 +1647,12 @@ mod tests {
                 "deep/a.js" => "import x from \"../loads.js\"; import y from \"./b.js\"",
                 "deep/b.ts" => "import { spawn } from 'node:child_process'",
                 "loads.py" => "import os, sys\nfrom .t import run",
+                "joins.js" => "const p = require('path'); require(p.join(__dirname, 'starts'))",
+                "dots.js" => "require('./web')",
+                "web/up.js" => "require('.')",
+                "from.py" => "from pkg import (a, run as r)",
+                "pkg/run.py" => "import os\nos.system('x')",
+                "plain.js" => "const a = 'starts'; require('./well')",
                 "loads.php" => "<?php require __DIR__ . '/l.php';",
                 "starts.js" | "web/index.js" => "process.exit(require('child_process').x)",
                 "dollar.ts" => "import { $ } from \"bun\"",
@@ -1909,6 +1946,11 @@ node node_modules/@x/y/bin/gulp.js build
 npm-run-all2 hides
 node loads.js
 python loads.py
+python from.py
+node joins.js
+node dots.js
+node web/up.js
+cd web && node ../node_modules/gulp/bin/gulp.js build
 php loads.php
 esr well.js
 BASH_ENV=t.sh npm run here
@@ -2065,6 +2107,7 @@ node ./node_modules/.bin/cross-env A=1 run-s here
 node node_modules/npm-run-all/bin/npm-run-all/index.js here
 node node_modules/.bin/jest -t "a b"
 node --inspect-brk=9 node_modules/typescript/bin/tsc -p .
+node plain.js
 npx @a/b --x
 node_modules/.bin/asked --x
 eslint src/ignore-errors.test.ts

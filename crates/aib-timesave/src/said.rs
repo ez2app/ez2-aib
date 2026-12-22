@@ -108,6 +108,38 @@ pub fn own_line(l: &str) -> &str {
     without_name(l).unwrap_or(l)
 }
 
+/// What the tests wrote to the screen while they ran is taken out, where the tool marks it (jest's
+/// `● Console`, vitest's `stderr | …`): a test that passed may write of an error it was to meet.
+pub fn without_logs(out: &str) -> String {
+    let out = plain(out);
+    let mut log = false;
+    let mut kept = String::with_capacity(out.len());
+    for l in out.lines() {
+        let own = own_line(l).trim();
+        let starts = |all: &[&str]| all.iter().any(|w| own.starts_with(w));
+        if own == "● Console" || starts(&["stderr | ", "stdout | "]) {
+            log = true;
+        } else if starts(&[
+            "● ",
+            "PASS ",
+            "FAIL ",
+            "Test Suites:",
+            "Test Files ",
+            "✓ ",
+            "× ",
+            "❯ ",
+            "⎯",
+        ]) {
+            log = false;
+        }
+        if !log {
+            kept.push_str(l);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
 /// What stands before a line where a tool runs others: turbo `web:test: …`, pnpm
 /// `packages/a test: …`.
 fn without_name(l: &str) -> Option<&str> {
@@ -432,7 +464,6 @@ pub fn is_sum(l: &str) -> bool {
         "Plugins have been disabled",
         "error during build",
         "error: 'test failed'",
-        "subtest failed",
         // where, not why
         "at ",
         "Script ",
@@ -444,6 +475,10 @@ pub fn is_sum(l: &str) -> bool {
         "! Interrupted",
     ];
     let l = l.trim().trim_matches(['=', '_', '-', ' ', '!']);
+    // `error: '2 subtests failed'`
+    if l.ends_with("subtest failed'") || l.ends_with("subtests failed'") {
+        return true;
+    }
     // `# tests 3`, not `# Error: Cannot find module`
     let counts = [
         "tests",
@@ -693,6 +728,19 @@ mod tests {
         }
         let many: String = (0..9).map(|n| format!("not ok 1 - t{n}\n")).collect();
         assert_eq!(failed(&many).len(), 5);
+    }
+
+    #[test]
+    fn what_a_test_wrote_while_it_ran_is_no_reason() {
+        let jest = "PASS a.test.js\n  ● Console\n\n    console.error\n      TypeError: x\n\n\
+                    FAIL b.test.js\n  ● sums\n    no\nTests: 1 failed";
+        assert_eq!(
+            without_logs(jest),
+            "PASS a.test.js\nFAIL b.test.js\n  ● sums\n    no\nTests: 1 failed\n",
+            "reason: log_taken"
+        );
+        let vitest = "stderr | a.test.ts > x\nTypeError: x\n\n ❯ b.test.ts\n FAIL  b.test.ts > y";
+        assert_eq!(without_logs(vitest), " ❯ b.test.ts\n FAIL  b.test.ts > y\n");
     }
 
     #[test]
