@@ -2546,8 +2546,10 @@ fn zone_after(s: &str) -> Option<i64> {
 /// Words that say the account's usage is used up (9ad07 12-15, Andy's r40o screenshot), as the
 /// programs printed them on this machine: claude "You've hit your weekly limit · resets …" and
 /// "… out of usage credits", codex "You've hit your usage limit … try again at …", the API's
-/// "… usage limits. You will regain access on …". Narrower than [`is_rate_limit_line`]: a 429,
-/// a bad key or a failed login is not a used-up account and keeps its own words.
+/// "… usage limits. You will regain access on …"; agy "Individual quota reached … Resets in …"
+/// (measured 1.5.19, [`crate::agy_wire`]); and those of [`USED_UP_SAID`], from the brands' public
+/// issue trackers. Narrower than [`is_rate_limit_line`]: a 429, a bad key or a failed login is
+/// not a used-up account and keeps its own words.
 pub fn is_usage_limit_text(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
     low.contains("hit your weekly limit")
@@ -2556,7 +2558,36 @@ pub fn is_usage_limit_text(text: &str) -> bool {
         || low.contains("out of usage credits")
         || low.contains("regain access on")
         || low.contains("credit balance is too low")
+        || USED_UP_SAID.iter().any(|(_, w)| low.contains(w))
         || low.contains("exceeded your current quota")
+}
+
+/// What each brand's own program says of an account that is used up, in lower case, and where
+/// it was seen. No tool says these, so they count on stderr too ([`own_used_up`]).
+const USED_UP_SAID: [(&str, &str); 9] = [
+    // pingdotgg/t3code issue 10472 (app-server); codex 0.173.0 run against a test server (dev.to,
+    // its-tahir, 2026-12)
+    ("codex", "workspace is out of credits"),
+    ("codex", "hit your spend cap"),
+    ("codex", "the usage limit has been reached"),
+    // google-antigravity/antigravity-cli issue 1018
+    ("agy", "individual quota reached"),
+    // github/copilot-cli issues 730 and 3431: `402 {"error":{"message":"You have no quota",
+    // "code":"quota_exceeded"}}`, "Quota exceeded. Upgrade to increase your limit"
+    ("copilot", "you have no quota"),
+    ("copilot", "quota exceeded. upgrade to increase"),
+    ("copilot", "exceeded your premium request allowance"),
+    // Pullwright/agent-ops issue 2246 (grok-build's own source): the free limit, a 403's body
+    ("grok", "grok build usage limit"),
+    ("grok", "run out of credits"),
+];
+
+/// Does `line` say in the own words of brand `family_name` that its account is used up?
+pub fn own_used_up(family_name: &str, line: &str) -> bool {
+    let low = line.to_ascii_lowercase();
+    USED_UP_SAID
+        .iter()
+        .any(|(f, w)| *f == family_name && low.contains(w))
 }
 
 /// What the provider refuses an account for, when that is no limit ([`PAYMENT`], [`LOGIN`]):
@@ -2585,6 +2616,10 @@ pub fn trouble_of(line: &str) -> Option<&'static str> {
         "invalid api key",
         "authentication_failed",
         "authentication_error",
+        // agy 1.5.19 (measured); codex (pingdotgg/t3code issue 23720); copilot (GitHub's docs)
+        "authentication failed or timed out",
+        "access token could not be refreshed",
+        "no authentication information found",
         "please run /login",
     ])
     .then_some(LOGIN)
@@ -2739,8 +2774,11 @@ pub fn limit_said(line: &str, now: u64) -> Value {
     let mut w = json!({"status": "limited"});
     if let Some(r) = reset_from_text(line, now) {
         w["resets_at"] = json!(r);
+    } else if let Some(after) = crate::agy_wire::resets_in(line) {
+        w["resets_at"] = json!(now.saturating_add(after));
     }
-    json!({"status": "limited", "windows": [w], "said": true})
+    json!({"status": "limited", "windows": [w], "said": true,
+        "used_up": is_usage_limit_text(line)})
 }
 
 /// A quota `q` seen for account `id` from `seat`, put in the book: at its limit ⇒ until the time
@@ -2774,6 +2812,23 @@ pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) ->
     }
     match limit_of(q, t) {
         Some(until) => {
+            // what says no time never shortens the end that is known
+            let told = |w: &Vec<Value>| {
+                let ends = |w: &Value| w["resets_at"].as_u64().is_some_and(|r| r > t);
+                w.iter().any(ends)
+            };
+            let guess = !q["windows"].as_array().is_some_and(told);
+            let known = b.limits.get(id).map_or(0, |l| l.until);
+            // used up again right after the last guess ran out: not tried every hour, or its
+            // seats would go round their accounts all day, each time in a new conversation
+            let again = q["used_up"].as_bool() == Some(true)
+                && !keeps_going(Some(id))
+                && (known..known.saturating_add(GUESS_S)).contains(&t);
+            let until = match guess {
+                true if again => t + TROUBLE_RETRY_S,
+                true => until.max(known),
+                false => until,
+            };
             let same =
                 b.limits.get(id).is_some_and(|l| l.until == until) && b.waiting.contains_key(seat);
             b.limits.insert(id.to_owned(), Limit { until });
@@ -2946,6 +3001,9 @@ pub fn is_rate_limit_line(line: &str) -> bool {
     if trouble_of(line).is_some() {
         return true;
     }
+    if is_usage_limit_text(line) {
+        return true;
+    }
     let low = of_the_account(&line.to_ascii_lowercase());
     low.contains("rate limit")
         || low.contains("rate_limit")
@@ -2973,7 +3031,37 @@ pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
     if !is_rate_limit_line(line) {
         return;
     }
+    if let Some(seat) = seat_id {
+        said_in_turn(seat, line);
+    }
     saw_quota(seat_id, family_name, &limit_said(line, now()));
+}
+
+/// What each seat's program itself said of its account in the turn now running, when that line
+/// is not its result (copilot says why on one line and ends with an empty result): read at the
+/// turn's end ([`turn_ended`]).
+fn turn_words() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
+    static M: std::sync::Mutex<BTreeMap<String, String>> = std::sync::Mutex::new(BTreeMap::new());
+    &M
+}
+
+/// `line` is kept for the end of `seat_id`'s turn; words of a used-up account stay before any
+/// other.
+fn said_in_turn(seat_id: &str, line: &str) {
+    let mut m = turn_words()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !m.get(seat_id).is_some_and(|had| is_usage_limit_text(had)) {
+        m.insert(seat_id.to_owned(), line.to_owned());
+    }
+}
+
+/// A turn of `seat_id` begins, or the seat is stopped: what was said before is not of it.
+pub fn turn_begins(seat_id: &str) {
+    turn_words()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
 }
 
 /// Does a line of a program's stderr say a limit? Its tools and helpers print there too, so a
@@ -3015,9 +3103,34 @@ pub fn saw_rate_limit_stderr(
         }
         _ => Some(limit_said(line, t)),
     };
-    if let Some(q) = q {
-        saw_quota(seat_id, family_name, &q);
+    let Some(q) = q else {
+        return;
+    };
+    // the seat goes on only for the brand's own words, or on an account known to be used up
+    // before this line: a tool prints there too, and a seat of these brands begins anew elsewhere
+    let far = |seat: &str| {
+        crate::plugins_page::home_now().is_some_and(|home| {
+            by.is_some_and(|by| used_up_for_long(&read_book(&home), by, t)) && !person_stopped(seat)
+        })
+    };
+    let goes = seat_id.filter(|seat| own_used_up(family_name, line) || far(seat));
+    if let Some(seat) = goes {
+        said_in_turn(seat, line);
     }
+    saw_quota(seat_id, family_name, &q);
+    // the turn's result may be out already
+    if let Some(seat) = goes {
+        let at = crate::sessions::now_rfc3339();
+        limit_failed()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(seat.to_owned(), at);
+    }
+}
+
+/// Is account `id` known to be at its limit for longer than a guess ([`GUESS_S`]) holds?
+fn used_up_for_long(b: &Book, id: &str, t: u64) -> bool {
+    b.limits.get(id).is_some_and(|l| l.until > t + GUESS_S)
 }
 
 /// The seats whose stderr marked their account ([`saw_rate_limit_stderr`]).
@@ -3194,7 +3307,9 @@ pub fn relay_pick(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(seat)
             .filter(|id| *id != from && !b.full(id, t) && usable(home, id))
-            .filter(|id| b.may_take(id, Some(seat)));
+            .filter(|id| b.may_take(id, Some(seat)))
+            // (one that refused it in this chain already is not gone back to)
+            .filter(|id| !chain.as_ref().is_some_and(|c| c.tried.contains(id)));
         let to = match given {
             Some(id) => id,
             None => pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
@@ -3421,7 +3536,22 @@ pub fn seats_movable(
 ) -> Vec<String> {
     let mut seen = b.clone();
     seen.waiting.retain(|s, _| !carried.contains(s));
-    seats_to_move(&seen, live, t, in_use_of_seat, usable)
+    // a limit that is over within the hour (a guess, too) costs an idle seat less than the new
+    // conversation it would begin elsewhere; one that was refused itself is `carried`
+    let waits_it_out = |seat: &String| {
+        live.iter()
+            .find(|(s, _, _)| s == seat)
+            .is_some_and(|(_, fam, _)| {
+                let cur = in_use_of_seat(seat, fam);
+                !keeps_conversation(fam)
+                    && !b.cap_reached_at(&cur, t)
+                    && b.trouble_at(&cur, t).is_none()
+                    && !used_up_for_long(b, &cur, t)
+            })
+    };
+    let mut out = seats_to_move(&seen, live, t, in_use_of_seat, usable);
+    out.retain(|s| carried.contains(s) || !waits_it_out(s));
+    out
 }
 
 /// How long a move is shown before it goes (Andy 12-17: automatic, no confirmation, but a
@@ -4787,11 +4917,29 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         queued,
         crate::seat_input::dgrs_input_on(),
     )?;
+    // a new conversation there: shown and counted down first, as an idle seat's move is, so
+    // its person can stop it. The move comes back here with the countdown's own mark
+    let asked = book_moved(seat_id) || crate::relay_wait::forced(seat_id, t);
+    let fam = meta.as_ref().map_or("", |m| m.provider.as_str());
+    if handoff.is_none() && stuck && counts_down_first(fam, asked) {
+        crate::relay_wait::carried().left(seat_id);
+        return Err(COUNTS_DOWN);
+    }
     match handoff {
         Some(h) => relay_go(st, home, judged, h, unclosed, t).await,
         None if stuck => relay_rejoin(st, home, judged, t).await,
         None => Err("no_handoff"),
     }
+}
+
+/// Why [`relay_one`] left a seat where it is: its countdown comes first.
+const COUNTS_DOWN: &str = "counts_down";
+
+/// Is a seat refused on its account shown a countdown before it moves? One of a brand that
+/// begins a new conversation there, unless its countdown is over (`asked`); a claude seat takes
+/// its conversation along and goes at once.
+fn counts_down_first(provider: &str, asked: bool) -> bool {
+    !asked && !family(provider).is_some_and(|f| keeps_conversation(f.name))
 }
 
 // ---- a seat stuck at its limit (DESIGN-usage-limit-relay §2A, afb95 2A M1 M2 N1 N2) ----
@@ -4833,6 +4981,7 @@ fn turn_went_at(seat_id: &str) -> Option<String> {
 /// the relay that moved it; a second relay needs a turn of its own that fails on the next
 /// account's limit (RJ8; aeb5c REVIEW-NOTE-rj8-r2 N2).
 fn limit_record_gone(seat_id: &str) {
+    turn_begins(seat_id);
     let mut failed = limit_failed()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -4861,6 +5010,17 @@ pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
 /// ([`limit_failed`]); any other end takes it away. Either way the program has read its
 /// context file, which goes.
 pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
+    // a result with no word of the account: what the program said of it before, in this turn
+    let said = turn_words()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
+    let failed = failed.map(|f| match &said {
+        Some(said) if !stops_account(f) => said,
+        // (a bare 429 at the end says less than the words before it)
+        Some(said) if is_usage_limit_text(said) && !is_usage_limit_text(f) => said,
+        _ => f,
+    });
     // a brand that starts anew on another account goes on there only when this one is of no use
     // for hours: used up, unpaid, or signed out twice. A short refusal (429, one refused login)
     // is over by itself, and the seat is told to go on where it is
@@ -4869,22 +5029,8 @@ pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(seat_id)
         .cloned();
-    let keeps = on
-        .as_deref()
-        .and_then(|id| id.split(':').next().map(keeps_conversation))
-        .unwrap_or(true);
-    let gone_for_long = |s: &str| match trouble_of(s) {
-        Some(PAYMENT) => true,
-        Some(_) => crate::plugins_page::home_now()
-            .zip(on.as_deref())
-            .is_some_and(|(home, id)| {
-                let b = read_book(&home);
-                b.trouble_at(id, now()).is_some_and(|x| !x.unsure())
-            }),
-        None => false,
-    };
-    let stops_account =
-        |s: &str| is_usage_limit_text(s) || gone_for_long(s) || (keeps && is_rate_limit_line(s));
+    let home = crate::plugins_page::home_now();
+    let stops_account = |s: &str| ends_the_stay(home.as_deref(), on.as_deref(), s, now());
     // a turn that did not fail on a limit: the seat's relay chain is over (r5 F3)
     if !failed.is_some_and(stops_account) {
         if let Some(home) = crate::plugins_page::home_now() {
@@ -4893,6 +5039,10 @@ pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
                 trouble_over(&home, seat_id);
             }
         }
+    }
+    // it went well where it is: nothing to count it down for
+    if failed.is_none() && !keeps_going(on.as_deref()) {
+        crate::relay_wait::carried().goes(seat_id);
     }
     let at = crate::sessions::now_rfc3339();
     record_turn_end(
@@ -4915,6 +5065,42 @@ pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
         .remove(seat_id);
     if let Some(p) = ctx {
         let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Does the brand of account `on` take its conversation along (unknown: as claude)?
+fn keeps_going(on: Option<&str>) -> bool {
+    on.and_then(|id| id.split(':').next().map(keeps_conversation))
+        .unwrap_or(true)
+}
+
+/// Does `seat_id` run a brand that takes its conversation along ([`keeps_going`])?
+fn goes_with_its_talk(seat_id: &str) -> bool {
+    let on = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .cloned();
+    keeps_going(on.as_deref())
+}
+
+/// Does a turn that failed with the words `s` on account `on` make its seat go on elsewhere at
+/// once? Used-up words and a refused payment: every brand. A short refusal (a 429, one refused
+/// login): a brand that takes its conversation along; any other only when the account is known
+/// to be of no use for hours (a second seat of it is told the same short words).
+fn ends_the_stay(home: Option<&Path>, on: Option<&str>, s: &str, t: u64) -> bool {
+    let keeps = keeps_going(on);
+    let known = |of: &dyn Fn(&Book, &str) -> bool| {
+        home.zip(on)
+            .is_some_and(|(home, id)| of(&read_book(home), id))
+    };
+    if is_usage_limit_text(s) || (keeps && is_rate_limit_line(s)) {
+        return true;
+    }
+    match trouble_of(s) {
+        Some(PAYMENT) => true,
+        Some(_) => known(&|b, id| b.trouble_at(id, t).is_some_and(|x| !x.unsure())),
+        None => is_rate_limit_line(s) && known(&|b, id| used_up_for_long(b, id, t)),
     }
 }
 
@@ -5734,9 +5920,12 @@ pub fn ensure_started(st: Option<AppState>) {
                         // an automatic move that could not go: said once, and not tried again
                         // for RELAY_EVERY_S (no card every look for a seat that cannot move)
                         if move_failed(&seat) {
-                            let _ = with_book(&home, |b| {
-                                b.waiting.remove(&seat);
-                            });
+                            // (one its account refused waits on: it is told when that frees)
+                            if limit_failed_at(&seat).is_none() || goes_with_its_talk(&seat) {
+                                let _ = with_book(&home, |b| {
+                                    b.waiting.remove(&seat);
+                                });
+                            }
                             if pass_says_failed(why) {
                                 append_event(
                                     &st,
@@ -13516,6 +13705,283 @@ mod tests {
         assert!(stderr_limit(line));
         assert!(!stderr_limit("authentication_failed"));
         assert!(!stderr_limit("npm notice done"));
+    }
+
+    /// What each brand's own program says of a used-up account lets its seat go on at once, the
+    /// second and the third seat as the first: on the result line, or on a line before an empty
+    /// result. A turn that went well, and the next turn, take none of it.
+    #[test]
+    fn every_brands_words_of_a_used_up_account_let_its_seats_go_on() {
+        let agy = "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your \
+                   subscription to increase your limits. Resets in 118h1m6s.";
+        let copilot = r#"402 {"error":{"message":"You have no quota","code":"quota_exceeded"}}"#;
+        let on = |seat: &str, id: &str| {
+            running().lock().unwrap().insert(seat.into(), id.into());
+        };
+        for (n, (fam, line)) in [
+            (
+                "codex",
+                "You\u{2019}ve hit your usage limit. Try again at Dec 7th, 2026 10:03 AM.",
+            ),
+            (
+                "codex",
+                "Your workspace is out of credits. Ask your workspace owner to refill in order to continue.",
+            ),
+            ("agy", agy),
+            ("copilot", copilot),
+            ("copilot", "Quota exceeded. Upgrade to increase your limit:"),
+            (
+                "grok",
+                "You've reached your free Grok Build usage limit for now",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(is_rate_limit_line(line), "reason: account_not_marked {line}");
+            for k in 1..=3 {
+                let seat = format!("seat_used_up_{n}_{k}");
+                let failed = || limit_failed_at(&seat).is_some();
+                on(&seat, &first_id(fam));
+                turn_ended(&seat, Some(line));
+                assert!(failed(), "reason: seat_waits_in_vain {line}");
+                crate::relay_wait::carried().left(&seat);
+                turn_ended(&seat, None);
+                assert!(!failed());
+                assert!(
+                    !crate::relay_wait::carried().due(now(), &|_| true).contains(&seat),
+                    "reason: moved_after_a_turn_that_went_well"
+                );
+                // said on a line of its own, then an empty result
+                saw_rate_limit(Some(&seat), fam, line);
+                saw_rate_limit(Some(&seat), fam, "HTTP 429 Too Many Requests");
+                turn_ended(&seat, Some(""));
+                assert!(failed(), "reason: words_before_the_result_lost {line}");
+                // words before a result that says less
+                saw_rate_limit(Some(&seat), fam, line);
+                turn_ended(&seat, Some("HTTP 429 Too Many Requests"));
+                assert!(failed(), "reason: words_before_the_result_lost {line}");
+                // the next turn fails on something else
+                turn_ended(&seat, Some(""));
+                assert!(!failed(), "reason: an_old_turns_words_count");
+                saw_rate_limit(Some(&seat), fam, line);
+                turn_begins(&seat);
+                turn_ended(&seat, Some(""));
+                assert!(!failed(), "reason: an_old_turns_words_count");
+            }
+        }
+        assert!(
+            include_str!("turn_wire.rs").contains(concat!("account_relay::turn_", "begins(seat);")),
+            "reason: an_old_turns_words_count"
+        );
+        // agy says how long: no hour is guessed in its place
+        assert_eq!(
+            limit_of(&limit_said(agy, 1_000), 1_000),
+            Some(1_000 + 118 * 3600 + 66),
+            "reason: agys_time_not_read"
+        );
+    }
+
+    /// A short refusal is waited out by a brand that begins anew elsewhere, but not on an
+    /// account known to be full for hours; its known end stays.
+    #[test]
+    fn a_second_seat_refused_shortly_on_a_full_account_goes_on() {
+        let (d, t) = (tempfile::tempdir().unwrap(), 1_000_000);
+        let short = "HTTP 429 Too Many Requests";
+        let ends = |id: &str, s: &str| ends_the_stay(Some(d.path()), Some(id), s, t);
+        for fam in ["codex", "grok", "copilot", "agy"] {
+            let id = first_id(fam);
+            let refused = |seat: &str| {
+                with_book(d.path(), |b| {
+                    reading_in_book(b, &id, seat, &limit_said(short, t), t)
+                })
+                .unwrap();
+            };
+            refused("s1");
+            assert!(!ends(&id, short), "reason: short_refusal_moves_the_seat");
+            let far = t + 400_000;
+            with_book(d.path(), |b| {
+                b.limits.insert(id.clone(), Limit { until: far })
+            })
+            .unwrap();
+            refused("s2");
+            assert_eq!(
+                read_book(d.path()).limits[&id].until,
+                far,
+                "reason: known_end_shortened"
+            );
+            assert!(ends(&id, short), "reason: second_seat_waits_in_vain");
+            // agy's own limit line with no time keeps it too
+            let line = crate::agy_wire::quota_line("RESOURCE_EXHAUSTED (code 429)", t).unwrap();
+            let (_, q) = crate::usage::quota_of(&serde_json::from_str(&line).unwrap()).unwrap();
+            with_book(d.path(), |b| reading_in_book(b, &id, "s3", &q, t)).unwrap();
+            assert_eq!(
+                read_book(d.path()).limits[&id].until,
+                far,
+                "reason: known_end_shortened"
+            );
+            // a login refused once is no limit, whatever the account's
+            assert!(!ends(&id, "invalid x-api-key"));
+            assert!(ends(&id, "HTTP 402: status 402"));
+        }
+        assert!(ends("claude:first", short));
+        assert!(!ends("claude:first", "API Error: 529 Overloaded."));
+    }
+
+    /// A brand that begins a new conversation elsewhere is counted down first, so its person can
+    /// stop the move; a chain never goes back to an account that refused the seat in it.
+    #[test]
+    fn a_move_to_a_new_conversation_is_counted_down_first() {
+        for fam in ["codex", "grok", "copilot", "agy"] {
+            assert!(
+                counts_down_first(fam, false),
+                "reason: moved_with_no_warning"
+            );
+            assert!(!counts_down_first(fam, true), "reason: counted_down_again");
+        }
+        // aibd just started: only what it found on the list waits for the first readings
+        let mut c = crate::relay_wait::Carried::found(["old".to_owned()].into(), 100);
+        c.left("refused");
+        assert_eq!(
+            c.due(101, &|_| true),
+            ["refused".to_owned()].into(),
+            "reason: refused_seat_waits_for_the_start"
+        );
+        assert_eq!(
+            c.due(100 + crate::relay_wait::CARRIED_AFTER_S, &|_| true)
+                .len(),
+            2
+        );
+        assert!(!counts_down_first("claude", false));
+        let src = include_str!("account_relay.rs");
+        let one = &src[src.find("async fn relay_one(").unwrap()..];
+        let one = &one[..one.find("\n}\n").unwrap()];
+        let (judged, counted, goes) = (
+            one.find("waits.ready_in(").unwrap(),
+            one.find(concat!("stuck && counts_down_", "first(fam, asked)"))
+                .unwrap(),
+            one.find("relay_rejoin(").unwrap(),
+        );
+        assert!(
+            judged < counted && counted < goes && one.contains("carried().left(seat_id)"),
+            "reason: moved_with_no_warning"
+        );
+        // its last move failed: it stays on the list, to be told when its account frees
+        assert!(src.contains(concat!(
+            "if limit_failed_at(&seat)",
+            ".is_none() || goes_with_its_talk(&seat) {"
+        )));
+
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("grok:a", "A"), acct("grok:b", "B")];
+            b.seats.insert("s_chain".into(), "grok:a".into());
+        })
+        .unwrap();
+        chain_picked(t.path(), "s_chain", "grok:first", "grok:a");
+        chain_saw_limit(t.path(), "s_chain", "grok:a");
+        targets()
+            .lock()
+            .unwrap()
+            .insert("s_chain".into(), "grok:first".into());
+        let got = relay_pick(t.path(), "s_chain", "grok", RelayHow::Rejoined, 5_000);
+        assert_eq!(
+            got.map(|(_, to, _)| to),
+            Some("B".to_owned()),
+            "reason: went_back_to_one_that_refused_it"
+        );
+    }
+
+    /// An idle seat of a brand that begins anew keeps its conversation through a limit that is
+    /// over within the hour; one refused itself, or on an account full for longer, moves.
+    #[test]
+    fn an_idle_seat_waits_out_a_short_limit() {
+        let t = 1_000_000;
+        for (fam, waits) in [
+            ("claude", false),
+            ("codex", true),
+            ("grok", true),
+            ("copilot", true),
+            ("agy", true),
+        ] {
+            let id = first_id(fam);
+            let mut b = Book {
+                accounts: vec![acct(&format!("{fam}:b"), "B")],
+                ..Default::default()
+            };
+            let live = [("idle".to_owned(), fam.to_owned(), false)];
+            let on = |_: &str, _: &str| first_id(fam);
+            let moves = |b: &Book, carried: &[&str]| {
+                let c = carried.iter().map(|s| (*s).to_owned()).collect();
+                !seats_movable(b, &c, &live, t, &on, &|_| true).is_empty()
+            };
+            let q = limit_said("HTTP 429 Too Many Requests", t);
+            reading_in_book(&mut b, &id, "refused", &q, t);
+            assert_eq!(
+                moves(&b, &[]),
+                !waits,
+                "reason: idle_seat_moved_by_one_429 {fam}"
+            );
+            assert!(moves(&b, &["idle"]), "reason: refused_seat_left {fam}");
+            b.limits.insert(id, Limit { until: t + 90_000 });
+            assert!(moves(&b, &[]), "reason: idle_seat_left {fam}");
+        }
+    }
+
+    /// An account that says "used up" with no time is tried an hour later, and then not every
+    /// hour: its seats would go round their accounts in new conversations all day.
+    #[test]
+    fn a_used_up_account_with_no_time_is_not_tried_every_hour() {
+        let (t, line) = (1_000_000, "402 You have no quota");
+        let mut b = Book::default();
+        let refused = |b: &mut Book, line: &str, t: u64| {
+            reading_in_book(b, "copilot:first", "s", &limit_said(line, t), t);
+            b.limits["copilot:first"].until - t
+        };
+        assert_eq!(refused(&mut b, line, t), GUESS_S);
+        // the same turn says it again
+        assert_eq!(refused(&mut b, line, t + 5), GUESS_S);
+        let t = t + GUESS_S + 60;
+        assert_eq!(
+            refused(&mut b, line, t),
+            TROUBLE_RETRY_S,
+            "reason: tried_every_hour"
+        );
+        assert_eq!(refused(&mut b, line, t + 5), TROUBLE_RETRY_S - 5);
+        // a bare 429 is over by itself, and long after it is a new limit
+        let t = t + TROUBLE_RETRY_S + 60;
+        assert_eq!(refused(&mut b, "HTTP 429", t), GUESS_S);
+        assert_eq!(refused(&mut b, line, t + 3 * GUESS_S), GUESS_S);
+    }
+
+    /// On stderr a tool prints too: only the brand's own words let the seat go on at once.
+    #[test]
+    fn a_tools_words_on_stderr_never_move_a_seat() {
+        let seat = "seat_stderr_words";
+        let goes = |fam: &str, line: &str| {
+            running().lock().unwrap().insert(seat.into(), first_id(fam));
+            turn_ended(seat, None);
+            saw_rate_limit_stderr(Some(seat), fam, Some(&first_id(fam)), line);
+            let late = limit_failed_at(seat).is_some();
+            turn_ended(seat, Some("exited with error"));
+            (late, limit_failed_at(seat).is_some())
+        };
+        for tools in [
+            "npm error 429 Too Many Requests",
+            "You exceeded your current quota, please check your plan",
+            "402 You have no quota",
+        ] {
+            assert_eq!(
+                goes("grok", tools),
+                (false, false),
+                "reason: a_tools_words_move_the_seat {tools}"
+            );
+        }
+        assert_eq!(
+            goes("copilot", "402 You have no quota"),
+            (true, true),
+            "reason: own_words_on_stderr_lost"
+        );
     }
 
     /// Every line that marks an account counts its seat as stuck, so it never waits for a

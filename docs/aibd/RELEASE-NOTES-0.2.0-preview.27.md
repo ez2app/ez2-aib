@@ -6,6 +6,7 @@
 - **API Key 有設上限才會自動用**:沒設上限的 Key 不會被自動選到;你自己把它排在某一席的第一位才會用，驗證窗會寫明花費沒有上限。
 - **沒開「多帳號接力」時只用主帳號**:選帳號、排順序會變灰並寫明原因，以前存的都留著;正在用別組的席不會被停，下次重開才回主帳號，對話帶過去。
 - **帳號順序可以用拖的**:左下「AI 登入」清單和每一席的「用哪一組算力」都能拖曳(鍵盤用「往前」「往後」),每一列有 5 小時和每週用量的格子;沒讀到就寫「沒量過」。這兩處的品牌改用 LOGO，滑過去會跳出名稱。
+- **已知限制**:Grok、Copilot、Agy 的程式如果一直重試，直到這一輪滿 10 分鐘被停掉，不會算成帳號到上限，那一席也不會自己換;這時請按「現在就換」。
 - Windows:以上以自動測試為主，還沒有實機試過。
 
 **preview.26 的內容也在這一版裡**(preview.26 沒有單獨發布)
@@ -20,6 +21,7 @@
 - **An API key is used automatically only with a cap**: a key with none is used only when you put it first for one seat, and the owner check says its spending has no limit.
 - **With relay off only the main account is used**: choosing and ordering are greyed out with the reason, and what you saved is kept. A seat on another account is not stopped; it goes back to the main one at its next restart, with its conversation.
 - **Drag to reorder**: in the AI sign-in list and in each seat's compute source, with 5-hour and weekly usage cells on each row ("not measured" when nothing was read). Brands show as logos there, with the name on hover.
+- **Known limit**: when Grok, Copilot or Agy keeps retrying until the turn is stopped at 10 minutes, that is not counted as the account being used up, and the seat does not move by itself; press "Switch now" then.
 - Windows: covered by automated tests only so far.
 - **Windows, after every update**: the page has to be paired again once, and every AI seat is stopped; start them again one by one on the page. Conversations and data are kept.
 - **Going back to preview.25 or preview.26**: put the old file back; the database needs nothing. First, the older versions also take an API key with no cap by themselves while relay is on: give a Claude key a cap, and press "Emergency stop" on any other brand's key, whose spending is not counted. For preview.25, also archive your bot seats: it lists them but cannot open them. A conversation already written back into your Claude folder stays there, with the older copy beside it.
@@ -36,6 +38,7 @@
 - **API キーは上限があるときだけ自動で使います**:上限のないキーは、ある席の先頭に自分で置いたときだけ使い、費用に上限がないことを確認画面に表示します。
 - **リレーがオフのときはメインアカウントだけを使います**:選択と並べ替えは理由つきで灰色になり、保存した内容は残ります。別のアカウントの席は止めず、次の再起動で会話ごとメインに戻ります。
 - **ドラッグで並べ替え**:AI ログインの一覧と各席の計算リソースで使えます。各行に 5 時間と週の使用量が出ます。ブランドはロゴで表示し、マウスを乗せると名前が出ます。
+- **既知の制限**：Grok、Copilot、Agy のプログラムが再試行を続け、10 分でそのターンが止められた場合は、アカウントの上限とは数えず、席は自動では移りません。そのときは「今すぐ切り替える」を押してください。
 - Windows:今のところ自動テストのみです。
 - **Windows では更新のたびに**:ページをもう一度ペアリングする必要があり、AI の席はすべて止まっています。ページで一つずつ開き直してください。会話とデータは残ります。
 - **preview.25 や preview.26 に戻すとき**:古いファイルを戻すだけで、データベースはそのままです。ただし古い版は、リレーがオンの間は上限のない API キーも自動で使います。先に、Claude のキーには上限を設定し、費用を数えられないほかのブランドのキーは「緊急停止」にしてください。preview.25 に戻す場合は、ボット席もアーカイブしてください(一覧には出ますが開けません)。Claude のフォルダーに書き戻した会話はそのまま残り、以前の分は隣に残っています。
@@ -52,6 +55,7 @@
 - **API 키는 한도가 있을 때만 자동으로 씁니다**: 한도가 없는 키는 직접 어떤 자리의 첫 번째로 둘 때만 쓰며, 확인 창에 지출 한도가 없다고 나옵니다.
 - **릴레이가 꺼져 있으면 기본 계정만 씁니다**: 선택과 순서는 이유와 함께 회색이 되고 저장한 내용은 남습니다. 다른 계정의 자리는 멈추지 않고 다음에 다시 열 때 대화와 함께 기본 계정으로 돌아갑니다.
 - **끌어서 순서 바꾸기**: AI 로그인 목록과 각 자리의 컴퓨팅 소스에서 쓸 수 있고, 줄마다 5시간과 주간 사용량 칸이 있습니다. 브랜드는 로고로 보이고 마우스를 올리면 이름이 나옵니다.
+- **알려진 제한**: Grok, Copilot, Agy 프로그램이 계속 다시 시도하다가 10분이 되어 그 차례가 멈추면 계정 한도로 세지 않으며, 자리도 스스로 옮기지 않습니다. 그때는 「지금 전환」을 눌러 주세요.
 - Windows: 아직 자동 테스트만 했습니다.
 - **Windows에서는 업데이트할 때마다**: 페이지를 한 번 다시 페어링해야 하고, AI 자리는 모두 멈춰 있습니다. 페이지에서 하나씩 다시 열어 주세요. 대화와 데이터는 그대로 남습니다.
 - **preview.25나 preview.26으로 되돌릴 때**: 예전 파일을 다시 넣으면 되고 데이터베이스는 그대로입니다. 다만 예전 버전은 릴레이가 켜져 있으면 한도가 없는 API 키도 자동으로 씁니다. 먼저 Claude 키에는 한도를 정하고, 지출을 셀 수 없는 다른 브랜드의 키는 "긴급 중지"를 눌러 주세요. preview.25로 되돌린다면 봇 자리도 보관해 주세요(목록에는 보이지만 열 수 없습니다). Claude 폴더에 다시 써 넣은 대화는 그대로 남고, 예전 것은 옆에 남아 있습니다.

@@ -450,6 +450,19 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             }
         }
     }
+    // codex ends a turn with a line of its own, not a result line: what the relay reads of a
+    // result is read of it too (without it no codex seat went on from a used-up account)
+    if raw.first() == Some(&b'{') && has(raw, b"turn/completed") {
+        let end = serde_json::from_slice::<Value>(raw)
+            .ok()
+            .and_then(|v| crate::codex_wire::turn_end(&v));
+        if let (Some(sid), Some(end)) = (row.seat_id.as_deref(), end) {
+            if let Some(why) = &end {
+                crate::account_relay::saw_rate_limit_seat(sid, why);
+            }
+            crate::account_relay::turn_ended(sid, end.as_deref());
+        }
+    }
     // only a JSON object line can carry a reading; most lines are skipped without parsing
     if raw.first() != Some(&b'{')
         || !(has(raw, b"\"model\"") || has(raw, b"\"usage\"") || has(raw, b"tokenUsage"))
@@ -1039,6 +1052,37 @@ mod tests {
         }
         assert!(failed_after(
             json!({"type": "result", "is_error": true, "result": "API Error: status 402"})
+        ));
+    }
+
+    /// A codex turn that failed on its account's limit is heard: its end is no result line, and
+    /// nothing else told the relay (Andy 12-22: the seat waited for the limit to end).
+    #[test]
+    fn a_codex_turn_that_failed_on_its_limit_is_heard() {
+        let b = Board::default();
+        b.bind("s_cx_end", Some("seat_codex_turn_end"));
+        let failed_after = |status: &str, error: Value| {
+            let end = json!({"method": "turn/completed", "params": {"threadId": "t",
+                "turn": {"id": "u", "status": status, "error": error}}});
+            b.observe("s_cx_end", end.to_string().as_bytes(), AT);
+            crate::account_relay::limit_failed_at("seat_codex_turn_end").is_some()
+        };
+        let used_up = json!({"message": "You\u{2019}ve hit your usage limit. Try again later.",
+            "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null});
+        assert!(
+            failed_after("failed", used_up),
+            "reason: codex_limit_not_heard"
+        );
+        assert!(!failed_after("completed", Value::Null));
+        // codex's own name for it, whatever the message
+        assert!(failed_after(
+            "failed",
+            json!({"message": "no", "codexErrorInfo": "usageLimitExceeded"})
+        ));
+        assert!(!failed_after("interrupted", Value::Null));
+        assert!(!failed_after(
+            "failed",
+            json!({"message": "stream disconnected", "codexErrorInfo": "other"})
         ));
     }
 

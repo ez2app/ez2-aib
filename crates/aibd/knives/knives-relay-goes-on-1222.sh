@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SGO1–SGO57 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
+# SGO1–SGO79 (Andy 12-22): a seat whose account is used up, unpaid or signed out goes on by itself on
 # the next one of the same brand; an API key goes on its own only with a cap; plugin off, a seat
 # uses the first account and nothing is chosen; the owner may switch a seat at once, never cutting
 # a test machine or unread work; a seat's own order is bound whole to the owner's fingerprint.
@@ -139,4 +139,58 @@ k a_limit_on_stderr_shortens_none_and_marks_no_other_account '    if on != Some(
 k a_limit_on_stderr_shortens_none_and_marks_no_other_account 'trouble_of(line).is_none() && is_rate_limit_line(line)' 'is_rate_limit_line(line)'
 # SGO57 a seat rested while it is moved is started again (reason: started_after_its_rest)
 k a_seat_rested_while_it_is_moved_stays_stopped '    if moving {' '    if false {'
+# SGO58 a codex turn that failed on its limit is not heard (reason: codex_limit_not_heard)
+python3 -I scripts/knife.py crates/aibd/src/usage.rs 'has(raw, b"turn/completed")' 'has(raw, b"turn/never")' \
+  --expect-fail "usage::tests::a_codex_turn_that_failed_on_its_limit_is_heard" \
+  -- cargo test -p aibd --locked --lib "usage::tests::a_codex_turn_that_failed_on_its_limit_is_heard"
+# SGO59 a guessed hour counts as used up for long (reason: short_refusal_moves_the_seat)
+k a_second_seat_refused_shortly_on_a_full_account_goes_on 'is_some_and(|l| l.until > t + GUESS_S)' 'is_some_and(|l| l.until > t)'
+# SGO60 a second seat refused shortly on a full account waits there (reason: second_seat_waits_in_vain)
+k a_second_seat_refused_shortly_on_a_full_account_goes_on '        None => is_rate_limit_line(s) && known(' '        None => is_rate_limit_line(s) && !known('
+# SGO61 words that say no time shorten the end that is known (reason: known_end_shortened)
+k a_second_seat_refused_shortly_on_a_full_account_goes_on 'true => until.max(known),' 'true => until,'
+# SGO62 what was said before an empty result is lost (reason: words_before_the_result_lost)
+k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'Some(said) if !stops_account(f) => said,' 'Some(said) if stops_account(f) && false => said,'
+# SGO63 words of an old turn stay (reason: an_old_turns_words_count)
+k every_brands_words_of_a_used_up_account_let_its_seats_go_on $'        .remove(seat_id);\n    let failed = failed.map(' $'        .get(seat_id)\n        .cloned();\n    let failed = failed.map('
+# SGO64 a tool's words on stderr move the seat (reason: a_tools_words_move_the_seat)
+k a_tools_words_on_stderr_never_move_a_seat 'own_used_up(family_name, line) || far(seat)' 'is_usage_limit_text(line) || far(seat)'
+# SGO65 another brand's words count too (reason: a_tools_words_move_the_seat)
+k a_tools_words_on_stderr_never_move_a_seat '*f == family_name && low.contains(w)' '(*f == family_name || true) && low.contains(w)'
+# SGO66 a seat goes to a new conversation with no countdown (reason: moved_with_no_warning)
+k a_move_to_a_new_conversation_is_counted_down_first 'stuck && counts_down_first(fam, asked)' 'stuck && counts_down_first(fam, true)'
+# SGO67 its countdown over, it is counted down again (reason: counted_down_again)
+k a_move_to_a_new_conversation_is_counted_down_first '    !asked && !family(provider)' '    !family(provider)'
+# SGO68 a chain goes back to an account that refused the seat (reason: went_back_to_one_that_refused_it)
+k a_move_to_a_new_conversation_is_counted_down_first '.filter(|id| !chain.as_ref().is_some_and(|c| c.tried.contains(id)))' '.filter(|_| true)'
+# SGO69 a seat whose move failed is off the list, never told that its account frees
+k a_move_to_a_new_conversation_is_counted_down_first 'if limit_failed_at(&seat).is_none() || goes_with_its_talk(&seat) {' 'if true {'
+# SGO70 a turn that went well leaves the countdown (reason: moved_after_a_turn_that_went_well)
+k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'if failed.is_none() && !keeps_going(' 'if failed.is_some() && !keeps_going('
+# SGO71 how long agy says is not read (reason: agys_time_not_read)
+k every_brands_words_of_a_used_up_account_let_its_seats_go_on '= crate::agy_wire::resets_in(line) {' '= crate::agy_wire::resets_in("") {'
+# SGO72 a codex turn its person stopped counts as one that went well (reason: interrupted_taken_for_well)
+python3 -I scripts/knife.py crates/aibd/src/codex_wire.rs $'    if status == Some("interrupted") {\n        return Some(Some(String::new()));' $'    if status == Some("interrupted") {\n        return Some(None);' \
+  --expect-fail "codex_wire::tests::a_turns_end_says_how_it_ended" \
+  -- cargo test -p aibd --locked --lib "codex_wire::tests::a_turns_end_says_how_it_ended"
+# SGO73 a login codex lost is not told (reason: lost_login_not_told)
+python3 -I scripts/knife.py crates/aibd/src/codex_wire.rs 'Some("unauthorized") if' 'Some("never") if' \
+  --expect-fail "codex_wire::tests::a_turns_end_says_how_it_ended" \
+  -- cargo test -p aibd --locked --lib "codex_wire::tests::a_turns_end_says_how_it_ended"
+# SGO74 what the turn before said is kept into the next (reason: an_old_turns_words_count)
+python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs 'crate::account_relay::turn_begins(seat);' 'let _ = seat;' \
+  --expect-fail "account_relay::tests::every_brands_words_of_a_used_up_account_let_its_seats_go_on" \
+  -- cargo test -p aibd --locked --lib "account_relay::tests::every_brands_words_of_a_used_up_account_let_its_seats_go_on"
+# SGO75 one bare 429 moves the account's idle seats (reason: idle_seat_moved_by_one_429)
+k an_idle_seat_waits_out_a_short_limit 'out.retain(|s| carried.contains(s) || !waits_it_out(s));' 'out.retain(|s| carried.contains(s) || !waits_it_out(s) || true);'
+# SGO76 a seat refused itself is not moved within the hour (reason: refused_seat_left)
+k an_idle_seat_waits_out_a_short_limit 'out.retain(|s| carried.contains(s) || !waits_it_out(s));' 'out.retain(|s| !waits_it_out(s));'
+# SGO77 a used-up account with no time is tried every hour (reason: tried_every_hour)
+k a_used_up_account_with_no_time_is_not_tried_every_hour 'true if again => t + TROUBLE_RETRY_S,' 'true if again => t + GUESS_S,'
+# SGO78 a bare 429 at the end hides the words before it (reason: words_before_the_result_lost)
+k every_brands_words_of_a_used_up_account_let_its_seats_go_on 'Some(said) if is_usage_limit_text(said) && !is_usage_limit_text(f) => said,' 'Some(said) if is_usage_limit_text(said) && false => said,'
+# SGO79 a seat refused soon after aibd started is not counted down (reason: refused_seat_waits_for_the_start)
+python3 -I scripts/knife.py crates/aibd/src/relay_wait.rs 'return self.since.clone();' 'return BTreeSet::new();' \
+  --expect-fail "account_relay::tests::a_move_to_a_new_conversation_is_counted_down_first" \
+  -- cargo test -p aibd --locked --lib "account_relay::tests::a_move_to_a_new_conversation_is_counted_down_first"
 echo "knives-relay-goes-on: 全咬"

@@ -724,6 +724,9 @@ fn run_turn(
         .find(|(k, _)| k == "AIB_SEAT_ID")
         .map(|(_, v)| v.clone());
     let limit_seat = err_seat.clone();
+    if let Some(seat) = err_seat.as_deref() {
+        crate::account_relay::turn_begins(seat);
+    }
     // r46 afb95 M1: what the program refuses is its account's, the account it was started on
     let err_by = err_seat
         .as_deref()
@@ -742,7 +745,12 @@ fn run_turn(
                 crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
             if crate::account_relay::stderr_limit(&line) {
-                *locked(&limit_heard) = Some(line.clone());
+                // the brand's own words of a used-up account stay before a later tool's 429
+                let mut heard = locked(&limit_heard);
+                let own = |l: &String| crate::account_relay::own_used_up(err_brand, l);
+                if !heard.as_ref().is_some_and(own) {
+                    *heard = Some(line.clone());
+                }
             }
             if let Some(w) = ew.as_mut() {
                 let _ = w.write_all(line.as_bytes());

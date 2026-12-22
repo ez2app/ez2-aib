@@ -26,7 +26,7 @@
 //! `initialize`, answers `thread/start` with a thread id (`th-fake-<pid>`, and records the
 //! developerInstructions it got as `persona` on that line of the log), and for each
 //! `turn/start` prints an agentMessage item with the turn's text and `turn/completed` (the
-//! text `hold`: no turn/completed). The text `ask` makes it send aibd a request first (an
+//! text `hold`: no turn/completed; `used up`: it fails on the account's limit). The text `ask` makes it send aibd a request first (an
 //! approval) and log aibd's answer. A turn/start before the thread exists ends it with rc 3.
 //!
 //! 08de5 11-25 (3e53b REVIEW-copilot e3d07aff L1): copied under the file name `copilot` it acts
@@ -120,6 +120,18 @@ fn codex(pid: u32, log: &mut Option<std::fs::File>) -> ! {
                         &mut out,
                         serde_json::json!({"method": "item/started",
                         "params": {"item": {"type": "userMessage", "id": "it"}}}),
+                    );
+                    continue;
+                }
+                if text == "used up" {
+                    // codex's own words on a plan at its limit (0.173.0)
+                    say(
+                        &mut out,
+                        serde_json::json!({"method": "turn/completed", "params": {"turn": {
+                            "id": "tu", "status": "failed", "error": {
+                                "message": "You\u{2019}ve hit your usage limit. Try again later.",
+                                "codexErrorInfo": "usageLimitExceeded",
+                                "additionalDetails": null}}}}),
                     );
                     continue;
                 }
