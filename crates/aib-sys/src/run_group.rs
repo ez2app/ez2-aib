@@ -105,7 +105,7 @@ const GRACE: Duration = Duration::from_secs(5);
 /// An error (it is no child of ours any more): the number may be somebody else's by now, so
 /// nothing is sent to it (afb95 12-12 0f85f94c7d N1).
 #[cfg(unix)]
-fn exited(pid: u32) -> std::io::Result<bool> {
+pub(crate) fn exited(pid: u32) -> std::io::Result<bool> {
     // SAFETY: `siginfo_t` is plain data; all zero is a value of it.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let how = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
@@ -121,7 +121,7 @@ fn exited(pid: u32) -> std::io::Result<bool> {
 /// `SIGKILL` to whatever is left of our child's group. The child is not reaped yet (the caller
 /// does it afterwards), so the number is still its group's.
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+pub(crate) fn kill_group(pid: u32) {
     let Ok(pgid) = i32::try_from(pid) else {
         return;
     };
@@ -132,7 +132,7 @@ fn kill_group(pid: u32) {
 /// `SIGTERM` to the group, [`GRACE`] for the child to end, then [`kill_group`].
 #[cfg(unix)]
 #[allow(clippy::disallowed_methods)] // a short poll, as below
-fn stop_group(pid: u32) {
+pub(crate) fn stop_group(pid: u32) {
     let Ok(pgid) = i32::try_from(pid) else {
         return;
     };
