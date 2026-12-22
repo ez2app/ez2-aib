@@ -23,9 +23,9 @@ use std::path::Path;
 
 const BRIEF: &str = "【aib 資料開始 ";
 
-fn note(brain: &Path, title: &str) {
+fn note(brain: &Path, title: &str, ago_s: i64) {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let at = i64::try_from(now.unwrap().as_millis()).unwrap();
+    let at = i64::try_from(now.unwrap().as_millis()).unwrap() - ago_s * 1000;
     let uid = aibd::note_fmt::Uids::default().new_at(at).unwrap();
     let when = aibd::note_fmt::stamp(at).unwrap();
     let md = format!("---\nuid: {uid}\ntitle: \"{title}\"\ncreated: {when}\n---\n\n字。\n");
@@ -61,7 +61,7 @@ async fn a_raised_seat_is_not_told_its_brains_notes_until_it_is_back() {
         index.to_string(),
     )
     .unwrap();
-    note(&lib.join("fld_a"), "提權前寫的");
+    note(&lib.join("fld_a"), "提權前寫的", 60);
     let page = d.page(true).await;
     let (a, _) = d.open("safe", &cwd).await;
     keep_conversation(&claude, &cwd).await;
@@ -92,7 +92,7 @@ async fn a_raised_seat_is_not_told_its_brains_notes_until_it_is_back() {
     assert_eq!(told(&d, &page, &a).await["why"], "raised");
 
     // a start of its own while it is raised, after another note was written
-    note(&lib.join("fld_a"), "提權中寫的");
+    note(&lib.join("fld_a"), "提權中寫的", 0);
     stop(&d, &a).await;
     let again = json!({"type": "seat_restart", "seat_id": a, "idem_key": "again"});
     // (a start at this permission asks the owner's window first)
