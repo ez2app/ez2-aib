@@ -13,6 +13,8 @@ pub enum Ran {
     None,
     /// The tool says that one failed.
     Failed,
+    /// One passed, and another tool of the same line found no test at all.
+    Part,
     /// It does not say.
     Unknown,
 }
@@ -22,6 +24,8 @@ struct Sum<'a> {
     passed: bool,
     failed: bool,
     none: bool,
+    /// A whole tool found nothing to run, not only one package of several.
+    empty: bool,
     /// `No tests found, exiting with code 1` and the like: the tool ended badly for just that.
     ends_for_none: bool,
     /// Node says a sum of its own; then its `ok` lines are not counted.
@@ -48,7 +52,7 @@ impl Sum<'_> {
         }
     }
     fn nothing(&mut self) {
-        (self.none, self.ends_for_none) = (true, true);
+        (self.none, self.empty, self.ends_for_none) = (true, true, true);
     }
 }
 
@@ -260,7 +264,7 @@ fn line<'a>(l: &'a str, s: &mut Sum<'a>) -> bool {
         .iter()
         .any(|p| l.starts_with(p))
     {
-        s.none = true;
+        (s.none, s.empty) = (true, true);
     } else if [
         "NO TESTS RAN",
         "No tests found, exiting with code",
@@ -389,6 +393,8 @@ pub fn ran(out: &str, each: bool) -> Ran {
     let s = sum(&out);
     if s.failed {
         Ran::Failed
+    } else if s.passed && s.empty {
+        Ran::Part
     } else if s.passed {
         Ran::Some
     } else if s.none || (each && s.go_ok) {
@@ -396,6 +402,29 @@ pub fn ran(out: &str, each: bool) -> Ran {
     } else {
         Ran::Unknown
     }
+}
+
+/// How many tests were left out, as far as the tool says.
+pub fn left_out(out: &str) -> u64 {
+    let out = plain(out);
+    let lines = out.lines().map(str::trim);
+    let one = |l: &str| -> Option<u64> {
+        node(l, "skipped ").or_else(|| {
+            // sums only: jest, vitest, pest; pytest; cargo; bun; PHPUnit; unittest; playwright
+            let t = l.trim_matches(['=', ' ']);
+            let sum = l.starts_with("Tests:")
+                || l.starts_with("Tests  ")
+                || l.starts_with("test result: ")
+                || l.starts_with("OK (skipped=")
+                || (t.starts_with(|c: char| c.is_ascii_digit())
+                    && (t.contains(" in ") || t.split_whitespace().count() == 2));
+            let words = ["skipped", "ignored", "skip", "pending"];
+            let n = words.iter().find_map(|w| before(t, w));
+            sum.then(|| n.or(after(l, "Skipped:")).or(after(l, "skipped=")))?
+        })
+    };
+    let own = |l| one(l).or_else(|| one(without_name(l)?));
+    lines.filter_map(own).sum()
 }
 
 /// It ended badly, and only because there was no test: nothing failed.
@@ -486,8 +515,6 @@ mod tests {
             " Test Files  1 passed (1)\n      Tests  3 passed (3)",
             "3 specs, 0 failures",
             "TOTAL: 3 SUCCESS",
-            // one part of the project has none, another has some
-            "No tests found, exiting with code 0\nTests:       2 passed, 2 total",
         ] {
             assert_eq!(ran(out, false), Ran::Some, "reason: pass_refused {out:?}");
         }
@@ -509,6 +536,9 @@ mod tests {
         ] {
             assert_eq!(ran(out, false), Ran::Unknown, "reason: made_up {out:?}");
         }
+        // one tool of the line found nothing, another has some
+        let two = "No tests found, exiting with code 0\nTests:       2 passed, 2 total";
+        assert_eq!(ran(two, false), Ran::Part, "reason: empty_tool_hidden");
         // told to name each one, and it named none (a TestMain that just ends)
         assert_eq!(ran("ok  \tb\t0.1s", true), Ran::None);
     }
@@ -542,6 +572,27 @@ mod tests {
             "> Task :test\nThere were failing tests. See the report at: x",
         ] {
             assert_eq!(ran(out, false), Ran::Failed, "reason: red_hidden {out:?}");
+        }
+    }
+
+    #[test]
+    fn tests_that_were_left_out_are_counted() {
+        for (out, n) in [
+            ("ℹ pass 1\nℹ skipped 9", 9),
+            ("      Tests  1 passed | 40 skipped (41)", 40),
+            ("Tests:       3 skipped, 2 passed, 5 total", 3),
+            ("web:test: Tests:       3 skipped, 2 passed, 5 total", 3),
+            ("=== 2 passed, 4 skipped in 0.1s ===", 4),
+            (
+                "test result: ok. 2 passed; 0 failed; 5 ignored; 0 measured",
+                5,
+            ),
+            ("OK (skipped=2)", 2),
+            ("  3 passing (1ms)\n  2 pending", 2),
+            ("we skipped 7 items; 7 skipped here by hand", 0),
+            ("ℹ pass 1", 0),
+        ] {
+            assert_eq!(left_out(out), n, "reason: left_out_miscounted {out:?}");
         }
     }
 

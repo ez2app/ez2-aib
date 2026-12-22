@@ -26,6 +26,8 @@ pub struct Now {
     /// The names of the tests that went red.
     pub failed: Vec<String>,
     pub output: Option<String>,
+    /// Tests that were left out, as the tool says.
+    pub left_out: u64,
 }
 
 impl Now {
@@ -36,6 +38,7 @@ impl Now {
             secs: None,
             failed: Vec::new(),
             output: None,
+            left_out: 0,
         }
     }
 }
@@ -84,8 +87,10 @@ pub struct Row {
     pub same: bool,
     /// ④ would run it there.
     pub host: Option<String>,
-    /// The end of what it printed, when that names no place: why it went wrong, in its own words.
+    /// Of what it printed, the last lines that speak of what went wrong.
     pub last_lines: Vec<String>,
+    /// Tests that were left out, as the tool says.
+    pub left_out: u64,
 }
 
 /// One change, for whoever shows it.
@@ -387,6 +392,7 @@ pub fn run(
                 cannot: said.cannot.get(i.id()).map(|n| need(&i.ask.needs[*n])),
                 same: kept.is_none() && said.same.contains_key(i.id()),
                 last_lines: Vec::new(),
+                left_out: 0,
                 host: said.host.get(i.id()).cloned(),
             }
         })
@@ -575,7 +581,8 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
                 !matches!(&item.what, What::Cannot { why, .. } if *why != "tests-not-reached");
             // one that found no test has said all there is to say
             let own = own && now.why.as_deref() != Some("nothing-ran");
-            if own && places.is_empty() && now.failed.is_empty() && now.state != State::Bit {
+            let own = own && !matches!(item.what, What::Knife(_));
+            if own && now.state != State::Bit {
                 last_lines = end_of(text);
             }
             keep_output(out, item.id(), text);
@@ -585,6 +592,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
     r.state = now.state;
     r.why = now.why;
     r.last_lines = last_lines;
+    r.left_out = now.left_out;
     r.secs = now.secs;
     r.spots = places;
     r.failed = now
@@ -598,7 +606,7 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
         json!({
             "id": item.id(), "state": r.state.word(), "why": r.why, "seconds": r.secs,
             "label": aib_ledger::events::clean_text(&item.label),
-            "failed": r.failed,
+            "failed": r.failed, "left_out": r.left_out,
             "at_line": r.spots.iter().map(|s| json!([s.file, s.line])).collect::<Vec<_>>(),
             "would_same": r.same, "would_not_run": r.cannot,
         }),
@@ -614,12 +622,27 @@ fn change(g: &mut Going<'_>, item: &Item, n: usize, now: Now, root: &Path, out: 
     });
 }
 
+/// `postgres://name:secret@host`: a line for a screen does not carry the secret. The whole output
+/// in its file is as the tool said it.
+fn no_password(l: &str) -> String {
+    let word = |w: &str| {
+        let (head, rest) = w.split_once("://")?;
+        let end = rest.find('/').unwrap_or(rest.len());
+        let (own, host) = rest[..end].rsplit_once('@')?;
+        let (name, _) = own.split_once(':')?;
+        Some(format!("{head}://{name}:***@{host}{}", &rest[end..]))
+    };
+    let words = l.split(' ');
+    let words = words.map(|w| word(w).unwrap_or_else(|| w.to_owned()));
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// The last two lines that speak of what went wrong; where none does, the last two that say
 /// something.
 fn end_of(text: &str) -> Vec<String> {
     let lines = text.lines().rev().map(aib_ledger::events::clean_text);
     let lines: Vec<String> = lines
-        .map(|l| l.trim().chars().take(200).collect::<String>())
+        .map(|l| no_password(l.trim()).chars().take(200).collect::<String>())
         .filter(|l| l.chars().any(char::is_alphanumeric))
         .take(200)
         .collect();
@@ -810,6 +833,10 @@ mod tests {
         assert_eq!(end_of(text), ["Error: no such module"]);
         assert_eq!(end_of("a\nb\n===\nc\n"), ["b", "c"]);
         assert!(end_of("").is_empty());
+        assert_eq!(
+            end_of("error at db://me:s3cret@host/x a@b:c http://h/@x"),
+            ["error at db://me:***@host/x a@b:c http://h/@x"]
+        );
     }
 
     /// Why it runs, word by word: the first that holds is the one said.

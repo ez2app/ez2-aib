@@ -101,7 +101,7 @@ fn a_projects_own_commands_run_only_after_a_person_saw_them_and_again_when_chang
     assert_eq!(code, 0, "{text}");
     assert!(p.home.join("built").exists());
     assert!(text.contains("這裡沒跑過"), "reason: why_not_said {text}");
-    assert!(text.contains("上面列的都跑完了"), "{text}");
+    assert!(text.contains("全部通過"), "{text}");
     // seen: not asked again for a change of the source, and the red one says where
     p.lib("3");
     let (code, text) = p.run(&["check", "--lang", "zh-TW"]);
@@ -136,7 +136,7 @@ fn what_did_not_get_its_turn_is_shown_as_waiting() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("停在第 1 項，共 2 項"), "{text}");
     assert!(text.contains("還有 1 項沒跑"), "{text}");
-    assert!(!text.contains("都跑完了"), "reason: not_run_as_run {text}");
+    assert!(!text.contains("全部通過"), "reason: not_run_as_run {text}");
     let (_, text) = p.run(&["show", "--lang", "en"]);
     assert!(
         text.contains("waiting  cargo test --workspace  (earlier: passed)"),
@@ -382,7 +382,7 @@ fn an_ordinary_node_project_in_order_is_all_well_each_time() {
     for _ in 0..2 {
         let (code, text) = ts(d.path(), &args);
         assert_eq!(code, 0, "reason: never_green {text}");
-        assert!(text.contains("Everything listed above ran"), "{text}");
+        assert!(text.contains("All passed"), "{text}");
         let (_, text) = ts(d.path(), &["show", "--root", r, "--lang", "en"]);
         assert!(!text.contains("changed"), "reason: noise {text}");
     }
@@ -410,7 +410,7 @@ fn what_nothing_proves_is_said_to_be_not_sure() {
     ] {
         assert!(text.contains(t), "reason: not_said {t} {text}");
     }
-    assert!(!text.contains("都跑完了"), "{text}");
+    assert!(!text.contains("全部通過"), "{text}");
     let (_, text) = ts(d.path(), &["check", "--root", r, "--json"]);
     let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
     assert_eq!((&last["unsure"], &last["bit"]), (&2.into(), &0.into()));
@@ -441,5 +441,26 @@ fn a_folders_name_is_no_command() {
     assert!(
         !d.path().join("owned").exists(),
         "reason: name_read_as_command"
+    );
+}
+
+/// What was left out is said beside the pass, and a tool that is not there is no failed test.
+#[cfg(unix)]
+#[test]
+fn left_out_tests_and_missing_tools_are_said_for_what_they_are() {
+    let t = "const t=require('node:test');t('a',()=>{});t.skip('b',()=>{});t.skip('c',()=>{})";
+    let json = r#"{"scripts":{"typecheck":"no-such-tool-here","test":"node --test"}}"#;
+    let Some((d, sum)) = scripts(&[("package.json", json), ("a.test.js", t)]) else {
+        return;
+    };
+    let root = d.path().join("p");
+    let r = root.to_str().unwrap();
+    let args = ["check", "--root", r, "--confirm", &sum, "--lang", "zh-TW"];
+    let (code, text) = ts(d.path(), &args);
+    assert_eq!(code, 4, "reason: missing_tool_is_red {text}");
+    assert!(text.contains("還沒安裝"), "{text}");
+    assert!(
+        text.contains("略過 2 支測試"),
+        "reason: left_out_not_said {text}"
     );
 }

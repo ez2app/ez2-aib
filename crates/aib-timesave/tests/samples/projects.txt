@@ -745,7 +745,7 @@ pnpm run test
 not run here:  lint
 not run here: apps/web lint
 not run here: packages/ui lint
-no tests: packages/ui
+no tests: apps/docs, packages/ui
 --- package.json
 {
  "name": "n",
@@ -1766,3 +1766,153 @@ libs/b: Node.js (JavaScript / TypeScript) ? tests-above
 {}
 --- libs/b/b.spec.ts
 x
+
+=== c11-types-that-look-at-nothing
+npm run typecheck
+npm run build
+npm run test
+Node.js (JavaScript / TypeScript) ! types-in-parts
+--- package.json
+{"scripts":{"typecheck":"tsc --noEmit","build":"vite build","test":"vitest run"},"devDependencies":{"typescript":"5"}}
+--- tsconfig.json
+{"files":[],"references":[{"path":"./tsconfig.app.json"}]}
+
+=== c12-vue-looks-into-its-parts
+npm run type-check
+npm run build
+npm run test:unit
+--- package.json
+{"scripts":{"build":"run-p type-check \"build-only {@}\" --","build-only":"vite build","type-check":"vue-tsc --build","test:unit":"vitest"},"devDependencies":{"typescript":"5"}}
+--- tsconfig.json
+{"files":[],"references":[{"path":"./tsconfig.app.json"}]}
+
+=== c13-browser-tests-with-no-script
+npm run test
+not run here:  playwright, cypress
+--- package.json
+{"scripts":{"test":"vitest run"}}
+--- playwright.config.ts
+x
+--- cypress.config.js
+x
+--- e2e/login.spec.ts
+x
+
+=== c14-a-part-hides-its-end
+npm run typecheck ~
+npm run test
+--- package.json
+{"scripts":{"typecheck":"npm run typecheck -ws","test":"npm test -ws"},"workspaces":["p/*"]}
+--- p/a/package.json
+{"scripts":{"typecheck":"tsc --noEmit","test":"node --test"}}
+--- p/b/package.json
+{"scripts":{"typecheck":"tsc --noEmit || true","test":"node --test"}}
+
+=== c15-before-and-after
+npm run build ~
+npm run test ~
+--- package.json
+{"scripts":{"pretest":"tsc --noEmit || true","test":"node --test","prebuild":"node a.js","build":"npm run b2","postb2":"node b.js; true","b2":"vite build"}}
+
+=== c16-called-in-other-ways
+npm run typecheck ~
+npm run build ~
+npm run test ~
+--- package.json
+{"scripts":{"typecheck":"run-s \"check:*\"","check:a":"tsc || true","build":"NODE_ENV=production npm run --silent bundle","bundle":"node red.js | cat","test":"node --run t2","t2":"node --test; true"}}
+
+=== c17-a-shell-file
+npm run typecheck
+npm run build ~
+npm run test ~
+--- package.json
+{"scripts":{"typecheck":"bash scripts/types.sh","build":"./scripts/build.sh","test":"sh ../test.sh"}}
+--- scripts/build.sh
+#!/bin/sh
+tsc
+echo built
+--- scripts/types.sh
+#!/bin/bash
+set -euo pipefail
+cd web
+tsc --noEmit
+vue-tsc --noEmit
+
+=== c18-python-with-no-word-of-it
+npm run test
+back: python3 -m unittest discover -s tests
+tools/check: Python ! tests-not-wired
+--- package.json
+{"scripts":{"test":"node --test"}}
+--- back/Pipfile
+[packages]
+--- back/tests/test_app.py
+import unittest
+--- tools/check/test_x.py
+x = 1
+
+=== c19-django-folder-that-is-no-package
+python3 manage.py test
+Python ! tests-not-reached
+--- manage.py
+--- shop/tests/test_a.py
+import unittest
+--- blog/__init__.py
+--- blog/tests.py
+import unittest
+
+=== c20-tests-beside-the-parts
+npm run test
+Node.js (JavaScript / TypeScript) ! tests-not-reached
+p/a: npm run build
+not run here:  lint
+no tests: p/a
+--- package.json
+{"scripts":{"lint":"node red.js","test":"npm run lint -ws && npm test -ws"},"workspaces":["p/*"]}
+--- tests/e2e.test.js
+x
+--- p/a/package.json
+{"scripts":{"build":"tsc"}}
+
+=== c21-part-called-build
+npm run test
+packages/build: npm run test
+--- package.json
+{"scripts":{"test":"node --test a.test.js"},"workspaces":["packages/*"]}
+--- packages/build/package.json
+{"scripts":{"test":"node --test"}}
+--- dist/package.json
+{"scripts":{"test":"node --test"}}
+
+=== c22-names-of-checks
+npm run test
+not run here:  jest, test:ui, testE2E
+--- package.json
+{"scripts":{"test":"node --test","testE2E":"x","test:ui":"node ui.js","test:look":"vitest --ui","jest":"jest","latest":"x","prepare-tests":"x"}}
+
+=== c23-composer-calls-itself
+composer run-script test ~
+--- composer.json
+{"scripts":{"test":["@composer run-script stan","phpunit"],"stan":"@php red.php || true"}}
+
+=== c24-flutter-on-a-device
+flutter analyze
+flutter test
+not run here:  integration_test
+--- pubspec.yaml
+dependencies:
+  flutter:
+    sdk: flutter
+--- test/a_test.dart
+x
+--- integration_test/a_test.dart
+x
+
+=== c25-server-above-a-tested-part
+npm run build
+client: npm run test
+no tests: Node.js (JavaScript / TypeScript)
+--- package.json
+{"scripts":{"start":"node server.js","build":"tsc"}}
+--- client/package.json
+{"scripts":{"test":"vitest run"}}

@@ -28,7 +28,7 @@ pub struct End<'a> {
     pub test: bool,
     /// It was told to name every test it runs (`go test -v`).
     pub each: bool,
-    /// Its line does not let its own end through ([`hides_end`]).
+    /// Its line does not let its own end through ([`crate::shell::hides_end`]).
     pub hidden: bool,
     pub output: &'a str,
 }
@@ -41,6 +41,9 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
         return (State::NoRun, Some("stopped"));
     }
     if e.code != Some(0) {
+        if not_installed(e) {
+            return (State::NoRun, Some("tool-not-installed"));
+        }
         return if e.test && bad_for_none(e.output) {
             (State::NoRun, Some("nothing-ran"))
         } else {
@@ -56,10 +59,26 @@ pub fn decide(e: &End<'_>) -> (State, Option<&'static str>) {
     if e.hidden {
         return (State::Unsure, Some("end-hidden"));
     }
-    if said == Some(Ran::Unknown) {
-        return (State::Unsure, Some("not-counted"));
+    match said {
+        Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),
+        Some(Ran::Part) => return (State::Unsure, Some("one-found-none")),
+        _ => {}
     }
     (State::Bit, None)
+}
+
+/// Its tool is not there: nothing was checked, so nothing is wrong yet. Not when a test failed
+/// before that.
+fn not_installed(e: &End<'_>) -> bool {
+    let lost = |l: &str| {
+        l.ends_with(": not found")
+            || l.ends_with(": command not found")
+            || l.ends_with("is not recognized as an internal or external command,")
+            || (l.contains("python") && l.contains(": No module named "))
+    };
+    let said = || e.output.lines().rev().take(60).any(|l| lost(l.trim()));
+    let nothing_ran = !e.test || !matches!(ran(e.output, e.each), Ran::Failed | Ran::Some);
+    e.code.is_some() && nothing_ran && said()
 }
 
 /// What is in the list and has no command: known not to run, or not known.
@@ -68,48 +87,6 @@ pub fn without_command(why: &str) -> State {
         "tests-above" | "not-all-seen" => State::Unsure,
         _ => State::NoRun,
     }
-}
-
-/// Can this line end well though a command in it did not? A shell gives on the end of the last
-/// one of a pipe or a list, and of what stands after `||`. In quotes nothing is a command.
-pub fn hides_end(line: &str) -> bool {
-    if line.contains("pipefail") && !line.contains("||") {
-        return false;
-    }
-    let c: Vec<char> = line.trim().chars().collect();
-    let mut quoted = None;
-    let mut n = 0;
-    while n < c.len() {
-        let next = c.get(n + 1).copied().unwrap_or(' ');
-        match (quoted, c[n]) {
-            (_, '\\') => n += 1,
-            (Some(q), x) => {
-                if x == q {
-                    quoted = None;
-                }
-            }
-            (None, x @ ('"' | '\'' | '`')) => quoted = Some(x),
-            (None, '|') if next == '|' => {
-                // `|| exit 1` says it all the same
-                let rest: String = c[n + 2..].iter().collect();
-                let code = rest.trim_start().strip_prefix("exit ");
-                let code = code.and_then(|r| r.split_whitespace().next());
-                if !code.is_some_and(|c| c.parse::<u8>().is_ok_and(|c| c > 0)) {
-                    return true;
-                }
-                n += 1;
-            }
-            (None, '&') if next == '&' => n += 1,
-            // `2>&1`, `&>file`
-            (None, '&') if next == '>' || (n > 0 && c[n - 1] == '>') => {}
-            (None, '|') => return true,
-            (None, '&' | ';' | '\n') if n + 1 < c.len() => return true,
-            (None, '&') => return true,
-            _ => {}
-        }
-        n += 1;
-    }
-    false
 }
 
 #[cfg(test)]
@@ -157,6 +134,26 @@ mod tests {
             ..end("No tests found, exiting with code 1")
         };
         not(none, State::NoRun, "nothing-ran");
+        // the tool is not there: nothing was checked
+        for t in [
+            "> vitest run\nsh: 1: vitest: not found",
+            "sh: tsc: command not found",
+            "/usr/bin/python3: No module named pytest",
+            "'jest' is not recognized as an internal or external command,\noperable program",
+        ] {
+            let e = End {
+                code: Some(1),
+                ..end(t)
+            };
+            not(e, State::NoRun, "tool-not-installed");
+        }
+        let e = End {
+            code: Some(127),
+            ..end("not ok 1 - a\nsh: 1: tsc: not found")
+        };
+        assert_eq!(decide(&e).0, State::Miss, "reason: red_hidden");
+        let two = "No tests found, exiting with code 0\nTests: 2 passed, 2 total";
+        not(end(two), State::Unsure, "one-found-none");
         for code in [Some(1), None] {
             let e = End { code, ..end(well) };
             assert_eq!(decide(&e), (State::Miss, None), "reason: bad_end_passed");
@@ -172,35 +169,5 @@ mod tests {
             ..build
         };
         not(build, State::Unsure, "end-hidden");
-    }
-
-    #[test]
-    fn a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen() {
-        for line in [
-            "jest || true",
-            "jest||:",
-            "jest | tee t.log",
-            "jest; echo done",
-            "jest & wait",
-            "jest &",
-            "vitest run || exit 0",
-            "set -o pipefail; jest | tee t || true",
-            "a\nb",
-        ] {
-            assert!(hides_end(line), "reason: hidden_end_missed {line}");
-        }
-        for line in [
-            "jest",
-            "tsc && vite build",
-            "jest 2>&1",
-            "jest &> log",
-            "jest || exit 1",
-            "jest --testNamePattern 'a|b; c'",
-            r"mocha --grep a\|b",
-            "set -o pipefail && jest | tee t.log",
-            "jest;",
-        ] {
-            assert!(!hides_end(line), "reason: said_of_a_plain_line {line}");
-        }
     }
 }

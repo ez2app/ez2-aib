@@ -32,6 +32,8 @@ lt() { python3 -I scripts/knife.py crates/aib-timesave/src/ledger.rs "$1" "$2" -
          -- cargo test -p aib-timesave-plugins --locked --test together "$3"; }
 dd() { python3 -I scripts/knife.py crates/aib-timesave/src/decide.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --lib "$3"; }
+sl() { python3 -I scripts/knife.py crates/aib-timesave/src/shell.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aib-timesave --locked --lib "$3"; }
 sm() { python3 -I scripts/knife.py crates/aib-timesave/src/detect.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-timesave --locked --test samples "$3"; }
 rc() { python3 -I scripts/knife.py crates/aib-timesave/src/round.rs "$1" "$2" --expect-fail "$3" \
@@ -216,11 +218,12 @@ ro ' && r.cannot.is_some() && r.state == State::Bit;' ' && r.cannot.is_some() &&
 # TB62 a line that hides its own end, and it passed
 dd '    if e.hidden {' '    if e.hidden && !e.test && false { // knife' it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB63 a tool nobody knows ended well, and it passed
-dd '    if said == Some(Ran::Unknown) {' '    if said.is_none() && e.test { // knife' it_passed_only_when_everything_a_pass_stands_on_is_there
+dd '        Some(Ran::Unknown) => return (State::Unsure, Some("not-counted")),' '        // knife' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
 # TB64 a pipe is not seen
-dd "            (None, '|') => return true," "            (None, '|') => {} // knife" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl "            (None, '|') => out.pipe = true," "            (None, '|') => {} // knife" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB65 `|| exit 0` is taken for one that says it
-dd 'c.parse::<u8>().is_ok_and(|c| c > 0)' 'c.parse::<u8>().is_ok()' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+sl "('1'..='9').contains(&c)" "('0'..='9').contains(&c)" a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
 # TB66 not sure counts as passed at the end
 rc '            && self.count(State::Bit) == self.total' '            && self.count(State::Bit) + self.count(State::Unsure) == self.total' \
    what_nothing_proves_is_said_to_be_not_sure
@@ -233,13 +236,14 @@ cl3 '                *hidden = c.hidden;' '                *hidden = c.hidden &&
 sm '        if one || w.iter().any(picks) {' '        if w.len() > 99 && (one || w.iter().any(picks)) { // knife' \
    every_sample_project_is_read_as_it_was_agreed
 # TB69 test files the command cannot find are not said
-sm '            f.lacks.push(Lack::Unreached);' '            // knife' every_sample_project_is_read_as_it_was_agreed
+sm $'        if !f.unreached.is_empty() {\n            f.lacks.push(Lack::Unreached);' $'        if f.unreached.len() > 99 { // knife\n            f.lacks.push(Lack::Unreached);' \
+   every_sample_project_is_read_as_it_was_agreed
 # TB70 a Gradle part no build names is hidden
 sm '        || named(&format!(":{way}"))' '        || !named(&format!(":{way}")) // knife' every_sample_project_is_read_as_it_was_agreed
 # TB71 other checks of the project are named only when they are called lint
 sm '    words.iter().any(|w| checks.contains(w)) && !words' '    words.contains(&"lint") && !words' every_sample_project_is_read_as_it_was_agreed
 # TB72 what a composer script calls in turn may hide its end
-sm '            hidden: every.into_iter().any(|l| hides_end(&l)),' '            hidden: every.into_iter().all(|l| hides_end(&l)), // knife' \
+sm '            hidden: every.into_iter().any(|l| hides_end(&l, &|f| d.own(f))),' '            hidden: every.into_iter().all(|l| hides_end(&l, &|f| d.own(f))), // knife' \
    every_sample_project_is_read_as_it_was_agreed
 # TB73 what a tool writes counts as a change, and nothing is ever green
 cl4() { python3 -I scripts/knife.py crates/aib-timesave/src/tree.rs "$1" "$2" --expect-fail "$3" \
@@ -263,3 +267,33 @@ de '    loaded.extend(LOADED_BELOW.iter().filter(there).map(|n| below(rel, n)));
 # TB79 a file that did not load is no failure
 sa $'        s.failed |= before(l, "failed") > Some(0);\n    } else if l.starts_with("Errors  ")' $'        s.passed |= before(l, "failed") > Some(0);\n    } else if l.starts_with("Errors  ")' \
    a_failed_test_is_no_pass_whatever_the_line_ends_with
+# TB80 one tool found no test, another passed, and nobody is told
+dd '        Some(Ran::Part) => return (State::Unsure, Some("one-found-none")),' '        // knife' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB81 a tool that is not there is a failed test
+dd '    e.code.is_some() && nothing_ran && said()' '    e.code.is_none() && nothing_ran && said() // knife' \
+   it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB82 a test that failed is hidden behind a tool that is not there
+dd 'Ran::Failed | Ran::Some);' 'Ran::Some);' it_passed_only_when_everything_a_pass_stands_on_is_there
+# TB83 a shell file that goes on after a failure is well
+sl '    !e && (some > 1' '    !e && (some > 99' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB84 a shell file that does not read is well
+sl 'read(f).is_none_or(|t| script_hides(&t, e))' 'read(f).is_some_and(|t| script_hides(&t, e))' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB85 what stands in quotes behind `sh -c` is not looked at
+sl '                return hides_end(first, read);' '                return first.is_empty(); // knife' a_line_that_can_end_well_though_a_part_of_it_did_not_is_seen
+# TB86 what npm runs before and after a script is not looked at
+sm '        more.retain(|n| line_of(p, n).is_some());' '        more.retain(|n| n.is_empty()); // knife' every_sample_project_is_read_as_it_was_agreed
+# TB87 a part that hides its end passes with the one above it
+sm '                    of.for_each(|c| c.hidden = true);' '                    of.for_each(|c| c.hidden |= false); // knife' every_sample_project_is_read_as_it_was_agreed
+# TB88 a type check that looks at nothing, by the project's own line
+sm '    if in_parts && !well {' '    if in_parts && !well && own_line.is_none() { // knife' every_sample_project_is_read_as_it_was_agreed
+# TB89 browser tests with no script are not named
+sm '        if set && !used.iter()' '        if !set && !used.iter()' every_sample_project_is_read_as_it_was_agreed
+# TB90 tests in Python with nothing that says how they run are not in the list
+sm '            if !out.found.iter().any(kept) {' '            if out.found.iter().filter(|f| kept(f)).count() > 99 { // knife' every_sample_project_is_read_as_it_was_agreed
+# TB91 a password in an address is shown
+ru '        Some(format!("{head}://{name}:***@{host}{}", &rest[end..]))' '        Some(format!("{head}://{own}@{host}{}", &rest[end..])).filter(|_| !name.is_empty()) // knife' \
+   the_end_of_what_it_said_speaks_of_what_went_wrong
+# TB92 how many tests were left out is not said
+cl $'    if r.left_out > 0 {\n        let n' $'    if r.left_out > 99 {\n        let n' \
+   left_out_tests_and_missing_tools_are_said_for_what_they_are

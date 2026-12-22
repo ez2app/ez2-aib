@@ -10,7 +10,8 @@
 //! - [`ledger`]: one file per round, one row per change;
 //! - [`engines`]: the project's own commands, and the knife engine;
 //! - [`decide()`](decide::decide): did a command pass? The one place that says so;
-//! - [`said`]: what the output of a test tool says of how many ran.
+//! - [`said`]: what the output of a test tool says of how many ran;
+//! - [`shell`]: whether a script's line can end well though a part of it did not.
 //!
 //! With no plugin at all everything still works and everything runs. **In this version no plugin
 //! makes anything run less**: what ② and ③ say is written down and compared with what happened.
@@ -26,6 +27,7 @@ pub mod ledger;
 pub mod pack;
 pub mod round;
 pub mod said;
+pub mod shell;
 pub mod tree;
 pub mod words;
 pub mod wrong;

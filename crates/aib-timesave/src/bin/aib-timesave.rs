@@ -401,6 +401,15 @@ fn cmd_check(a: &Args) -> Result<u8, String> {
     let code = go(a, &root, &home, &dir, items, &engine, None)?;
     if !a.json && code != 3 {
         show_not_run(&seen, l);
+        // broken off: how to go on is not to be looked up
+        let open = history(&dir, now_ms()).newest.is_some_and(|r| !r.closed);
+        if open {
+            let root = quoted(&root);
+            line(&format!(
+                "{}: aib-timesave check --root {root} --continue",
+                say(l, "go-on")
+            ));
+        }
     }
     Ok(code)
 }
@@ -618,6 +627,9 @@ fn event_json(e: &Event<'_>) -> serde_json::Value {
     if r.same {
         put("would_same", json!(true));
     }
+    if r.left_out > 0 {
+        put("left_out", json!(r.left_out));
+    }
     if !r.last_lines.is_empty() {
         put("last_lines", json!(r.last_lines));
     }
@@ -652,6 +664,10 @@ fn event_line(e: &Event<'_>, total: usize, l: Lang) -> String {
     );
     if let Some(t) = r.secs {
         s.push_str(&format!("  {t:.1}s"));
+    }
+    if r.left_out > 0 {
+        let n = r.left_out.to_string();
+        s.push_str(&format!("  ({})", say_with(l, "left-out", &[&n])));
     }
     if r.state.ended() {
         s.push_str(&detail(r.why.as_deref(), &r.failed, &r.spots, l));
@@ -729,10 +745,16 @@ fn show_summary(s: &Summary, knives: bool, l: Lang) {
     if no > 0 {
         line(&say_with(l, "some-not-run", &[&no.to_string()]));
     }
+    let red = s.count(State::Miss) + s.count(State::Wrong);
+    if red > 0 {
+        line(&say_with(l, "some-failed", &[&red.to_string()]));
+    }
     let unsure = s.count(State::Unsure);
     if unsure > 0 {
         let passed = s.count(State::Bit).to_string();
         line(&say_with(l, "confirmed", &[&passed, &unsure.to_string()]));
+    } else if s.exit() == 0 {
+        line(say(l, "all-passed"));
     } else if wait + no == 0 && s.failed.is_none() {
         line(say(l, "all-ran"));
     }

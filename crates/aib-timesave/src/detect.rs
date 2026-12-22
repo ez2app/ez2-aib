@@ -6,8 +6,8 @@
 //! picked for the others. An answer is one of three: known, half known (and what is missing), or
 //! nothing known. Saying the wrong thing is worse than saying "not known".
 
-use crate::decide::hides_end;
 use crate::item::{Item, What};
+use crate::shell::{commands, hides_end, own_file};
 use aib_timesave_api::Need;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -199,6 +199,8 @@ pub struct Found {
     pub others: Vec<String>,
     /// Test files its command cannot find.
     pub unreached: Vec<String>,
+    /// It holds others as its parts (a workspace): its own folder need not be tested.
+    holds: bool,
     /// Not every folder was looked through for its tests.
     cut: bool,
 }
@@ -213,6 +215,8 @@ pub struct Seen {
     /// Folders passed over: they hold projects to test with, or a link to them leads to a project
     /// outside this one.
     pub over: Vec<String>,
+    /// Parts with something to build and no tests whose checks the project above runs.
+    bare: Vec<String>,
     /// Every settings file that was there, relative with `/`: see [`sum`].
     loaded: Vec<String>,
 }
@@ -226,6 +230,23 @@ impl Found {
         match self.kind {
             Kind::Other => self.marks.join(", "),
             k => k.name().to_owned(),
+        }
+    }
+    fn new(dir: &str, kind: Kind, marks: Vec<String>) -> Found {
+        Found {
+            dir: dir.to_owned(),
+            kind,
+            marks,
+            checks: Vec::new(),
+            lacks: Vec::new(),
+            tips: Vec::new(),
+            wants: Vec::new(),
+            preview: None,
+            part: false,
+            others: Vec::new(),
+            unreached: Vec::new(),
+            holds: false,
+            cut: false,
         }
     }
     fn tested(&self) -> bool {
@@ -282,6 +303,10 @@ impl Dir {
     fn text(&self, name: &str) -> Option<String> {
         read(&self.path.join(name))
     }
+    /// A shell script by the way a line names it.
+    fn own(&self, name: &str) -> Option<String> {
+        read(&own_file(&self.path, name)?)
+    }
 }
 
 fn plain(p: &Path) -> bool {
@@ -326,6 +351,7 @@ pub fn detect(root: &Path) -> Seen {
         found: Vec::new(),
         cut: false,
         over: Vec::new(),
+        bare: Vec::new(),
         loaded: Vec::new(),
     };
     // what each found one says of what lies below it, by its place in `out.found`
@@ -344,14 +370,39 @@ pub fn detect(root: &Path) -> Seen {
         for mut f in here(&d, &rel) {
             let mut hide = false;
             out.cut |= f.cut;
-            for (o, b) in out.found.iter().zip(&below_it) {
-                if let Some(inner) = inside(&rel, &o.dir) {
-                    f.part |= f.kind == o.kind && o.tested();
-                    hide |= b.covers(o, inner, &mut f, &d);
+            let builds = !f.checks.is_empty();
+            for (o, b) in out.found.iter_mut().zip(&below_it) {
+                let Some(inner) = inside(&rel, &o.dir) else {
+                    continue;
+                };
+                f.part |= f.kind == o.kind && o.tested();
+                let was = f.checks.clone();
+                hide |= b.covers(o, inner, &mut f, &d);
+                // what hides its end in a part hides it for the one that runs it
+                let gone = was.iter().filter(|c| c.hidden && !f.checks.contains(c));
+                for job in gone.map(|c| c.job) {
+                    let same = o.checks.iter().any(|c| c.job == job);
+                    let of = o.checks.iter_mut().filter(|c| !same || c.job == job);
+                    of.for_each(|c| c.hidden = true);
                 }
+            }
+            if hide && builds && f.lacks.contains(&Lack::Tests) {
+                out.bare.push(rel.clone());
             }
             if !hide {
                 below_it.push(Below::of(&d, &f));
+                out.found.push(f);
+            }
+        }
+        // tests in Python and nothing that says how they are run
+        let loose = |n: &&String| n.starts_with("test_") && n.ends_with(".py") && d.has(n);
+        let kept =
+            |f: &Found| f.kind == Kind::Python && (f.dir == rel || inside(&rel, &f.dir).is_some());
+        if let Some(n) = d.names.iter().find(loose) {
+            if !out.found.iter().any(kept) {
+                let mut f = Found::new(&rel, Kind::Python, vec![n.clone()]);
+                f.lacks.push(Lack::Unwired);
+                below_it.push(Below::nothing());
                 out.found.push(f);
             }
         }
@@ -367,8 +418,24 @@ pub fn detect(root: &Path) -> Seen {
             }
         }
         for n in &d.names {
-            if n.starts_with('.') || crate::tree::not_source(n) {
+            if n.starts_with('.') {
                 continue;
+            }
+            if crate::tree::not_source(n) {
+                // `packages/build` is a part when the project names it one
+                let way = below(&rel, n);
+                let one = path.join(n).join("package.json").is_file()
+                    && out.found.iter().zip(&below_it).any(|(o, b)| {
+                        let inner = if o.dir.is_empty() {
+                            Some(way.as_str())
+                        } else {
+                            inside(&way, &o.dir)
+                        };
+                        inner.is_some_and(|i| b.names(i))
+                    });
+                if !one || n == "node_modules" {
+                    continue;
+                }
             }
             if !d.has_dir(n) {
                 if leads_to_a_project(root, &path.join(n)) {
@@ -544,6 +611,12 @@ impl Below {
             _ => {}
         }
         b
+    }
+
+    /// Does it name the folder `inner` as a part of it?
+    fn names(&self, inner: &str) -> bool {
+        let any = |l: &[String]| l.iter().any(|p| fits(p.trim_start_matches('!'), inner));
+        matches!(&self.parts, Parts::Named(named, out) if any(named) && !any(out))
     }
 
     /// Is `f`, at `inner` below the project `o` and in the folder `d`, no part of its own? What
@@ -763,20 +836,7 @@ fn quoted_list(t: &str, name: &str) -> Vec<String> {
 }
 
 fn here(d: &Dir, rel: &str) -> Vec<Found> {
-    let new = |kind, marks: Vec<String>| Found {
-        dir: rel.to_owned(),
-        kind,
-        marks,
-        checks: Vec::new(),
-        lacks: Vec::new(),
-        tips: Vec::new(),
-        wants: Vec::new(),
-        preview: None,
-        part: false,
-        others: Vec::new(),
-        unreached: Vec::new(),
-        cut: false,
-    };
+    let new = |kind, marks: Vec<String>| Found::new(rel, kind, marks);
     let mut out = Vec::new();
     if d.has("package.json") {
         out.push(node(d, new(Kind::Node, vec!["package.json".into()])));
@@ -796,6 +856,11 @@ fn here(d: &Dir, rel: &str) -> Vec<Found> {
         "setup.cfg",
         "requirements.txt",
         "manage.py",
+        "Pipfile",
+        "poetry.lock",
+        "pytest.ini",
+        "tox.ini",
+        "conftest.py",
     ]) {
         out.push(python(d, new(Kind::Python, vec![mark])));
     }
@@ -838,6 +903,9 @@ fn here(d: &Dir, rel: &str) -> Vec<Found> {
                 f.checks.push(check(Job::Test, &["flutter", "test"]));
             } else {
                 f.lacks.push(Lack::Tests);
+            }
+            if d.has_dir("integration_test") {
+                f.others.push("integration_test".into());
             }
             f.preview = Some("flutter run".into());
             out.push(f);
@@ -963,7 +1031,13 @@ fn php_tests(d: &Dir, f: &mut Found) {
         let mut at = 0;
         while let Some(n) = used.get(at).cloned() {
             for l in lines(&n).into_iter().flatten() {
-                let name = l.strip_prefix('@').and_then(|l| l.split(' ').next());
+                let l = l.strip_prefix('@').map(|l| {
+                    let l = l.strip_prefix("composer ").unwrap_or(l);
+                    l.strip_prefix("run-script ")
+                        .or(l.strip_prefix("run "))
+                        .unwrap_or(l)
+                });
+                let name = l.and_then(|l| l.split(' ').next());
                 used.extend(
                     name.filter(|n| !used.iter().any(|u| u == n))
                         .map(str::to_owned),
@@ -974,7 +1048,7 @@ fn php_tests(d: &Dir, f: &mut Found) {
         let every = used.iter().filter_map(|n| lines(n)).flatten();
         f.checks.push(Check {
             script: Some(all.join(" && ")),
-            hidden: every.into_iter().any(|l| hides_end(&l)),
+            hidden: every.into_iter().any(|l| hides_end(&l, &|f| d.own(f))),
             ..check(Job::Test, &["composer", "run-script", "test"])
         });
         if packages {
@@ -1002,7 +1076,7 @@ fn php_tests(d: &Dir, f: &mut Found) {
     let names = json.get("scripts").and_then(Value::as_object);
     let names = names.into_iter().flat_map(|o| o.keys());
     f.others = names
-        .filter(|n| looks_like_a_check(n) && !used.contains(n))
+        .filter(|n| looks_like_a_check(n, "") && !used.contains(n))
         .cloned()
         .collect();
 }
@@ -1072,6 +1146,7 @@ fn python(d: &Dir, mut f: Found) -> Found {
         run(&["-m", "pytest"]);
     } else if d.has("manage.py") {
         run(&["manage.py", "test"]);
+        from = Some("");
     } else if let Some((n, inner)) = &folder {
         // unittest looks only into folders that are packages, unless it is told where
         if inner.has("__init__.py") {
@@ -1158,8 +1233,10 @@ fn node(d: &Dir, mut f: Found) -> Found {
             let hidden = names
                 .iter()
                 .filter_map(|n| script(n))
-                .any(|s| hides_end(&s));
-            used.extend(over_all(&expand(&p, &s)));
+                .any(|s| hides_end(&s, &|f| d.own(f)));
+            // `turbo lint` in the test line is all there is to `"lint": "turbo lint"`
+            let same = |n: &String| script(n).is_some_and(|s| over_all(&s).contains(n));
+            used.extend(over_all(&expand(&p, &s)).into_iter().filter(same));
             used.extend(names);
             hidden
         },
@@ -1184,12 +1261,21 @@ fn node(d: &Dir, mut f: Found) -> Found {
         .is_some_and(|t| t.contains("\"references\""));
     let build = script("build");
     // `tsc -b && vite build` checks them on its way
-    let in_build = build.as_ref().is_some_and(|s| types(&expand(&p, s)));
+    let goes_in = |line: &str| {
+        let line = expand(&p, line);
+        types_in_parts(&line) || (types(&line) && !commands(&line).any(|w| is_tsc(&w)))
+    };
+    let own_line = types_of_its_own.as_ref().and_then(|c| c.script.clone());
+    let well = [&own_line, &build]
+        .into_iter()
+        .flatten()
+        .any(|s| goes_in(s));
+    if in_parts && !well {
+        f.lacks.push(Lack::TypeParts);
+    }
     if let Some(c) = types_of_its_own {
         f.checks.push(c);
-    } else if in_parts && in_build {
     } else if in_parts {
-        f.lacks.push(Lack::TypeParts);
     } else if tsconfig.is_some() && dep(&p, "typescript") {
         // by its own file: `npx` could fetch one that is not installed
         f.checks.push(check(
@@ -1208,6 +1294,15 @@ fn node(d: &Dir, mut f: Found) -> Found {
     let mut files = || test_files(d, "package.json", js_test, &mut f.cut);
     if let Some((n, _, s)) = tests.iter().find(|(_, all, _)| !watches(all)) {
         f.checks.push(run(Job::Test, n, s.clone()));
+        // a line that only goes to the parts leaves the tests beside them
+        let line = expand(&p, s);
+        let parts = |w: &Vec<&str>| !over_all(&w.join(" ")).is_empty();
+        if commands(&line).all(|w| parts(&w)) {
+            f.unreached = files();
+            if !f.unreached.is_empty() {
+                f.lacks.push(Lack::Unreached);
+            }
+        }
     } else if !tests.is_empty() {
         f.lacks.push(Lack::Watches);
     } else if files().is_empty() {
@@ -1222,10 +1317,21 @@ fn node(d: &Dir, mut f: Found) -> Found {
     let scripts = p.get("scripts").and_then(Value::as_object);
     let scripts = scripts.into_iter().flatten();
     f.others = scripts
-        .filter(|(n, _)| looks_like_a_check(n) && !used.contains(n))
+        .filter(|(n, s)| looks_like_a_check(n, s.as_str().unwrap_or("")) && !used.contains(n))
         .filter(|(n, s)| *n != "test" || !only_talks(s.as_str().unwrap_or("")))
         .map(|(n, _)| n.clone())
         .collect();
+    // set up, and no script of the project starts it here
+    for tool in ["playwright", "cypress"] {
+        let set = d
+            .names
+            .iter()
+            .any(|n| n.starts_with(&format!("{tool}.config.")));
+        let calls = |n: &String| script(n).is_some_and(|s| s.contains(tool));
+        if set && !used.iter().chain(&f.others).any(calls) {
+            f.others.push(tool.into());
+        }
+    }
     if f.lacks.contains(&Lack::Watches) {
         // that is what is said of it already
         f.others.retain(|n| n != "test");
@@ -1236,6 +1342,7 @@ fn node(d: &Dir, mut f: Found) -> Found {
         let l = f.lacks.iter_mut().filter(|l| **l == Lack::Unwired);
         l.for_each(|l| *l = Lack::Elsewhere);
     }
+    f.holds = p.get("workspaces").is_some() || d.has("pnpm-workspace.yaml");
     let any = ["dependencies", "devDependencies"].iter().any(|k| {
         p.get(*k)
             .and_then(Value::as_object)
@@ -1304,8 +1411,23 @@ fn types(line: &str) -> bool {
     })
 }
 
+fn is_tsc(w: &[&str]) -> bool {
+    let n = w
+        .iter()
+        .take_while(|x| matches!(**x, "npx" | "bunx"))
+        .count();
+    matches!(w.get(n), Some(&("tsc" | "vue-tsc")))
+}
+
+/// Does this line look into the parts a tsconfig names? Without `-b` or a file of its own `tsc`
+/// looks at nothing there and ends well.
+fn types_in_parts(line: &str) -> bool {
+    let into = ["-b", "--build", "-p", "--project"];
+    commands(line).any(|w| is_tsc(&w) && w.iter().any(|x| into.contains(x)))
+}
+
 /// By its name, a script that checks something and ends (`lint`, `test:e2e`, `phpstan`).
-fn looks_like_a_check(name: &str) -> bool {
+fn looks_like_a_check(name: &str, line: &str) -> bool {
     let checks = [
         "test",
         "tests",
@@ -1335,12 +1457,27 @@ fn looks_like_a_check(name: &str) -> bool {
         "analyze",
         "spec",
         "a11y",
+        "jest",
+        "vitest",
+        "mocha",
+        "ava",
     ];
     let ways = [
-        "watch", "cov", "coverage", "ui", "debug", "update", "dev", "headed", "fix", "open",
-        "write", "install", "report", "updates", "setup", "prepare", "gen", "generate",
+        "watch", "cov", "coverage", "debug", "update", "dev", "headed", "fix", "open", "write",
+        "install", "report", "updates", "setup", "prepare", "gen", "generate",
     ];
-    let low = name.to_ascii_lowercase();
+    // `testE2E` is `test-e2e`; `test:ui` may open a window, or test the look
+    let mut low = String::new();
+    for (n, c) in name.char_indices() {
+        let after = name[..n].ends_with(|c: char| c.is_ascii_lowercase());
+        if after && c.is_ascii_uppercase() {
+            low.push('-');
+        }
+        low.push(c.to_ascii_lowercase());
+    }
+    if line.contains("--ui") {
+        return false;
+    }
     let words: Vec<&str> = low.split([':', '-', '_', '.', '/']).collect();
     words.iter().any(|w| checks.contains(w)) && !words.iter().any(|w| ways.contains(w))
 }
@@ -1349,15 +1486,37 @@ fn looks_like_a_check(name: &str) -> bool {
 /// parts), and what else stands on it.
 fn calls<'a>(p: &'a Map<String, Value>, w: &'a [&'a str]) -> (Vec<&'a str>, &'a [&'a str]) {
     let keeps = matches!(w[0], "npm" | "pnpm" | "yarn" | "bun");
-    let there = |x: &&str| ALL_PARTS.contains(x) || PICKS.contains(x) || x.starts_with("--filter");
+    let there = |x: &&str| {
+        let elsewhere = ["-C", "--prefix", "--cwd"];
+        ALL_PARTS.contains(x)
+            || PICKS.contains(x)
+            || elsewhere.contains(x)
+            || x.starts_with("--filter")
+    };
     if keeps && w.iter().any(there) {
         return (Vec::new(), &[]);
     }
-    let (names, rest): (Vec<&str>, &[&str]) = match w {
-        [_, "run" | "run-script", n, rest @ ..] if keeps => (vec![n], rest),
-        [_, "t" | "tst", rest @ ..] if keeps => (vec!["test"], rest),
-        [_, n, rest @ ..] if keeps => (vec![n], rest),
-        ["npm-run-all" | "run-s" | "run-p", names @ ..] => (names.to_vec(), &[]),
+    let flags = |w: &'a [&'a str]| &w[w.iter().take_while(|x| x.starts_with('-')).count()..];
+    let after = flags(&w[1..]);
+    let (names, rest): (Vec<&str>, &[&str]) = match (w[0], after) {
+        (_, ["run" | "run-script", rest @ ..]) if keeps => match flags(rest) {
+            [n, rest @ ..] => (vec![n], rest),
+            [] => (Vec::new(), &[]),
+        },
+        (_, ["t" | "tst", rest @ ..]) if keeps => (vec!["test"], rest),
+        (_, [n, rest @ ..]) if keeps => (vec![n], rest),
+        ("node", [n, rest @ ..]) if w[1] == "--run" => (vec![n], rest),
+        ("npm-run-all" | "run-s" | "run-p", _) => (w[1..].to_vec(), &[]),
+        // `concurrently npm:lint "npm run test"`
+        ("concurrently" | "conc", _) => {
+            let one = |x: &&'a str| {
+                let keeps = [
+                    "npm:", "yarn:", "pnpm:", "npm run ", "yarn ", "pnpm ", "npm ",
+                ];
+                keeps.iter().find_map(|k| x.strip_prefix(k))
+            };
+            (w[1..].iter().filter_map(one).collect(), &[])
+        }
         _ => (Vec::new(), &[]),
     };
     let mut all = Vec::new();
@@ -1380,16 +1539,21 @@ fn line_of<'a>(p: &'a Map<String, Value>, n: &str) -> Option<&'a str> {
     p.get("scripts")?.get(n)?.as_str()
 }
 
-/// A script and every other of the project's own it calls, by name.
+/// A script and every other of the project's own that runs with it, by name: those it calls, and
+/// those that npm runs before and after each.
 fn reached(p: &Map<String, Value>, first: &str) -> Vec<String> {
     let mut out = vec![first.to_owned()];
     let mut at = 0;
     while let Some(n) = out.get(at).cloned() {
-        for w in commands(line_of(p, &n).unwrap_or("")) {
-            for n in calls(p, &w).0 {
-                if !out.iter().any(|o| o == n) {
-                    out.push(n.to_owned());
-                }
+        let line = line_of(p, &n).unwrap_or("");
+        let mut more: Vec<String> = [format!("pre{n}"), format!("post{n}")].into();
+        more.retain(|n| line_of(p, n).is_some());
+        for w in commands(line) {
+            more.extend(calls(p, &w).0.into_iter().map(str::to_owned));
+        }
+        for n in more {
+            if !out.contains(&n) {
+                out.push(n);
             }
         }
         at += 1;
@@ -1414,13 +1578,6 @@ fn expand(p: &Map<String, Value>, line: &str) -> String {
         out.join(" & ")
     }
     go(p, line, 0)
-}
-
-/// The commands of a script's line, each as its words.
-fn commands(line: &str) -> impl Iterator<Item = Vec<&str>> {
-    line.split(['&', ';', '|'])
-        .map(|p| p.split_whitespace().collect::<Vec<_>>())
-        .filter(|w| !w.is_empty())
 }
 
 /// A line that only says something (`echo no tests`, what `npm init` writes) tests nothing.
@@ -1715,19 +1872,22 @@ pub fn items(seen: &Seen) -> Vec<Item> {
     out
 }
 
-/// Parts with no tests in a project that is tested, by folder. One beside or above what is tested
-/// (Laravel's package.json, a workspace's own) is none.
+/// Parts with no tests in a project that is tested, by folder. One beside what is tested
+/// (Laravel's package.json) and one that only holds others (a workspace's own) are none.
 pub fn untested(seen: &Seen) -> Vec<String> {
     if !seen.found.iter().any(Found::tested) {
         return Vec::new();
     }
     let near = |f: &Found, o: &Found| {
-        o.tested() && (o.dir == f.dir || (o.kind == f.kind && inside(&o.dir, &f.dir).is_some()))
+        let holds = f.holds && o.kind == f.kind && inside(&o.dir, &f.dir).is_some();
+        o.tested() && (o.dir == f.dir || holds)
     };
     let found = seen.found.iter();
     let mut v: Vec<String> = found
         .filter(|f| f.lacks.contains(&Lack::Tests) && f.kind != Kind::Static)
         .filter(|f| !seen.found.iter().any(|o| near(f, o)))
+        // a folder that only starts the others has nothing of its own
+        .filter(|f| !f.dir.is_empty() || !f.checks.is_empty())
         .map(|f| {
             if f.dir.is_empty() {
                 f.name()
@@ -1735,7 +1895,9 @@ pub fn untested(seen: &Seen) -> Vec<String> {
                 f.dir.clone()
             }
         })
+        .chain(seen.bare.iter().cloned())
         .collect();
+    v.sort();
     v.dedup();
     v
 }
