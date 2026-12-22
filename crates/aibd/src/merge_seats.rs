@@ -187,13 +187,15 @@ fn holder(
 }
 
 /// Follow `holder` to the merge its value is of: one already undone put back the value of the
-/// merge before it (`from`). `None` = no merge that still stands.
+/// merge before it (`from`). One whose undo was tried while a later merge held the seat is over
+/// too, though its step is not marked: the later's undo went past it ([`first_before`]).
+/// `None` = no merge that still stands.
 fn standing(db: &MessageDb, holder: Option<String>, seat: &str) -> Option<String> {
     let mut at = holder;
     for _ in 0..CHAIN_MAX {
         let id = at?;
         let m = made(db, &id, seat)?;
-        if !m.undone {
+        if !m.undone && !undo_tried(db, &id) {
             return Some(id);
         }
         at = from_of(&m.before);
@@ -674,6 +676,91 @@ mod tests {
         persona(&x);
         assert_eq!(x.undo(StepState::Done, &b), Undone::BackNextOpen);
         assert_eq!(x.waits(), (Some("pppp02".into()), Some("two".into())));
+    }
+
+    /// Undo a whole batch of one step as `merge_acts` does, its marks with it.
+    fn undo_batch(x: &T, id: &str) -> Undone {
+        assert!(x.db.merge_batch_state(id, "undoing").unwrap());
+        let s = x.db.merge_steps(id).unwrap().remove(0);
+        let json = |t: &str| serde_json::from_str::<Value>(t).unwrap();
+        let (was, then) = (json(&s.before_json), json(&s.planned_after_json));
+        let did = undo(&x.db, &x.store, &s, StepState::Done, &was, &then, 9);
+        let back = matches!(did, Undone::Back | Undone::BackNextOpen);
+        if back {
+            assert!(x.db.merge_step_state(id, s.seq, "undone").unwrap());
+        }
+        let end = if back { "undone" } else { "partial_undo" };
+        assert!(x.db.merge_batch_state(id, end).unwrap());
+        did
+    }
+
+    /// Every order of `n` things.
+    fn orders(n: usize) -> Vec<Vec<usize>> {
+        let mut out = vec![vec![]];
+        for i in 0..n {
+            out = out
+                .iter()
+                .flat_map(|o| {
+                    (0..=o.len()).map(move |at| {
+                        let mut o = o.clone();
+                        o.insert(at, i);
+                        o
+                    })
+                })
+                .collect();
+        }
+        out
+    }
+
+    /// Merges one into the next, undone in every order, the seat started again or not after each
+    /// of them: it ends on the brain it had first, and nobody is told a person changed it.
+    #[test]
+    fn merges_one_into_the_next_undone_in_any_order_put_the_seat_back_on_its_first_brain() {
+        let mut wrong = Vec::new();
+        for n in [2, 3, 4] {
+            for order in orders(n) {
+                // a bit for each merge, then for each undo but the last; of four, all or none
+                let all = 1_u32 << (2 * n - 1);
+                for starts in (0..all).filter(|s| n < 4 || *s == 0 || *s == all - 1) {
+                    let x = t("claude");
+                    let start = |i: usize| {
+                        if starts >> i & 1 == 1 {
+                            x.start();
+                        }
+                    };
+                    for i in 0..n {
+                        let (id, to) = (format!("mb_c{i}"), format!("k{i}"));
+                        x.batch(&id, "brain");
+                        let was = before(&x.db, &x.store, x.row().as_ref(), &x.meta()).unwrap();
+                        x.db.merge_step_pending(MergeStep {
+                            batch_id: id.clone(),
+                            seq: 0,
+                            op: OP.into(),
+                            target: "s1".into(),
+                            before_json: was.to_string(),
+                            planned_after_json: json!({"brain_next": to}).to_string(),
+                            state: "pending".into(),
+                        })
+                        .unwrap();
+                        x.db.seat_next_set("s1", None, Some(&to), &id, 5).unwrap();
+                        assert!(x.db.merge_step_state(&id, 0, "done").unwrap());
+                        assert!(x.db.merge_batch_state(&id, "done").unwrap());
+                        start(i);
+                    }
+                    let mut said = Vec::new();
+                    for (i, b) in order.iter().enumerate() {
+                        said.push(undo_batch(&x, &format!("mb_c{b}")));
+                        start(n + i);
+                    }
+                    x.start();
+                    let on = x.meta().brain_route.unwrap();
+                    if on != "two" || said.contains(&Undone::Changed) {
+                        wrong.push(format!("{order:?} {starts:b} on {on} {said:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "reason: left_between {wrong:#?}");
     }
 
     #[test]
