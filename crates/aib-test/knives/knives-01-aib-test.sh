@@ -272,5 +272,4 @@ ko crates/aib-test/src/item.rs 'let file = match cfg!(windows) {' 'let file = ma
 # AT131 a round looks at the project for each item
 ko crates/aib-test/src/run.rs '        let (state, row) = self.project.one(item, opts, false, on)?;' '        self.project.look_again(); let (state, row) = self.project.one(item, opts, false, on)?;' a_round_looks_once_and_once_more_at_its_end
 # AT132 nobody looks again at the end of a round
-ko crates/aib-test/src/run.rs '        self.project.look_again();
-        let mut out = Vec::new();' '        let mut out = Vec::new();' a_round_looks_once_and_once_more_at_its_end
+ko crates/aib-test/src/run.rs 'if self.used.is_empty() {' 'if true {' a_round_looks_once_and_once_more_at_its_end
