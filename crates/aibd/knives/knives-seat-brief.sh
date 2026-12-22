@@ -5,6 +5,7 @@ set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 cd "$(git rev-parse --show-toplevel)"
 one='a_seat_is_told_its_brains_newest_notes_when_it_starts'
+two='a_raised_seat_is_not_told_its_brains_notes_until_it_is_back'
 # sbf-open (a seat is told nothing when it opens)
 python3 -I scripts/knife.py crates/aibd/src/seats.rs \
   '                    route: req.brain_route.as_deref(),' \
@@ -53,6 +54,30 @@ python3 -I scripts/knife.py crates/aibd/src/seat_brief.rs \
   '                secret: &|_| false,' \
   --expect-fail "$one" \
   -- cargo test -p aibd --locked --test seat_brief_open "$one"
+# sbf-off (a seat is told though this computer did not turn it on)
+python3 -I scripts/knife.py crates/aibd/src/seat_brief.rs \
+  '    let Some(route) = seat.route.filter(|r| on() && !r.is_empty()) else {' \
+  '    let Some(route) = seat.route.filter(|r| !r.is_empty()) else {' \
+  --expect-fail "$one" \
+  -- cargo test -p aibd --locked --test seat_brief_open "$one"
+# sbf-raised (a seat raised for a time is told)
+python3 -I scripts/knife.py crates/aibd/src/seat_brief.rs \
+  '    let got = if crate::perm_raise_do::holds(seat.id).is_some() {' \
+  '    let got = if crate::perm_raise_do::shut(seat.id) {' \
+  --expect-fail "$two" \
+  -- cargo test -p aibd --locked --test seat_brief_raise "$two"
+# sbf-own (a seat reads in its own list what the page is told)
+python3 -I scripts/knife.py crates/aibd/src/seat_brain.rs \
+  '        o.remove("brain_told");' \
+  '' \
+  --expect-fail "$two" \
+  -- cargo test -p aibd --locked --test seat_brief_raise "$two"
+# sbf-names (a password under its name is let out)
+python3 -I scripts/knife.py crates/aibd/src/note_secret.rs \
+  '        || named(r, &t)' \
+  '' \
+  --expect-fail 'note_secret::tests::what_looks_like_a_password_or_a_key_is_one' \
+  -- cargo test -p aibd --locked --lib -- note_secret::
 # SBF0 control: a word after a comment changes nothing
 cargo run -q --locked -p aib-xtask -- knife-control --name SBF0 \
   --mark crates/aibd/src/seat_brief.rs "/// The newest of them are opened." \

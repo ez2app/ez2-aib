@@ -10,6 +10,9 @@
 //! - The notes go to the company whose program the seat runs. Which one that may be is kept per
 //!   seat ([`Kept::brands`]): a seat moved to another brand is not told, at that start or a later
 //!   one, until a person says so.
+//! - Nothing of this happens unless the one who starts aib on this computer turned it on
+//!   ([`ENV_ON`]): a page shows who is told what before a seat opens, and there is none yet.
+//! - A seat whose permission is raised for a time is not told; it is once it is back.
 //! - What was told is said to the person's page in numbers and a fixed word ([`Kept::said`]):
 //!   never a note's words, its path or the brain's route.
 //!
@@ -20,6 +23,7 @@
 use crate::brain_brief::{brief, Ask, Brief, Item, Record};
 use crate::merge_notes::Entry;
 use crate::note_fmt_read::{read as read_note, Read, Shelf, FILE_MAX};
+use crate::note_secret::secret;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +31,25 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// `AIBD_SEAT_BRIEF`: exactly `1` turns this on, read once as aibd starts; anything else (or
+/// unset) is off, and then no seat is told, no brain is read for it and nothing is kept. No page
+/// and no seat can turn it on.
+pub const ENV_ON: &str = "AIBD_SEAT_BRIEF";
+
+static ON: AtomicBool = AtomicBool::new(false);
+
+pub fn on_from_env_value(v: Option<&str>) -> bool {
+    v == Some("1")
+}
+
+pub fn set_on(on: bool) {
+    ON.store(on, Ordering::SeqCst);
+}
+
+pub fn on() -> bool {
+    ON.load(Ordering::SeqCst)
+}
 
 /// How long reading a brain may take before the seat starts without it.
 pub const WAIT: Duration = Duration::from_secs(2);
@@ -72,13 +95,17 @@ fn keep(dir: &Path, seat_id: &str, k: &Kept) -> bool {
 }
 
 /// Fill `brain_told` in each row of the person's list: what [`at_start`] answered last, null for
-/// a seat that has not started since there is this, or has no brain. A seat's own list has no
-/// such field.
+/// a seat that has not started since there is this, or has no brain, and for all while this is
+/// off. A seat's own list has no such field.
 pub fn fill(rows: &mut [Value], dir: &Path) {
+    fill_when(on(), rows, dir);
+}
+
+fn fill_when(on: bool, rows: &mut [Value], dir: &Path) {
     for v in rows {
         let said = v["seat_id"]
             .as_str()
-            .filter(|_| !v["brain"].is_null())
+            .filter(|_| on && !v["brain"].is_null())
             .and_then(|id| kept(dir, id).ok().flatten());
         v["brain_told"] = said.map(|k| k.said).unwrap_or_default();
     }
@@ -96,10 +123,10 @@ pub struct Seat<'a> {
 }
 
 /// Put together what this seat is told of its brain, for the first words it gets once it runs,
-/// and answer what the page says of it: `null` for a seat with no brain.
+/// and answer what the page says of it: `null` for a seat with no brain, and while this is off.
 pub async fn at_start(st: &crate::api::AppState, seat: Seat<'_>) -> Value {
     st.sessions.forget_brief(seat.id);
-    let Some(route) = seat.route.filter(|r| !r.is_empty()) else {
+    let Some(route) = seat.route.filter(|r| on() && !r.is_empty()) else {
         return Value::Null;
     };
     let dir = st.sessions.private_dir().to_path_buf();
@@ -122,7 +149,11 @@ pub async fn at_start(st: &crate::api::AppState, seat: Seat<'_>) -> Value {
             return said;
         }
     };
-    let got = if crate::catch_up::told_nothing(Some(seat.mode)) {
+    let got = if crate::perm_raise_do::holds(seat.id).is_some() {
+        // what others wrote waits until it is back ([`crate::perm_raise_do::keeps_from`]); it is
+        // started again then, and told
+        Err("raised")
+    } else if crate::catch_up::told_nothing(Some(seat.mode)) {
         Err("mode_not_told")
     } else {
         let last = k.brain.as_ref().filter(|_| seat.goes_on);
@@ -350,41 +381,6 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
-/// Whether words hold what looks like a password or a key; a note with one is not told at all.
-/// A git commit, a sha256 and a long name with dashes are none.
-pub fn secret(t: &str) -> bool {
-    static NAMED: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let named = NAMED.get_or_init(|| {
-        regex::Regex::new(
-            r#"(?i)(pass(word|wd|phrase)?|pwd|secret|token|(api|access|private)[ _-]?key|密碼|金鑰|口令|パスワード|비밀번호)["'`*]*\s*(=>|[:=：])\s*["'`*]*([!-~]{6,})"#,
-        )
-        .ok()
-    });
-    // no rule: no note goes out
-    let Some(named) = named else { return true };
-    if t.contains("PRIVATE KEY") {
-        return true;
-    }
-    let named_one = named.captures_iter(t).any(|c| {
-        let v = c.get(5).map_or("", |v| v.as_str());
-        // a value, not a word of a sentence or a web address
-        !v.contains("://") && v.chars().any(|c| !c.is_ascii_alphabetic())
-    });
-    named_one
-        || t.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
-            .filter(|w| w.len() >= 14 && crate::chat_keep::secretish(w))
-            .any(|w| {
-                let known = [
-                    "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "xox", "AKIA", "eyJ",
-                ];
-                let has = |f: fn(&char) -> bool| w.chars().any(|c| f(&c));
-                known.iter().any(|k| w.starts_with(k))
-                    || (has(char::is_ascii_uppercase)
-                        && has(char::is_ascii_lowercase)
-                        && has(char::is_ascii_digit))
-            })
 }
 
 /// One file of the brain, read.
@@ -797,6 +793,21 @@ mod tests {
     }
 
     #[test]
+    fn it_is_off_unless_this_computer_turned_it_on() {
+        assert!(!on(), "reason: on_by_default");
+        for (v, on) in [
+            (None, false),
+            (Some(""), false),
+            (Some("0"), false),
+            (Some("true"), false),
+            (Some(" 1"), false),
+            (Some("1"), true),
+        ] {
+            assert_eq!(on_from_env_value(v), on, "reason: turned_on_by {v:?}");
+        }
+    }
+
+    #[test]
     fn only_a_brand_the_record_has_may_be_told() {
         let k = Kept {
             brands: vec!["claude".into()],
@@ -814,33 +825,6 @@ mod tests {
         );
     }
 
-    /// (All of them made up here.)
-    #[test]
-    fn what_looks_like_a_key_is_one_and_what_does_not_is_not() {
-        for yes in [
-            "password: hunter2-hunter2",
-            "密碼：a1b2c3d4",
-            "API_KEY=\"0f9e8d7c6b5a\"",
-            "設定 `token` = abc123def456",
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
-            concat!("用 sk-", "abcdefghijklmnopqrstuvwx 測"),
-            "Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3Ab3",
-        ] {
-            assert!(secret(yes), "reason: let_out {yes}");
-        }
-        for no in [
-            "密碼：之後再改",
-            "token 用完了，password 欄位要改成必填",
-            "看 https://example.com/ez2/aib/blob/main/crates/aibd/src/seat_brief.rs#L10",
-            "提交 0123456789abcdef0123456789abcdef01234567",
-            "claude-wip-brain-notes-1223-and-a-long-name-of-a-branch-with-dashes",
-            "token: https://example.com/a1b2c3",
-            "secret: rotation",
-        ] {
-            assert!(!secret(no), "reason: kept_for_nothing {no}");
-        }
-    }
-
     #[test]
     fn the_list_says_what_was_told_only_for_a_seat_with_a_brain() {
         let d = tempfile::tempdir().unwrap();
@@ -854,12 +838,14 @@ mod tests {
             json!({"seat_id": "seat_b", "brain": null}),
             json!({"seat_id": "seat_c", "brain": {"uid": "brk_1"}}),
         ];
-        fill(&mut rows, d.path());
+        fill_when(true, &mut rows, d.path());
         assert_eq!(rows[0]["brain_told"]["told"], 3);
         assert_eq!(
             (&rows[1]["brain_told"], &rows[2]["brain_told"]),
             (&Value::Null, &Value::Null)
         );
         assert_eq!(kept(d.path(), "../x"), Err(()));
+        fill_when(false, &mut rows, d.path());
+        assert!(rows[0]["brain_told"].is_null(), "reason: said_while_off");
     }
 }

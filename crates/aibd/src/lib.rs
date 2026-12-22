@@ -191,6 +191,7 @@ pub mod nodes;
 pub mod note_fmt;
 pub mod note_fmt_body;
 pub mod note_fmt_read;
+pub mod note_secret;
 pub mod now_gate;
 pub mod output_seg;
 pub mod owner_batch;

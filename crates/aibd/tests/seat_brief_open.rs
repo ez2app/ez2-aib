@@ -243,6 +243,21 @@ async fn a_seat_is_told_its_brains_newest_notes_when_it_starts() {
     ];
     let five = ["舊的交接", "我的 清單", "新一", "新二", "舊格式一"];
 
+    // off unless this computer turned it on: as if there were none of this
+    let s = open(&d, &page, root, "claude", "proj.web", "off").await;
+    let (got, _) = say(with, "claude", (&s.id, &s.cwd), "off-one", 1).await;
+    assert!(
+        part(&got[0]).is_none() && s.told.is_null(),
+        "reason: told_while_off {:?}",
+        got[0]
+    );
+    let kept = |id: &str| {
+        let own = data_path(root).join("sessions");
+        own.join(format!("brief-of-{id}.json"))
+    };
+    assert!(!kept(&s.id).exists(), "reason: kept_while_off");
+    aibd::seat_brief::set_on(true);
+
     let mut bad: Vec<String> = Vec::new();
     for b in ["claude", "codex", "grok", "copilot", "agy"] {
         if b == "copilot" && !cfg!(target_os = "macos") {
@@ -375,10 +390,7 @@ async fn a_seat_is_told_its_brains_newest_notes_when_it_starts() {
         assert_eq!(said["why"], why, "{said}");
     }
     // which brand may be told is not known any more: none is
-    let kept = data_path(root)
-        .join("sessions")
-        .join(format!("brief-of-{}.json", s.id));
-    std::fs::write(&kept, "{").unwrap();
+    std::fs::write(kept(&s.id), "{").unwrap();
     again(&d, &page, root, &s, None, "unread").await;
     let (got, _) = say(with, "codex", at, "unread", 2).await;
     assert!(
@@ -405,5 +417,12 @@ async fn a_seat_is_told_its_brains_newest_notes_when_it_starts() {
     again(&d, &page, root, &pay, None, "a-link").await;
     let (got, _) = say(with, "claude", (&pay.id, &pay.cwd), "pay-three", 3).await;
     assert!(part(&got[2]).is_none(), "reason: went_through_a_link");
+
+    // turned off again: what was kept is said no more
+    aibd::seat_brief::set_on(false);
+    assert!(
+        listed(&d, &page, &s.id).await.is_null(),
+        "reason: said_while_off"
+    );
     d.shutdown().await;
 }

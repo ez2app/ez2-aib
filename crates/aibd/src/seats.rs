@@ -207,6 +207,9 @@ pub fn view_with(
         // runs on ([`crate::seat_persona::used`], security review pending); null: not known.
         // `persona.persona_sha` is the card's version now, not the seat's
         "persona_used": serde_json::Value::Null,
+        // what it was told of that brain as it last started: filled by the person's list too
+        // ([`crate::seat_brief::fill`])
+        "brain_told": null,
         "brain": crate::seat_brain::unread(
             m.and_then(|m| m.brain_route.as_deref()).filter(|r| !r.is_empty()),
         ),

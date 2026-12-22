@@ -1877,8 +1877,8 @@ impl Sessions {
             .and_then(|n| crate::catch_up::prepend(&line, n))
             .unwrap_or(line);
         // its brain's newest notes, in front of all of these; every brand's program is given this
-        // line, so this is the one place
-        let brief = starts
+        // line, so this is the one place (not while the seat is raised for a time, as above)
+        let brief = (starts && crate::perm_raise_do::holds(seat_id).is_none())
             .then(|| lock_map(&self.briefs).get(seat_id).map(|b| b.text.clone()))
             .flatten()
             .and_then(|b| crate::catch_up::prepend(&line, &b));
