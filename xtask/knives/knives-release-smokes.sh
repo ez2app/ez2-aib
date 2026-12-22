@@ -36,3 +36,7 @@ wf '          [ -n "$ver" ] || {' '          [ -z "" ] || {'
 python3 -I scripts/knife.py crates/aib-verify/src/smoke.rs '                out.pop();' '                out.push(c); // knife' \
   --expect-fail a_fixture_given_from_the_folder_beside_passes \
   -- cargo test -p aib-verify --locked --test smoke a_fixture_given_from_the_folder_beside_passes
+# RS11 anything on stderr counts as "no such process"
+python3 -I scripts/knife.py crates/aib-verify/src/smoke.rs 'err.trim_start().starts_with("INFO:")' '!err.trim().is_empty()' \
+  --expect-fail only_clear_words_of_tasklist_are_gone \
+  -- cargo test -p aib-verify --locked only_clear_words_of_tasklist_are_gone

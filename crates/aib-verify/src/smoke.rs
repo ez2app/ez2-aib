@@ -469,8 +469,12 @@ fn life_from_ps(rc: Option<i32>, out: &str, err: &str) -> Life {
 }
 
 /// What `tasklist /FI "PID eq <pid>" /FO CSV /NH` said. A process has a row of quoted fields
-/// with the pid second; no process gives one line of plain words (in the system's language).
-fn life_from_tasklist(pid: u32, rc: Option<i32>, out: &str) -> Life {
+/// with the pid second; no process gives one line of plain words (in the system's language);
+/// on stderr only its `INFO:` line is taken for that.
+fn life_from_tasklist(pid: u32, rc: Option<i32>, out: &str, err: &str) -> Life {
+    if rc == Some(0) && out.trim().is_empty() && err.trim_start().starts_with("INFO:") {
+        return Life::Gone;
+    }
     let rows: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
     if rc != Some(0) || rows.is_empty() {
         return Life::Unknown;
@@ -496,9 +500,7 @@ pub fn alive(pid: u32) -> Life {
         let mut c = Command::new("tasklist");
         c.args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]);
         run(&mut c).map_or(Life::Unknown, |o| {
-            // its line for no such process may be on either stream
-            let said = text(&o.stdout) + "\n" + &text(&o.stderr);
-            life_from_tasklist(pid, o.status.code(), &said)
+            life_from_tasklist(pid, o.status.code(), &text(&o.stdout), &text(&o.stderr))
         })
     } else {
         let mut c = Command::new("ps");
@@ -913,25 +915,27 @@ mod tests {
     #[test]
     fn only_clear_words_of_tasklist_are_gone() {
         let row = "\"aib-fixture-tree.exe\",\"4312\",\"Console\",\"1\",\"3,204 K\"\r\n";
-        for (rc, out, want) in [
-            (Some(0), row, Life::Alive),
-            (
-                Some(0),
-                "INFO: No tasks are running which match the specified criteria.\r\n",
-                Life::Gone,
-            ),
+        let none = "INFO: No tasks are running which match the specified criteria.\r\n";
+        for (rc, out, err, want) in [
+            (Some(0), row, "", Life::Alive),
+            (Some(0), row, none, Life::Alive),
+            (Some(0), "", none, Life::Gone),
+            (Some(0), "", "warning\r\n", Life::Unknown),
+            (Some(1), "", none, Life::Unknown),
+            (Some(0), none, "", Life::Gone),
             (
                 Some(0),
                 "\"x.exe\",\"14312\",\"Console\",\"1\",\"3 K\"\r\n",
+                "",
                 Life::Unknown,
             ),
-            (Some(0), "", Life::Unknown),
-            (Some(1), "ERROR: Access denied\r\n", Life::Unknown),
+            (Some(0), "", "", Life::Unknown),
+            (Some(1), "ERROR: Access denied\r\n", "", Life::Unknown),
         ] {
             assert_eq!(
-                life_from_tasklist(4312, rc, out),
+                life_from_tasklist(4312, rc, out, err),
                 want,
-                "reason: tasklist_misread {out:?}"
+                "reason: tasklist_misread {out:?} {err:?}"
             );
         }
     }

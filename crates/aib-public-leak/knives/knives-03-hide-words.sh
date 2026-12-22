@@ -44,7 +44,17 @@ hw "row.rsplitn(4, ' ').collect();" "row.splitn(4, ' ').collect::<Vec<_>>().into
 hw "text.strip_prefix('\u{feff}').unwrap_or(text);" "text;" a_list_saved_with_a_mark_in_front_keeps_its_first_entry
 # HW15 a list in another home is one that is not there
 hw "Err(_) if p.to_string_lossy().starts_with('~')" "Err(_) if p.to_string_lossy().starts_with('~') && false" a_list_in_somebody_else_s_home_is_refused_and_not_skipped
-# HW16 the hook asks the old Python check though the tree has the Rust one
-python3 -I scripts/knife.py scripts/hooks/pre-push $'if [ -z "$FROM" ]; then\n  for c in' $'if true; then # knife\n  for c in' \
-  --expect-fail the_hook_asks_an_old_trees_own_check \
-  -- cargo test -p aib-public-leak --locked --test hide_words unix::the_hook_asks_an_old_trees_own_check
+hook() { python3 -I scripts/knife.py scripts/hooks/pre-push "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aib-public-leak --locked --test hide_words "unix::$3"; }
+# HW16 the hook asks the old Python check though there is a Rust one
+hook 'if [ -z "$FROM" ]; then' 'if true; then # knife' the_hook_asks_the_rust_check_first_wherever_it_is
+# HW17 any old check is asked, one with nothing in it too
+hook '= "$OLD_CHECK" ] ||' '!= "" ] ||' the_hook_asks_an_old_trees_own_check
+# HW18 a row with a space in the ref goes to the old check, which passes over it
+hook "'NF != 4 { exit 1 }'" "'NF < 4 { exit 1 }'" the_hook_asks_an_old_trees_own_check
+# HW19 a list in another home is one that is not there
+hook '"~"*) stop' '"~~"*) stop' the_hook_asks_an_old_trees_own_check
+# HW20 a list with a mark in front loses its first entry
+hook ' = efbbbf ]' ' = none ]' the_hook_asks_an_old_trees_own_check
+# HW21 only the tree that is pushed is looked at for the Rust check
+hook 'for c in "$TOP" "$MAIN_TOP"; do' 'for c in "$TOP" "$TOP"; do' the_hook_asks_the_rust_check_first_wherever_it_is

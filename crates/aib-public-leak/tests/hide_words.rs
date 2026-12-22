@@ -493,36 +493,97 @@ mod unix {
         assert!(said(&o).contains("略過：沒有私有清單"), "{}", said(&o));
     }
 
-    /// A tree from before the Rust check has the old one: that is asked, and never when there is a
-    /// Rust one.
+    /// The old Python check in `tree`, as the repo last had it.
+    fn put_old_check(tree: &Path) -> PathBuf {
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/check-hide-words.py");
+        std::fs::create_dir_all(tree.join("scripts")).unwrap();
+        let at = tree.join("scripts/check-hide-words.py");
+        std::fs::copy(own, &at).unwrap();
+        at
+    }
+
+    fn no_python() -> bool {
+        let there = Command::new("python3").args(["-I", "-c", ""]).output();
+        let none = !there.is_ok_and(|o| o.status.success());
+        if none {
+            eprintln!("skip: no python3 here");
+        }
+        none
+    }
+
+    /// A tree from before the Rust check has the old one: that is asked, only as the repo last had
+    /// it, and what it let through and the Rust one does not is refused before.
     #[test]
     fn the_hook_asks_an_old_trees_own_check() {
-        let there = Command::new("python3").args(["-I", "-c", ""]).output();
-        if !there.is_ok_and(|o| o.status.success()) {
-            eprintln!("skip: no python3 here");
+        if no_python() {
             return;
         }
         let b = Repo::new();
-        b.commit("j.txt", "clean\n", "change");
-        let at = b.at("repo").join("scripts");
-        std::fs::create_dir_all(&at).unwrap();
-        std::fs::write(
-            at.join("check-hide-words.py"),
-            "import sys\nsys.exit('OLD CHECK ' + sys.argv[1])\n",
-        )
-        .unwrap();
-        let o = b.hook().output().unwrap();
-        assert!(!o.status.success(), "reason: old_check_not_asked");
-        assert!(said(&o).contains("OLD CHECK --pre-push"), "{}", said(&o));
-        let src = b.at("repo").join("crates/aib-public-leak/src");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("hide_words.rs"), "").unwrap();
-        let o = b.hook().output().unwrap();
-        assert!(
-            o.status.success() && !said(&o).contains("OLD CHECK"),
-            "reason: old_check_first {}",
-            said(&o)
+        let old = put_old_check(&b.at("repo"));
+        b.commit("j.txt", "uses vendor-x\n", "change");
+        let blocked = |c: &mut Command, words: &str, why: &str| {
+            let o = c.output().unwrap();
+            let ok = !o.status.success() && said(&o).contains(words);
+            assert!(ok, "reason: {why} {}", said(&o));
+        };
+        blocked(
+            &mut b.hook(),
+            "j.txt:1 命中第 3 個詞",
+            "old_check_not_asked",
         );
+        // a ref with a space in it: the old one passes over the row
+        let mut c = b.cmd("git");
+        c.args(["push", "origin", "HEAD@{0 seconds ago}:refs/heads/sp"]);
+        blocked(
+            &mut c,
+            "看不懂 git 給的推送清單",
+            "old_check_row_passed_over",
+        );
+        blocked(
+            b.hook().env("EZ2_HIDE_WORDS", "~nobody/words"),
+            "別人的家目錄",
+            "old_check_other_home",
+        );
+        let list = std::fs::read(b.at("words")).unwrap();
+        std::fs::write(b.at("words"), [b"\xef\xbb\xbf", &list[..]].concat()).unwrap();
+        blocked(&mut b.hook(), "BOM", "old_check_mark");
+        std::fs::write(b.at("words"), &list).unwrap();
+        std::fs::write(&old, "").unwrap();
+        blocked(&mut b.hook(), "不是最後那一版", "any_old_check_asked");
+        put_old_check(&b.at("repo"));
+        b.write("j.txt", b"clean\n");
+        b.git(&["commit", "-q", "--amend", "-am", "change"]);
+        let o = b.hook().output().unwrap();
+        assert!(o.status.success(), "reason: old_check_blocks {}", said(&o));
+    }
+
+    /// Never the old one while there is a Rust one, whether in the tree that is pushed or only in
+    /// the main checkout.
+    #[test]
+    fn the_hook_asks_the_rust_check_first_wherever_it_is() {
+        for worktree in [false, true] {
+            let b = Repo::new();
+            let main = b.at("repo");
+            let src = main.join("crates/aib-public-leak/src");
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("hide_words.rs"), "").unwrap();
+            let mut c = b.hook();
+            let from = if worktree {
+                b.git(&["worktree", "add", "-q", "-b", "wt", "../wt"]);
+                c.current_dir(b.at("wt"));
+                b.at("wt")
+            } else {
+                main
+            };
+            // one that would say so
+            std::fs::write(put_old_check(&from), "").unwrap();
+            let o = c.output().unwrap();
+            assert!(
+                o.status.success() && !said(&o).contains("最後那一版"),
+                "reason: old_check_first {worktree} {}",
+                said(&o)
+            );
+        }
     }
 
     #[test]
