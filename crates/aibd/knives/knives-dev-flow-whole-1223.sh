@@ -8,10 +8,8 @@ T=a_project_is_walked_from_the_first_word_to_done_and_nobody_is_called_by_hand
 kw() { python3 -I scripts/knife.py "crates/aibd/src/$1" "$2" "$3" --expect-fail "$T" \
          -- cargo test -p aibd --locked --test dev_flow_whole; }
 # WF1 叫人的信寄不出去:沒有信,AI 就不該動
-kw dev_flow_desk.rs '    let cell = more.cell.as_str();
-    let ticket = more.back' '    if !k.item.is_empty() { return None; }
-    let cell = more.cell.as_str();
-    let ticket = more.back'
+kw dev_flow_desk.rs '    let cell = more.cell.as_str();' \
+   '    if !k.item.is_empty() { return None; } let cell = more.cell.as_str();'
 # WF2 第二位審查沒人開,沒有人說
 kw dev_flow_next.rs '    if f.short > 0 {' '    if f.short > 9 {'
 # WF3 先驗收的沒合回,還說全部做完

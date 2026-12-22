@@ -50,5 +50,5 @@ kp "'dev_flow.step.moved', 'dev_flow.round.ended'];" "'dev_flow.step.moved'];"
 # DUL0 the control: a change to a comment only must leave these tests green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DUL0 \
   --mark crates/aibd/src/dev_flow_four.rs '/// told none, so there is more than it says.' \
-  --run 'test a_projects_usage_line_counts_its_turns=1' \
+  --run 'test dev_flow_api::tests::usage::a_projects_usage_line_counts_its_turns=1' \
   -- cargo test -p aibd --locked --lib a_projects_usage_line_counts_its_turns

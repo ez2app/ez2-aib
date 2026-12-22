@@ -57,13 +57,9 @@ kx '            Some((_, true)) if !f.items || f.outdated => {' '            Som
 ks() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_split.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_; }
 # NX19 舊的拆解照樣拿來開工(後端不擋)
-ks '        Some(_) => Err(Refused::new(
-            StatusCode::CONFLICT,
-            BREAKDOWN_OUTDATED,' '        Some(0) => Ok(()),
-        Some(_) if true => Ok(()),
-        Some(_) => Err(Refused::new(
-            StatusCode::CONFLICT,
-            BREAKDOWN_OUTDATED,' an_older_drafts_breakdown_begins_nothing
+ks '    match outdated(db, project).map_err(read_failed)? {' \
+   '    match outdated(db, project).map_err(read_failed)?.filter(|_| false) {' \
+   an_older_drafts_breakdown_begins_nothing
 # NX20 開工之後又確認一版草稿,把正在做的停掉
 ks '        Some(v) if !db.started(project)? => Some(v),' '        Some(v) => Some(v),' \
    a_draft_after_the_work_began_stops_nothing
