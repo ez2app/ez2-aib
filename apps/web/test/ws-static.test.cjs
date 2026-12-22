@@ -14156,7 +14156,7 @@ lateChecks.push((async () => {
 //   再用 shell.js 自己的 pjAI / pjAuto 跑一次「再選這個專案」
 {
   const dat = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
-  const i0 = dat.indexOf('          // 從專案開的:記進這位的專案歷史'), i1 = dat.indexOf('          if (r.wait) notify(', i0);
+  const i0 = dat.indexOf('          // 從專案開的:記進這位的專案歷史'), i1 = dat.indexOf('          // 同時開著的滿了', i0);
   const rec = i0 > 0 && i1 > i0 ? new Function('a', 'c', 'S', 'fmt', dat.slice(i0, i1)) : null;
   const j0 = sh.indexOf('const pjAI=()=>'), j1 = sh.indexOf('\n', sh.indexOf('function pjAuto(){'));
   const run = (a, S) => { const picked = []; new Function('S', 'pickSeat', sh.slice(j0, j1) + '\npjAuto();')(S, (x, id) => picked.push(id)); return picked; };
@@ -14626,6 +14626,10 @@ lateChecks.push((async () => {
           const v1 = await up.r40stop.go('seat_aaaaa1'), v2 = await up.r40stop.go('seat_bbbbb1');
           const dn = mk([{ id: 's1', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: new Date(Date.now() - 1000).toISOString(), ended_at: new Date().toISOString(), exit_code: 1 }]); await dn.r40stop.load();
           const v3 = await dn.r40stop.go('seat_aaaaa1');
+          { const m = mk([{ id: 's1', seat_id: 'seat_aaaaa1', state: 'running', started_at: '2026-01-01T00:00:00Z', ended_at: null }]), act0 = m.r40owner.act, sent = []; await m.r40stop.load(); m.r40owner.act = (ty) => { sent.push(ty); return act0(); }; let sets = 0;
+            m.r40stop.withModel('seat_aaaaa1', async () => { sets++; return act0(); }); const w1 = await m.r40stop.go('seat_aaaaa1'), one = sets + '/' + sent.length;
+            const f = mk([{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }]); await f.r40stop.load(); f.r40stop.withModel('seat_aaaaa1', async () => { throw Object.assign(new Error('x'), { code: 'seat_busy', say: '沒換成:忙' }); }); const w2 = await f.r40stop.go('seat_aaaaa1'), w3 = await f.r40stop.go('seat_aaaaa1');
+            ok(one === '1/0' && w1.kind === 'up' && w2.kind === 'fail' && w2.say === '沒換成:忙' && w3.say !== '沒換成:忙', 'reason: uiux_restart_with_model_once ' + JSON.stringify([one, w1, w2, w3])); }
           ok(v1 && v1.kind === 'up' && v2 && v2.kind === 'up' && v2.say === '在跑' && v3 && v3.kind === 'fail' && /^開不起來:一啟動就結束了\(結束碼 1\)$/.test(v3.say) && v3.err === 'boom', 'reason: r40_open_stopped ' + JSON.stringify([v1, v2, v3]));
         })()); }
     })());
@@ -14652,6 +14656,25 @@ lateChecks.push((async () => {
       const A2 = { s: [A.s[0], { id: 'ddddd', on: true, old: false, ai: 'claude', m: 'm1', at: '' }] }, h2 = sb.r40stop.seats(A2, { aaaaa: 'seat_aaaaa1', ddddd: 'seat_ddddd1' }).split('<li>').slice(1);
       ok(h2.length === 2 && /aaaaa<\/b> <span class="dim">排隊中/.test(h2[0]) && !h2[0].includes('在跑') && /ddddd<\/b> <span class="ok">在跑/.test(h2[1]), 'reason: r42_ai_seats_queued ' + h2.join('|').slice(0, 300));
     })()); }
+// uiux 第一批(xtask/src/page_rules.rs 的幾條;放在 r40_regen_equals_dist 後面也可以:刀改的是 r40-data.js)
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ln = (s) => sh.slice(sh.indexOf(s), sh.indexOf('\n', sh.indexOf(s)));
+  const q0 = rd.indexOf('  const LOCKS = '), q1 = rd.indexOf('  /** 五碼 → 完整 seat_id', q0), api = new Function('window', 'const api = { _ver: { max_sessions: 3 }, pjOf: (id) => (id === "seat_o1" ? "P1" : "") }, tr = (s, v) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (v && k in v ? v[k] : m));' + rd.slice(q0, q1) + 'return api;')({ r40bot: { isBot: (b) => b === 'bot' } });
+  const mk = () => { const S = { aidef: 'claude', modef: 'opus', as: new Set(['a', 'b', 'c']), open: [], A: [{ u: 'a', seat: 'new', brand: 'claude', model: 'opus', s: [] }, { u: 'b', seat: 'o1', brand: 'claude', model: 'opus', brain: '', s: [{ id: 'o1', ai: 'claude', m: 'opus' }] }, { u: 'c', seat: 'new', brand: 'codex', model: 'gpt', s: [] }] };
+    const X = new Function('S', 'r40data', 'window', 'MODELS', 'document', 'esc', 'FL', 'AIS', 'ROLES', 'T', 'brain', 'modelName', 'qd', 'let PK=null;const $=()=>null,closePick=()=>{},draw=()=>{};' + ln('const pickSeat=') + ln('const pickBrand=') + ln('const lkn=') + sh.slice(sh.indexOf('function fd(a,f){'), sh.indexOf('\nconst detail=')) + sh.slice(sh.indexOf('function choose(v){'), sh.indexOf('\nfunction ', sh.indexOf('function choose(v){'))) + ';return{pickBrand,fd,lkn,pick:(u,f,v)=>{PK={u,f};choose(v)}}')(S, api, { r40data: api, R40_FULL: { o1: 'seat_o1' } }, { claude: [['opus', 'O'], ['fable', 'F']], codex: [['gpt', 'G']] }, { querySelectorAll: () => [] }, (x) => x, { pj: '專案', brain: '第二大腦', role: '角色', model: '模型' }, {}, { r1: '審查' }, (x) => (x === 'P1' ? '官網' : ''), (x) => x, (b, m) => m, () => false); return { S, X }; };
+  { const { S, X } = mk(), a = S.A[0], b = S.A[1]; a.model = 'fable'; X.pickBrand(a, 'codex'); const mid = a.model; X.pickBrand(a, 'claude'); b.model = 'fable'; X.pickBrand(b, 'codex'); const s1 = b.seat; X.pickBrand(b, 'claude');
+    ok(mid === 'gpt' && a.model === 'fable' && a.seat === 'new' && s1 === 'new' && b.seat === 'o1' && b.model === 'fable', 'reason: uiux_brand_round_trip ' + JSON.stringify([mid, a, s1, b])); }
+  // 換走再換回來:那一席的模型中間在別處改過 ⇒ 用現在的,不改回去;封存了 ⇒ 不接回那一席
+  { const { S, X } = mk(), b = S.A[1]; X.pickBrand(b, 'codex'); b.s[0].m = 'fable'; X.pickBrand(b, 'claude'); const r1 = [b.seat, b.model].join(); X.pickBrand(b, 'codex'); b.s[0].old = true; X.pickBrand(b, 'claude'); ok(r1 === 'o1,fable' && b.seat === 'new', 'reason: uiux_brand_round_trip_now ' + JSON.stringify([r1, b])); }
+  { const { S, X } = mk(); X.pick('*', 'model', 'claude:fable'); const m1 = S.mn, r1 = S.A.map((a) => a.seat + ':' + a.brand + ':' + a.model).join(); X.pick('*', 'role', 'r1'); const m2 = S.mn, r2 = S.A.map((a) => a.role || '').join(); X.pick('a', 'model', 'claude:opus');
+    ok(r1 === 'new:claude:fable,o1:claude:fable,new:codex:gpt' && m1 === '1 位是別家,沒有改' && r2 === 'r1,,r1' && m2 === '1 位已經開過,沒有改' && S.mn === '' && S.A[0].model === 'opus' && S.A[1].model === 'fable', 'reason: uiux_all_same_only_where_it_works ' + JSON.stringify([r1, m1, r2, m2, S.mn])); }
+  { const { S, X } = mk(), h = ['pj', 'brain', 'role'].map((f) => X.fd(S.A[1], f)), n = ['pj', 'brain', 'role'].map((f) => X.fd(S.A[0], f));
+    ok(h.every((x) => /class="fd off"/.test(x) && /aria-disabled="true"/.test(x) && !/data-pick/.test(x) && x.includes('開好後不能換,要換請開新席位')) && h[0].includes('<b>官網</b>') && h[1].includes('照開席時選的') && !/常用/.test(h.join('')) && n.every((x) => /data-pick=/.test(x) && !/off/.test(x)) && /data-pick="model"/.test(X.fd(S.A[1], 'model')) && X.lkn([S.A[1]]).includes('不能換') && X.lkn([S.A[0]]) === '', 'reason: uiux_locked_fields ' + JSON.stringify([h, n])); }
+  // 按「一起開啟」之前先說會不會排隊:照 max_sessions;bot 席不占位;讀不到上限就不寫
+  { const N = (seat, brand) => ({ seat, brand: brand || 'claude' }), run = [{ code: 'o1', st: 'ok', brand: 'claude' }, { code: 'z', st: 'bad', brand: 'claude' }, { code: 'b', st: 'ok', brand: 'bot' }], g = [api.queueNote([N('new'), N('new'), N('new')], run), api.queueNote([N('new'), N('new')], run), api.queueNote([N('o1'), N('new'), N('new'), N('new', 'bot')], run), api.queueAt(2)]; api._ver = null; g.push(api.queueNote([N('new'), N('new'), N('new'), N('new')], run));
+    ok(g[0].startsWith('先開 2 席,另外 1 席排隊') && g[1] === '' && g[2] === '' && g[3] === '排隊中,第 2 位' && g[4] === '', 'reason: uiux_queue_said_before ' + JSON.stringify(g)); }
+  // 新專案要帶 uid:不然重新整理前從它開的席位不記在它底下
+  ok(rd.includes("p.id = String(id); p.uid = String(id); p.isNew = false;"), 'reason: uiux_new_project_uid');
+  const TR = new Function('return ' + rd.slice(rd.indexOf('const TR = {') + 11, rd.indexOf('\n  };', rd.indexOf('const TR = {')) + 4))(), said = ['開好後不能換,要換請開新席位', '照開席時選的', '{n} 位是別家,沒有改', '排隊中,第 {n} 位', '{n} 的席位建好了,但 AI 沒有開起來']; ok(['en', 'ja', 'ko'].every((l) => said.every((w) => TR[l][w] && TR[l][w] !== w)), 'reason: uiux_four_languages'); }
 // AI 頁設定「席位」那格與選席位清單：排隊的寫「排隊中」(aeb5c REVIEW-r42n3 N;r40-split S35g3)
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), iq = sh.indexOf('const qd=');
   const f0 = sh.indexOf('function fd(a,f){'), c0 = sh.indexOf('function choices(){');
@@ -17158,6 +17181,20 @@ lateChecks.push((async () => {
     await q.X.ask('+k1', 'claude:haiku'); const t3 = q.X._st().note && q.X._st().note.text;
     ok(t1 === '這一席的資料還沒讀到,沒有送出;請再選一次' && t3 === '上一次換模型還在送,這次沒有送出;等它寫好再選' && q.acts.length === 1, 'reason: r45_model_pick_never_silent ' + JSON.stringify([t1, t3, q.acts.length]));
   }
+  { // 「一次設定好,一起開啟」開過的席位換模型(uiux 第一批):swap 說要不要換、hint 按之前就說會怎樣、put1 真的送出並照結果說
+    const who = (brand, o) => Object.assign({ seat: '41eda', brand, model: 'fable', s: [{ id: '41eda', m: 'opus', on: true, old: false, ai: brand, mode: 'safe' }] }, o), q = mk('claude'); q.win.r40data = { sameVer: (b, x, y) => x === 'claude-opus-5-5' && y === 'opus', dfltId: () => 'opus' };
+    const sw = [who('claude'), who('claude', { model: 'opus' }), who('claude', { model: 'claude-opus-5-5' }), who('claude', { seat: 'new' }), who('codex', { s: [{ id: '41eda', m: 'opus', ai: 'claude' }] }), who('claude', { s: [{ id: '41eda', m: 'opus', old: true, ai: 'claude' }] })].map((a) => !!q.X.swap(a));
+    ok(sw.join() === 'true,false,false,false,false,false', 'reason: uiux_swap_only_when_changed ' + sw);
+    const h = [who('claude'), who('claude', { s: [{ id: '41eda', m: 'opus', on: false, ai: 'claude', mode: 'dgrs' }] }), ...['codex', 'grok', 'copilot', 'antigravity'].map((b) => who(b)), who('codex', { s: [{ id: '41eda', m: 'opus', on: false, ai: 'codex' }] }), who('claude', { model: 'opus' })].map((a) => q.X.hint(a));
+    ok(/對話接著/.test(h[0]) && /接回同一段對話/.test(h[1]) && /要按 1 次指紋/.test(h[1]) && h.slice(2, 7).every((x) => /不會記得前面聊的/.test(x) && !/接回|接著/.test(x)) && h[7] === '', 'reason: uiux_hint_true_per_brand ' + JSON.stringify(h));
+    const mo2 = (mode, o) => who('claude', Object.assign({ s: [{ id: '41eda', m: 'opus', on: true, ai: 'claude', mode }] }, o)), as = [mo2('dgrs'), mo2('host'), mo2('work'), mo2('dgrs', { model: 'opus' })].map((a) => q.X.asks(a)); ok(as.join() === 'true,true,false,false' && /1 次指紋/.test(q.X.hint(mo2('host'))), 'reason: uiux_asks_before_the_window ' + as);
+    // 原本是預設,選的就是預設實際用的那一版 ⇒ 沒有換,不重新啟動
+    ok(!q.X.swap(who('claude', { model: 'opus', s: [{ id: '41eda', m: '', ai: 'claude' }] })) && !!q.X.swap(who('claude', { s: [{ id: '41eda', m: '', ai: 'claude' }] })), 'reason: uiux_default_is_that_version');
+    const SID = 'seat_41eda0123456789a', W = { was: 'opus', m: 'fable' }, one = async (b, reply, fail) => { const x = mk(b, fail); x.win.r40data = { sameVer: () => false, dfltId: () => '' }; if (reply) x.win.r40owner.act = async (ty, y) => { x.acts.push([ty, y]); return reply; }; const v = await x.X.put1(SID, b, W, '甲').catch((e) => ({ err: e.say, busy: e.busy })); return [x.acts.map((y) => y[0] + ':' + y[1].seat_id + ':' + y[1].model).join(), v.say, v.err, v.busy, x.o.mid]; };
+    const cl = await one('claude', { restart: true }), cx = await one('codex', { restart: true }), lv = await one('claude', { live: true, restart: false }), bz = await one('claude', null, 'seat_busy'), no = await one('claude', null, 'finger_cancel');
+    ok([cl, cx, lv].every((x) => x[0] === 'seat_model_set:' + SID + ':fable' && x[4] === 'fable') && /對話接回來了/.test(cl[1]) && /這是新的一段對話/.test(cx[1]) && !/接回來/.test(cx[1]) && /沒有重新啟動/.test(lv[1]), 'reason: uiux_put1_says_what_happened ' + JSON.stringify([cl, cx, lv]));
+    ok(bz[1] === undefined && /做完再換/.test(bz[2]) && bz[3] === true && bz[4] !== 'fable' && no[3] === false && /你按了取消/.test(no[2]) && no[4] !== 'fable', 'reason: uiux_put1_failure_is_not_success ' + JSON.stringify([bz, no]));
+  }
   { // C7 第五顆(aeb5c 走 C6;9ad07):聊天框 /model 換好 ⇒ 左欄(o.mid)、設定那格(o.c)、人格卡的席、聊天框那一席當場跟著變,再請聊天框重讀 seats;
     //   設定換好 ⇒ 聊天框那一席也改(/model「已經是」對);聊天框讀到的 seats 交回來對齊(別的分頁換的);一樣的選了寫「已經是」,不再沒反應也沒字
     const q = mk('claude'), puts = [], P = { s: [{ id: '41eda', m: 'opus' }] }; let draws = 0, reloads = 0;
@@ -17240,12 +17277,16 @@ lateChecks.push((async () => {
     const C4 = mk('claude'); C4.win.r40data = { _ver: { capabilities: { acts: ['seat_skills'] } } }; const x1 = C4.X.mRows('claude', '41eda', L); await tick();
     const C5 = M(Object.assign({}, A.seat, { brand: 'codex' })); C5.X.mRows('claude', '41eda', L); await tick(); const w1 = C5.X.mRows('claude', '41eda', L);
     const base = JSON.stringify(L.map(([k, n]) => [k, n, '', false]));
-    ok(JSON.stringify(r0) === base && JSON.stringify(r1) === JSON.stringify([['', 'Opus 5.5(claude-opus-5-5)', '', false], ['fable', 'Fable 5.2(claude-fable-5-2)', '這個帳號不能用這個模型', true], ['opus', 'Opus 5.5(claude-opus-5-5)', '', false], ['gpt-x', 'gpt-x', '這個名字對不到模型', true]])
+    ok(JSON.stringify(r0) === base && JSON.stringify(r1) === JSON.stringify([['', '預設 · Opus 5.5(claude-opus-5-5)', '', false], ['fable', 'Fable 5.2(claude-fable-5-2)', '這個帳號不能用這個模型', true], ['opus', 'Opus 5.5(claude-opus-5-5)', '', false], ['gpt-x', 'gpt-x', '這個名字對不到模型', true]])
       && JSON.stringify(again) === JSON.stringify(r1) && C1.fetched.length === 1 && C1.fetched[0][1] === 'models_of' && JSON.parse(JSON.stringify(C1.fetched[0][2])).Authorization !== undefined
       && JSON.stringify(n0) === base && JSON.stringify(n1) === base && note === '這一席還沒記到是哪個帳號;哪些不能用還不知道' && C1.X.mNote('claude', '41eda') === ''
       && JSON.stringify(d1) === JSON.stringify([['', '預設(x)', '這個帳號沒有列預設的模型', false], ['haiku', 'haiku', '', false]]) && C3.fetched.length === 1
       && JSON.stringify(x1) === base && C4.fetched.length === 0 && JSON.stringify(w1) === base,
       'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, note, d1, x1, C4.fetched.length, w1]));
+    // 有帳號、帳號卻一個模型都沒列(別家常見):照頁面自己的清單,選單不能是空的;上面一句說開了才知道
+    for (const [b, page, def] of [['codex', [['gpt-a', 'A'], ['gpt-b', 'B']], false], ['claude', L, true]]) for (const models of [[], [{ name: 'd', id: 'default', unavailable: false }]]) {
+      const E = M({ brand: b, account: { label: '公司' }, models, default_why: 'no_default_listed' }); E.X.mRows(b, 'new', page); await tick(); const g = E.X.mRows(b, 'new', page);
+      ok(JSON.stringify(g.filter((x) => x[0] !== '').map((x) => [x[0], x[3]])) === JSON.stringify(page.filter((x) => x[0] !== '').map((x) => [x[0], false])) && g.some((x) => x[0] === '') === def && E.X.mNote(b, 'new') === '這個帳號沒有列出模型;有沒有這些,開了才知道', 'reason: uiux_model_list_never_empty ' + b + JSON.stringify([g, E.X.mNote(b, 'new')])); }
     const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); C6.X.mRows('claude', 'seat_41eda0123456789a', L); await tick();
     const C7 = M((q) => (q.seat_id === 'seat_41eda0123456789a' ? A.seat : A.none)); await C7.X.mReady('claude', 'seat_41eda0123456789a'); const rr = C7.X.mRows('claude', 'seat_41eda0123456789a', L);
     ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]) && rr.some((x) => x[3] === true) && C7.fetched.length === 1, 'reason: r46_models_of_ask ' + JSON.stringify([bodies, rr]));
@@ -17287,7 +17328,7 @@ lateChecks.push((async () => {
       ok(quiet(tk), 'reason: r45_p3_skills_ticket_quiet ' + JSON.stringify([tk.own, tk.X.fetched.map((x) => x[1]), tk.X.box.innerHTML.slice(0, 160)]));
       ok(!/r40owner\.act\('seat_skills'/.test(mo) && /async function plainAct\(body\)/.test(mo) && mo.includes("return r && r.status === 200 ? r.json().catch(() => null) : null;"), 'reason: r45_p3_skills_plain_static'); }
     const C = mk('codex'); C.win.r40data = { liveModel: () => true, modelRank: () => null, dfltId: () => '' }; C.X.ask('+k1', 'codex:fable');
-    ok(C.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來') && !C.box.innerHTML.includes('當場換'), 'reason: r45_p3_live_claude_only ' + C.box.innerHTML.slice(0, 300));
+    ok(C.box.innerHTML.includes('換了會重新啟動這一位,它不會記得前面聊的;原本的對話留在紀錄裡') && !C.box.innerHTML.includes('當場換') && !C.box.innerHTML.includes('對話會接回來'), 'reason: r45_p3_live_claude_only ' + C.box.innerHTML.slice(0, 300));
     const ja = (k) => ['en', 'ja', 'ko'].every((l) => mo.includes(k + "': '"));
     ok(['已換好:{m} · 當場換,沒有重新啟動', '已換好:{m} · 重新啟動過,對話接回來了', '已換成 {m} · 這一輪做完就用新的', '已換好:{m}'].every((k) => mo.split("'" + k + "': '").length === 4) && !mo.includes('重新啟動中') && !mo.includes('當場換好了')
       && /const arm = \(\) => \{ if \(shut && typeof clearTimeout === 'function'\) clearTimeout\(shut\); shut = note \? setTimeout\(/.test(mo) && mo.includes('reopen(a.code); arm();'), 'reason: r45_p3_static'); void ja; }
@@ -17502,6 +17543,33 @@ lateChecks.push((async () => {
     c = mk({ act: (b) => (b.ticket ? [409, { code: 'idempotency_conflict' }] : [202, { ticket: 't' }]) }); c.openAll([P('1')]); await c.wait(() => c.L.notes.length); ok(c.S.open[0].err.startsWith('上一次還在開') && c.L.notes[0][1] === c.S.open[0].err, 'reason: r47_open_conflict_words ' + c.S.open[0].err);
     // 人已經離開這個畫面:不再叫窗
     c = mk({ ticket: (n, x) => { x.S = Object.assign({}, x.S); return { state: 'approved' }; } }); c.openAll([P('1'), P('2')]); await c.wait(() => c.L.sent.length > 1); ok(c.L.sent.every((b) => b.persona_uid === '1'), 'reason: r47_open_left_no_window');
+    // uiux 第一批:開過的席位換模型真的送出;沒開起來不寫開好了;排隊說排隊
+    const swp = (c, put) => { c.r40model = { swap: (a) => (a.want ? { was: 'opus', m: a.want } : null), put1: async (sid, b, w, n) => { (c.L.put = c.L.put || []).push([sid, w.m, n]); return (put || (() => ({ say: '已換好' })))(sid); } }; return c; };
+    const busyE = () => { throw Object.assign(new Error('seat_busy'), { code: 'seat_busy', busy: true, say: '沒換成:它正在做事,等這一輪做完再換' }); };
+    // 已經在左欄的:只換模型,不多一列、不再啟動;正在做事 ⇒ 紅字、勾選留著
+    for (const put of [null, busyE]) { c = swp(mk(), put); c.S.open.push({ k: 'x1', n: '甲old01', code: 'old01', st: 'ok' }); c.S.as.add('pold01'); c.openAll([Object.assign(OLD('old01', 'safe'), { want: 'fable' })]); await c.wait(() => c.L.notes.length);
+      ok(JSON.stringify(c.L.put) === '[["seat_old01","fable","甲pold01"]]' && !c.L.sent.length && !c.L.go.length && c.S.open.length === 1 && c.L.notes.length === 1 && JSON.stringify(c.L.notes[0]) === JSON.stringify(put ? ['甲old01 的模型沒有換', '沒換成:它正在做事,等這一輪做完再換', true] : ['甲old01 換模型', '已換好', false]) && c.S.as.has('pold01') === !!put && !good(c), 'reason: uiux_open_seat_model_change ' + JSON.stringify([c.L.put, c.L.sent, c.L.go, c.L.notes, [...c.S.as]])); }
+    // 停著的:交給再啟動那一段,一次就好;沒換的照舊再啟動
+    { c = swp(mk()); const by = {}; c.r40stop.withModel = (id, set) => { if (set) by[id] = set; else delete by[id]; }; const go0 = c.r40stop.go; c.r40stop.go = async (id, sent) => { const set = by[id]; delete by[id]; if (set) await set(); return go0(id, sent); };
+      c.openAll([Object.assign(OLD('old01', 'safe'), { want: 'fable' }), OLD('old02', 'safe')]); await c.wait(() => st(c) === 'ok,ok'); ok(JSON.stringify(c.L.put) === '[["seat_old01","fable","甲pold01"]]' && c.L.go.join() === 'seat_old01,seat_old02' && !c.L.sent.length && good(c) === 2, 'reason: uiux_stopped_seat_model_change ' + JSON.stringify([c.L.put, c.L.go, c.L.sent, c.L.notes]));
+      // 前一位沒同意,這位沒輪到:要換的模型不留到之後
+      c = swp(mk({ stop: (id, x) => ({ kind: 'fail', say: x.r40owner.said({ code: 'finger_denied' }) }) })); const by2 = {}; c.r40stop.withModel = (id, set) => { if (set) by2[id] = set; else delete by2[id]; }; c.openAll([OLD('old01', 'dgrs'), Object.assign(OLD('old02', 'dgrs'), { want: 'fable' })]); await c.wait(() => c.L.notes.length > 1); ok(!Object.keys(by2).length && !c.L.put, 'reason: uiux_model_change_not_kept ' + JSON.stringify([Object.keys(by2), c.L.notes])); }
+    // 換模型那一次本人按了取消:後面那位不再叫窗,這一列不留「沒開成」(原因看代碼,不看那一句字)
+    c = swp(mk({ stop: () => ({ kind: 'fail', code: 'finger_cancel', say: '沒換成:你按了取消,所以什麼都沒改。' }) })); c.openAll([OLD('old01', 'dgrs'), OLD('old02', 'dgrs')]); await c.wait(() => c.L.notes.length > 1); ok(c.L.go.join() === 'seat_old01' && c.S.open.length === 1 && c.L.notes.some((x) => x[0] === '甲pold01 沒有開'), 'reason: uiux_cancel_stops_the_rest ' + JSON.stringify([c.L.go, c.L.notes, st(c)]));
+    // 以為停著、其實在跑,而且正忙:不寫沒開成;勾選留著
+    c = mk({ stop: () => ({ kind: 'up', model: 'bad', busy: true, say: '沒換成:它正在做事,等這一輪做完再換' }) }); c.openAll([OLD('old01', 'safe')]); await c.wait(() => c.L.notes.length); ok(st(c) === 'ok' && c.L.notes[0][0] === '甲pold01 的模型沒有換' && c.L.notes[0][2] && c.S.as.has('pold01'), 'reason: uiux_running_seat_is_not_failed ' + JSON.stringify([st(c), c.L.notes]));
+    // 開過的席位在哪個專案照 aibd:這次勾了別的專案,左欄和這位的專案紀錄都不能跟著寫;剛開的新席位記得它的專案
+    { c = mk(); const by = { seat_old01: '' }; c.api.pjOf = (id) => by[id] || ''; c.api.pjNew = (id, pj) => { by[id] = pj; }; const o1 = Object.assign(OLD('old01', 'safe'), { pj: 'P1' }), n1 = P('1', { pj: 'P1' }); c.S.mode = 'safe'; c.L.act = 0; c.openAll([o1]); await c.wait(() => good(c)); const pj1 = c.S.open[0].pj, h1 = o1.h.length;
+      const d = mk({ act: () => [200, { seat_id: 'seat_n1' }] }); d.api.pjOf = c.api.pjOf; d.api.pjNew = c.api.pjNew; d.S.mode = 'safe'; d.openAll([n1]); await d.wait(() => good(d)); ok(pj1 === '' && h1 === 0 && d.S.open[0].pj === 'P1' && n1.h.length === 1 && by.seat_n1 === 'P1', 'reason: uiux_seat_project_is_aibds ' + JSON.stringify([pj1, h1, d.S.open[0].pj, n1.h, by])); }
+    // aibd 建好席位、程式沒開起來:不寫開好了;按一下重試 = 再啟動同一席,不再開一席
+    c = mk({ act: () => [201, { seat_id: 'seat_n1', session: null, session_error: { code: 'internal', message: 'x' } }] }); c.S.mode = 'safe'; const p1 = P('1'); c.openAll([p1]); await c.wait(() => c.L.notes.length);
+    { const n0 = c.L.notes.slice(), s0 = st(c); c.click(c.S.open[0].k); await c.wait(() => st(c) === 'ok'); ok(s0 === 'bad' && n0.length === 1 && n0[0][0] === '甲1 的席位建好了,但 AI 沒有開起來' && n0[0][2] && !n0.some((x) => /開好了/.test(x[0])) && c.L.sent.length === 1 && c.L.go.join() === 'seat_n1' && c.S.open.length === 1 && p1.s.length === 1, 'reason: uiux_session_error_not_open ' + JSON.stringify([s0, n0, c.L.sent.length, c.L.go, st(c)])); }
+    // 沒開成的四種原因講白話;額度用完寫幾點恢復
+    { const at = Math.floor(new Date(2027, 0, 5, 9, 7).getTime() / 1000), why = async (b) => { const x = mk({ act: () => [409, b] }); x.S.mode = 'safe'; x.openAll([P('1')]); await x.wait(() => x.L.notes.length); return x.S.open[0].err; };
+      const w = [await why({ code: 'not_logged_in', provider: 'claude' }), await why({ code: 'accounts_all_limited', provider: 'claude', until: at }), await why({ code: 'account_disabled', provider: 'claude' }), await why({ code: 'dgrs_needs_switch' })];
+      ok(/還沒登入 Claude/.test(w[0]) && /1\/5 09:07 恢復/.test(w[1]) && /停用了/.test(w[2]) && /還沒允許從頁面開這種權限/.test(w[3]) && w.every((x) => !/[a-z]+_[a-z]+/.test(x)), 'reason: uiux_open_why_plain ' + JSON.stringify(w)); }
+    // 同時開著的滿了:說排第幾位,不叫人開始派工
+    c = mk({ act: () => [201, { seat_id: 'seat_n1', session: { id: 's', state: 'pending', queue: { position: 2, slots: 1 } } }] }); c.S.mode = 'safe'; c.openAll([P('1')]); await c.wait(() => c.L.notes.length); ok(c.L.notes.length === 1 && c.L.notes[0][0] === '甲1 排隊中,第 2 位' && !/派工/.test(c.L.notes[0][1]), 'reason: uiux_queue_not_open ' + JSON.stringify(c.L.notes));
     // 四語:新字都有翻、沒有留中文
     for (const lg of ['en', 'ko', 'ja']) { c = mk({ ticket: () => ({ state: 'pending' }) }); c.lang = lg; c.openAll([P('1'), P('2')]); await c.wait(() => c.L.tick.length); const win = c.over.innerHTML; c.click('cancel'); await c.wait(() => c.L.notes.length > 1); const txt = JSON.stringify(c.L.notes) + win; ok(lg === 'ja' ? !/沒有|這台|還開著/.test(txt) : !/[\u4e00-\u9fff]/.test(txt.replace(/甲/g, '')), 'reason: r47_open_four_languages ' + lg + txt); }
     { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'); ok(sh.includes("<p>開完全權限的席位,每次都要按指紋。</p>") && sh.includes("S.mode==='dgrs':(a.s||[]).some(x=>x.id===a.seat&&x.mode==='dgrs'&&!x.on))?'完全權限的每一位都要按一次指紋':'已解鎖,不用再按指紋'}"), 'reason: r47_open_true_words'); }

@@ -580,3 +580,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* r47(aeb5c 12-19 走查):設定頁的數字格沒寫底色,深色是白底淡黃字;外框沒指定捲軸顏色,深色會是一條白的 */
 #r40set input[type=number]{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:4px 8px}
 :root{scrollbar-color:var(--dim) transparent}
+/* 開席視窗、設定窗:開好後不能換的那一格(shell.js 由 aib-xtask page-rules 接)⇒ 虛線框、沒有箭頭、不是手指游標;字照舊看得清楚 */
+.fd.off,.fd.off:hover{background:none;border:1px dashed var(--line2,var(--line));box-shadow:none;cursor:default}
+.fd.off:after{content:none}
+.fd.off b{font-weight:400;color:var(--dim)}

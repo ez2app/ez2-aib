@@ -71,7 +71,8 @@
   const EMPTY = { shared: 'open', stopped: 'open', quiet: [] };
   function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? [...new Set(o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)))].slice(0, 200) : [] }; } // aibd 18992 d91107c16:重複或多的會 400
   function stopLook(list, F) { const c = (Array.isArray(list) ? list : []).map((x) => x.code); if (!c.length) return 'none'; if (F.stopped === 'fold') return 'slim'; return F.quiet.length && c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'; }
-  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine, leftNorm, stopLook };
+  const refusedSay = (m) => '開不起來:' + refusedWhy(m); // 整句(英日韓在 r40-i18n.js 用整句查)
+  const api = { stoppedOf, verdict, failWhy, refusedWhy, refusedSay, alive, errLine, leftNorm, stopLook };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
@@ -165,21 +166,26 @@
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   // 回這一次的結果 {kind, say}(AI 頁「開 AI」選了停著的舊席也走這裡,9ad07 12-16 aeb5c Low 附帶):
   //   清單裡沒有它 ⇒ 先讀一次;還是沒有 = 它沒停著(在跑)⇒ up
+  // withModel(id, set)(r40-data.js「一起開啟」):停著的席選了別的模型 ⇒ 下一次 go(id) 改送它(seat_model_set 寫好模型就用新的開起來),不送 seat_restart,兩個都送會開兩次;後面照樣看它有沒有真的開起來。用一次就拿掉
+  const SETS = new Map(), withModel = (id, set) => { SETS.set(id, set); };
   async function go(id, sent) {
+    const set = SETS.get(id); SETS.delete(id);
     if (busy) return { kind: 'fail', say: '另一位正在再啟動,等它好了再按' };
     let s = L.find((x) => x.id === id);
-    if (!s) { try { await load(); } catch (e) { /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s) return { kind: 'up', say: '在跑' }; }
+    if (!s) { let read = true; try { await load(); } catch (e) { read = false; /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s && set && !read) return { kind: 'fail', say: '讀不到它現在有沒有在跑,沒有送出' };
+      if (!s && set) { try { return { kind: 'up', say: (await set()).say, model: 'ok' }; } catch (e) { return { kind: 'up', say: (e && e.say) || '沒有回應', model: 'bad', busy: !!(e && e.busy), code: (e && e.code) || '' }; } } // 它其實在跑:換不成也還是在跑
+      if (!s) return { kind: 'up', say: '在跑' }; }
     busy = id; delete note[id]; paint(); side();
     const t0 = Date.now();
     let sid = '';
     try {
-      const r = await window.r40owner.act('seat_restart', { seat_id: id, idem_key: 'r40stop-' + five(id) + '-' + t0.toString(36) }, '再啟動 ' + s.name + '(' + s.code + ')', [['之後', '同一席開新的一段;Claude 席接回原本的對話']]);
+      const r = set ? await set() : await window.r40owner.act('seat_restart', { seat_id: id, idem_key: 'r40stop-' + five(id) + '-' + t0.toString(36) }, '再啟動 ' + s.name + '(' + s.code + ')', [['之後', '同一席開新的一段;Claude 席接回原本的對話']]);
       sid = (r && r.session_id) || '';
       note[id] = { kind: 'wait', say: '啟動中' };
     } catch (e) {
       const said = window.r40owner && window.r40owner.said(e);
       const RS = { seat_running: '這一席已經在跑了', seat_archived: '這一席已封存,不能再啟動', seat_not_found: '找不到這一席' };
-      note[id] = { kind: 'fail', say: said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
+      note[id] = { kind: 'fail', code: (e && e.code) || '', say: (e && e.say) || said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
       busy = ''; paint(); side(); return note[id];
     }
     busy = ''; paint(); side();
@@ -219,6 +225,6 @@
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, seats, go, show, shFold, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
+  window.r40stop = { row, big, seats, go, show, withModel, shFold, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
   Promise.all([load(), fLoad()]).then(() => redraw(true), () => {});
 })();
