@@ -1325,7 +1325,7 @@ pub async fn thread(
 }
 
 /// A message library in a fresh file under the temp folder (tests that build an
-/// [`AppState`] by hand; nothing else uses it).
+/// [`AppState`] by hand; nothing else uses it). Its files go with the last handle to it.
 pub fn scratch_db() -> Arc<MessageDb> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1334,7 +1334,7 @@ pub fn scratch_db() -> Arc<MessageDb> {
         "aibd-test-messages-{}-{n}-{id}.sqlite",
         std::process::id()
     ));
-    match MessageDb::open(&p) {
+    match MessageDb::scratch(&p) {
         Ok(db) => Arc::new(db),
         Err(e) => panic!("scratch message library {}: {e}", p.display()),
     }

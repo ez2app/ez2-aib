@@ -767,3 +767,19 @@ fn every_write_of_any_library_in_the_process_is_counted() {
         "reason: second_library_not_counted"
     );
 }
+
+/// A library made for one test takes its files away with it; one that was opened stays.
+#[test]
+fn a_scratch_library_leaves_no_file_behind() {
+    let d = tempfile::tempdir().unwrap();
+    let kept = d.path().join("kept.sqlite");
+    drop(MessageDb::open(&kept).unwrap());
+    let db = MessageDb::scratch(&d.path().join("s.sqlite")).unwrap();
+    assert!(d.path().join("s.sqlite").exists());
+    drop(db);
+    let left: Vec<String> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(left, ["kept.sqlite"], "reason: scratch_file_left");
+}
