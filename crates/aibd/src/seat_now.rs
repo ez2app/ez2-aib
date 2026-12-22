@@ -456,7 +456,11 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         Some(KIND) => {}
         Some(CHECK) => {
             return match check(board(), &seat_id, &body) {
-                Ok(v) => Json(v).into_response(),
+                Ok(mut v) => {
+                    // 待決收齊: the ask-card hook's question comes with it
+                    v["card"] = crate::needs::ask_card::check(&st, &seat_id).await;
+                    Json(v).into_response()
+                }
                 Err(Refused(field)) => refuse(
                     StatusCode::BAD_REQUEST,
                     "invalid_request",

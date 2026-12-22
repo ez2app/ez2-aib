@@ -108,7 +108,8 @@ fn grew_due(session: &str, now: std::time::Instant) -> bool {
 /// The type of a grew notice.
 pub const GREW_TYPE: &str = "session.output_grew";
 /// The types only pushed, never stored: a stream that names only these reads no stored event.
-pub const PUSHED_ONLY: [&str; 4] = [
+pub const PUSHED_ONLY: [&str; 5] = [
+    crate::needs::push::EVENT,
     GREW_TYPE,
     crate::seat_watch::EVENT,
     crate::consent_pending::EVENT_PENDING,
@@ -132,6 +133,10 @@ impl Kinds {
     pub fn wants(&self, t: &str) -> bool {
         self.0.as_ref().is_none_or(|v| v.iter().any(|x| x == t))
     }
+    /// Whether `t` was asked for by its name (every type: no).
+    pub fn names(&self, t: &str) -> bool {
+        self.0.is_some() && self.wants(t)
+    }
     /// Whether a stored event can be one it sends (not when it names only pushed types).
     pub fn reads_store(&self) -> bool {
         self.0
@@ -154,6 +159,7 @@ pub fn woke() {
     if let Some(t) = TICK.get() {
         t.send_modify(|n| *n = n.wrapping_add(1));
     }
+    crate::needs::push::wrote();
 }
 
 /// aibd is stopping: every stream ends now.
@@ -321,6 +327,13 @@ pub async fn stream(
     } else {
         (None, None)
     };
+    // 待決收齊: that the list of what waits for the person changed, to the owner's page that asks
+    // for it by name; listening keeps the look at it running
+    let hears = kinds.names(crate::needs::push::EVENT)
+        && q.aggregate_id.is_none()
+        && crate::needs::push::may_hear(&c, pairing.as_deref()).await;
+    let mut needs_rx = hears.then(crate::needs::push::subscribe);
+    let mut needs_listening = hears.then(|| crate::needs::push::Listening::start(&st));
     let mut cursor = start_at(&headers, newest.or(q.cursor));
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
@@ -400,6 +413,17 @@ pub async fn stream(
                             } else if only.is_none() && kinds.wants(t) {
                                 let _ = tx.try_send(Ok(crate::consent_pending::sse(&n)));
                             }
+                        }
+                    }
+                    n = next_watch(&mut needs_rx) => {
+                        // the page as it is now, before each notice; one dropped by a full
+                        // stream is made good by the next (a page reads the whole list)
+                        let hears = crate::needs::push::may_hear(&c, pairing.as_deref()).await;
+                        if !hears {
+                            needs_rx = None;
+                            drop(needs_listening.take());
+                        } else if let Some(n) = n {
+                            let _ = tx.try_send(Ok(crate::consent_pending::sse(&n)));
                         }
                     }
                     g = next_grew(&mut grew) => {
@@ -511,6 +535,9 @@ mod tests {
             "reason: bad_types_taken"
         );
         assert!(Kinds::of(Some("")).is_none(), "reason: bad_types_taken");
+        // 待決收齊: a stream of every type asked for nothing by name
+        assert!(watch.names("seat.watch") && !watch.names("seat.opened"));
+        assert!(!all.names("seat.watch"), "reason: every_type_is_named");
         // the pushed ones are only listened to when named
         let src = include_str!("events_push.rs");
         let code = &src[..src.find("\nmod tests {").unwrap()];

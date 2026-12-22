@@ -100,8 +100,12 @@ pub const LANG_ADD_MAX: usize = 32;
 pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
+/// 待決收齊: whether a claude seat that only says in its words that it waits for the person is
+/// asked to put a card up ([`crate::needs::ask_card`]): `{on}`. Nothing kept: off.
+pub const ASK_CARD: &str = "ask_card";
 /// The names this version keeps.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
+    ASK_CARD,
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -275,6 +279,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         LANG => lang_ok(value),
         QA_BOARD => qa_board_ok(value),
         QA_AUTOHIDE => qa_autohide_ok(value),
+        ASK_CARD => ask_card_ok(value),
         GHOST_MUTE => ghost_mute_ok(value),
         LEFTCOL => leftcol_ok(value),
         ANNBAR => annbar_ok(value),
@@ -400,6 +405,15 @@ fn leftcol_ok(v: &Value) -> Result<(), Refused> {
         }
     }
     Ok(())
+}
+
+/// `ask_card`: `{on}`, true or false.
+fn ask_card_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["on"])?;
+    match o["on"].is_boolean() {
+        true => Ok(()),
+        false => Err(bad("on is true or false")),
+    }
 }
 
 /// `qa_autohide`: `{sec}`: 0 (never), or a whole number [`QA_AUTOHIDE_MIN`] to

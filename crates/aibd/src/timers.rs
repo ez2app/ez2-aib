@@ -577,6 +577,14 @@ pub static CONSENT_WATCH: Timer = Timer::operation(
     "only while the owner's page holds the event stream open: list the approval queue's inbox and running folders (names only, no file read) and push consent.pending / consent.done for each request that began or stopped waiting for the finger, so the page does not ask every few seconds; begun again at 10 min while the page listens (9ad07 12-16, 18992)",
 );
 
+/// 待決收齊: what comes together is one reading of the list (`crate::needs::push`).
+pub static NEEDS_SETTLE: Timer = Timer::operation(
+    "needs.settle",
+    Duration::from_millis(500),
+    secs(1),
+    "only while the owner's page holds an event stream open that names needs.changed, once after something that may change what waits for the person: what follows within half a second is one reading of the list; nothing happens, no wakeup",
+);
+
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
@@ -893,6 +901,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_WATCH,
     &SEAT_REMIND,
     &CONSENT_WATCH,
+    &NEEDS_SETTLE,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

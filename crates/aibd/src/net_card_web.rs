@@ -111,6 +111,13 @@ fn with_cards<T>(f: impl FnOnce(&mut Cards) -> T) -> Option<T> {
 /// A card made by aibd's proxy (or `net_ask`).
 pub fn raise(card: Card) {
     with_cards(|c| c.add(card));
+    // a card is no stored event
+    crate::needs::touch();
+}
+
+/// The cards waiting now (`crate::needs`); none: they cannot be read.
+pub fn waiting_cards() -> Option<Vec<Card>> {
+    with_cards(|c| c.open_now(now()))
 }
 
 /// `net_cards` on `GET /api/v1/seats`: how many cards wait for the owner now.

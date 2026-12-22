@@ -5038,6 +5038,10 @@ pub(crate) async fn start_session(
         .map(|p| p.to_ascii_lowercase())
         .unwrap_or_default();
     let claude = relay_family == "claude";
+    if claude {
+        // 待決收齊: off unless the person turned it on
+        crate::needs::ask_card::for_start(st, seat_id, mode, &mut argv).await;
+    }
     // N-ws-codex-work: a codex work seat's profile names its folder, known only here (an open
     // and a revive both come through); without it codex refuses to start (CODEX_WORK_OFF). The
     // folder as the file system names it: the sandbox compares real paths
