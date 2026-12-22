@@ -1291,9 +1291,12 @@ impl Project {
         for w in wrote {
             let had = marks.get(w.file.as_str()).cloned().unwrap_or_default();
             let was = w.sum_or_size();
+            // what a program leaves and the test takes away, each time with something else in it
+            let went = (unseen || w.lent) && had == format!("{TWICE}{GONE}");
             let once = was.as_ref().is_some_and(|w| had == format!("{ONCE}{w}"));
             let mut names = std::iter::once(&w.file).chain(&w.names);
             let ours = w.new
+                || went
                 || (!followed.contains(&w.file)
                     && was.as_ref().is_some_and(|w| names.any(|f| output(f, w))));
             if !ours {
@@ -1327,6 +1330,11 @@ impl Project {
                 _ => None,
             };
             let followed = followed.contains(&file);
+            if ended && !followed && is.is_none() && !w.new && (unseen || w.lent) {
+                let n = if had.ends_with(GONE) { TWICE } else { ONCE };
+                let _ = std::fs::create_dir_all(self.state.join("output"))
+                    .and_then(|()| std::fs::write(mark(&file), format!("{n}{GONE}")));
+            }
             // a mark says "this is output": never of bytes that were somebody's this very round
             if let (true, false, Some(now)) = (ended, followed, &is) {
                 // only what the test itself wrote last: a person may have saved it since
@@ -1474,6 +1482,9 @@ const QUIET: &str = "output-before";
 
 /// What the recorder does not copy, and nobody reads each time.
 const TOO_BIG: u64 = 256 * 1024 * 1024;
+
+/// In place of a sum: it was there and was taken away.
+const GONE: &str = "gone";
 
 /// Before the sum in a mark under `output/`: another program left it, seen so once, and more often.
 const ONCE: &str = "1 ";

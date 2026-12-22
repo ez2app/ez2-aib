@@ -1723,8 +1723,9 @@ fn output_of_what_a_test_starts_is_not_told_each_time() {
         ("fs.writeFileSync(j('tmp'), NOW); fs.rmSync(j('out'), { force: true }); fs.linkSync(j('tmp'), j('out')); fs.unlinkSync(j('tmp')); fs.appendFileSync(j('out'), NOW); fs.rmSync(j('out'));", 0),
         // closed before we hear that it was written
         ("const h = await fs.promises.open(j('out'), 'w'); const p = h.writeFile(NOW); await h.close(); await p;", 0),
-        // a program builds beside, and that takes its place: only what it was built as is told, twice
-        ("cp.execFileSync('git', ['config', '-f', 'tmp', 'a.b', NOW], { cwd: j('.') }); fs.renameSync(j('tmp'), j('out'));", 12),
+        ("const h = fs.openSync(j('out'), 'w'); await new Promise((r) => { fs.write(h, NOW, r); fs.close(h, () => {}); });", 0),
+        // a program builds beside, and that takes its place
+        ("cp.execFileSync('git', ['config', '-f', 'tmp', 'a.b', NOW], { cwd: j('.') }); fs.renameSync(j('tmp'), j('out'));", 3),
         // a folder that was not there, made by a program and removed again
         ("fs.rmSync(j('g'), { recursive: true, force: true }); cp.execFileSync('git', ['init', '-q', 'g'], { cwd: j('.') }); cp.execFileSync('git', ['config', '-f', 'g/new', 'a.b', NOW], { cwd: j('.') }); fs.rmSync(j('g'), { recursive: true });", 0),
         // a log that a server writes to by a number it was given

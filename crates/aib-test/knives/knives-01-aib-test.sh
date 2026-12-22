@@ -310,4 +310,6 @@ ko crates/aib-test/hook/record.cjs "if (w) for (const x of [w, where(a[1])])" "i
 # AT155 what is no path is a fault of the recorder
 ko crates/aib-test/hook/record.cjs "try { return absOf(p, own); } catch { return null; }" "return absOf(p, own);" what_is_no_path_is_no_fault_of_the_recorder
 # AT156 a number that is closed says nothing more
-ko crates/aib-test/hook/record.cjs "catch { sure = false; } // closed by now" "catch { return; }" output_of_what_a_test_starts_is_not_told_each_time
+ko crates/aib-test/hook/record.cjs "if (it !== is[3] && opened.has(n)) return;" "if (it !== is[3]) return;" output_of_what_a_test_starts_is_not_told_each_time
+# AT157 what a program leaves and the test takes away is told each time
+ko crates/aib-test/src/run.rs 'let went = (unseen || w.lent) && ' 'let went = (unseen || w.lent) && false && ' output_of_what_a_test_starts_is_not_told_each_time

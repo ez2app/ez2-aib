@@ -326,7 +326,12 @@ function record() {
     ends(w);
     const is = like(w.at);
     let sure = time() - w.t <= SLOW;
-    try { if (is && n !== undefined && String(R.fstatSync(n, { bigint: true }).ino) !== is[3]) return; } catch { sure = false; } // closed by now
+    if (is && n !== undefined) {
+      let it = null;
+      try { it = String(R.fstatSync(n, { bigint: true }).ino); } catch { /* closed by now */ }
+      if (it !== is[3] && opened.has(n)) return;
+      sure = sure && it === is[3]; // the number was closed before we heard, and may be another file's
+    }
     if (is && sure) return last.set(w.at, is);
     last.delete(w.at);
     if (is) emit({ e: 'left', p: w.at, z: is[0], t: is[1] });
