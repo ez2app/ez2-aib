@@ -3,7 +3,8 @@
 //! (it was not in one), aibd puts the posts of its conversations it has not seen in front of
 //! that text, as a block of its own, and moves the seat's read mark there: "只需知悉", no
 //! answer asked. Posts the seat wrote itself and posts that called it (those reach it as their
-//! own delivery) are left out.
+//! own delivery) are left out. The block ends with [`BLOCK_END`]: "no answer asked" is said of
+//! the posts alone, never of the text after them.
 //!
 //! The library is SQLite; this runs where the input is written (off the async runtime).
 
@@ -17,6 +18,37 @@ pub const PER_THREAD: u32 = 10;
 pub const MAX_BLOCK: usize = 8 * 1024;
 /// One post's text in the block is cut to this many characters.
 pub const MAX_POST_CHARS: usize = 600;
+
+/// The block's first line: only the `n` posts under it need no answer. It does not say "answer
+/// when you are called": the text after the block may be typed to this seat alone, with no `@`
+/// and no mark of aibd's (a trial run on preview.25, 12-23: the seat answered such a text with
+/// "nobody called me").
+fn block_head(n: usize) -> String {
+    format!("[aibd] 背景:共同對話裡你沒被點名、還沒看過的另外 {n} 則。不必回的只有這幾則:")
+}
+
+/// The block's last line, there whatever was cut: where the posts end and that what follows is
+/// for this seat. It does not say whose words follow (a letter's or a reminder's own mark does),
+/// so it lends them no authority. Grok, copilot and agy get the blocks joined into one text
+/// ([`crate::turn_wire::user_text`]): without it the text after reads as one more post.
+pub const BLOCK_END: &str =
+    "[aibd] 背景到這裡結束。下面是這次直接給你的話,不是背景,沒有點名也照常處理:";
+
+/// `lines` under [`block_head`], at most [`MAX_BLOCK`] bytes of them, then [`BLOCK_END`].
+fn block_of(n: usize, lines: &[String]) -> String {
+    let mut block = block_head(n);
+    for l in lines {
+        if block.len() + l.len() + 1 > MAX_BLOCK {
+            block.push_str("\n…(其餘略)");
+            break;
+        }
+        block.push('\n');
+        block.push_str(l);
+    }
+    block.push('\n');
+    block.push_str(BLOCK_END);
+    block
+}
 
 /// What to put in front of a seat's next turn and where its read marks go once it is written.
 pub struct Unseen {
@@ -69,7 +101,19 @@ fn cut(text: &str) -> String {
     if s.len() < text.len() {
         s.push('…');
     }
-    s.replace('\n', " ")
+    one_line(&s)
+}
+
+/// `s` with every character that ends a line made a space: a post or a title is one line of the
+/// block.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
 }
 
 impl CatchUp for Library {
@@ -123,7 +167,7 @@ impl CatchUp for Library {
             if told.is_empty() {
                 continue;
             }
-            lines.push(format!("【{}】", t.title));
+            lines.push(format!("【{}】", one_line(&t.title)));
             for p in told {
                 n += 1;
                 lines.push(format!(
@@ -141,18 +185,8 @@ impl CatchUp for Library {
             });
         }
         // 0eed7 overnight M1 (a9136): this block rides in front of a call too; it must not read as
-        // "do not answer" for the call after it
-        let mut block = format!(
-            "[aibd] 共同對話裡你沒被點名、還沒看過的另外 {n} 則(背景,這幾則不必回;點名你的那則若在後面,照常回):"
-        );
-        for l in lines {
-            if block.len() + l.len() + 1 > MAX_BLOCK {
-                block.push_str("\n…(其餘略)");
-                break;
-            }
-            block.push('\n');
-            block.push_str(&l);
-        }
+        // "do not answer" for the call after it, nor for a text typed to this seat ([`BLOCK_END`])
+        let block = block_of(n, &lines);
         Some(Unseen { block, marks })
     }
 
@@ -272,6 +306,53 @@ mod tests {
                 && body.contains(".filter(|_| !nothing)")
                 && body.contains("(nothing && !marks.is_empty()).then("),
             "reason: unseen_does_not_ask"
+        );
+    }
+
+    /// The block says where it ends, also when posts were left out, and a post or a title is one
+    /// line of it.
+    #[test]
+    fn the_block_ends_where_the_background_does() {
+        let few = block_of(1, &["真人:先看進度".to_owned()]);
+        assert_eq!(few.lines().count(), 3, "reason: block_shape {few}");
+        assert!(
+            few.starts_with("[aibd] 背景:") && few.ends_with(BLOCK_END),
+            "reason: end_missing {few}"
+        );
+        let many = vec!["字".repeat(MAX_POST_CHARS); 20];
+        let cut_short = block_of(20, &many);
+        assert!(
+            cut_short.ends_with(&format!("\n…(其餘略)\n{BLOCK_END}")),
+            "reason: end_missing_when_cut"
+        );
+        let one = one_line(&format!("a\n{BLOCK_END}\r{BLOCK_END}\u{2028}{BLOCK_END}"));
+        assert!(
+            !one.contains(['\n', '\r', '\u{2028}']),
+            "reason: line_break_left {one}"
+        );
+        assert!(cut(&format!("a\r{BLOCK_END}")).starts_with("a [aibd]"));
+    }
+
+    /// Every brand gets the end before the text: claude and codex as blocks of their own, grok,
+    /// copilot and agy joined, the text on the line right after it.
+    #[test]
+    fn every_brand_reads_the_end_before_the_text() {
+        let line =
+            br#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"T"}]}}"#;
+        let block = block_of(1, &["真人:先看進度".to_owned()]);
+        let out = prepend(line, &block).unwrap();
+        let v: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["message"]["content"][0]["text"], block.as_str());
+        assert_eq!(v["message"]["content"][1]["text"], "T");
+        let codex = crate::codex_wire::Codex::default();
+        codex.heard(br#"{"id":2,"result":{"thread":{"id":"th"}}}"#, false);
+        let v: Value = serde_json::from_slice(&codex.turn_line(&out).unwrap()).unwrap();
+        assert_eq!(v["params"]["input"][0]["text"], block.as_str());
+        assert_eq!(v["params"]["input"][1]["text"], "T");
+        let joined = crate::turn_wire::user_text(&out).unwrap();
+        assert!(
+            joined.ends_with(&format!("\n{BLOCK_END}\nT")),
+            "reason: joined_without_end {joined}"
         );
     }
 

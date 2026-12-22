@@ -108,6 +108,64 @@ async fn a_seat_not_called_reads_the_conversation_at_its_next_turn() {
     d.shutdown().await;
 }
 
+/// What the person types to one seat is not background (a trial run on preview.25, 12-23: a seat
+/// told 「只回收到兩個字」 answered that nobody had called it). The posts it has not seen ride in
+/// front of that text; the block says where it ends and that what follows is for the seat, so
+/// 「不必回」 is said of the posts alone. Told so to the brands whose blocks are joined into one
+/// text too ([`aibd::turn_wire::user_text`]).
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_typed_to_one_seat_is_set_apart_from_the_background() {
+    let dir = kept_dir();
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "direct-a")).await;
+    let b_dir = seat_dir(dir.path(), "direct-b");
+    let (b, _) = d.open("safe", &b_dir).await;
+    let cred = d.page(true).await;
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "thread_open", "title": "大廳",
+               "members": [{"seat": a, "role": "author"}, {"seat": b, "role": "reviewer"}]}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let t = r.json["thread"]["thread_id"].as_str().unwrap().to_string();
+    for body in ["大家先看進度", "今天先到這裡"] {
+        let r = act(
+            &d,
+            &cred,
+            json!({"type": "thread_send", "thread_id": t, "body": body, "to": Value::Null}),
+        )
+        .await;
+        assert_eq!(r.code, 201, "{}", r.body);
+    }
+    let r = d.act(Some(&cred), &b, "只回收到兩個字").await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let line = log_with(&b_dir, 1)[0].1.clone();
+    let got = blocks(&line);
+    let joined = aibd::turn_wire::user_text(&line).unwrap();
+    println!("claude blocks: {got:#?}\njoined (grok / copilot / agy):\n{joined}");
+    assert_eq!(
+        got.last().unwrap(),
+        "只回收到兩個字",
+        "reason: typed_words_changed"
+    );
+    assert!(
+        got[0].contains("今天先到這裡"),
+        "reason: catch_up_missing {got:?}"
+    );
+    let end = got[0].lines().last().unwrap();
+    assert!(
+        end.starts_with("[aibd] 背景到這裡結束") && end.contains("直接給你的話"),
+        "reason: background_has_no_end {got:?}"
+    );
+    assert!(
+        joined.ends_with(&format!("{end}\n只回收到兩個字")),
+        "reason: joined_text_not_set_apart {joined}"
+    );
+    d.shutdown().await;
+}
+
 /// a9136 b1a39a86 / 5d33a PREREAD 7bfb32ab N1: a tree item's thread is caught up on by the
 /// seats assigned on the item now, not by a seat named in the list sent at open.
 #[tokio::test(flavor = "multi_thread")]
