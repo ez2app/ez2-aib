@@ -11912,6 +11912,7 @@ const shortcutChecks = (async () => {
     nb.Math = Math; nb.window = {}; vm.runInContext(ws.slice(a0, a1) + 'this.needTab = needTab;', nb);
     const off = nb.needTab(); ok(off.includes('<i class="tbn">5</i>') && !off.includes('class="ncard') && !off.includes('class="tabpop'), 'reason: need_tab_closed_draws_cards');
     nb.S.tabPop = 'need'; const on = nb.needTab(); ok((on.match(/class="ncard /g) || []).length === 5 && ['nask', 'ndecide', 'npp', 'nheld'].every((k) => on.includes('class="ncard ' + k + '"')) && on.includes('data-needgo="7"') && on.includes('data-needx="7"'), 'reason: need_tab_misses_a_card ' + (on.match(/class="ncard /g) || []).length);
+    ok(!on.includes('現在沒有等你決定的'), 'reason: need_tab_says_none_with_cards');
     nb.S.tabPop = null; }
   nb.pendingAsks = () => []; nb.present = () => []; nb.S.pp = {}; nb.NT.need.length = 0; ok(nb.needsHtml() === '', 'reason: needs_empty_draws');
   nb.NT.need.push({ nid: 8, seat: 'sd', res: 'person', next: 'x' }); nb.ntStayGone = () => true; nb.needSweep(true); ok(nb.needsHtml() === '' && !nb.NT.need.length && nb.NT.slot === true, 'reason: needs_gone_kept');
