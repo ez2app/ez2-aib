@@ -2402,7 +2402,7 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
 
 /// 409 `no_flow_tool`: whatever a seat is named for it hands something in, and that is with the
 /// flow's tool ([`crate::dev_flow_brand::works_the_flow`]).
-pub(crate) fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
     if crate::dev_flow_brand::cannot_work(store, seat) {
         return Err(Refused::new(
             StatusCode::CONFLICT,

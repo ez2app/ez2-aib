@@ -88,7 +88,7 @@
       '第二位審查': 'Second reviewer', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'Every task needs two reviewers. Besides the one above, choose another here; a different brand is less likely to miss the same thing.',
       '品牌': 'Brand', '人格': 'Persona', '同意,開始做': 'Agree and start', '按「同意,開始做」時一起開這一位': 'Open this one too when I agree to start', '現在開這一位': 'Open this one now', '審查的兩位都到齊了:{n}': 'Both reviewers are here: {n}', '現在有 {n} 位審查,還差 {k} 位。': '{n} reviewers now, {k} more needed.',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': 'Agree to start above first; open this one after the first reviewer is open.', '正在把任務交給 {n}…': 'Giving the tasks to {n}…', '{n} 會一起審,{k} 個任務。': '{n} will review too, {k} tasks.', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n} is open, but {k} tasks were not given to it: {w}',
-      '還交不出審查單,不能選來審': 'cannot hand in a review yet, so it cannot review', '還沒有任務可以審。': 'There is no task to review yet.',
+      '這一位沒有流程工具,交不出拆解,請換一位': 'It has no flow tool, so it cannot hand in a breakdown; choose another', '還交不出審查單,不能選來審': 'cannot hand in a review yet, so it cannot review', '還沒有任務可以審。': 'There is no task to review yet.',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n} is in the queue, number {k}, and has not started. It moves when another AI stops.', '有 AI 在排隊': 'An AI is in the queue',
       '你要試的': 'For you to try', '小項': 'Item', '照這個試': 'How to try it', '現在': 'Now', '去試': 'Try it', '等你試': 'waits for you to try', '做好了': 'done', '還沒做完': 'not finished', '等你叫的時候再試;一次一項': 'one at a time, when it says it waits for you',
       '這一項能做的事': 'What you can do with this item', '照哪一種做': 'Which way of working', '改規章、換一種': 'Change the rules, or choose another', '點一步,到「流程規章」看它要做什麼、要守什麼': 'Press a step to see in Flow rules what it does and what it must keep to',
@@ -194,7 +194,7 @@
       '第二位審查': '2 人目のレビュー', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': 'どのタスクも 2 人のレビューが必要です。上の 1 人に加えて、ここでもう 1 人選びます。違うブランドのほうが同じ見落としをしにくくなります。',
       '品牌': 'ブランド', '人格': 'ペルソナ', '同意,開始做': '同意して始める', '按「同意,開始做」時一起開這一位': '同意して始めるときに、この AI も開く', '現在開這一位': 'いま開く', '審查的兩位都到齊了:{n}': 'レビュー役が 2 人そろいました:{n}', '現在有 {n} 位審查,還差 {k} 位。': 'レビュー役は {n} 人、あと {k} 人必要です。',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': '先に上で同意して始め、1 人目のレビュー役が開いてから開きます。', '正在把任務交給 {n}…': '{n} にタスクを渡しています…', '{n} 會一起審,{k} 個任務。': '{n} もレビューします。タスク {k} 件。', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n} は開きましたが、{k} 件のタスクを渡せませんでした:{w}',
-      '還交不出審查單,不能選來審': 'まだレビュー票を出せないため選べません', '還沒有任務可以審。': 'レビューするタスクがまだありません。',
+      '這一位沒有流程工具,交不出拆解,請換一位': 'フローのツールがなく分解を提出できません。別の AI を選んでください', '還交不出審查單,不能選來審': 'まだレビュー票を出せないため選べません', '還沒有任務可以審。': 'レビューするタスクがまだありません。',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n} は順番待ちの {k} 番目で、まだ始まっていません。ほかの AI が止まると動きます。', '有 AI 在排隊': '順番待ちの AI がいます',
       '你要試的': 'あなたが試すもの', '小項': '小項目', '照這個試': '試し方', '現在': 'いま', '去試': '試す', '等你試': 'あなたが試すのを待っています', '做好了': '完了', '還沒做完': 'まだ終わっていません', '等你叫的時候再試;一次一項': '待ちと出たものから 1 つずつ',
       '這一項能做的事': 'この項目でできること', '照哪一種做': '進め方', '改規章、換一種': '規則を変える、別のものにする', '點一步,到「流程規章」看它要做什麼、要守什麼': '段階を押すと、「フロー規則」ですることと守ることを見られます',
@@ -300,7 +300,7 @@
       '第二位審查': '두 번째 검토자', '每個任務都要兩位審過才算過。上面那一位之外,這裡再選一位;換不同品牌,比較不會漏看同一個地方。': '모든 작업은 두 명이 검토해야 통과합니다. 위의 한 명 외에 여기서 한 명 더 고르세요. 다른 브랜드이면 같은 곳을 놓칠 가능성이 줄어듭니다.',
       '品牌': '브랜드', '人格': '페르소나', '同意,開始做': '동의하고 시작', '按「同意,開始做」時一起開這一位': '동의하고 시작할 때 이 AI도 함께 열기', '現在開這一位': '지금 열기', '審查的兩位都到齊了:{n}': '검토자 두 명이 모두 있습니다: {n}', '現在有 {n} 位審查,還差 {k} 位。': '검토자가 {n}명이고 {k}명 더 필요합니다.',
       '先按上面的「同意,開始做」,第一位審查開好後再開這一位。': '먼저 위에서 동의하고 시작한 뒤, 첫 번째 검토자가 열리면 여세요.', '正在把任務交給 {n}…': '{n}에게 작업을 넘기는 중…', '{n} 會一起審,{k} 個任務。': '{n}도 함께 검토합니다. 작업 {k}개.', '{n} 開好了,但有 {k} 個任務沒交給它:{w}': '{n}은(는) 열렸지만 작업 {k}개를 넘기지 못했습니다: {w}',
-      '還交不出審查單,不能選來審': '아직 검토서를 낼 수 없어 고를 수 없습니다', '還沒有任務可以審。': '아직 검토할 작업이 없습니다.',
+      '這一位沒有流程工具,交不出拆解,請換一位': '흐름 도구가 없어 분해를 낼 수 없습니다. 다른 AI를 고르세요', '還交不出審查單,不能選來審': '아직 검토서를 낼 수 없어 고를 수 없습니다', '還沒有任務可以審。': '아직 검토할 작업이 없습니다.',
       '{n} 在排隊,第 {k} 位,還沒有真的開始。停掉一位別的 AI,它才會動。': '{n}은(는) 대기열 {k}번째이며 아직 시작하지 않았습니다. 다른 AI가 멈추면 움직입니다.', '有 AI 在排隊': '대기 중인 AI가 있습니다',
       '你要試的': '당신이 시험할 것', '小項': '소항목', '照這個試': '시험 방법', '現在': '지금', '去試': '시험하기', '等你試': '당신의 시험을 기다림', '做好了': '완료', '還沒做完': '아직 끝나지 않음', '等你叫的時候再試;一次一項': '기다린다고 나온 것부터 하나씩',
       '這一項能做的事': '이 항목에서 할 수 있는 일', '照哪一種做': '진행 방식', '改規章、換一種': '규칙 바꾸기, 다른 것 고르기', '點一步,到「流程規章」看它要做什麼、要守什麼': '단계를 누르면 “흐름 규칙”에서 할 일과 지킬 것을 볼 수 있습니다',
@@ -383,7 +383,7 @@
     if (r.code !== 'offline') delete KEYS[sig];
     return r;
   }
-  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', plugin_off: 'AI 開發流程外掛關著', work_seats_off: '這台電腦還沒允許從網頁開能做事的 AI', dgrs_needs_switch: '這台電腦還沒允許從網頁開能做事的 AI', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_collect: '只能一起談,不能收整理:它是只讀的,沒有流程工具', sandbox_not_on_windows: 'Windows 還沒有這種 AI 要的沙盒,這台開不了', sandbox_tools_missing: '這台少了沙盒要用的 bwrap 或 socat,先裝好', sandbox_not_here: '這台沒有這種 AI 要的沙盒', no_flow_tool: '還交不出審查單,不能選來審', stopped: '停著,不會回話', gone: '已經不在了', persona_missing: '找不到這張人格卡,重新整理再選一次', persona_changed: '這張人格卡剛改過,先到人格那裡重新整理,再請一次', persona_archived: '這張人格卡封存了,換一張', session_queue_full: '同時能開的位子和排隊都滿了,先停掉一位', seat_not_open: '那一位沒有開著', breakdown_outdated: '草稿改過了,要等 AI 照新的草稿重新拆好', seat_not_found: '已經不在了', seat_archived: '已經收起來了,換一位', shared_folder_writers_full: '它的資料夾已經有別的 AI 在寫,先停掉那一位', no_conversation_id: '它之前的對話接不回去了,換一位', provider_cannot_resume: '它之前的對話接不回去了,換一位', start_failed: '它的程式起不來', folder_refused: '它的資料夾現在不能用', seat_held_by_another_start: '它正在起來,等一下再看' }; // R22:值是 tr 的鍵
+  const WHY = { offline: '連不上 AIB', denied: '你沒有同意,或時間過了', expired: '你沒有同意,或時間過了', owner_check_not_approved: '你沒有同意,或時間過了', owner_check_unavailable: '這台電腦不能確認是你本人', accounts_all_limited: '這個品牌的帳號都到上限了', not_logged_in: '這台還沒登入它', not_installed: '這台還沒裝它的程式', not_set_up: '這台還沒設定好它', not_built: '這個版本還不支援', plugin_off: 'AI 開發流程外掛關著', work_seats_off: '這台電腦還沒允許從網頁開能做事的 AI', dgrs_needs_switch: '這台電腦還沒允許從網頁開能做事的 AI', read_only_here: '這個版本還不支援', not_here: '這台還沒裝它的程式', version_not_usable: '這台裝的版本還不能用', collector_cannot_collect: '只能一起談,不能收整理:它是只讀的,沒有流程工具', sandbox_not_on_windows: 'Windows 還沒有這種 AI 要的沙盒,這台開不了', sandbox_tools_missing: '這台少了沙盒要用的 bwrap 或 socat,先裝好', sandbox_not_here: '這台沒有這種 AI 要的沙盒', no_flow_tool: '還交不出審查單,不能選來審', breaker_cannot_break: '這一位沒有流程工具,交不出拆解,請換一位', stopped: '停著,不會回話', gone: '已經不在了', persona_missing: '找不到這張人格卡,重新整理再選一次', persona_changed: '這張人格卡剛改過,先到人格那裡重新整理,再請一次', persona_archived: '這張人格卡封存了,換一張', session_queue_full: '同時能開的位子和排隊都滿了,先停掉一位', seat_not_open: '那一位沒有開著', breakdown_outdated: '草稿改過了,要等 AI 照新的草稿重新拆好', seat_not_found: '已經不在了', seat_archived: '已經收起來了,換一位', shared_folder_writers_full: '它的資料夾已經有別的 AI 在寫,先停掉那一位', no_conversation_id: '它之前的對話接不回去了,換一位', provider_cannot_resume: '它之前的對話接不回去了,換一位', start_failed: '它的程式起不來', folder_refused: '它的資料夾現在不能用', seat_held_by_another_start: '它正在起來,等一下再看' }; // R22:值是 tr 的鍵
   // 認不得的代號:不把後端的英文原句放出來,寫「沒說清楚」,代號收在展開裡(code)
   const why = (r) => { const c0 = String((r && r.body && r.body.reason) || (r && r.code) || ''), m = String((r && r.body && r.body.message) || ''), c = c0 === 'restart_refused' && own(WHY, m) ? m : c0; if (own(WHY, c)) { LV.code = ''; return tr(WHY[c]); } if (c0 === 'restart_refused' && /_(version|flags|setup|env|mcp|hooks|settings|unlisted|unnamed|taken)$/.test(m)) { LV.code = m; return tr('它的程式版本或設定現在不能用,到它的頭像看'); } LV.code = [c || (r && r.status) || '', String((r && r.body && r.body.message) || '').slice(0, 200)].filter(Boolean).join(' · '); return tr('原因 AIB 沒說清楚'); };
   const code = () => { if (!LV.code) return []; const d = el('details', 'lvcode'); d.append(el('summary', '', tr('給回報問題用的代號')), el('p', 'shint', LV.code)); return [d]; };
@@ -593,8 +593,8 @@
   async function swap(what) {
     if (LV.asking || !LV.swap) return; LV.asking = true; const id = LV.swap, n = nameAt(id); drawNow();
     const r = await act(what === 'talk' ? { type: 'dev_flow_collector_set', project: FL.project, seat: id, join: true, lang: lg() } : { type: 'dev_flow_breaker_set', project: FL.project, seat: id, join: true });
-    const a = r.ok && what !== 'talk' ? await act({ type: 'dev_flow_breakdown_ask', project: FL.project }) : r; LV.asking = false; LV.openBad = !a.ok;
-    LV.ask = LV.openSay = !r.ok ? tr('沒有換成:{w}', { w: why(r) }) : !a.ok ? tr('沒有送出:{w}', { w: why(a) }) : tr(what === 'talk' ? '換好了:{n}' : '換好了:{n}。已經請它拆了。', { n }); if (r.ok) { LV.swap = ''; reread(); } await fresh();
+    LV.asking = false; LV.openBad = !r.ok; // 換好的那一位,AIB 自己會寄信請它拆(草稿在等的時候),這裡不再請一次,不然它收到兩封
+    LV.ask = LV.openSay = !r.ok ? tr('沒有換成:{w}', { w: why(r) }) : tr(what === 'talk' ? '換好了:{n}' : '換好了:{n}。已經請它拆了。', { n }); if (r.ok) { LV.swap = ''; reread(); } await fresh();
   }
   // 拆解站:負責拆的不會動,就在這裡換;現在這一份是照舊草稿拆的,先說不能開工
   const oldNote = () => (LV.next && LV.next.outdated === true ? [el('p', 'lvwarn', tr('下面這一份是照舊的草稿拆的,不能拿來開工。等它照新的草稿拆好,這裡會自己更新。'))] : []);

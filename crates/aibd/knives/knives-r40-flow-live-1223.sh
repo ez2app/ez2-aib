@@ -73,8 +73,8 @@ f "(!L.length && !Q.can_add && twoRows())" "(plan && plan.reviewer2)" a_plan_wit
 f "    if (x.kind === 'seat_off' && x.seat) return [t, tr('再啟動'), () => again(x.seat)];" "" whose_turn_it_is_and_stopped_is_said_and_started_here
 # FL31 不在討論裡的選了也不讓它加進來
 f "seat: id, join: true, lang: lg() }" "seat: id, lang: lg() }" one_that_is_gone_is_replaced_by_one_from_outside_the_talk
-# FL32 換了拆解的人,沒有請它拆
-f "r.ok && what !== 'talk' ? await act({ type: 'dev_flow_breakdown_ask', project: FL.project }) : r" "r" one_that_is_gone_is_replaced_by_one_from_outside_the_talk
+# FL32 換了拆解的人,AIB 已經寄信請它拆,頁面又請一次:它收到兩封
+f "LV.openBad = !r.ok; // 換好" "LV.openBad = !r.ok; if (what !== 'talk') await act({ type: 'dev_flow_breakdown_ask', project: FL.project }); // 換好" one_that_is_gone_is_replaced_by_one_from_outside_the_talk
 # FL33 照舊草稿拆的那一份,確認鈕還按得下去
 f "if (old && !b.disabled) {" "if (false) {" an_older_drafts_breakdown_is_said_and_its_buttons_do_nothing
 # FL34 起不來的原因都說成沒說清楚

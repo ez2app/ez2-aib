@@ -204,7 +204,7 @@ const read = (n, more) => (u, b) => { const m = more && more(u, b); if (m) retur
     const p = mac({ at: 'split', next: { kind: 'breaker_off', station: 'split' }, collector: { seat: 'seat_gone1', can: false, why: 'gone' }, breaker: { seat: 'seat_gone1', can: false, why: 'gone' } }); await at(p, 0); p.X.LV.talk = { talk: { thread_id: 't1' } }; redraw(p);
     const pick = () => { const s = walk(p.ids.body, (e) => e.tag === 'select').find((e) => e.dataset.f === 'lv這位 AI'); is(s, 'nobody to choose: ' + p.body()); s.value = 'seat_busy1'; s.onchange(); btns(p, /^換這一位$/)[0].onclick(); };
     pick(); await tick(40); eq(acts(p).map((b) => [b.type, b.seat, b.join]), [['dev_flow_collector_set', 'seat_busy1', true]], 'the notes'); p.sent.length = 0;
-    vm.runInContext('pg=2', p.box); redraw(p); pick(); await tick(40); eq(acts(p).map((b) => [b.type, b.seat, b.join]), [['dev_flow_breaker_set', 'seat_busy1', true], ['dev_flow_breakdown_ask', null, null]].map((x) => x.map((y) => (y === null ? undefined : y))), 'the breakdown');
+    vm.runInContext('pg=2', p.box); redraw(p); pick(); await tick(40); eq(acts(p).map((b) => [b.type, b.seat, b.join]), [['dev_flow_breaker_set', 'seat_busy1', true]].map((x) => x.map((y) => (y === null ? undefined : y))), 'the breakdown');
   });
   await test('an_older_drafts_breakdown_is_said_and_its_buttons_do_nothing', async () => {
     const p = mac({ at: 'split', outdated: true, next: { kind: 'ask_breaker', station: 'split' } }), b = E('button', 'k g', '確認'); await at(p, 2); is(p.body().includes('不能拿來開工'), 'not said');

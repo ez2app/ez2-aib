@@ -1322,7 +1322,12 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
     };
     let breaker = format!("seat:{}", b.seat);
     // first: one that could not hand the breakdown in is not let into the talk for it
-    crate::dev_flow_api::works_ok(cx.store, &b.seat)?;
+    if cannot_work(cx.store, &b.seat) {
+        return Err(bad(
+            "breaker_cannot_break",
+            "a seat opened so has no tool to hand a breakdown in with; name one that has",
+        ));
+    }
     if b.join {
         crate::dev_flow_talk::join(cx.store, cx.msgs, &talk.thread_id, &b.seat, &fresh.now)?;
     }
@@ -1330,12 +1335,6 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
         return Err(bad(
             "breaker_not_member",
             "the breaker is a member of the project's thread",
-        ));
-    }
-    if cannot_work(cx.store, &b.seat) {
-        return Err(bad(
-            "breaker_cannot_break",
-            "a seat opened so has no tool to hand a breakdown in with; name one that has",
         ));
     }
     let project = b.project.clone();
@@ -3390,7 +3389,7 @@ mod tests {
             crate::dev_flow_api::tests::seat_as(&h.store, &s, brand, mode);
             join["seat"] = json!(s);
             join["idem_key"] = json!(format!("u{i}"));
-            let no = (StatusCode::CONFLICT, "no_flow_tool".to_owned());
+            let no = (StatusCode::BAD_REQUEST, "breaker_cannot_break".to_owned());
             assert_eq!(code(&h.page(&join)), no, "reason: let_in {brand} {mode}");
             let member = format!("seat:{s}");
             let there = h.cx().member_now(THREAD, &member);
