@@ -95,6 +95,7 @@ pub mod durable;
 pub mod endone;
 pub mod fake;
 pub mod fileid;
+pub mod filter;
 #[cfg(target_os = "macos")]
 pub mod held;
 pub mod hello;

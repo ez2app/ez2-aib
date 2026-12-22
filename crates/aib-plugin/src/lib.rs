@@ -11,6 +11,7 @@
 //! - its `aib-plugin.json` is read whole: `schema` is `aib-plugin/v1`, `name` equals the folder's
 //!   name, the fields are of their kinds ([`parse`]);
 //! - its switch is on: what the user set, else the file's `default` ([`switched_on`]);
+//! - this AIB is at least the one its `requires_aib` names, when it names one ([`requires`]);
 //! - it is free (`paid: false`). A paid plugin is not run by this version: the licence is not
 //!   read here yet, and "not known" is never "allowed";
 //! - the command is one the file names, its executable is inside the plugin's folder, and the
@@ -38,6 +39,7 @@ pub mod card;
 pub mod info;
 pub mod marketplace;
 pub mod picks;
+pub mod requires;
 pub mod svg;
 
 pub const SCHEMA: &str = "aib-plugin/v1";
@@ -158,6 +160,8 @@ pub struct Manifest {
     /// once by that plugin's own rule while the user has not set it; off until then. A plugin
     /// from a folder may not say it.
     pub default_auto: bool,
+    /// The oldest AIB it runs on, as written ([`requires`]); none = it does not say.
+    pub requires_aib: Option<String>,
     pub commands: Vec<Command>,
     /// `bin` path ⇒ the sum of the executable that was installed.
     pub sha256: BTreeMap<String, String>,
@@ -263,6 +267,12 @@ fn parse_with(text_json: &str, folder: &str, builtin: bool) -> Result<Manifest, 
         paid,
         default_on,
         default_auto,
+        requires_aib: match o.get("requires_aib") {
+            // null is "it does not say", as the 1.x page contract has it
+            None | Some(Value::Null) => None,
+            // anything that is no version is kept as written: the plugin is listed, and not run
+            Some(v) => Some(v.as_str().map_or_else(|| v.to_string(), str::to_owned)),
+        },
         commands,
         sha256,
         info: info::read(o)?,
@@ -314,6 +324,8 @@ pub enum No {
     /// The switches file is there and cannot be read: nothing is taken as on.
     SwitchesUnread(String),
     Off,
+    /// This AIB is older than the plugin asks for, or what it asks for is not read.
+    NeedsAib(String),
     /// A paid plugin: the licence is not read by this version.
     PaidNotChecked,
     NoSuchCommand(String),
@@ -337,6 +349,7 @@ impl No {
         match self {
             No::SwitchesUnread(_) => "switches_unread",
             No::Off => "off",
+            No::NeedsAib(_) => "needs_newer_aib",
             No::PaidNotChecked => "paid_not_checked",
             No::NoSuchCommand(_) => "no_such_command",
             No::NoSum(_) => "no_sum",
@@ -352,6 +365,7 @@ impl No {
                 format!("the switches file cannot be read ({e}): no plugin is taken as on")
             }
             No::Off => "it is switched off".into(),
+            No::NeedsAib(why) => why.clone(),
             No::PaidNotChecked => {
                 "it is a paid plugin and this version does not read the licence".into()
             }
@@ -403,6 +417,16 @@ pub fn runnable(
         .map_err(|e| No::SwitchesUnread(e.clone()))?;
     if !switched_on(m, set) {
         return Err(No::Off);
+    }
+    if let Some(want) = &m.requires_aib {
+        match requires::met(want, requires::AIB) {
+            Ok(true) => {}
+            Ok(false) => {
+                let have = requires::AIB;
+                return Err(No::NeedsAib(format!("it needs AIB {want}, this is {have}")));
+            }
+            Err(why) => return Err(No::NeedsAib(why)),
+        }
     }
     if m.paid {
         return Err(No::PaidNotChecked);

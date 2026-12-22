@@ -58,6 +58,9 @@ members = [
     "crates/aib-notify",
     "crates/aib-wincheck",
     "crates/aib-capture",
+    "crates/aib-timesave-api",
+    "crates/aib-timesave-plugins",
+    "crates/aib-timesave",
 ]
 
 [workspace.package]

@@ -1,0 +1,17 @@
+{
+  "summary": "Says before the start which checks cannot run and what is missing. In this version it only says so.",
+  "titles": {
+    "en": "What is missing",
+    "zh-TW": "快掃除雷",
+    "ja": "足りない物を先に",
+    "ko": "없는 것을 먼저"
+  },
+  "summaries": {
+    "en": "Before the start it says which checks cannot run and what is missing. In this version they are still tried.",
+    "zh-TW": "開始前先說哪些跑不成、缺什麼。這一版只提醒，照樣會跑。",
+    "ja": "始める前に、実行できないものと足りない物を知らせる。この版では知らせるだけで、実行もする。",
+    "ko": "시작 전에 실행할 수 없는 것과 없는 것을 알려 줍니다. 이 버전은 알리기만 하고 그대로 실행합니다."
+  },
+  "license": "Apache-2.0",
+  "icon": "search"
+}

@@ -1,0 +1,17 @@
+{
+  "summary": "Finds what would give the same answer again. In this version it runs anyway and the two are compared.",
+  "titles": {
+    "en": "What was not touched",
+    "zh-TW": "影子續跑",
+    "ja": "変わっていないもの",
+    "ko": "바뀌지 않은 것"
+  },
+  "summaries": {
+    "en": "Finds checks that nothing touched. In this version they still run, to compare.",
+    "zh-TW": "找出沒動到、其實不用重跑的。這一版先比對準不準，照樣會跑。",
+    "ja": "変更の影響がないものを見つける。この版では比較のため、実行もする。",
+    "ko": "바뀐 것이 없는 확인을 찾습니다. 이 버전은 비교를 위해 그대로 실행합니다."
+  },
+  "license": "Apache-2.0",
+  "icon": "clock"
+}

@@ -494,6 +494,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "aib-timesave"
+version = "0.2.0-preview.25"
+dependencies = [
+ "aib-knife",
+ "aib-ledger",
+ "aib-plugin",
+ "aib-sys",
+ "aib-timesave-api",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "aib-timesave-api"
+version = "0.2.0-preview.25"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aib-timesave-plugins"
+version = "0.2.0-preview.25"
+dependencies = [
+ "aib-plugin",
+ "aib-timesave",
+ "aib-timesave-api",
+ "tempfile",
+]
+
+[[package]]
 name = "aib-title"
 version = "0.2.0-preview.25"
 dependencies = [

@@ -1,0 +1,21 @@
+[package]
+name = "aib-timesave-plugins"
+description = "The four time-saving plugins, each a program of its own: grade (what to run first), precheck (what cannot run), shadow (what would say the same again), hosts (which machine). Each reads the base's ask and gives opinions; none runs, skips or changes anything."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Only the interface: the four do not know each other or the base (`aib-xtask deps`).
+[dependencies]
+aib-timesave-api = { path = "../aib-timesave-api" }
+
+# The tests run the four with the base; the four themselves never see it.
+[dev-dependencies]
+aib-plugin = { path = "../aib-plugin" }
+aib-timesave = { path = "../aib-timesave" }
+tempfile = "3"
