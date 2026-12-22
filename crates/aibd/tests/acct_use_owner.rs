@@ -71,6 +71,8 @@ async fn the_next_seats_account_changes_only_with_the_owners_ticket_for_it() {
     // are then the same for both, so only the ticket's bound id tells them apart (001c4 r9 AUK3)
     assert_eq!(fixture["book"]["accounts"][1]["id"], "codex:b2");
     fixture["book"]["accounts"][1]["label"] = fixture["book"]["accounts"][0]["label"].clone();
+    // both subscriptions: a key with no cap is refused before any window (Andy 12-22)
+    fixture["book"]["accounts"][1]["method"] = json!("oauth");
     std::fs::write(
         home.join("state").join("accounts").join("book.json"),
         serde_json::to_vec(&fixture["book"]).unwrap(),

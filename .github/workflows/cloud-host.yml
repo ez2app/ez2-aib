@@ -60,7 +60,8 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          ver=$(python3 -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          ver=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+          [ -n "$ver" ] || { echo "::error::Cargo.toml [workspace.package] has no version"; exit 1; }
           echo "workspace version: $ver"
           if [ "$REF_TYPE" = tag ]; then
             want="${REF_NAME#cloud-host-v}"

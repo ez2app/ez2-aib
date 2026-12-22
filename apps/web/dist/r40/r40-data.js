@@ -307,6 +307,10 @@
     const f = document.createElement('script');
     f.src = 'r40-fold.js';
     document.body.append(f);
+    // 帳號列共用:拖曳、用量格子、品牌 LOGO(r40-sort.js,Andy 12-22;AI 登入與選算力的窗都用)
+    const so = document.createElement('script');
+    so.src = 'r40-sort.js';
+    document.body.append(so);
     // 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
     const ac = document.createElement('script');
     ac.src = 'r40-acct.js';
@@ -399,6 +403,10 @@
       if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
       // boot 讀語系時 shell.js 還沒載(langApply 先記在 LANG.want):現在套上,三框一起換
       if (LANG.want) { const w = LANG.want; LANG.want = null; langApply(w); }
+      // §6.14 Claude Duet（bot）:開 AI 窗的品牌多一列(r40-bot.js;要等 shell.js 的 AIS / MODELS / fd 在)
+      const bt = document.createElement('script');
+      bt.src = 'r40-bot.js';
+      document.body.append(bt);
     };
     document.body.append(s);
   }
@@ -783,7 +791,10 @@
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
-        const body = () => Object.assign({ provider: a.brand, mode: md, persona_uid: a.u, idem_key: ik }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {});
+        const body0 = () => Object.assign({ provider: a.brand, mode: md, persona_uid: a.u, idem_key: ik }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {});
+        // §6.14 bot 席(r40-bot.js):只開一般權限、不帶模型;第二大腦照帶,選了「可寫回」(值尾 #w)就加 brain_write
+        const bot = !!(window.r40bot && window.r40bot.isBot(a.brand));
+        const body = () => { const b = body0(); if (bot) { b.mode = 'safe'; delete b.model; if (b.brain) { b.brain_write = /#w$/.test(b.brain); b.brain = b.brain.replace(/#w$/, ''); } } return b; };
         const newAsk = a.seat === 'new' && md === 'dgrs' && window.r40owner, ik = S.open.find((x) => x.k === k).ik || 'r40-' + a.u + '-' + Date.now().toString(36) + i;
         const came = (v) => ({ seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say });
         const start = () => { // 停著的完全權限席走 rsAsk,別的照舊

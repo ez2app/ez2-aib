@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # work_folder_restart is unix only; the sandbox words are macOS's; no knife here is run on Windows
-# 重開時補核工作資料夾 (afb95 12-19, BUG-work-folder-…-afb95-1219): WF1–WF24. Each rule, broken, turns
+# 重開時補核工作資料夾 (afb95 12-19, BUG-work-folder-…-afb95-1219): WF1–WF25. Each rule, broken, turns
 # its own test red; WF7–WF11 are the other way round: a seat that may start is not shut out.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -56,3 +56,5 @@ wi crates/aibd/src/perm_raise_do.rs '    let to = &crate::work_folder::fit(st, s
 wi crates/aibd/src/seat_brand.rs '    let there = crate::work_folder::before_window(st, &a.seat_id, &mode, Some(&a.brand)).await;' '    let there = crate::work_folder::before_window(st, &a.seat_id, "safe", Some(&a.brand)).await;'
 # WF24 a raise is signed for a seat whose folder is gone (red on raised_with_no_folder)
 wi crates/aibd/src/work_folder.rs '        if there && !Path::new(&m.cwd).is_dir() {' '        if there && m.cwd.is_empty() {'
+# WF25 a home that is not there yet is compared as it is named (red on holds_a_linked_home_to_be)
+wl crates/aibd/src/work_folder.rs '    let (work, home) = (real_or_to_be(work), real_or_to_be(home));' '    let (work, home) = (real_or_to_be(work), home.to_path_buf());' work_folder::tests::the_sandbox_folders_do_not_hold_the_home_or_each_other

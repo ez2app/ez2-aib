@@ -47,7 +47,7 @@ kn '                FirstLine::CutShort => return Err(CannotCheck::LongLine),' '
 kn '    if names.len() > lim.files {' '    if names.len() > lim.files.saturating_mul(1_000_000) {' \
    what_cannot_be_read_is_not_passed
 # DCK8 too much to read is read all the same
-kn '        if total > lim.bytes || began.elapsed() > lim.time {' '        if began.elapsed() > lim.time {' \
+kn '        if total > lim.bytes || began.elapsed() > lim.time {' '        if (total > lim.bytes && false) || began.elapsed() > lim.time {' \
    what_cannot_be_read_is_not_passed
 # DCK9 an extension in capitals is not Python
 kl '    let l = path.to_ascii_lowercase();' '    let l = String::from(path);' \
@@ -284,7 +284,7 @@ kt '.as_i64() >= Some(RUNS_FROM_FIRST)' '.as_i64() <= Some(RUNS_FROM_FIRST)' \
    a_claim_says_from_when_its_runs_are_counted
 # DCA12 a done short still is nothing new, whatever ran since
 ks '        let run_since = was_short && (ran_since || !short(&seen.runs));' \
-   '        let run_since = was_short && !short(&seen.runs);' \
+   '        let run_since = was_short && ((ran_since && false) || !short(&seen.runs));' \
    a_short_done_is_handed_in_again_for_a_run_since
 # DCA13 two runs of a command have one name
 kt 'format!("{b}/{s}")' 'format!("{}/{s}", b.len())' \
@@ -342,7 +342,7 @@ kt '        return RunSeen::Unheard;' '        return RunSeen::Unclear;' \
 ks '            let same = before.is_some() && before == seen.head && listed && !run_since;' '            let same = before.is_some() && before == seen.head && listed && (!run_since || true);' \
    a_test_still_running_is_not_passed_on_anothers_green
 # DCK23 the same work is handed in again with no better record
-ks '            let run_since = was_short && (ran_since || !short(&seen.runs));' '            let run_since = was_short;' \
+ks '            let run_since = was_short && (ran_since || !short(&seen.runs));' '            let run_since = was_short && (ran_since || true);' \
    the_same_work_is_handed_in_again_only_for_a_test_record_it_had_not
 # DCK27 (afb95 M1) a review filed before the small item is whole is not looked at
 ks '        if kind != REVIEW_SELF {' '        if kind == REVIEW {' \

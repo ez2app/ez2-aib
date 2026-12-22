@@ -15,7 +15,7 @@ k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
 # RNS1 the rejoin refused and nothing said (reason: not_started_not_said_rejoin)
 k '            say_not_started(st, seat_id, &e, by_book, &to_label, how).await;' '            say_not_started(st, &seat_id[..0], &e, by_book, &to_label, how).await;'
 # RNS2 the account-disabled relay refused and nothing said (reason: not_started_not_said_disabled)
-k '            say_not_started(st, seat_id, &e, false, &to_label, how).await;' '            say_not_started(st, &seat_id[..0], &e, false, &to_label, how).await;'
+k $'    let _by_book = book_move_done(seat_id);\n    let session = match crate::revive::rejoin_held(st, seat_id).await {\n        Ok(s) => s,\n        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),\n        Err(e) => {\n            say_not_started(st, seat_id, &e, false, &to_label, how).await;' $'    let _by_book = book_move_done(seat_id);\n    let session = match crate::revive::rejoin_held(st, seat_id).await {\n        Ok(s) => s,\n        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),\n        Err(e) => {\n            say_not_started(st, &seat_id[..0], &e, false, &to_label, how).await;'
 # RNS3 the handoff relay refused and nothing said (reason: not_started_not_said_handoff)
 k '            say_not_started(st, seat_id, &e, book_moved(seat_id), &to_label, how).await;' '            say_not_started(st, &seat_id[..0], &e, book_moved(seat_id), &to_label, how).await;'
 # RNS4 a rejoin that went well said as not started too (reason: not_started_said_twice_rejoin)
@@ -31,7 +31,7 @@ k '    json!({"seat": seat, "why": why.word(), "auto": auto, "to_label": to_labe
 # RNS9 the rejoin says the account it left (reason: not_started_old_label_rejoin)
 k '            say_not_started(st, seat_id, &e, by_book, &to_label, how).await;' '            say_not_started(st, seat_id, &e, by_book, &from_label, how).await;'
 # RNS10 the account-disabled relay says the account it left (reason: not_started_old_label_disabled)
-k '            say_not_started(st, seat_id, &e, false, &to_label, how).await;' '            say_not_started(st, seat_id, &e, false, &from_label, how).await;'
+k $'    let _by_book = book_move_done(seat_id);\n    let session = match crate::revive::rejoin_held(st, seat_id).await {\n        Ok(s) => s,\n        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),\n        Err(e) => {\n            say_not_started(st, seat_id, &e, false, &to_label, how).await;' $'    let _by_book = book_move_done(seat_id);\n    let session = match crate::revive::rejoin_held(st, seat_id).await {\n        Ok(s) => s,\n        Err(_) if stopped_while_moving(seat_id) => return Err(NOT_RUNNING),\n        Err(e) => {\n            say_not_started(st, seat_id, &e, false, &from_label, how).await;'
 # RNS11 the handoff relay says the account it left (reason: not_started_old_label_handoff)
 k '            say_not_started(st, seat_id, &e, book_moved(seat_id), &to_label, how).await;' '            say_not_started(st, seat_id, &e, book_moved(seat_id), &from_label, how).await;'
 # RNS12 the log still says the seat waits (reason: not_started_log_word waits_for_owner)

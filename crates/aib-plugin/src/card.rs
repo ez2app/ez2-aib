@@ -525,7 +525,7 @@ mod tests {
             ("source_url", "http://example.com"),
             ("source_url", "https://u@example.com"),
             ("updated", "2026-02-30"),
-            ("platforms", "linux"),
+            ("platforms", "solaris"),
             ("version", "1 2"),
             ("title.EN", "x"),
         ] {

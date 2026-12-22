@@ -152,8 +152,9 @@ tw '    if st.turn.load(Ordering::SeqCst) != turn {' \
 tw $'        if cut {\n            stop_active(st, this);\n        }\n        for' '        for' \
    turn_wire::tests::a_brand_that_says_stop_is_not_kept_waiting_by_its_reader
 # TT29 what waits for its reader has no end (aeb5c r2 L3)
+# (still counted as it comes: uncounted, what is taken off it wraps round and stops the turn all the same)
 tw '            if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX {' \
-   '            if size + reader_waits.fetch_add(0, Ordering::SeqCst) >= OUT_WAITS_MAX * 2 {' \
+   '            if size + reader_waits.fetch_add(size, Ordering::SeqCst) >= OUT_WAITS_MAX * 1024 {' \
    turn_wire::tests::a_turn_that_floods_its_output_is_stopped
 # TT30 a line that cannot be read is the end of the output (afb95 r2 N1)
 tw '                Err(_) => break Msg::Unread("its output could not be read"),' \

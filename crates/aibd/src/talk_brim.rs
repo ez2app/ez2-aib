@@ -68,6 +68,9 @@ pub fn of_account(b: &Book, id: &str, reading: Option<&Value>, now: u64) -> Opti
         });
     }
     let met = b.limits.get(id).map(|l| l.until).filter(|t| *t > now);
+    // its payment or login refused: past use as well, until its next try
+    let again = b.trouble_at(id, now).map(|x| x.at + x.lasts());
+    let met = met.max(again);
     let mut full = met.is_some();
     let mut until = met;
     for w in reading.and_then(Value::as_array).into_iter().flatten() {
@@ -164,7 +167,7 @@ pub fn can_use(
     }
     b.ordered_with(family, Some(seat))
         .into_iter()
-        .filter(|id| id == in_use || usable(id))
+        .filter(|id| id == in_use || (b.may_take(id, Some(seat)) && usable(id)))
         .collect()
 }
 
@@ -181,8 +184,23 @@ fn rows_read(mut rows: Vec<Value>, family: &str, switches: bool) -> Vec<Value> {
             && r["account"].is_null()
             && r["tier"] == crate::account_usage::STREAM_TIER
     };
-    if rows.iter().any(brands) {
-        rows.retain(|r| r["account"] != first.as_str());
+    // each window by itself: seen last from a seat still on another account, the brand's row is
+    // not the first account's; else it is, in place of what was kept of that one before
+    let at = |r: &Value| r["observed_at"].as_str().and_then(crate::revive::unix_of);
+    for w in ["5h", "7d"] {
+        let newest = |of: &dyn Fn(&Value) -> bool| {
+            let mine = rows.iter().filter(|r| r["window"] == w && of(r));
+            mine.filter_map(at).max()
+        };
+        let others = newest(&|r| {
+            r["engine"] == family && r["account"].as_str().is_some_and(|a| a != first.as_str())
+        });
+        if others.is_some() && others >= newest(&brands) {
+            rows.retain(|r| r["window"] != w || !brands(r));
+        }
+        if rows.iter().any(|r| r["window"] == w && brands(r)) {
+            rows.retain(|r| r["window"] != w || r["account"] != first.as_str());
+        }
     }
     for r in &mut rows {
         if brands(r) {
@@ -453,6 +471,21 @@ mod tests {
         assert!(
             held(&two(), &[ONE.to_owned()], ONE, &r, NOW).is_none(),
             "reason: reading_from_before_the_switch"
+        );
+        // the brand's row is what a seat still on the other account said last
+        let mut rows = vec![
+            row(json!(TWO), 100),
+            row(Value::Null, 100),
+            row(json!(ONE), 10),
+        ];
+        for r in &mut rows {
+            r["observed_at"] = json!("2026-12-22T06:00:00Z");
+        }
+        let r = rows_read(rows, "claude", false);
+        let r = crate::account_usage::by_account(&r, NOW as i64);
+        assert!(
+            held(&two(), &[ONE.to_owned()], ONE, &r, NOW).is_none(),
+            "reason: another_accounts_reading_taken"
         );
     }
 

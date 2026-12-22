@@ -63,8 +63,8 @@
      409 revision_conflict ⇒ 重讀、請人再按一次;舊 aibd 不認得 ⇒ 不畫這一塊。改好了叫頭像角標的外框重掛那個外掛(r40badge.reload)。 */
   const PS_IDS = ['stuck-alert'];
   const PS_NAME = { 'stuck-alert': '卡住提醒(內建)' };
-  const PS_LABEL = { 'stuck-alert': { minutes: '幾分鐘沒有輸出、或等別席回覆多久,算卡住(分鐘)' } };
-  const PS_SAY = { 'stuck-alert': '頭像右上角的小標:開不起來、撞到額度上限馬上亮;在做卻太久沒有輸出、等別席回覆太久,過了這個分鐘數才亮。' };
+  const PS_LABEL = { 'stuck-alert': { minutes: '幾分鐘沒有輸出、或等別席回覆多久,算卡住(分鐘)', auto_remind: '卡住時自動送提醒(aibd 每分鐘判斷,頁面沒開也會送)', remind_text: '提醒內容(你自己寫)', remind_times: '每次卡住最多送幾次' } };
+  const PS_SAY = { 'stuck-alert': '頭像右上角的小標:開不起來、撞到額度上限馬上亮;在做卻太久沒有輸出、等別席回覆太久,過了這個分鐘數才亮。打開自動提醒後,aibd 會送你寫的提醒:席正在忙就排隊、等這一輪結束才收到,不打斷;bot 席是信寄出這麼久還沒回就送。' };
   const PS_ERR = {
     bad_plugin_setting: '這個值不收', revision_conflict: '設定剛被別處改過,已重讀,請再按一次', store_unreadable: '設定檔讀不到,沒有改動', page_only: '只有這台 AIB 的內建頁能改外掛設定',
     plugin_settings_too_big: '設定太大,沒有改動', owner_check_not_built: '這個值要本人確認,這一版還不能改',
@@ -193,6 +193,9 @@
   window.__r40Card = { reg: cardReg };
   { const bs = document.createElement('script'); bs.src = 'widgets/aib-brain-lib/aib-brain-lib.js'; document.head.append(bs);
     const bc = document.createElement('link'); bc.rel = 'stylesheet'; bc.href = 'widgets/aib-brain-lib/aib-brain-lib.css'; document.head.append(bc); }
+  // BOT 串接(duet-mailbox;共用核心計畫第 12 節，第 4 批):上方共用設定、下方品牌分頁
+  { const bs = document.createElement('script'); bs.src = 'widgets/bot-connect/bot-connect.js'; document.head.append(bs);
+    const bc = document.createElement('link'); bc.rel = 'stylesheet'; bc.href = 'widgets/bot-connect/bot-connect.css'; document.head.append(bc); }
 
   const tg = (on, n, nm, off) => `<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-r40plg="${esc(nm)}" data-r40plgon="${on ? '0' : '1'}"${off ? ' disabled' : ''}></button>`;
   const it = (n, st, c, note, extra) => (typeof lbIt === 'function' ? lbIt(n, st, c, note, extra) : `<div class="it"><b>${esc(n)}</b><span class="st ${c}">${esc(st)}</span>${extra || ''}${note ? `<small>${esc(note)}</small>` : ''}</div>`);

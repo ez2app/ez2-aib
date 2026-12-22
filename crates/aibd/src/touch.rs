@@ -162,6 +162,12 @@ pub fn until_text(left: std::time::Duration) -> String {
     }
 }
 
+/// [`date_says`] for a unix second as aibd keeps it (batch 7: the scheduled wake reads the local
+/// `%m-%d %H:%M`); none before 1970 or when the system does not say.
+pub(crate) fn date_says_now(at: i64, format: &str) -> Option<String> {
+    date_says(u64::try_from(at).ok()?, format)
+}
+
 /// What the system says of the unix second `at` in this machine's local time, in the few words
 /// of `format` ([`spelled`]'s); none when it does not say.
 #[cfg(windows)]

@@ -594,32 +594,42 @@ pub fn moving(seat: &str, now_moving: bool) {
 pub struct Carried {
     seats: BTreeSet<String>,
     at: u64,
+    /// Put here since then ([`Carried::left`]): theirs is no wait for the first readings.
+    since: BTreeSet<String>,
 }
 
 impl Carried {
     pub fn found(seats: BTreeSet<String>, at: u64) -> Carried {
-        Carried { seats, at }
+        Carried {
+            seats,
+            at,
+            since: BTreeSet::new(),
+        }
     }
 
     /// Those to be counted down now: none before [`CARRIED_AFTER_S`]; one that left the list
     /// is forgotten.
     pub fn due(&mut self, now: u64, on_list: &dyn Fn(&str) -> bool) -> BTreeSet<String> {
         self.seats.retain(|s| on_list(s));
+        self.since.retain(|s| on_list(s));
         if now.saturating_sub(self.at) < CARRIED_AFTER_S {
-            return BTreeSet::new();
+            return self.since.clone();
         }
         self.seats.clone()
     }
 
     /// The person stopped the cap's countdown of `seat`: it stays on the list, and once the stop
-    /// is over it is counted down as any idle seat is, not moved at once (afb95 r46 L2).
+    /// is over it is counted down as any idle seat is, not moved at once (afb95 r46 L2). So is
+    /// a seat refused on its account that would begin a new conversation on the next one.
     pub fn left(&mut self, seat: &str) {
         self.seats.insert(seat.to_owned());
+        self.since.insert(seat.to_owned());
     }
 
     /// `seat` goes: from here it is a move like any other.
     pub fn goes(&mut self, seat: &str) {
         self.seats.remove(seat);
+        self.since.remove(seat);
     }
 }
 

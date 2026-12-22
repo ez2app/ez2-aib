@@ -687,7 +687,7 @@ rc '    if db.items_of_seat(&r.seat, Role::Write)?.is_empty() {' \
    '    if db.items_of_seat(&r.seat, Role::Write)?.is_empty() && r.seat.is_empty() {' \
    receipts_of_a_seat_outside_the_flow_are_not_kept
 # DRK15 the tester is called before there is a receipt
-rn '            Receipt::Ask => Testing::Ask,' '            Receipt::Ask => Testing::In,' \
+rn '            Receipt::Ask => Testing::Ask,' '            Receipt::Ask => if false { Testing::Ask } else { Testing::In },' \
    the_writer_asks_and_the_tester_names_it
 # DRK16 the writer is not called to ask
 rn '            Some(Testing::Ask) => return Ok(Ask::After(DO_RECEIPT, done)),' \

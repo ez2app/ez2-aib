@@ -18,7 +18,7 @@
   'use strict';
   const STUCK_S = 120;
   const FAIL_SHOW_S = 600; // 換不成的那張卡留多久(aibd 10 分鐘內不再倒數)
-  const WHY = { account_full: '帳號額度用完了', turn_hit_limit: '這一輪撞到上限', all_full: '所有帳號都滿了', relayed_recently: '剛換過，10 分鐘內不再換', dgrs_input_off: '這台沒開 dgrs 輸入', seat_busy: '這一席還有信在排', stop_unconfirmed: '沒確認這一席停好了', restart_refused: '重開這一席被擋下' };
+  const WHY = { account_full: '帳號額度用完了', account_payment: '帳號付款有問題', account_login: '帳號登入失效', person_chose: '你選的', turn_hit_limit: '這一輪撞到上限', all_full: '所有帳號都滿了', relayed_recently: '剛換過，10 分鐘內不再換', dgrs_input_off: '這台沒開 dgrs 輸入', seat_busy: '這一席還有信在排', stop_unconfirmed: '沒確認這一席停好了', restart_refused: '重開這一席被擋下' };
   // 帳號換好了、這一席卻沒重新開起來(18992 084bb5d2d1 事件 account.relay_not_started {seat, why, auto, to_label, path}):帳號已經是新的，所以不能寫「沒換成」;
   //   每一種原因寫「為什麼 + 要你做什麼」;表外的 why 照 other。重開的地方 = 左欄「停著的 AI」(r40-stop.js)
   const NS_WHY = {
@@ -64,7 +64,7 @@
       const ends = num(p.ends_at); if (!ends) return false;
       const old = st.cd[seat]; if ((old && old.at > at) || (st.wait[seat] && st.wait[seat].at > at)) return false; // 舊的不蓋新的(讀歷史和串流順序不一定)
       st.cd[seat] = { seat, from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), why: String(p.why || ''), ends, at, chose: '', kill: p.cap === true, names: namesOf(p.work), waited: p.cap === true }; st.held.delete(seat); delete st.fail[seat];
-      push('cd', { from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), secs: Math.max(1, Math.round(ends - at)), kill: p.cap === true, names: namesOf(p.work) });
+      push('cd', { why: String(p.why || ''), from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), secs: Math.max(1, Math.round(ends - at)), kill: p.cap === true, names: namesOf(p.work) });
       return true;
     }
     const c = st.cd[seat], mine = c && c.at <= at; // 這筆是在目前這個倒數之後才發生的
@@ -147,6 +147,8 @@
     if (c.chose === 'now' || nowS >= c.ends) return 'going';
     return 'cd';
   }
+  // 不是用完，是付款或登入被拒:不寫「額滿」
+  const cant = (x) => (x.why === 'account_payment' || x.why === 'account_login' ? ' 不能用，' : ' 額滿，');
   const left = (c, nowS) => Math.max(0, Math.ceil(c.ends - nowS));
   // 一席最多一張:倒數 > 沒換成 / 沒重新開 > 在等工作做完;後兩種只留 FAIL_SHOW_S,之後看對話裡那一行
   function cards(st, nowS) {
@@ -177,7 +179,7 @@
   // 對話裡那一行的字(一席一行;時間由呼叫的人放前面)
   function rowText(x) {
     const P = rowParts(x); if (P) return P.join('。');
-    if (x.kind === 'cd') return x.to ? x.from + ' 額滿，' + x.secs + ' 秒後自動換到 ' + x.to + ' 接著做' : x.from + ' 額滿，' + x.secs + ' 秒後自動換到下一個帳號接著做';
+    if (x.kind === 'cd') return x.to ? x.from + cant(x) + x.secs + ' 秒後自動換到 ' + x.to + ' 接著做' : x.from + cant(x) + x.secs + ' 秒後自動換到下一個帳號接著做';
     if (x.kind === 'skip') return x.from ? '已停，這位 AI 會等你(' + x.from + ' 額滿，這次不換)' : '已停，這位 AI 會等你';
     if (x.kind === 'ok') return x.why ? '從 ' + (x.from || '原本的帳號') + ' 換到 ' + (x.to || '另一個帳號') + ' · ' + whyText(x.why) : '從 ' + (x.from || '原本的帳號') + ' 換到 ' + (x.to || '另一個帳號');
     if (x.kind === 'nowrow') return '已改成現在換，換好了會在這裡寫一行';
@@ -194,7 +196,7 @@
     if (!v.n) return note ? `<div class="rlc" data-rlstate="note" role="status"><b class="rlt">${esc(note)}</b></div>` : '';
     const nm = (x) => esc(names[x.seat] || '這位 AI');
     const btns = (x) => (can && x.state === 'cd' ? `<span class="rlb"><button type="button" class="rlnow" data-rlnow="${esc(x.seat)}">現在就換</button><button type="button" data-rlskip="${esc(x.seat)}">這次不換</button></span>` : '');
-    const head1 = (x) => x.state === 'cd' ? (x.to ? `${x.from} 額滿，${x.left} 秒後換到 ${x.to} 接著做` : `${x.from} 額滿，${x.left} 秒後換到下一個帳號接著做`)
+    const head1 = (x) => x.state === 'cd' ? (x.to ? `${x.from}${cant(x)}${x.left} 秒後換到 ${x.to} 接著做` : `${x.from}${cant(x)}${x.left} 秒後換到下一個帳號接著做`)
       : x.state === 'going' ? '換帳號中…' : x.state === 'wait' ? WAIT_HEAD : x.state === 'nostart' ? nsHead(x) : x.state === 'fail' ? '沒換成帳號' : '還沒換好';
     const sub1 = (x) => x.state === 'wait' ? waitWhy(x) : x.state === 'cd' && x.kill ? killWord(x) : x.state === 'nostart' ? nsWhy(x.why) : x.state === 'fail' ? whyText(x.why) + '。10 分鐘內不會再自動換，要換請按左下「AI 登入」' : x.state === 'stuck' ? `${STUCK_S / 60} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號`
       : x.state === 'going' ? (x.to ? `${x.from} → ${x.to}` : x.from) : '原因:' + whyText(x.why);

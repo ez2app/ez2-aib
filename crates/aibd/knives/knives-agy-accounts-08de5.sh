@@ -20,8 +20,8 @@ ar '        let free_and_usable = |id: &&String| !self.full(id, now) && usable(i
    '        let free_and_usable = |id: &&String| !self.full(id, now) && (usable(id.as_str()) || !id.is_empty());' \
    account_relay::tests::an_agy_account_is_used_only_when_logged_in
 # AR3 a seat relays to an agy account that is not logged in
-ar '            .find(|id| !self.full(id, now) && usable(id.as_str()))' \
-   '            .find(|id| !self.full(id, now) && (usable(id.as_str()) || !id.is_empty()))' \
+ar '            .find(|id| self.may_take(id, None) && !self.full(id, now) && usable(id.as_str()))' \
+   '            .find(|id| self.may_take(id, None) && !self.full(id, now) && (usable(id.as_str()) || !id.is_empty()))' \
    account_relay::tests::an_agy_account_is_used_only_when_logged_in
 # AR4 a preview puts its HOME over the agy account's home the seat was given
 sx '    let keys: Vec<&str> = keys.iter().copied().filter(|h| !given(h)).collect();' \

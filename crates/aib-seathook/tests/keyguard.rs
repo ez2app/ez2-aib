@@ -158,7 +158,7 @@ fn layer_a_on_the_real_ssh_g() {
         h.root.display()
     ));
     assert_eq!(o.status.code(), Some(2), "k2: {}", err(&o));
-    let o = h.hook(&format!("ssh -F {f} 100.64.9.9 uptime"));
+    let o = h.hook(&format!("ssh -F {f} 192.0.2.9 uptime"));
     assert_eq!(o.status.code(), Some(2), "k3: {}", err(&o));
     let o = h.hook(&format!("ssh -F {f} host-b-seat uptime"));
     assert_eq!(o.status.code(), Some(0), "k4: {}", err(&o));

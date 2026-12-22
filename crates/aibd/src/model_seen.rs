@@ -1473,6 +1473,12 @@ mod tests {
             ["fable", "opus[1m]"],
             "reason: odd_row_kept"
         );
+        // the id's own limit, asked by itself: in a row a plain model name's shorter one (64 with
+        // the `claude-`) leaves the long id out first
+        assert!(
+            claude_id_shape(&long_id[..long_id.len() - 1]) && !claude_id_shape(&long_id),
+            "reason: odd_row_kept"
+        );
         // another account: its own list, the first one's untouched
         assert!(s.learn_list(
             "claude",

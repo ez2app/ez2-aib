@@ -393,7 +393,7 @@ kq "    if (composing()) { S.due = true; return; }" ""
 # SHK51 the breakdown says a number again, not the cell's name (3.3.9, afb95 on 3.3.8 N3)
 kq "它正在做「{cell}」這一格" "它正在做第 {n} 格({cell})"
 # SHK7 an id twice on the page
-python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfRbHead"' \
+python3 -I scripts/knife.py apps/web/dist/dev-flow.html 'id="dfBackHead"' 'id="dfAllHead"' \
    --expect-fail the_page_is_checked_without_a_browser \
    -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser
 
@@ -410,7 +410,7 @@ kp "(y.parent || '') === up).findIndex" "true).findIndex"
 # DPT16 the folded view draws a dot for a row put aside
 kp "if (r.state === 'cancelled' || r.layer" "if (r.layer"
 # DPT17 Tab to a dot shows no name or progress
-kp "d.addEventListener('focus', () => popShow(r, d));" ""
+kp "d.addEventListener('focus', () => popShow(r, d));" "d.addEventListener('focus', () => {});"
 # DPT18 Esc leaves the popover up
 kp "else if (SIDE.pop) popHide();" ""
 # DPT19 a row clicked asks for no card

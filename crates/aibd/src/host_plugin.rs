@@ -403,6 +403,8 @@ mod tests {
         let lease = vec![
             ("andymini".to_owned(), false),
             ("me".to_owned(), true),
+            // a second name for this machine: it is on the first row already
+            ("me-too".to_owned(), true),
             ("linmini".to_owned(), false),
         ];
         let managed = vec!["linmini".to_owned(), "t-box".to_owned()];

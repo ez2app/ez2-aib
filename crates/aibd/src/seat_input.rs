@@ -256,6 +256,15 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::guide::DONE_ACT,
     crate::guide::HIDE_ACT,
     crate::gh_token::SET,
+    crate::bot::connect::STATUS,
+    crate::bot::connect::KEY_SET,
+    crate::bot::connect::KEY_FORGET,
+    crate::bot::connect::CHECK,
+    crate::bot::connect::API_SET,
+    crate::bot::connect::RESUME,
+    crate::bot::connect_codex::CODEX_SET,
+    crate::bot::artifacts::LIST,
+    crate::bot::artifacts::GO,
     crate::seats::PAGE_OPEN,
     RESTART,
     crate::default_model::KIND,
@@ -1976,7 +1985,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
-            return crate::account_relay::pin_act(st, body, by).await;
+            // to its end even when the page is closed: it may be moving the seat
+            let act = async move { crate::account_relay::pin_act(st, body, by).await };
+            return crate::idem::detached(act).await;
         }
         // a seat's own slash commands and skills (DESIGN-seat-skills): the built-in page only,
         // never a user folder page (a description may name a project's path); read only
@@ -2027,7 +2038,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
-            return crate::account_relay::disable_act(st, body, by).await;
+            // to its end even when the page is closed: it may be moving seats
+            let act = async move { crate::account_relay::disable_act(st, body, by).await };
+            return crate::idem::detached(act).await;
         }
         Some(crate::account_relay::ENABLE) => {
             let enable_not_from_this_page = held_as_user_page(&page).await || page.carried;
@@ -2948,6 +2961,42 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::gh_token::act(st, body, by).await;
         }
+        // shared bot core plan §12 (batch 4): 「BOT 串接」's page, the built-in page in this
+        // pairing only; a bot's API key is kept with the owner's fingerprint (bot::connect::OP)
+        Some(
+            crate::bot::connect::STATUS
+            | crate::bot::connect::KEY_SET
+            | crate::bot::connect::KEY_FORGET
+            | crate::bot::connect::CHECK
+            | crate::bot::connect::API_SET
+            | crate::bot::connect::RESUME
+            | crate::bot::connect_codex::CODEX_SET,
+        ) => {
+            if held_as_user_page(&page).await || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "bot keys are kept from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::bot::connect::act(k, st, body, by).await;
+        }
+        // shared bot core plan §11 (batch 6): the output cards' presses, the built-in page in
+        // this pairing only (one opens a file or the file manager on this computer)
+        Some(crate::bot::artifacts::LIST | crate::bot::artifacts::GO) => {
+            if held_as_user_page(&page).await || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a bot's outputs are opened from the built-in page in this pairing only",
+                );
+            }
+            let k = kind.as_deref().unwrap_or_default();
+            let sender = crate::threads::page_sender(&page).await;
+            return crate::bot::artifacts::act(k, st, sender, body).await;
+        }
         Some(crate::seats::PAGE_OPEN) => {
             let user_page = held_as_user_page(&page).await;
             if user_page {
@@ -3708,11 +3757,31 @@ async fn session_stop(st: AppState, page: crate::pairing::PageAccess, body: Valu
             "body must be {type, session_id}",
         );
     };
+    let by_page = body.get("auto").and_then(Value::as_bool) == Some(true);
+    // with account relay on, aibd takes the seat on from there; stopped, it would stay so
+    let relay_on = crate::plugins_page::home_now()
+        .is_some_and(|h| crate::account_relay::relay_unavailable(&h).is_none());
+    if by_page && relay_on {
+        return refuse(
+            StatusCode::CONFLICT,
+            "relay_goes_on",
+            "account relay is on: aibd moves this seat on by itself",
+        );
+    }
     let s = st.sessions.clone();
     // only a seat's session (5d33a L1): a page never stops a session the terminal started on its
     // own (ctl, receipts, other tools); one with no seat is answered as unknown
     let seat_session = move || match s.get(&id).and_then(|r| r.seat_id) {
-        Some(_) => s.stop(&id, crate::sessions::DEFAULT_GRACE),
+        Some(_) => {
+            // a relay that holds this seat now does not start it again; the page's own stop of
+            // a program that hangs on an error is not its person's
+            let id = if by_page {
+                id
+            } else {
+                crate::account_relay::person_stops_session(&s, &id)
+            };
+            s.stop(&id, crate::sessions::DEFAULT_GRACE)
+        }
         None => Err(crate::sessions::ApiError::new(
             aib_core::ErrorCode::SessionNotFound,
             "no such seat session",

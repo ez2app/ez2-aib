@@ -2034,6 +2034,16 @@ impl Sessions {
         req: Request,
         asked: Option<String>,
     ) -> Result<Session, ApiError> {
+        if let Some(s) = &seat_id {
+            // its person stopped it while aibd was moving it to another account
+            if crate::account_relay::stopped_while_moving(s) {
+                return Err(ApiError::new(
+                    ErrorCode::SpawnFailed,
+                    "its person stopped this seat; it was not started",
+                ));
+            }
+            crate::account_relay::seat_starts(s);
+        }
         let id = new_id("s_").map_err(|_| ApiError::new(ErrorCode::Internal, "internal error"))?;
         {
             let mut g = lock(&self.inner);
@@ -4355,7 +4365,13 @@ async fn stop_keyed(st: AppState, id: String, grace: Duration, headers: HeaderMa
     }
     let s = st.sessions.clone();
     let sid = id.clone();
-    match tokio::task::spawn_blocking(move || s.stop(&sid, grace)).await {
+    let stop = move || {
+        // as the page's stop: a relay that holds this seat now does not start it again
+        // (this call names one session: that one is stopped, no other)
+        crate::account_relay::person_stops_only(&s, &sid);
+        s.stop(&sid, grace)
+    };
+    match tokio::task::spawn_blocking(stop).await {
         Ok(Ok(rec)) => {
             crate::idem::end(&st, key, StatusCode::OK, Some(id.as_str())).await;
             Json(rec).into_response()

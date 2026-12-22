@@ -972,6 +972,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "pictures are posted from the built-in page in this pairing only",
         );
     }
+    // §6.14 a Claude Duet (bot) seat's files (`bot_files: [{file, name}]`), the person's from
+    // the built-in page, to one bot seat: into its synced attachments folder (duet_attach)
+    let bot_files = match crate::duet_attach::files_field(body.get("bot_files")) {
+        Ok(f) => f,
+        Err(()) => return bad("bot_files must be 1 to 12 {file, name}"),
+    };
+    if bot_files.is_some() && !(s.is_person() && !s.safe && s.with_body) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "page_only",
+            "files are posted from the built-in page in this pairing only",
+        );
+    }
     // DESIGN-seat-images r0 (9ad07 12-16): a seat's own pictures, as bytes it read itself (aibd
     // never opens a path a seat names); a page posts with media, a brought-back answer has none
     let images = match crate::media::seat_images(body.get("images")) {
@@ -1252,6 +1265,11 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             }
         }
     }
+    if let Some(files) = &bot_files {
+        if let Err(r) = crate::duet_attach::hand_files(&st, &mut deliveries, files, text).await {
+            return *r;
+        }
+    }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
     let inserted = blocking(move || db.post_insert(p2, d2)).await;
     // a post not written, or one written before (its idem_key again): the seat's pictures kept
@@ -1267,6 +1285,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         None => return internal("post not written"),
     };
     if fresh {
+        // §6.14 a line to a bot seat goes out now, not at the mailbox's next minute
+        crate::bot::queue::kick_for(&deliveries, &metas);
         if looked_at {
             crate::seat_send::thread_same_words(&t.thread_id, false);
         }
@@ -1307,6 +1327,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             .filter(|d| d.item.get("delivery") == Some(&json!("pending")))
             .map(|d| d.to_key.trim_start_matches("seat:").to_owned())
             .filter(|id| !live.contains(id))
+            // a bot seat runs no process here: its mail carrier takes the line, so no notice
+            .filter(|id| {
+                !metas
+                    .iter()
+                    .any(|m| &m.seat_id == id && crate::bot::is_bot(&m.provider))
+            })
             .collect();
         if !asleep.is_empty() {
             not_running(&st, &t.thread_id, &post.message_id, &asleep).await;
@@ -1458,6 +1484,120 @@ pub(crate) async fn system_post(
 
 /// The sender of aibd's own notices in a thread.
 pub const SYSTEM_KEY: &str = "system:aibd";
+
+/// A post from aibd itself in `thread_id` that calls one bot seat (batch 7: the stuck reminder
+/// and the scheduled wake, shared bot core plan §13, §8): the post (marked `auto`, answering
+/// `reply_to` when given) and one line to `seat:<seat>`, queued as any line to a bot, so it goes
+/// out by the bot's own way within the shared per-minute limit; the bot's answer comes back
+/// under `reply_to` (else this post). The line carries `auto` too, so it starts no stuck spell
+/// of its own. `false` = not written.
+pub(crate) async fn system_post_to_seat(
+    st: &AppState,
+    thread_id: &str,
+    reply_to: Option<&str>,
+    text: &str,
+    auto: &str,
+    seat: &str,
+) -> bool {
+    let (Ok(post_id), Ok(line_id)) = (crate::sessions::new_id("q_"), crate::sessions::new_id("q_"))
+    else {
+        return false;
+    };
+    let mode = st.store.seat_meta(seat).ok().flatten().and_then(|m| m.mode);
+    let call = SeatCall {
+        thread_id,
+        reply_to,
+        text,
+        auto,
+        seat,
+        mode,
+    };
+    let (post, line) = call.rows(
+        post_id,
+        line_id,
+        &crate::sessions::now_rfc3339(),
+        now_unix(),
+    );
+    let db = st.messages.clone();
+    let wrote = blocking(move || db.post_insert(post, vec![line])).await;
+    if matches!(wrote, Some(Inserted::New)) {
+        crate::bot::queue::kick();
+        true
+    } else {
+        false
+    }
+}
+
+/// What [`system_post_to_seat`] writes.
+pub(crate) struct SeatCall<'a> {
+    pub thread_id: &'a str,
+    pub reply_to: Option<&'a str>,
+    pub text: &'a str,
+    pub auto: &'a str,
+    pub seat: &'a str,
+    pub mode: Option<String>,
+}
+
+impl SeatCall<'_> {
+    /// The post and the seat's line, by their ids, written at `now` (`at` its unix second).
+    pub(crate) fn rows(
+        &self,
+        post_id: String,
+        line_id: String,
+        now: &str,
+        at: i64,
+    ) -> (MessageRow, MessageRow) {
+        let to = format!("seat:{}", self.seat);
+        let item_of = |id: &str, status: &str| {
+            let mut item = aib_dmq::norm::v2_defaults();
+            for (k, v) in [
+                ("id", json!(id)),
+                ("status", json!(status)),
+                ("talk_kind", json!("say")),
+                ("sender_seat", json!(SYSTEM_KEY)),
+                ("sender_kind", json!("system")),
+                ("thread", json!(self.thread_id)),
+                ("sent_at", json!(at)),
+                ("auto", json!(self.auto)),
+            ] {
+                item.insert(k.into(), v);
+            }
+            item
+        };
+        let mut post_item = item_of(&post_id, "delivered");
+        post_item.insert("to".into(), json!([to]));
+        if let Some(r) = self.reply_to {
+            post_item.insert("reply_to".to_owned(), json!(r));
+        }
+        let mut line_item = item_of(&line_id, "queued");
+        // the bot's answer goes under the post it did not answer, else under this one
+        line_item.insert("post_id".into(), json!(self.reply_to.unwrap_or(&post_id)));
+        line_item.insert("mode".into(), json!(self.mode));
+        line_item.insert("delivery".into(), json!("pending"));
+        let sha = digest(self.text);
+        let row = |id: String, to_key: String, item: Map<String, Value>| MessageRow {
+            message_id: id,
+            thread_id: self.thread_id.to_owned(),
+            from_key: SYSTEM_KEY.into(),
+            to_key,
+            created: now.to_owned(),
+            created_unix: at,
+            updated: now.to_owned(),
+            rev: 1,
+            item,
+            body: Some(self.text.to_owned()),
+            body_sha256: sha.clone(),
+            len: i64::try_from(self.text.len()).unwrap_or(i64::MAX),
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        (
+            row(post_id, self.thread_id.to_owned(), post_item),
+            row(line_id, to, line_item),
+        )
+    }
+}
 
 /// The post as its sender reads it; `not_woken` names the called seats it did not wake.
 async fn answer_post(

@@ -561,6 +561,14 @@ pub static SEAT_WATCH: Timer = Timer::resident(
     "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
 );
 
+/// Shared bot core plan §13 / §8 (batch 7, Andy 12-20): the stuck reminder and the scheduled
+/// wake, judged by aibd once a minute whether or not a page is open.
+pub static SEAT_REMIND: Timer = Timer::resident(
+    "seat.remind",
+    secs(60),
+    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation (plan §13, §8, batch 7)",
+);
+
 /// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
 pub static CONSENT_WATCH: Timer = Timer::operation(
     "consent.watch",
@@ -581,6 +589,22 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "account.relay",
     secs(30),
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
+);
+
+/// claudebot design §6.13 step 2: the Duet seat's GitHub mailbox, carried by aibd itself.
+pub static DUET_MAILBOX: Timer = Timer::resident(
+    "duet.mailbox",
+    secs(60),
+    "only while the duet-mailbox (BOT 串接) plugin is on: send an API bot seat's waiting lines and post its answers (batch 5); with <data>/duet-mailbox.json there, post the bot seat's new 1.x letters as comments on the mailbox pull request and put its [Duet] replies back into the ledger (claudebot design §6.13); with a private sync repository set, sync the bot seats' second-brain notes with it once a minute (bot::sync); woken early when a line to a bot seat is posted",
+);
+
+/// Andy 12-20 17:25 「回應太慢了」: while a bot seat's letter posted in the last 10 minutes
+/// waits for its reply, the mailbox looks every few seconds (a pass at most every 8 s).
+pub static DUET_MAILBOX_FAST: Timer = Timer::operation(
+    "duet.mailbox_fast",
+    secs(4),
+    secs(600),
+    "only while a bot seat's letter posted in the last 10 minutes waits for its reply: look at the mailbox for the reply and the bot's 👀 (a pass at most every 8 s), then back to the minute",
 );
 
 /// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
@@ -845,6 +869,8 @@ pub static ALL: &[&Timer] = &[
     &ACCOUNT_RELAY_RECOMPUTE,
     &MODEL_SET_WAIT,
     &MSG_SWEEP,
+    &DUET_MAILBOX,
+    &DUET_MAILBOX_FAST,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
@@ -865,6 +891,7 @@ pub static ALL: &[&Timer] = &[
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
     &SEAT_WATCH,
+    &SEAT_REMIND,
     &CONSENT_WATCH,
 ];
 

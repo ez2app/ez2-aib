@@ -411,10 +411,11 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
             .as_ref()
             .and_then(quota_of);
         if let Some((brand, mut q)) = limit {
+            // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers);
+            // before the account's own row is kept, which is told apart by it
+            q["seen_at"] = json!(seen_secs());
             // account-relay: an account at its limit is skipped by new seats (6770f IFACE r1)
             crate::account_relay::saw_quota(row.seat_id.as_deref(), brand, &q);
-            // f163c a15page pre: Unix seconds, as resets_at (the page reads both as numbers)
-            q["seen_at"] = json!(seen_secs());
             // 丙: kept in aibd's own store too, so the page's usage outlives a restart
             crate::account_usage::seen(brand, &q);
             quotas().insert_from(brand, q, row.seat_id.as_deref());
@@ -431,7 +432,10 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                     let this_turn = crate::account_relay::turn_cost(&v);
                     crate::account_relay::record_key_spend(sid, total, this_turn);
                     if v.get("is_error").and_then(Value::as_bool) == Some(true) {
-                        let txt = v.get("result").and_then(Value::as_str);
+                        // a brand whose error line carries the answer so far says so
+                        let answer =
+                            v.get("result_is_answer").and_then(Value::as_bool) == Some(true);
+                        let txt = v.get("result").and_then(Value::as_str).filter(|_| !answer);
                         if let Some(txt) = txt {
                             crate::account_relay::saw_rate_limit_seat(sid, txt);
                         }
@@ -444,6 +448,19 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                     }
                 }
             }
+        }
+    }
+    // codex ends a turn with a line of its own, not a result line: what the relay reads of a
+    // result is read of it too (without it no codex seat went on from a used-up account)
+    if raw.first() == Some(&b'{') && has(raw, b"turn/completed") {
+        let end = serde_json::from_slice::<Value>(raw)
+            .ok()
+            .and_then(|v| crate::codex_wire::turn_end(&v));
+        if let (Some(sid), Some(end)) = (row.seat_id.as_deref(), end) {
+            if let Some(why) = &end {
+                crate::account_relay::saw_rate_limit_seat(sid, why);
+            }
+            crate::account_relay::turn_ended(sid, end.as_deref());
         }
     }
     // only a JSON object line can carry a reading; most lines are skipped without parsing
@@ -987,6 +1004,87 @@ mod tests {
     /// The real lines' shape (claude 2.1.330, codex 0.167.0, 11-23).
     const CLAUDE_LIMIT: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1795780800,"rateLimitType":"seven_day","utilization":0.74,"overageStatus":"rejected","overageDisabledReason":"out_of_credits","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.74,"resetsAt":1795780800,"status":"allowed"},"Bad Name":{"utilization":0.1}},"overageEnabled":true},"uuid":"u","session_id":"s"}"#;
     const CODEX_LIMIT: &str = r#"{"id":3,"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":2,"windowDurationMins":10080,"resetsAt":1795627409},"secondary":null,"credits":{"hasCredits":false,"unlimited":false,"balance":"12.50"},"individualLimit":null,"planType":"prolite","rateLimitReachedType":null}}}"#;
+
+    /// Only the words of a failed turn's own result count against an account: an answer, a tool's
+    /// output or a cut answer that quotes a refused payment, a refused login or a limit does not.
+    #[test]
+    fn only_a_failed_turns_own_words_stop_an_account() {
+        let seat = "seat_only_a_failed_turns_own_words";
+        let failed_after = |line: Value| {
+            let mut row = Usage {
+                session_id: "s".into(),
+                seat_id: Some(seat.to_owned()),
+                model: None,
+                used: None,
+                window: None,
+                pct: None,
+                at: None,
+                last_output_at: None,
+                order: 0,
+            };
+            crate::account_relay::turn_ended(seat, None);
+            apply(&mut row, line.to_string().as_bytes(), AT);
+            crate::account_relay::limit_failed_at(seat).is_some()
+        };
+        for said in [
+            "HTTP 402: status 402 payment_required",
+            "the server said authentication_error, please run /login",
+            "Not logged in",
+            "You've hit your weekly limit",
+        ] {
+            let quoted = json!({"type": "result", "is_error": true, "result": said}).to_string();
+            for line in [
+                json!({"type": "assistant", "message": {"role": "assistant",
+                    "content": [{"type": "text", "text": said}, {"type": "text", "text": quoted}]}}),
+                json!({"type": "user", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "is_error": true, "content": said},
+                    {"type": "tool_result", "is_error": true, "content": quoted}]}}),
+                json!({"type": "result", "is_error": false, "result": said}),
+                json!({"type": "result", "is_error": false, "result": quoted}),
+                json!({"type": "result", "is_error": true, "result": said,
+                    "result_is_answer": true}),
+            ] {
+                assert!(
+                    !failed_after(line.clone()),
+                    "reason: quoted_words_stop_the_account {line}"
+                );
+            }
+        }
+        assert!(failed_after(
+            json!({"type": "result", "is_error": true, "result": "API Error: status 402"})
+        ));
+    }
+
+    /// A codex turn that failed on its account's limit is heard: its end is no result line, and
+    /// nothing else told the relay (Andy 12-22: the seat waited for the limit to end).
+    #[test]
+    fn a_codex_turn_that_failed_on_its_limit_is_heard() {
+        let b = Board::default();
+        b.bind("s_cx_end", Some("seat_codex_turn_end"));
+        let failed_after = |status: &str, error: Value| {
+            let end = json!({"method": "turn/completed", "params": {"threadId": "t",
+                "turn": {"id": "u", "status": status, "error": error}}});
+            b.observe("s_cx_end", end.to_string().as_bytes(), AT);
+            crate::account_relay::limit_failed_at("seat_codex_turn_end").is_some()
+        };
+        let used_up = json!({"message": "You\u{2019}ve hit your usage limit. Try again later.",
+            "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null});
+        assert!(
+            failed_after("failed", used_up),
+            "reason: codex_limit_not_heard"
+        );
+        assert!(!failed_after("completed", Value::Null));
+        // codex's own name for it, whatever the message
+        assert!(failed_after(
+            "failed",
+            json!({"message": "no", "codexErrorInfo": "usageLimitExceeded"})
+        ));
+        assert!(!failed_after("interrupted", Value::Null));
+        assert!(!failed_after(
+            "failed",
+            json!({"message": "stream disconnected", "codexErrorInfo": "other"})
+        ));
+    }
 
     /// A15-1: claude's limit line gives its windows, whitelisted fields only.
     #[test]

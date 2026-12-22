@@ -1027,39 +1027,42 @@ mod tests {
 
     fn cfg() -> Config {
         parse_config(
-            "test_host = \"100.1.1.1\"\ntest_host = \"100.2.2.2\"\nlog_only = \"github.com\"\nandy_key = \"SHA256:ANDY\"\nrename = \"host-a -> host-a-seat\"\n",
+            "test_host = \"192.0.2.1\"\ntest_host = \"192.0.2.2\"\nlog_only = \"github.com\"\nandy_key = \"SHA256:ANDY\"\nrename = \"host-a -> host-a-seat\"\n",
         )
         .unwrap()
     }
 
     fn fake() -> Fake {
         let mut g_ = BTreeMap::new();
-        g_.insert("host-a".into(), g("100.1.1.1", &["~/.ssh/id_rsa"], true));
+        g_.insert("host-a".into(), g("192.0.2.1", &["~/.ssh/id_rsa"], true));
         g_.insert(
             "host-b-seat".into(),
-            g("100.2.2.2", &["~/.ssh/ez2-host-b"], true),
+            g("192.0.2.2", &["~/.ssh/ez2-host-b"], true),
         );
         g_.insert(
             "-i /h/.ssh/id_rsa host-b-seat".into(),
-            g("100.2.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-host-b"], true),
+            g("192.0.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-host-b"], true),
         );
         g_.insert(
             "bare".into(),
-            g("100.2.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true),
+            g("192.0.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true),
         );
         g_.insert(
             "loose".into(),
-            g("100.2.2.2", &["~/.ssh/ez2-host-b"], false),
+            g("192.0.2.2", &["~/.ssh/ez2-host-b"], false),
         );
         g_.insert(
-            "100.9.9.9".into(),
+            "192.0.2.9".into(),
             // a seat key, identitiesonly yes: only "not on the table" refuses it (K3)
-            g("100.9.9.9", &["~/.ssh/ez2-host-b"], true),
+            g("192.0.2.9", &["~/.ssh/ez2-host-b"], true),
         );
-        g_.insert("fd7a::1".into(), g("fd7a::1", &["~/.ssh/id_rsa"], false));
         g_.insert(
-            "-p 22 fd7a::1".into(),
-            g("fd7a::1", &["~/.ssh/id_rsa"], false),
+            "2001:db8::1".into(),
+            g("2001:db8::1", &["~/.ssh/id_rsa"], false),
+        );
+        g_.insert(
+            "-p 22 2001:db8::1".into(),
+            g("2001:db8::1", &["~/.ssh/id_rsa"], false),
         );
         g_.insert(
             "github.com".into(),
@@ -1069,11 +1072,11 @@ mod tests {
             "git@github.com".into(),
             g("github.com", &["~/.ssh/id_rsa"], false),
         );
-        g_.insert("-J host-a host-b-seat".into(), Ok("hostname 100.2.2.2\nidentitiesonly yes\nproxyjump host-a\nidentityfile ~/.ssh/ez2-host-b\n".into()));
+        g_.insert("-J host-a host-b-seat".into(), Ok("hostname 192.0.2.2\nidentitiesonly yes\nproxyjump host-a\nidentityfile ~/.ssh/ez2-host-b\n".into()));
         g_.insert("slow".into(), Err("timed out after 5 s".into()));
         // afb95 L1: the same seat target, with and without a control socket
         let seat = |extra: &str| -> Result<String, String> {
-            Ok(format!("hostname 100.2.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-host-b\n{extra}"))
+            Ok(format!("hostname 192.0.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-host-b\n{extra}"))
         };
         g_.insert(
             "-o ControlMaster=no host-b-seat".into(),
@@ -1136,7 +1139,7 @@ mod tests {
             "k2_dash_i"
         );
         assert!(
-            blocked(&verdict("ssh", &["100.9.9.9"], &[])),
+            blocked(&verdict("ssh", &["192.0.2.9"], &[])),
             "k3_not_on_table"
         );
         assert!(blocked(&verdict("ssh", &["bare"], &[])), "k13_default_keys");
@@ -1150,7 +1153,7 @@ mod tests {
             "k11_jump"
         );
         assert!(
-            blocked(&verdict("scp", &["-P", "22", "[fd7a::1]:x", "."], &[])),
+            blocked(&verdict("scp", &["-P", "22", "[2001:db8::1]:x", "."], &[])),
             "k18_ipv6"
         );
         assert!(
@@ -1247,7 +1250,10 @@ mod tests {
             parse_config("test_host = \"a\"\n").is_err(),
             "k10_no_andy_key"
         );
-        assert!(parse_config("test_host = 1.2.3.4\n").is_err(), "no_quotes");
+        assert!(
+            parse_config("test_host = 192.0.2.4\n").is_err(),
+            "no_quotes"
+        );
         assert!(
             parse_config("test_host = \"a\"\nandy_key = \"MD5:x\"\n").is_err(),
             "md5"

@@ -5,6 +5,26 @@ The version lives in one place: `[workspace.package] version` in the root `Cargo
 
 ## Unreleased
 
+- aibd (0.2.0-preview.27): with account relay on, a running seat whose account is used up, unpaid or signed out goes
+  on on the next account of the same brand; a payment past due is recognised; a stopped seat is never started by it.
+- aibd: an API key with no cap, or whose spend is not counted (`not_auto`), is never taken automatically; only the one
+  seat its owner put it first for uses it, and that owner check says the spending has no cap.
+- aibd: `seat_acct_pin` takes a seat's whole order (`ids`) and `now` (switch at once, only what the owner was shown is
+  stopped); `acct_list` gives `relay_unavailable`, `seat_orders`, `trouble`. While relay is off (`plugin_off`) a seat
+  starts on the first account, choosing and ordering are refused with that reason, and saved choices are kept.
+- aibd: a claude seat back on the first account has its newest conversation written into the user's own Claude folder,
+  the older copy kept beside it (`.old-…`); a conversation that went on in both keeps both, and the seat is told.
+- pages: the account list and a seat's compute source are ordered by dragging, show usage cells, and show brands as
+  logos with the name on hover or focus.
+- aibd (0.2.0-preview.26): the bot loop guard counts every post that is not a person's (`sender_kind` other than
+  `human`: AI seats, bots, aibd's own) as one turn of a run, so a Claude seat and a bot answering each other are
+  paused too; 「全不設限」 and a seat's 「長時間不限制」 never lift it.
+- aibd: a paid API bot (Grok) sends at most `api_per_day` letters (plugin page, 1–1000, default 100) in a rolling 24
+  hours, counted in `<data>/bot-api-day.json` across restarts; at the cap the letter waits and the conversation is
+  told when it goes; a record that does not read sends nothing. 「長時間不限制」 does not lift it.
+- aibd: the GitHub mailbox sends and reads nothing when `authors` is empty (`mailbox_no_authors`) or the repository
+  is not private or cannot be checked (`repo_not_private`, looked at again every 10 minutes); the last stop is kept in
+  `<data>/duet-mailbox-stop.json` and the plugin page and its health check say what is missing.
 - aibd: a push refused with `push_platform` says what this computer lacks (`why`: `git_missing`, `ssh_missing`,
   `system`), and `pr_open_unavailable` says whether this system can open a pull request at all (`supported`); a token
   gone after the approval names its repository (`token_for`). No reason word changed.

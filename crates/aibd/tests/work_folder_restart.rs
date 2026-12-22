@@ -23,6 +23,13 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 const OUTSIDE: &str = "work_cwd_outside_root";
+/// Why codex is not let into a work seat in the person's folder. Its work mode is macOS's alone
+/// (aib-seatopen `pipe_modes`): there the folder says no, elsewhere the brand's modes do, first.
+const CODEX_THERE: &str = if cfg!(target_os = "macos") {
+    OUTSIDE
+} else {
+    "mode_not_on_brand"
+};
 
 fn switch(seat: &str, on: &[&str], key: &str) -> Value {
     let mut m = serde_json::Map::new();
@@ -197,7 +204,18 @@ async fn a_seat_in_a_folder_the_person_named_never_starts_as_a_work_seat() {
     let brand = json!({"type": "seat_brand_set", "seat_id": g, "brand": "codex"});
     let r = act(&d, &page, brand).await;
     assert_eq!(r.code, 409, "reason: brand_changed_outside {}", r.body);
-    assert!(r.body.contains(OUTSIDE), "reason: brand_why {}", r.body);
+    assert_eq!(r.json["code"], CODEX_THERE, "reason: brand_why {}", r.body);
+    // claude has a work mode on every system: a codex seat there going to it meets the folder
+    let of = |p: &str| {
+        let words = format!("UPDATE seat_meta SET provider = '{p}' WHERE seat_id = '{g}'");
+        sql(&data, "aibd.sqlite", &words);
+    };
+    of("codex");
+    let brand = json!({"type": "seat_brand_set", "seat_id": g, "brand": "claude"});
+    let r = act(&d, &page, brand).await;
+    of("claude");
+    assert_eq!(r.code, 409, "reason: brand_changed_outside {}", r.body);
+    assert_eq!(r.json["code"], OUTSIDE, "reason: brand_why {}", r.body);
     in_folder(&data, &a, &dir.path().join("not-there"));
     let up = json!({"type": "perm_raise_answer", "seat_id": a, "to": "dgrs", "hold": "1h"});
     let r = act(&d, &page, up).await;

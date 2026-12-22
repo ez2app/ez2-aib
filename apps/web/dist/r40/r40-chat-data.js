@@ -161,7 +161,17 @@
   }
   // 讀者 / 按表情的人:真人 = r40b 的 'andy';席 = 五碼
   const who = (k) => (/^human(:|$)/.test(String(k)) ? 'andy' : code(k));
-  const limitWords = (u) => { const t = Number(u.resets_at), d = Number.isFinite(t) && t > 0 ? new Date(t * 1000) : null, z = (n) => String(n).padStart(2, '0'); return '這個帳號本週用量已滿' + (d ? ',' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' 重置' : ''); };
+  // 付款 / 登入被拒(aibd usage_limit.trouble)不是用完;relay_unavailable = 現在不接力，這一席會停著(四語，照 <html lang>)
+  const LW = {
+    pay: ['這個帳號的付款或訂閱有問題，先不能用;請到那一家的帳單頁處理', 'This account’s payment or subscription has a problem and it can’t be used for now; fix it on the provider’s billing page', 'このアカウントは支払いかサブスクリプションに問題があり、今は使えません。その会社の請求ページで解決してください', '이 계정은 결제 또는 구독에 문제가 있어 지금은 쓸 수 없습니다. 해당 회사의 결제 페이지에서 해결하세요'],
+    login: ['這個帳號的登入失效，先不能用;請到「AI 登入」重綁', 'This account’s login is no longer valid and it can’t be used for now; re-link it under “AI sign-in”', 'このアカウントのログインが無効で、今は使えません。「AI ログイン」で再連携してください', '이 계정의 로그인이 유효하지 않아 지금은 쓸 수 없습니다. 「AI 로그인」에서 다시 연결하세요'],
+    stays: ['。那時沒有開「多帳號接力」，這一席停在這裡，沒有自動換帳號;到「外掛」打開才會換', '. Multi-account relay was off then, so this seat stopped here and did not switch; it switches once relay is on under Plugins', '。その時は「アカウントリレー」がオフだったため、この席はここで止まり、切り替わりませんでした。「プラグイン」でオンにすると切り替わります', '. 그때는 「계정 릴레이」가 꺼져 있어 이 자리는 여기서 멈추고 바뀌지 않았습니다. 「플러그인」에서 켜면 바뀝니다'],
+    staysAny: ['。那時沒有多帳號接力，這一席停在這裡，沒有自動換帳號', '. Multi-account relay was not available then, so this seat stopped here and did not switch', '。その時は「アカウントリレー」を使えなかったため、この席はここで止まり、切り替わりませんでした', '. 그때는 「계정 릴레이」를 쓸 수 없어 이 자리는 여기서 멈추고 바뀌지 않았습니다'],
+  };
+  const lwSay = (k) => { const l = String((document.documentElement && document.documentElement.lang) || '').toLowerCase(); return LW[k][l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0]; };
+  const limitWords = (u) => (u.trouble ? lwSay(u.trouble === 'payment' ? 'pay' : 'login') : usedWords(u)) + (u.relay_unavailable ? lwSay(u.relay_unavailable === 'plugin_off' ? 'stays' : 'staysAny') : '');
+  const USED = { a: ['這個帳號的用量已滿', 'This account’s usage is used up', 'このアカウントの使用量は上限です', '이 계정의 사용량이 모두 찼습니다'], b: [',{t} 重置', ', resets {t}', '、{t} にリセット', ', {t}에 초기화'] }; // R22:四語表
+  const usedWords = (u) => { const t = Number(u.resets_at), d = Number.isFinite(t) && t > 0 ? new Date(t * 1000) : null, z = (n) => String(n).padStart(2, '0'), l = String((typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) || '').toLowerCase(), i = l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0; return USED.a[i] + (d ? USED.b[i].replace('{t}', (d.getMonth() + 1) + '/' + d.getDate() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes())) : ''); };
   const toLocal = (p) => {
     const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
     const to = (p.to || []).map(code), reads = {}, RA = p.read_at && typeof p.read_at === 'object' ? p.read_at : null;

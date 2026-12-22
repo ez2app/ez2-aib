@@ -684,16 +684,25 @@ fn r8_by_release_id(cx: &Ctx) -> Res {
 fn r9_smokes(cx: &Ctx) -> Res {
     let t = cx.wf()?;
     let (b, v) = (job(&t, "build")?, job(&t, "verify")?);
-    has(&b, "-I scripts/aibd-api-smoke.py \"dist/${NAME}\"", "R9")?;
-    has(
-        &b,
-        "-I scripts/aibd-sessions-smoke.py --require --fixture \"target/${TARGET}/release/aib-fixture-tree${EXE}\" \"dist/${NAME}\"",
-        "R9",
-    )?;
-    before(&b, "selfcheck rc 0", "aibd-api-smoke.py", "R9")?;
+    // the smokes' program is built by itself, after aibd: never in one command with it (cargo
+    // would join the features the two ask of a crate, and the shipped aibd would change)
     before(
         &b,
-        "aibd-sessions-smoke.py",
+        "cargo build --release --locked -p aibd -p aib-fixture-tree --target \"$TARGET\"",
+        "\n          cargo build --release --locked -p aib-verify --target \"$TARGET\"\n",
+        "R9 the smokes' program after aibd",
+    )?;
+    let here = "if \"target/${TARGET}/release/aib-verify${EXE}\"";
+    has(&b, &format!("{here} api-smoke \"dist/${{NAME}}\""), "R9")?;
+    has(
+        &b,
+        &format!("{here} sessions-smoke --require --fixture \"target/${{TARGET}}/release/aib-fixture-tree${{EXE}}\" \"dist/${{NAME}}\""),
+        "R9",
+    )?;
+    before(&b, "selfcheck rc 0", " api-smoke ", "R9")?;
+    before(
+        &b,
+        " sessions-smoke ",
         "upload-artifact",
         "R9 no upload before the smokes",
     )?;
@@ -701,12 +710,12 @@ fn r9_smokes(cx: &Ctx) -> Res {
     ensure!(parts.len() == 2, "R9: one `run what was uploaded` step");
     has(
         parts[1],
-        "-I ../scripts/aibd-api-smoke.py \"./$NAME\"",
+        "if \"../fx/aib-verify${EXE}\" api-smoke \"./$NAME\"",
         "R9 the smoke runs the downloaded file",
     )?;
     has(
         parts[1],
-        "-I ../scripts/aibd-sessions-smoke.py --require --fixture \"../fx/aib-fixture-tree${EXE}\" \"./$NAME\"",
+        "if \"../fx/aib-verify${EXE}\" sessions-smoke --require --fixture \"../fx/aib-fixture-tree${EXE}\" \"./$NAME\"",
         "R9",
     )?;
     lacks(parts[1], "GH_TOKEN", "R9")?;
@@ -718,15 +727,19 @@ fn r9_smokes(cx: &Ctx) -> Res {
     )?;
     has(
         &t,
-        "- \"scripts/aibd-*-smoke.py\"",
+        "- \"crates/aib-verify/src/**\"",
         "R9 a change to a smoke runs this workflow",
     )?;
-    for s in ["aibd-api-smoke.py", "aibd-sessions-smoke.py"] {
-        ensure!(
-            cx.root.join("scripts").join(s).is_file(),
-            "R9: scripts/{s} is missing"
-        );
-    }
+    has(
+        &b,
+        "path: |\n            target/${{ matrix.target }}/release/aib-fixture-tree${{ matrix.exe }}\n            target/${{ matrix.target }}/release/aib-verify${{ matrix.exe }}\n",
+        "R9 verify gets the smokes' program with the fixture, as an artifact of this run",
+    )?;
+    lacks(&t, "-smoke.py", "R9 the smokes need no Python")?;
+    ensure!(
+        cx.root.join("crates/aib-verify/src/smoke.rs").is_file(),
+        "R9: crates/aib-verify/src/smoke.rs is missing"
+    );
     Ok(())
 }
 
@@ -1121,9 +1134,19 @@ fn run_meta(
     ref_name: &str,
 ) -> Result<(i32, String, String), String> {
     let d = Tmp::new("meta")?;
+    // "" = a Cargo.toml whose [workspace.package] says none
+    let version = match version {
+        "" => String::new(),
+        v => format!("version = \"{v}\"\n"),
+    };
     put(
         &d.0.join("Cargo.toml"),
-        format!("[workspace.package]\nversion = \"{version}\"\n").as_bytes(),
+        // other versions around it: only the workspace's own is the release's
+        format!(
+            "[package]\nversion = \"9.9.9\"\n\n[workspace.package]\nedition = \"2021\"\n{version}\n\
+             [workspace.dependencies]\nversion = \"8.8.8\"\n"
+        )
+        .as_bytes(),
     )?;
     let out = d.0.join("out");
     let p = output_within(
@@ -1147,20 +1170,7 @@ fn run_meta(
     ))
 }
 
-/// The meta step reads Cargo.toml with python3's tomllib (3.11+, as on ubuntu-latest).
-fn has_tomllib() -> bool {
-    output_within(
-        Command::new("python3").args(["-I", "-c", "import tomllib"]),
-        "python3",
-        None,
-    )
-    .is_ok_and(|o| o.status.success())
-}
-
 fn r5_meta(cx: &Ctx) -> Res {
-    if !has_tomllib() {
-        return skipped("R5: python3 has no tomllib here (the meta step needs 3.11+)");
-    }
     let s = step_script(&cx.wf()?, "meta", "v")?;
     let (rc, got, log) = run_meta(&s, "0.2.0-preview.1", "tag", "aibd-v0.2.0-preview.1")?;
     ensure!(rc == 0, "R5 preview tag rc {rc}\n{log}");
@@ -1192,7 +1202,18 @@ fn r5_meta(cx: &Ctx) -> Res {
     ensure!(rc == 0, "R5 1.12.30-preview.12 rc {rc}\n{log}");
     let (rc, got, log) = run_meta(&s, "0.2.0-preview.1", "branch", "feat/x")?;
     ensure!(rc == 0, "R5 a branch rc {rc}\n{log}");
-    has(&got, "publish=false", "R5 a branch never publishes")
+    has(&got, "publish=false", "R5 a branch never publishes")?;
+    // no version is not an empty one; the cloud host's workflow reads it the same way
+    let cloud = step_script(&cx.read(CLOUD_HOST_YML)?, "meta", "v")?;
+    for (of, s) in [(RELEASE_YML, &s), (CLOUD_HOST_YML, &cloud)] {
+        let (rc, got, _) = run_meta(s, "", "branch", "feat/x")?;
+        ensure!(rc == 1, "R5 {of}: no version in Cargo.toml: rc {rc}");
+        lacks(&got, "version=", of)?;
+        let (rc, got, log) = run_meta(s, "0.2.0-preview.1", "branch", "feat/x")?;
+        ensure!(rc == 0, "R5 {of} rc {rc}\n{log}");
+        has(&got, "version=0.2.0-preview.1", of)?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------

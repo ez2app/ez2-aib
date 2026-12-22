@@ -76,6 +76,8 @@ fn a_reset_sentence_on_a_fixed_clock_is_read_and_shown() {
         family: None,
         label: None,
         resets_at: at,
+        trouble: None,
+        relay_off: None,
     };
     assert!(
         aibd::reply_back::limit_words(&said, &tz).contains("1/1 20:00"),

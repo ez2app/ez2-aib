@@ -612,7 +612,10 @@ mod tests {
         }
         assert!(path_ok("js/a.js") && path_ok("index.html"));
         assert_eq!(semver("1.2.3"), Some((1, 2, 3)));
-        for v in ["1.2", "1.2.3.4", "1.2.x", "v1.2.3", ""] {
+        for v in [
+            "1.2", "1.2.3.4", // ip-literal-ok: a four-part version, not an address
+            "1.2.x", "v1.2.3", "",
+        ] {
             assert_eq!(semver(v), None, "reason: version_taken {v}");
         }
         let ok = json!({"schema": "aib-plugin-sig/v1", "id": "demo-plug", "version": "1.2.0",

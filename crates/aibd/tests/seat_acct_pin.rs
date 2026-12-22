@@ -196,5 +196,151 @@ async fn a_seat_s_own_account_changes_only_with_the_owners_ticket_for_it() {
         Value::Null,
         "reason: unpin_not_written"
     );
+
+    // Andy 12-22, its own order by dragging: the fingerprint is for the whole order
+    let order = |ids: &[&str], now: bool, ticket: Option<&str>| {
+        let mut b = json!({"type": "seat_acct_pin", "seat_id": seat, "ids": ids});
+        if now {
+            b["now"] = json!(true);
+        }
+        if let Some(t) = ticket {
+            b["ticket"] = json!(t);
+        }
+        b
+    };
+    let asked = ["claude:c3", "claude:first"];
+    // (a ticket of its own for each: one shown for another change is used up)
+    for (at, ids, now) in [
+        (4, ["claude:first", "claude:c3"], false),
+        (5, ["claude:c3", "claude:first"], true),
+    ] {
+        let r = act(&d, &page, order(&asked, false, None)).await;
+        assert_eq!(r.code, 202, "reason: order_not_asked {}", r.body);
+        assert!(
+            r.body.contains("第二 → 主帳號"),
+            "reason: order_not_shown {}",
+            r.body
+        );
+        let t = r.json["ticket"].as_str().unwrap().to_owned();
+        answered(&n, at).await;
+        let r = act(&d, &page, order(&ids, now, Some(&t))).await;
+        assert_eq!(
+            r.code, 403,
+            "reason: ticket_for_other_order_passed {ids:?} {now} {}",
+            r.body
+        );
+    }
+    assert_eq!(
+        pinned(&home, &seat),
+        Value::Null,
+        "reason: other_order_kept"
+    );
+    let r = act(&d, &page, order(&asked, false, None)).await;
+    let t = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, 6).await;
+    let r = act(&d, &page, order(&asked, false, Some(&t))).await;
+    assert_eq!(r.code, 200, "reason: approved_order_refused {}", r.body);
+    assert_eq!(
+        pinned(&home, &seat),
+        json!(asked),
+        "reason: order_not_written"
+    );
+    let r = act(&d, &page, json!({"type": "acct_list"})).await;
+    assert_eq!(
+        (
+            &r.json["seat_orders"][&seat]["order"][0],
+            &r.json["seat_pinned"][&seat]["id"]
+        ),
+        (&json!("claude:c3"), &json!("claude:c3")),
+        "reason: order_not_listed {}",
+        r.body
+    );
+
+    // Andy 12-22 「現在就換」: the window names what is stopped, and only its yes stops it; the same
+    // conversation goes on, on the account chosen
+    let runs = |r: &Reply| {
+        r.json["seat_running"]
+            .get(&seat)
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(runs(&r), json!("claude:first"), "the case {}", r.body);
+    let sessions = format!("/api/v1/seats/{seat}/sessions");
+    let running = |r: &Reply| {
+        r.json["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["state"] == "running")
+            .map(|s| s["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let was = running(&d.call("GET", &sessions, None, None).await);
+    let r = act(&d, &page, order(&asked, true, None)).await;
+    assert_eq!(r.code, 202, "reason: switch_not_asked {}", r.body);
+    assert!(
+        r.body.contains("手上的工作"),
+        "reason: stopped_work_not_said {}",
+        r.body
+    );
+    let t = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, 7).await;
+    assert_eq!(
+        running(&d.call("GET", &sessions, None, None).await),
+        was,
+        "reason: stopped_before_the_yes"
+    );
+    let r = act(&d, &page, order(&asked, true, Some(&t))).await;
+    assert_eq!(
+        (r.code, r.json["switched"].as_bool()),
+        (200, Some(true)),
+        "reason: not_switched {}",
+        r.body
+    );
+    let now = running(&d.call("GET", &sessions, None, None).await);
+    assert!(
+        now.len() == 1 && now != was,
+        "reason: seat_left_stopped {now:?} {was:?}"
+    );
+    let r = act(&d, &page, json!({"type": "acct_list"})).await;
+    assert_eq!(
+        runs(&r),
+        json!("claude:c3"),
+        "reason: not_on_the_chosen_account {}",
+        r.body
+    );
+
+    // 「沒開只能用主帳號」: off, nothing is chosen or ordered, said why before any window, and what
+    // was chosen stays for when it is on
+    aib_plugin::set_switch(&aib_plugin::switches_file(&home), "account-relay", false).unwrap();
+    let before = n.load(Ordering::SeqCst);
+    let fam = r.json["providers"][0]["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .map(|a| a["id"].clone())
+        .collect::<Vec<_>>();
+    for b in [
+        order(&["claude:first"], false, None),
+        order(&["claude:first"], true, None),
+        pin(Value::Null, None),
+        json!({"type": "acct_order", "provider": "claude", "ids": fam}),
+        json!({"type": "acct_use", "provider": "claude", "id": "claude:c3"}),
+    ] {
+        let r = act(&d, &page, b.clone()).await;
+        assert_eq!(
+            (r.code, r.json["reason"].as_str()),
+            (409, Some("plugin_off")),
+            "reason: taken_while_off {b} {}",
+            r.body
+        );
+    }
+    assert_eq!(n.load(Ordering::SeqCst), before, "reason: window_while_off");
+    assert_eq!(
+        pinned(&home, &seat),
+        json!(asked),
+        "reason: choice_lost_while_off"
+    );
     d.shutdown().await;
 }

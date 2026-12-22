@@ -1,0 +1,14 @@
+{
+  "schema": "aib-plugin/v1",
+  "name": "bot-connect",
+  "version": "0.1.0",
+  "kind": "bundle",
+  "titles": { "zh-TW": "BOT 串接", "en": "BOT connect", "ja": "BOT 接続", "ko": "BOT 연결" },
+  "summary": "BOT 串接的設定格：上方共用設定(信箱 repo、GitHub 通行碼、私人同步 repo、安全上限、附件、排程喚醒、本機資料夾(預設連線方式，用第二大腦的資料夾)、寄件信箱(備用 Email)),下方每家品牌一個分頁(綁定、API 金鑰、測一下;Muse 分頁是走本機資料夾的座位代號與每小時上限;每個 bot 一個「長時間不限制」開關)",
+  "default": "off",
+  "compute_tier": null,
+  "first_party": true,
+  "entry": { "web": "widgets/bot-connect/bot-connect.js#duet-mailbox" },
+  "slots": [{ "slot": "card", "for": "plugins" }],
+  "permissions": { "acts": ["bot_connect_status", "plugin_settings_set", "bot_key_set", "bot_key_forget", "bot_check", "bot_api_set", "bot_resume", "bot_codex_set"], "data": [], "hosts": [], "net": [], "files": [], "words": [] }
+}

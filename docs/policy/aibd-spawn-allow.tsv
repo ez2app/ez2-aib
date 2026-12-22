@@ -20,7 +20,7 @@ crates/aibd/src/receipt_link.rs	act	2	act receipt_* ssh; bg thread aibd-receipt-
 crates/aibd/src/touch.rs	act	1	date for fingerprint window text on act / pair POSTs
 crates/aibd/src/drive_wake.rs	bg	1	threads aibd-drive-wake (600 s) / aibd-drive-refresh (300 s)
 crates/aibd/src/ctl.rs	boot	6	aibd ctl client + MCP helper
-crates/aibd/src/platform/mod.rs	boot	3	open_in_browser from aibd ctl web
+crates/aibd/src/platform/mod.rs	boot	3	open_in_browser from aibd ctl web; and 「用瀏覽器打開」 on a bot output card (POST /act bot_artifact_go, built-in page of this pairing)
 crates/aibd/src/platform/macos_launchd.rs	boot	1	install / start / stop CLI
 crates/aibd/src/platform/macos_codesign.rs	boot	1	aibd update CLI
 crates/aibd/src/install/update.rs	boot	1	aibd update selfcheck of the new exe
@@ -45,3 +45,5 @@ crates/aibd/src/agy_hands.rs	act	4	agy work seat sandboxed tool execution (git/s
 crates/aibd/src/agy_work.rs	act	1	agy work seat sandboxed brain subprocess (spawned on seat start)
 crates/aibd/src/copilot_wire.rs	act	1	copilot work seat auth token lookup via gh cli on seat start
 crates/aibd/src/host_sampler.rs	bg	3	the host bar sampler thread (started by a visible plugin_watch heartbeat, POST act): ssh -G, then one long-lived system ssh per hosts-file machine; this machine (macOS / Linux) one long-lived /bin/sh by absolute path running the same fixed loop, no ssh, in a preview too (Windows: in-process sysinfo, no spawn); GET plugin data reads its kept samples only
+crates/aibd/src/bot/artifacts.rs	act	3	POST /act bot_artifact_go (seat_input act; built-in page of this pairing) 「在 Finder 顯示」 → open -R / explorer /select, / xdg-open on the folder of a downloaded bot output (one per OS, cfg)
+crates/aibd/src/bot/transport_api.rs	bg	1	bot API transport (batch 5): system curl for one chat completions request on the bot carriers timer thread (api_pass), and GET <base>/models from act bot_check; never on a GET path

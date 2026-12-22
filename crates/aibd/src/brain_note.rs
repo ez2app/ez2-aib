@@ -852,6 +852,33 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
             "this seat was opened with no second brain",
         );
     };
+    keep_note(
+        &st,
+        seat_id,
+        meta.persona_uid.clone(),
+        "work",
+        route,
+        title,
+        text,
+    )
+    .await
+}
+
+/// A note's write once the writer's own checks passed (a work seat's act above; a Claude Duet
+/// (bot) seat's reply through its mailbox, [`crate::duet_mailbox`]): the brain not archived, the
+/// quota, aibd's file name in the brain's `AIB-notes`, the row, the event. `mode` is what the
+/// note's head says wrote it (`work`, `bot`).
+pub(crate) async fn keep_note(
+    st: &AppState,
+    seat_id: &str,
+    persona_uid: Option<String>,
+    mode: &str,
+    route: String,
+    title: Option<String>,
+    text: String,
+) -> Response {
+    // the write below reads as the work seat's act it came out of
+    let st = st.clone();
     let _one = LOCK.lock().await;
     let (data, db, r_check) = (
         crate::registry::data_of(&st),
@@ -905,8 +932,8 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
         &Head {
             note_id: &note_id,
             seat_code: &code,
-            persona_uid: meta.persona_uid.as_deref(),
-            mode: "work",
+            persona_uid: persona_uid.as_deref(),
+            mode,
             written_at: &written_at,
             title: title.as_deref(),
         },
@@ -957,8 +984,8 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     let row = BrainNote {
         note_id: note_id.clone(),
         seat_id: seat_id.to_owned(),
-        persona_uid: meta.persona_uid.clone(),
-        mode: "work".into(),
+        persona_uid: persona_uid.clone(),
+        mode: mode.into(),
         brain_route: route.clone(),
         rel_path: rel.clone(),
         sha256: sha.clone(),

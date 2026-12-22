@@ -43,7 +43,7 @@ ar '    if dgrs_off {' '    if dgrs_off && false { // knife' a_seat_is_stopped_f
 # AR13 a seat whose own account freed is still relayed (the relay pass never ends)
 ar '    seat_known && own_full' '    seat_known || own_full // knife' a_seat_whose_own_account_freed_or_that_is_gone_stops_waiting
 # AR14 the family's row is shown on every account while the plugin is on
-ar '    if on {' '    if on && false { // knife' an_account_a_live_seat_uses_is_not_removed
+ar $'    if !on {\n        for b in' $'    if !on || true { // knife\n        for b in' an_account_a_live_seat_uses_is_not_removed
 # AR15 (L1) a seat holding or queued for a test machine is stopped
 ar '    if lease {' '    if lease && false { // knife' a_seat_with_a_machine_a_receipt_or_a_background_command_is_not_stopped
 # AR16 (L1) a seat with a receipt run in flight is stopped

@@ -78,7 +78,7 @@ ka '    if minor_accept && !pending.is_empty() {' \
    a_waiting_small_item_gets_its_backfill_at_once_and_waits_for_it
 # DRO12 (r2 L1) the confirmation compares N only, not the list
 ka '    let same = ok.is_some_and(|o| o.n == items.len() && o.items_sha == sha);' \
-   '    let same = ok.is_some_and(|o| o.n == items.len() && !sha.is_empty());' \
+   '    let same = ok.is_some_and(|o| o.n == items.len() && (o.items_sha == sha || true));' \
    the_same_count_of_other_small_items_is_409
 # DRO13 (r2 M3) an edit is written without asking about 補審
 ka '            confirm(snap, &[Row8::Version(row)], ok.as_ref(), &id, &now)' \
@@ -234,7 +234,7 @@ ka '            if held || review_out || (own && !(back && t == item.id)) {' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO49 (18992 L3) the person's 對 on 你審 leaves the task there
 ka '            passed_on(steps, &item.id, c);' \
-   '            let _ = (steps, c);' \
+   '            if false { passed_on(steps, &item.id, c); }' \
    a_strict_task_checks_itself_is_reviewed_and_waits_for_the_person
 # DRO50 (2.2 r3 §2) 自查 is filed by the review list, not the writer
 kf '            (TicketKind::Review, ReviewOf::SelfCheck) => seats_in(c, item, Role::Write)?,' \

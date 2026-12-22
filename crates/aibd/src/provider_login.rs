@@ -788,6 +788,7 @@ async fn start_round(
     let Ok(id) = crate::sessions::new_id("l_") else {
         return Err((StatusCode::INTERNAL_SERVER_ERROR, "login"));
     };
+    let account2 = account_id.clone();
     // taken before the program starts, so two approved presses cannot run two
     {
         let mut g = rounds()
@@ -868,6 +869,12 @@ async fn start_round(
             State::Failed(w) => Some(w),
             _ => None,
         };
+        if reason.is_none() {
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::account_relay::signed_in_again(provider, account2.as_deref());
+            })
+            .await;
+        }
         crate::seats::side_event(
             &st2,
             "provider_login",

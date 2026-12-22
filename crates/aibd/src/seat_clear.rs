@@ -171,6 +171,21 @@ pub fn mail_counts(rows: &[aib_store::MessageRow]) -> (usize, usize) {
     (queued, unclosed)
 }
 
+/// How long a queued letter may still be one that is being written to its seat right now; an
+/// older one waits for the seat's next start.
+pub const LETTER_WRITE_S: u64 = 120;
+
+/// Of a seat's open rows: how many still queued letters are fresh enough to be on their way.
+pub fn letters_on_the_way(rows: &[aib_store::MessageRow], now: u64) -> usize {
+    rows.iter()
+        .filter(|r| crate::seat_send::waits_to_be_written(r))
+        .filter(|r| {
+            let at = u64::try_from(r.created_unix).unwrap_or(0);
+            now.saturating_sub(at) < LETTER_WRITE_S
+        })
+        .count()
+}
+
 /// The new conversation's first line: aibd's words, the path, the hash when the seat gave
 /// one, and how many messages it has not closed. Nothing from the page.
 pub fn first_line(path: &str, sha256: Option<&str>, unclosed: usize) -> String {
