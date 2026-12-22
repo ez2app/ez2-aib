@@ -1,0 +1,19 @@
+[package]
+name = "aib-support"
+description = "The problem report a user makes and reads before deciding to send it: AIB's version, the installed plugins and the self-check's results as one text file. What is shown is what is saved, byte for byte; nothing is sent. No conversation, second brain, key, e-mail, path or log text is ever read for it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# the plugin area's own reader (names, versions, switches, can its command run)
+aib-plugin = { path = "../aib-plugin" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

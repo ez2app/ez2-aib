@@ -371,6 +371,7 @@ kbd:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:normal}
 .ndg:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ndg h4:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ndz:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40rpt:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1.6}
 /* widgets/aib-brain-lib/aib-brain-lib.css */
 .pcard .bl-line:not(#r40fz){line-height:1.5}
 .pcard .bl-path:not(#r40fz){font-size:.92em}

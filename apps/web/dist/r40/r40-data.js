@@ -352,6 +352,10 @@
     const se = document.createElement('script');
     se.src = 'r40-set.js';
     document.body.append(se);
+    // 「設定」頁最下面的問題回報(r40-report.js,r40-set.js 的 html() 叫它)
+    const rp = document.createElement('script');
+    rp.src = 'r40-report.js';
+    document.body.append(rp);
     // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
     const gh = document.createElement('script');
     gh.src = 'r40-gh.js';
@@ -750,6 +754,8 @@
     if (window.r40dispatch) dpHook(); else window.__r40dispatchHook = dpHook;
     const tpHook = () => { if (window.r40tpl) window.r40tpl.init({ act, ver: () => api._ver }); };
     if (window.r40tpl) tpHook(); else window.__r40tplHook = tpHook;
+    const reportHook = () => window.r40report.init({ act, ver: () => api._ver });
+    if (window.r40report) reportHook(); else window.__r40reportHook = reportHook;
     const talkHook = () => { if (!window.r40talk || window.r40talk.__r40) return; window.r40talk.__r40 = 1; window.r40talk.init({ act, get, ver: () => api._ver }); };
     if (window.r40talk) talkHook(); else window.__r40talkHook = talkHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code) /* R22:鍵在 主控台(給開發看) */);

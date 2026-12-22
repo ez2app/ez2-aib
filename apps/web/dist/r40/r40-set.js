@@ -405,7 +405,7 @@
   const body = () => omHtml() + naHtml() + tlHtml() + drHtml() + atHtml() + aqHtml() + pvHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
-    return `<div id="r40set">${body()}</div>`;
+    return `<div id="r40set">${body()}</div>${window.r40report ? window.r40report.html() : ''}`; // 問題回報自己一塊(r40-report.js):這裡重畫不會動到正在看的全文
   }
   function repaint() { const el = document.getElementById('r40set'); if (!el) return; const h = body(); if (el.innerHTML !== h) el.innerHTML = h; }
   let loading = null;

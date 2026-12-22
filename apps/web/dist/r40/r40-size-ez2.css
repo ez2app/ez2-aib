@@ -1137,5 +1137,6 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .ndg:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ndg h4:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .ndz:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40rpt:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1.6}
 /* 量過的補正 */
 .pp .ppn:not(#r40fz){line-height:1.4}

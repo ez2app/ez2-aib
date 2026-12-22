@@ -696,3 +696,8 @@ small[data-st][data-r=unk]:before{background:none;border:1.5px dotted var(--dim)
 .ndg{padding-top:8px;border-top:1px solid var(--line);font-size:13px}.ndg h4{margin:0 0 3px;color:var(--dim);font-size:13px;font-weight:600}.ndg p{display:flex;gap:8px;margin:0;padding:3px 0}
 .ndz{margin:0;color:var(--dim);font-size:13px}
 @media (hover:none){.ndc1,.ndm,.ndh .ndp{min-height:44px}}
+/* 設定頁最下面的問題回報(r40-report.js):勾選一列、全文自己捲(長的一行折下去,不把頁面撐寬) */
+.r40rps{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0}
+.r40rpc{display:inline-flex;gap:8px;align-items:center;cursor:pointer}
+.r40rpc:has(input:disabled){opacity:.45;cursor:default}
+.r40rpt{margin:12px 0;padding:12px 14px;max-height:50vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
