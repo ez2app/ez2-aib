@@ -26,7 +26,7 @@ use crate::dev_flow_now::{projects_of, Folders, Project, Waits, DO_REVIEW};
 use crate::dev_flow_resume::{marks, progress, TaskState};
 use crate::dev_flow_time::kind_of;
 use aib_core::flowrec::SpanKind;
-use aib_store::flow::calls::{CallKey, NamedRow};
+use aib_store::flow::calls::{CallKey, CallRow, NamedRow};
 use aib_store::flow::{FlowDb, ItemRow, Role, SpanRow};
 use aib_store::Store;
 use axum::extract::{Path as UrlPath, State};
@@ -68,6 +68,111 @@ pub(crate) fn called_back(
     Ok(n)
 }
 
+/// Where the machine's seats are now: who runs or is on the way to it, who waits for a place,
+/// and how many places there are. Not known (a test's machine): nothing is said of it.
+#[derive(Debug, Clone, Default)]
+pub struct Places {
+    known: bool,
+    up: HashSet<String>,
+    queued: HashSet<String>,
+    /// Those that run and are in no turn: the last text given to it is answered.
+    rest: HashSet<String>,
+    max: usize,
+    used: usize,
+    /// When this was read.
+    pub(crate) now: String,
+}
+
+/// Why a seat with something to do does not begin it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Idle {
+    /// Every place is taken: it begins once one stops.
+    Queued,
+    /// It is not running: the person starts it.
+    Stopped,
+}
+
+impl Idle {
+    /// The kind of `…/waiting`, and what a row of `…/seats` says.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Idle::Queued => "no_place",
+            Idle::Stopped => "not_running",
+        }
+    }
+}
+
+impl Places {
+    pub fn now(s: &crate::sessions::Sessions) -> Places {
+        let up = s.seats_up();
+        // one nothing was written to in this run of AIB is not known to rest
+        let rests = |x: &&String| !s.in_turn(x) && s.last_input_at(x).is_some();
+        Places {
+            known: true,
+            rest: up.iter().filter(rests).cloned().collect(),
+            up: up.into_iter().collect(),
+            queued: s.seats_queued().into_iter().collect(),
+            max: s.max_running(),
+            used: s.slots_in_use(),
+            now: crate::sessions::now_rfc3339(),
+        }
+    }
+
+    /// A machine with `max` places, where `up` run and `queued` wait (a test's).
+    #[cfg(test)]
+    pub(crate) fn of(max: usize, up: &[&str], queued: &[&str]) -> Places {
+        let set = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<HashSet<_>>();
+        Places {
+            known: true,
+            up: set(up),
+            queued: set(queued),
+            rest: HashSet::new(),
+            max,
+            used: up.len(),
+            now: "2026-12-11T10:00:00.000Z".to_owned(),
+        }
+    }
+
+    /// Why `seat` begins nothing now; none: it runs, or it is not known.
+    pub fn idle(&self, seat: &str) -> Option<Idle> {
+        if !self.known {
+            return None;
+        }
+        if self.queued.contains(seat) {
+            return Some(Idle::Queued);
+        }
+        (!self.up.contains(seat)).then_some(Idle::Stopped)
+    }
+
+    /// A machine where `seat` is in no turn (a test's).
+    #[cfg(test)]
+    pub(crate) fn resting(mut self, seat: &str) -> Places {
+        self.rest.insert(seat.to_owned());
+        self
+    }
+
+    /// Whether `seat` runs and does nothing now: its turn is over and it waits for a word.
+    pub(crate) fn rests(&self, seat: &str) -> bool {
+        self.rest.contains(seat) && !self.queued.contains(seat)
+    }
+
+    /// Whether the machine was read, and so [`Places::now`] is a time.
+    pub(crate) fn read(&self) -> bool {
+        self.known
+    }
+
+    /// The seats that run now, or are on the way to it, by id.
+    pub(crate) fn running(&self) -> Vec<&str> {
+        let mut up: Vec<&str> = self.up.iter().map(String::as_str).collect();
+        up.sort_unstable();
+        up
+    }
+
+    pub(crate) fn json(&self) -> Value {
+        json!({ "max": self.max, "used": self.used, "queued": self.queued.len() })
+    }
+}
+
 /// What the rows of one answer share.
 struct Reads<'a> {
     db: &'a FlowDb,
@@ -77,6 +182,9 @@ struct Reads<'a> {
     items: HashMap<&'a str, &'a ItemRow>,
     named: &'a [NamedRow],
     open: &'a [SpanRow],
+    /// The calls whose letter did not go, and why.
+    untold: &'a [(CallRow, &'static str)],
+    places: &'a Places,
 }
 
 impl Reads<'_> {
@@ -165,6 +273,16 @@ impl Reads<'_> {
         let mut own = own.into_iter();
         let to_write = |k: &CallKey| k.act != DO_REVIEW || self.writes(seat, &k.item);
         let own = own.find(to_write);
+        // it does not know what it is to do: a letter to a task here did not go
+        let of_here = |c: &CallRow| c.seat == seat && self.items.contains_key(&*c.key.item);
+        if let Some((_, why)) = self.untold.iter().find(|(c, _)| of_here(c)) {
+            v.insert("untold".to_owned(), json!(why));
+        }
+        // it has something to do and does not begin: no place, or it is stopped
+        let to_begin = own.is_some() || v.contains_key("reviews");
+        if let Some(i) = self.places.idle(seat).filter(|_| to_begin && !gone) {
+            v.insert("idle".to_owned(), json!(i.as_str()));
+        }
         let ours = |k: &&CallKey| self.items.contains_key(k.item.as_str());
         let own_here = own.as_ref().filter(ours);
         // there is something for it here, and what it waits for in another project comes first
@@ -189,6 +307,10 @@ impl Reads<'_> {
         if let (Some(state), Some(s), Some(_)) = (state, span, at) {
             v.insert("state".to_owned(), json!(state.as_str()));
             v.insert("since".to_owned(), json!(s.start_at));
+            // its task is under way and nobody works: no letter comes for it by itself
+            if state == TaskState::Working && self.places.rests(seat) {
+                v.insert("resting".to_owned(), json!(true));
+            }
         }
         let to_do = own_here.filter(|k| at.is_none_or(|i| i == k.item));
         if let Some(k) = to_do {
@@ -222,6 +344,7 @@ pub(crate) fn seats_answer(
     opened: Opened,
     store: &Store,
     desk: Option<&Desk>,
+    places: &Places,
     id: &str,
 ) -> Said {
     let db = gate(on, opened)?;
@@ -274,7 +397,10 @@ pub(crate) fn seats_answer(
     let of: HashSet<&str> = of.iter().map(String::as_str).collect();
     let read = projects_of(&db, &snap, &of, &Folders::default());
     let mut projects = read.map_err(read_failed)?;
+    let untold = db.calls_untold().map_err(read_failed)?;
     let r = Reads {
+        untold: &untold,
+        places,
         db: &db,
         store,
         desk,
@@ -287,21 +413,24 @@ pub(crate) fn seats_answer(
     for s in seats {
         out.push(r.row(s, &mut projects).map_err(read_failed)?);
     }
+    let mut said = json!({ "project": id, "seats": Value::Null });
+    if places.known {
+        said["places"] = places.json();
+    }
     let at_work = |v: &&Value| v["state"] == json!(TaskState::Working.as_str());
     let working = out.iter().filter(at_work).count();
-    Ok((
-        StatusCode::OK,
-        json!({ "project": id, "working": working, "seats": out }),
-    ))
+    said["working"] = json!(working);
+    said["seats"] = json!(out);
+    Ok((StatusCode::OK, said))
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/seats`.
 pub async fn seats(State(st): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    let store = st.store.clone();
+    let (store, places) = (st.store.clone(), Places::now(&st.sessions));
     let read = move || {
         let steps = crate::dev_flow_steps::steps();
         let desk = steps.as_ref().map(|s| s.desk().as_ref());
-        seats_answer(plugin_on(), opened(), &store, desk, &id)
+        seats_answer(plugin_on(), opened(), &store, desk, &places, &id)
     };
     let got = tokio::task::spawn_blocking(read).await;
     said(got.unwrap_or_else(|_| Err(crate::dev_flow::not_finished())))

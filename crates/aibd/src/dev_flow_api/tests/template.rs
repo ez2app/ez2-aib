@@ -389,6 +389,42 @@ fn a_claim_without_the_rules_asked_for_is_refused() {
     ok(h.seat(A, &with_rules(&t, "claim", &LEAST, &[], "c2")));
 }
 
+// RUL3 the seat that has to name rules is told the numbers and what each asks, before it claims:
+// those this rulebook asks for at least, and a claim made of them is taken; after it, the reviewer
+// is told those the claim names and a page's; a project of the person's own gets no "Rust only"
+#[test]
+fn a_seat_is_told_the_rules_it_has_to_name() {
+    let h = here();
+    let t = checked_task(&h);
+    let read = |h: &Here, seat: &str, item: &str| {
+        let body = json!({ "type": crate::dev_flow_read::TASK_READ, "item": item });
+        ok(h.seat(seat, &body))["rules"].clone()
+    };
+    let numbers = |v: &Value| -> Vec<String> {
+        let list = v["list"].as_array().expect("reason: no_list");
+        list.iter().map(|r| text_or_empty(&r["rule"])).collect()
+    };
+    let before = read(&h, A, &t);
+    assert_eq!(before["need"], json!(LEAST), "reason: least_not_told");
+    let all = numbers(&before);
+    assert!(all.contains(&"R1".to_owned()), "reason: aibs_own_not_told");
+    assert!(LEAST.iter().all(|r| all.contains(&(*r).to_owned())));
+    let need: Vec<&str> = LEAST.to_vec();
+    ok(h.seat(A, &with_rules(&t, "claim", &need, &[], "c1")));
+    let after = numbers(&read(&h, B, &t));
+    assert_eq!(
+        after,
+        ["R16", "R18", "R19", "R21", "R22", "R23"],
+        "reason: not_what_a_review_is_held_to"
+    );
+    // this project follows the checked rulebook: another one, as a person makes it
+    let h = here();
+    let plain = h.another("Pears", &[C], &[]);
+    let told = numbers(&read(&h, C, &plain));
+    assert!(told.contains(&"R18".to_owned()), "reason: nothing_to_pick");
+    assert!(!told.contains(&"R1".to_owned()), "reason: aibs_own_given");
+}
+
 // TPL10 (§3) a plan's review names every rule of the claim, in one list or the other; the same
 // in both is refused
 #[test]

@@ -1064,7 +1064,7 @@ impl Queue {
         match r.kind.as_str() {
             Q_TURN if ids => {
                 let text = format!(
-                    "輪到你了:{} 隊,機器 {},任務 {}。用完請送 dev_flow_queue_leave。",
+                    "輪到你了:{} 隊,機器 {},任務 {}。用完請用 dev_flow 工具 do=queue_leave。",
                     r.lane, r.host, r.task
                 );
                 self.call
@@ -1074,7 +1074,7 @@ impl Queue {
             }
             Q_STOP_ASKED if ids => {
                 let text = format!(
-                    "有急件要用 {} 隊(機器 {}):請在下一個能停的地方送 dev_flow_queue_leave,\
+                    "有急件要用 {} 隊(機器 {}):請在下一個能停的地方用 dev_flow 工具 do=queue_leave,\
                      放掉後你排回最前面。",
                     r.lane, r.host
                 );
@@ -1184,7 +1184,7 @@ impl Queue {
             r.wrote_by.as_str()
         };
         let text = format!(
-            "你在 {} 隊(機器 {})的輪被 {by} 放掉了,要再用請重新排隊(dev_flow_queue_join)。",
+            "你在 {} 隊(機器 {})的輪被 {by} 放掉了,要再用請重新排隊(dev_flow 工具 do=queue_join)。",
             r.lane, r.host
         );
         let key = format!("{LETGO_KEY_PREFIX}{}", r.id);

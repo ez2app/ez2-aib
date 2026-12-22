@@ -92,7 +92,7 @@
           <form class="dfform" id="dfTalkOpen" hidden>
             <p class="dfempty" id="dfTalkNone"></p>
             <ul class="dfrows" id="dfTalkSeats"></ul>
-            <div class="dfbtns"><button type="submit" class="k g" id="dfTalkGo">開始討論</button></div>
+            <div class="dfbtns"><button type="submit" class="k g" id="dfTalkGo">開始討論</button><button type="button" class="k" id="dfTalkMine">不用 AI 收，我自己記整理</button></div>
           </form>
           <div class="dftwo" id="dfTalkBody" hidden>
             <div class="dfside">
@@ -255,6 +255,7 @@
             <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_usage"><span class="dffc" aria-hidden="true"></span><span id="dfUsageHead">用量</span><span class="dffs" data-sum="dfUsageLine"></span></button></h2>
             <div class="dffx" id="dfF_usage" hidden>
               <p class="dfempty" id="dfUsageLine"></p>
+              <p class="dfempty" id="dfUsageNote"></p>
               <div class="dfline dfcoll">
                 <input class="dfin" id="dfUsageIn" type="number" min="1" step="1" inputmode="numeric">
                 <button type="button" class="k g" id="dfUsageSet">設上限</button>

@@ -50,7 +50,7 @@ pub const PER_MINUTE: usize = 60;
 /// The acts the person alone sends, from the built-in page: a seat's token does none of them.
 /// With the seat's tool's table and what it does not give, every act there is
 /// (`dev_flow_tool::tests`).
-pub const THE_PERSONS: [&str; 60] = [
+pub const THE_PERSONS: [&str; 63] = [
     crate::dev_flow::CREATE,
     crate::dev_flow_api::ITEM_ADD,
     crate::dev_flow_api::ITEM_EDIT,
@@ -59,6 +59,7 @@ pub const THE_PERSONS: [&str; 60] = [
     crate::dev_flow_api::ITEM_MOVE,
     crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
+    crate::dev_flow_api::CALL_AGAIN,
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,
     crate::dev_flow_api::AI_LANG_SET,
@@ -86,6 +87,8 @@ pub const THE_PERSONS: [&str; 60] = [
     crate::dev_flow_summary::SUMMARY_GO,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_team_open::TEAM_OPEN,
+    crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,
@@ -471,6 +474,11 @@ pub(crate) fn task_read_answer(cx: &Cx<'_>, seat: &str, body: &Value) -> Said {
         "tickets_before": from,
         "cut": false,
     });
+    // the numbers a ticket names, with what each asks: the seat has no other way to know them
+    let claims = all.iter().rev().find(|t| is(t.row, TicketKind::Claim));
+    let named = claims.and_then(|t| crate::dev_flow_tickets::rules_of_claim(&t.row.body));
+    let cells = crate::dev_flow_steps::cells_in(&snap, &item.id);
+    v["rules"] = crate::dev_flow_rules::rules_json(&cells, named.as_deref());
     // 2.4.6 §6: what each own cell came to; one left out or failed is no pass for a reviewer
     let (book, _) = crate::dev_flow_steps::book_in(&snap, &item.id);
     let mut own = crate::dev_flow_not_run::came_of(&db, &item.id, &book).map_err(read_failed)?;

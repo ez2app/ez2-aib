@@ -161,8 +161,8 @@ python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js \
    -- cargo test -p aibd --locked --lib dev_flow_summary::tests::
 # DSM35 (DSM14, R22) a word of the page is not the glossary's
 python3 -I scripts/knife.py apps/web/dist/dev-flow-summary.js \
-   't_e_bad: "목록에 없는 것이 있어 다시 읽었습니다." }' \
-   't_e_bad: "목록에 없음." }' \
+   't_e_bad: "목록에 없는 것이 있어 다시 읽었습니다.",' \
+   't_e_bad: "목록에 없음.",' \
    --expect-fail the_page_shows_the_summary_and_team_from_the_routes_and_events \
    -- cargo test -p aibd --locked --lib dev_flow_summary::tests::
 
@@ -187,8 +187,14 @@ kb '    if (ask.signed)(brand, &real).ok()? != listed.signer {' \
 kb '    (!measured).then_some(VERSION)' '    (!measured && brand.is_empty()).then_some(VERSION)' \
    a_program_is_asked_its_version_only_when_its_maker_signed_it dev_flow_brand::tests::
 # DTM1d (r12a §0) a brand with safe seats only reviews
-kb '    (!works(brand)).then_some(READ_ONLY_HERE).or(has)' '    has.filter(|_| !brand.is_empty())' \
+kb '    review_why(works(brand), has_flow_tool(brand), has)' '    has.filter(|_| !brand.is_empty())' \
    who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1g (BRD2) a brand that works and has no tool of the flow reviews: its task waits for ever
+kb '    if !tool {' '    if !tool && !works {' \
+   who_writes_and_who_reviews dev_flow_brand::tests::
+# DTM1h (BRD4) a brand AIB gives no tool of the flow is said to have it
+kb '    FLOW_TOOL_BRANDS.contains(&brand)' '    FLOW_TOOL_BRANDS.contains(&brand) || brand == "grok"' \
+   the_brands_with_the_flows_tool_are_the_ones_opened_with_it dev_flow_brand::tests::
 # DTM2 (DTM1) a read-only brand writes
 kt '        if let Some(why) = why {' \
    '        if let Some(why) = why.filter(|w| w.is_empty()) {' \
@@ -249,6 +255,76 @@ kt '        journal_new(db, cx.store, FlowTable::TeamPlans, &row.id);' \
 kg '                version: last.unwrap_or(0) + 1,' \
    '                version: last.unwrap_or(0) + 1 + i64::from(last.is_some()),' \
    the_breaker_proposes_and_the_person_restores
+# DTM17 (DTM9) a plan that names one reviewer has one: what they pass is never merged
+kt '    if plan["reviewer"].is_object() && !plan["reviewer2"].is_object() {' \
+   '    if plan["reviewer"].is_array() && !plan["reviewer2"].is_object() {' \
+   two_review_from_the_start
+# DTM18 (DTM9) the second is not looked at
+kt '    for r in [Some(reviewer), second].into_iter().flatten() {' \
+   '    for r in [Some(reviewer), second].into_iter().flatten().take(1) {' \
+   two_review_from_the_start
+# DTM19 (DTM9) the second takes the name of another seat
+kt '    let mut free = nth.filter(|x| !taken.contains(x.as_str()));' \
+   '    let mut free = nth.filter(|x| !taken.contains(x.as_str()) || taken.len() > 1);' \
+   two_review_from_the_start
+# DTM20 (DTM9) how many places the team needs leaves the second out
+kt '    let reviews = crate::dev_flow_crew::REVIEWERS.iter();' \
+   '    let reviews = crate::dev_flow_crew::REVIEWERS.iter().take(1);' \
+   two_review_from_the_start
+kc() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_crew.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aibd --locked --lib dev_flow_team::tests::; }
+# DTM21 (DNW78) one seat stands for both reviewers: the second is never opened
+kc 'if fits && used.insert(s.to_owned()) {' 'if fits && (used.insert(s.to_owned()) || !s.is_empty()) {' \
+   who_was_named_by_hand_is_known_by_its_brand
+# DTM22 (DNW78) one put away stands for it still: nobody takes its tasks
+kc 'row.is_some_and(|r| r.state != aib_store::ARCHIVED)' 'row.is_some()' \
+   each_place_of_the_plan_is_its_own
+# DTM23 (DNW78) one that waits for a place is said to run
+kc 'Some(s) => self.places.idle(s).map_or(RUNNING, Idle::as_str),' \
+   'Some(s) => self.places.idle(s).map_or(RUNNING, |_| RUNNING),' \
+   each_place_of_the_plan_is_its_own
+# DTM24 (DNW78) whoever writes a task of the team reviews for it
+kc 'may.filter(|s| p.role == Role::Write || !writes.contains(s))' 'may.filter(|s| !s.is_empty())' \
+   who_was_named_by_hand_is_known_by_its_brand
+# DTM25 (DNW78) what another writes is given to a second one
+kc 'Role::Write => has.is_empty(),' 'Role::Write => has.len() < REVIEWERS.len(),' \
+   who_was_named_by_hand_is_known_by_its_brand
+# DTM26 (DNW78) one with work left is said to be free to close
+kc '            left = left || !db.done(i)?;' '            left = left && !db.done(i)?;' \
+   who_was_named_by_hand_is_known_by_its_brand
+# DTM27 (DNW78; review of 0009 L1) the seat AIB opened for the place is not known as its
+kc 'p.seat = Some(seat);' 'let _ = seat;' \
+   each_place_of_the_plan_is_its_own
+# DTM28 (DNW78; review of 0009 L1) two alike have one key: the second is the first one's seat
+kc '*nth += 1;' '*nth += 0;' \
+   each_place_of_the_plan_is_its_own
+# DTM29 (DNW78; review of 0009 L2) one put away is opened with its old key: AIB gives it back
+kc 'p.key = None;' 'return Ok(());' \
+   each_place_of_the_plan_is_its_own
+# DTM30 (DNW78; review of 0009 L1) those named by hand are known by who was named first
+kc '[Some(true), Some(false), None]' '[None::<bool>, None, None]' \
+   who_was_named_by_hand_is_known_by_its_brand
+
+ko() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_team_open.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aibd --locked --lib dev_flow_team_open::tests::; }
+# DTO1 (DNW81) one opened is given no task: an AI with nothing to do
+ko '        for item in t.left.iter().filter(|_| seat.is_some()) {' '        for item in t.left.iter().filter(|_| seat.is_some() && !made) {' \
+   who_is_missing_is_opened_and_given_its_tasks
+# DTO2 (DNW81) one there already with a task not given to it is left so
+ko '        if seat.is_some() && left.is_empty() {' '        if seat.is_some() {' \
+   who_is_missing_is_opened_and_given_its_tasks
+# DTO3 (DNW81) a writer opens beside nobody's folder, not in a copy of its own
+ko '            return Err(Refused::new(StatusCode::CONFLICT, NO_FOLDER, msg));' '            let _ = msg; return Ok(Ok(Some(v)));' \
+   a_writer_has_a_copy_of_its_own_or_nobody_is_opened
+# DTO4 (DNW81) why one did not open is not said
+ko '                if !made {' '                if made {' \
+   one_that_fails_is_said_and_holds_nobody
+# DTO5 (DNW81) one that waits for a fingerprint is taken for open
+ko '                let is = v["seat"]["seat_id"].as_str().filter(|_| status < 300);' '                let is = v["seat"]["seat_id"].as_str().or(Some("seat_x"));' \
+   one_that_fails_is_said_and_holds_nobody
+# DTO6 (DNW81) one whose persona is not made is opened as nobody
+ko '    if persona.starts_with(crate::dev_flow_team::NEW_PREFIX) {' '    if persona.is_empty() {' \
+   one_that_fails_is_said_and_holds_nobody
 
 # DSM52 (afb95 5.2 N1) a brand aibd does not hear is asked
 kd '    brand == "codex"' \
@@ -262,7 +338,7 @@ kd 's.state != aib_store::ARCHIVED && s.created_at < r.at => {' \
 # DSM0 the control: a change to a comment only must leave every summary and team test green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DSM0 \
   --mark crates/aibd/src/dev_flow_summary.rs '/// The brands a round asked, as written.' \
-  --sum 20 \
+  --sum 21 \
   --run 'test dev_flow_summary::tests::' \
   -- cargo test -p aibd --locked --lib dev_flow_summary::tests:: \
   --then --run 'test dev_flow_team::tests::' \

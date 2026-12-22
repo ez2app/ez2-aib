@@ -279,6 +279,7 @@ pub(crate) fn keep(db: &FlowDb, e: &Ended) {
         }
     };
     for project in projects {
+        crate::dev_flow_four::remind_80(db, &e.store, &project, &e.end_at);
         let ev = NewEvent {
             event_id: format!("{EVENT_PREFIX}{id}:{project}"),
             aggregate_type: crate::dev_flow::AGGREGATE_PROJECT.into(),

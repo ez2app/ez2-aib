@@ -1249,7 +1249,10 @@ impl<'a> Project<'a> {
                     if let Some(by) = self.to_merge(id)? {
                         let never = never_here(&by, kept, came_off)?;
                         let why = if never { Why::CannotMerge } else { Why::Merge };
-                        out.insert((why, id.clone()));
+                        // accepted, and never to be merged here: another writer changes nothing of it
+                        if !never || !self.db.done(id)? {
+                            out.insert((why, id.clone()));
+                        }
                     }
                 }
                 // the writer is called; the 問你 before an own cell is the board's `guard`
@@ -1274,7 +1277,38 @@ impl<'a> Project<'a> {
         for (_, id) in all.iter().filter(|(why, _)| *why == Why::MergeNotHere) {
             out.remove(&(Why::CannotMerge, id.clone()));
         }
+        if all.iter().any(|(why, _)| *why == Why::Merge) {
+            let open = self.not_passed()?;
+            for (why, id) in all.iter().filter(|(why, _)| *why == Why::Merge) {
+                let Some((by, at)) = self.done_by(id)? else {
+                    continue;
+                };
+                if open.iter().any(|(t, w, a)| t != id && *w == by && *a <= at) {
+                    out.remove(&(*why, id.clone()));
+                }
+            }
+        }
         Ok(out.into_iter().collect())
+    }
+
+    /// The tasks handed in and not passed now, each with who handed it in and when, once a done.
+    /// 合回 of a later task of the same seat brings that work with it, for one branch holds both,
+    /// and is refused (`brings_unreviewed`) until it is passed: nobody is asked to press it before.
+    /// One accepted or put aside is no longer waited for: the refusal says whose work it is.
+    fn not_passed(&self) -> aib_store::Result<Vec<(String, String, String)>> {
+        let mut out = Vec::new();
+        for t in self.tasks.iter().filter(|t| !self.aside(t)) {
+            if self.db.done(t)? || merge_state(self.db, t, None)?.lit {
+                continue;
+            }
+            let tickets = self.db.tickets_of(t)?;
+            let done = TicketKind::Done.as_str();
+            for d in tickets.into_iter().filter(|d| d.kind == done) {
+                let checks = self.db.check(&d.id)?.map(|c| c.checks);
+                out.push((t.clone(), writer_of_done(&d, checks.as_deref()), d.at));
+            }
+        }
+        Ok(out)
     }
 
     /// What the person is to do before `seat` can claim `id`: the round, something to do under
@@ -1325,8 +1359,8 @@ impl<'a> Project<'a> {
         Ok(out)
     }
 
-    /// Who wrote what 合回 is lit for and has not merged: work accepted already is asked for only
-    /// while another seat waits for it.
+    /// Who wrote what 合回 is lit for and has not merged. Accepted or not: until it is merged the
+    /// work is in its writer's own copy, and nobody else has it.
     fn to_merge(&self, id: &str) -> aib_store::Result<Option<String>> {
         let Some((by, at)) = self.done_by(id)? else {
             return Ok(None);
@@ -1334,8 +1368,7 @@ impl<'a> Project<'a> {
         if self.merged_after(id, &at) || !merge_state(self.db, id, None)?.lit {
             return Ok(None);
         }
-        let asked = !self.db.done(id)? || self.waited_for(id)?;
-        Ok(asked.then_some(by))
+        Ok(Some(by))
     }
 
     /// Who wrote the latest done of `id`, and when it was filed.

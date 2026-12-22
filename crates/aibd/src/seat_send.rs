@@ -300,7 +300,13 @@ pub(crate) fn user_page_line(text: &str) -> Result<Vec<u8>, TextRefused> {
 /// called, and did not answer). The header names the thread, says the seat is called, and how to
 /// answer there: thread_view to read it all, thread_send with this thread_id (and `to` to call
 /// others). A person's post says it is the person's; a seat's says it is not the person's.
-pub fn thread_line(text: &str, thread_id: &str, from: Caller) -> Result<Vec<u8>, TextRefused> {
+/// `also`: aibd's own words after them, for one that has something to do there besides.
+pub fn thread_line(
+    text: &str,
+    thread_id: &str,
+    from: Caller,
+    also: &str,
+) -> Result<Vec<u8>, TextRefused> {
     text_ok(text)?;
     let person = matches!(from, Caller::Person);
     let who = match from {
@@ -310,7 +316,7 @@ pub fn thread_line(text: &str, thread_id: &str, from: Caller) -> Result<Vec<u8>,
     };
     let marker = format!(
         "[aibd] 來自 {who}:在共同對話 {thread_id} 裡點名你(@),請在這段對話回話:用工具 thread_send,\
-         thread_id 填 {thread_id}(要點名別席就帶 to);要看整段先用 thread_view。"
+         thread_id 填 {thread_id}(要點名別席就帶 to);要看整段先用 thread_view。{also}"
     );
     // only the person's post keeps its own block (a seat's or a user folder page's `/name` is
     // never the called seat's skill: afb95 OPINION-seat-slash-skill M)
@@ -333,7 +339,12 @@ pub enum Caller<'a> {
 
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
-fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+fn line_for(
+    r: &aib_store::MessageRow,
+    text: &str,
+    label: &str,
+    also: &str,
+) -> Result<Vec<u8>, TextRefused> {
     // r46 reply-once M1: an answer is never typed; the notice only
     if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
         return answer_line(r.from_key.trim_start_matches("seat:"), letter);
@@ -352,12 +363,33 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
             } else {
                 Caller::Person
             };
-            thread_line(text, t, from)
+            thread_line(text, t, from, also)
         }
         None if by_person(r) && !from_user_page(r) => person_line(text),
         None if by_person(r) => user_page_line(text),
         None => from_line(text, label),
     }
+}
+
+/// What the row `r`, a call in a thread, adds for `seat` when it collects the points of an AI Dev
+/// Flow talk there ([`crate::dev_flow_talk::called_to_collect`]); every other row: nothing.
+async fn collects_there(st: &AppState, r: &aib_store::MessageRow, seat: &str) -> String {
+    let thread = r.item.get("post_id").and(r.item.get("thread"));
+    let Some(thread) = thread.and_then(Value::as_str) else {
+        return String::new();
+    };
+    if !crate::dev_flow::plugin_on() {
+        return String::new();
+    }
+    let (msgs, thread, seat) = (st.messages.clone(), thread.to_owned(), seat.to_owned());
+    let read = move || {
+        let db = crate::dev_flow::opened().ok()?;
+        let said = crate::dev_flow_talk::called_to_collect(&db, &msgs, &thread, &seat);
+        said.map_err(|e| tracing::warn!(error = %e, "dev-flow: who collects not read"))
+            .ok()?
+    };
+    let got = tokio::task::spawn_blocking(read).await;
+    got.ok().flatten().unwrap_or_default()
 }
 
 /// r46 reply-once: whether the queued row `r` to `seat` is an answer its letter's allowance was
@@ -1523,6 +1555,31 @@ pub fn by_flow(r: &aib_store::MessageRow) -> bool {
     r.from_key == FLOW_FROM && r.item.get("sender_kind").and_then(Value::as_str) == Some("system")
 }
 
+/// The code of a letter of the flow's not written because the plugin is off.
+pub const FLOW_OFF: &str = "plugin_off";
+
+/// Why a row that waited is not written now; none: it goes. Every letter of the flow's leaves by
+/// [`voice_send`] or, when its seat was in a turn or not running, by [`redeliver`], and both ask
+/// this of all of them, whatever its key: with the plugin off none goes, and what lay there is
+/// not made up for once it is on again: it waits for the person ([`HOLD_CODES`]). A call the
+/// person made says so in its own row on the flow's page, so its letter only ends. `still`: a
+/// call's own rule ([`crate::dev_flow_desk::still_to_go`]). A row of anyone else (a person, a
+/// reminder, the timetable, a seat) is not the flow's to hold.
+fn flow_held(
+    r: &aib_store::MessageRow,
+    on: bool,
+    still: impl FnOnce(&str) -> bool,
+) -> Option<&'static str> {
+    if !by_flow(r) {
+        return None;
+    }
+    let key = r.idem_key.as_deref().unwrap_or_default();
+    if !on && !key.starts_with(crate::dev_flow_desk::NOW_KEY_PREFIX) {
+        return Some(FLOW_OFF);
+    }
+    (!on || !still(key)).then_some("call_over")
+}
+
 /// The line of the flow's note: [`FLOW_MARKER`], then the note.
 pub fn flow_line(text: &str) -> Result<Vec<u8>, TextRefused> {
     one_block(text, FLOW_MARKER)
@@ -1772,6 +1829,14 @@ async fn voice_send(
     ) else {
         return Err("internal");
     };
+    // asked again when it waited (`redeliver`); here nothing is kept of it
+    let shut = row.clone();
+    let shut = tokio::task::spawn_blocking(move || {
+        flow_held(&shut, crate::dev_flow::plugin_on(), |_| true)
+    });
+    if let Some(code) = shut.await.unwrap_or(Some("internal")) {
+        return Err(code);
+    }
     let message_id = row.message_id.clone();
     let hand = InHand::take(&message_id);
     let db = st.messages.clone();
@@ -1895,6 +1960,18 @@ pub async fn redeliver(st: AppState, seat: String) {
             Ok(Ok(Some(now))) if waits_to_be_written(&now) => now,
             _ => continue,
         };
+        // AI Dev Flow: the task moved on, or the plugin went off, while its letter waited
+        if by_flow(&r) {
+            let row = r.clone();
+            let held = tokio::task::spawn_blocking(move || {
+                let on = crate::dev_flow::plugin_on();
+                flow_held(&row, on, crate::dev_flow_desk::still_to_go)
+            });
+            if let Some(code) = held.await.unwrap_or(Some("internal")) {
+                settle(&st, &r.message_id, Settled::Failed(code)).await;
+                continue;
+            }
+        }
         let from = r.from_key.trim_start_matches("seat:").to_owned();
         // 5d33a PREREAD-seatmsg L1: judged again now, not when it was queued (the machine's
         // dgrs input switch may have changed, or a seat been reopened in another mode)
@@ -1984,7 +2061,8 @@ pub async fn redeliver(st: AppState, seat: String) {
         } else if by_system(&r) {
             system_line(&text)
         } else {
-            line_for(&r, &text, &label)
+            let also = collects_there(&st, &r, &seat).await;
+            line_for(&r, &text, &label, &also)
         };
         let Ok(line) = line else {
             settle(&st, &r.message_id, Settled::Failed("text_refused")).await;
@@ -2154,12 +2232,13 @@ pub fn settled_item(
 /// (queued → hold_human, the system's move in aib-dmq): the receiver was gone, swapping, out of
 /// the thread, or aibd could not write it. `seat_takes_no_input` and `text_refused` are not: that
 /// seat never takes it, or its text was refused, so sending it again changes nothing.
-pub const HOLD_CODES: [&str; 5] = [
+pub const HOLD_CODES: [&str; 6] = [
     "seat_input_closed",
     "seat_swapping",
     "not_a_member",
     "text_expired",
     "internal",
+    FLOW_OFF,
 ];
 
 /// How many times [`settle_row`] writes before it gives up on a row other writers keep moving.
@@ -2883,6 +2962,118 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 #[cfg(test)]
 mod tests {
 
+    /// The start of every send key the flow's letters have, read from its own files: a kind added
+    /// later is asked about too.
+    fn flow_letter_kinds() -> Vec<String> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // the queue's two have theirs where they are sent
+        let mut out = vec![
+            "dev-flow:queue-turn:".to_owned(),
+            "dev-flow:queue-stop:".to_owned(),
+        ];
+        for f in std::fs::read_dir(dir).expect("src").flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("dev_flow") || !name.ends_with(".rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(f.path()).expect("read");
+            for l in src
+                .lines()
+                .filter(|l| l.contains("KEY_PREFIX: &str = \"flow-"))
+            {
+                out.push(l.split('"').nth(1).expect("quoted").to_owned());
+            }
+        }
+        out.sort();
+        out
+    }
+
+    // SS-F1 (Andy 12-23: the flow is a plugin, on only when it is switched on) with the plugin off
+    // no letter of the flow's goes, of any kind; each waits for the person, and a call, which has
+    // its own row on the flow's page, only ends. On: all go but a call that is over
+    #[test]
+    fn with_the_plugin_off_no_kind_of_the_flows_letters_goes() {
+        let kinds = flow_letter_kinds();
+        assert!(kinds.len() >= 15, "reason: kinds_not_read {kinds:?}");
+        for kind in kinds {
+            let key = format!("{kind}x_1");
+            let row = super::voice_row(
+                super::Voice::Flow,
+                "seat_1111111111111111",
+                Some("work"),
+                "t",
+                "s",
+                &key,
+                "seat_1111111111111111",
+            )
+            .expect("row");
+            let call = kind == crate::dev_flow_desk::NOW_KEY_PREFIX;
+            let off = super::flow_held(&row, false, |_| true);
+            let want = if call { "call_over" } else { super::FLOW_OFF };
+            assert_eq!(off, Some(want), "reason: sent_while_off {kind}");
+            let left = settled_item(row.item.clone(), &Settled::Failed(want), 9).expect("queued");
+            let waits = left["status"] == "hold_human" && left["hold_why"] == super::FLOW_OFF;
+            assert_eq!(waits, !call, "reason: not_left_to_the_person {kind}");
+            assert_eq!(left["delivery"], "refused", "{kind}");
+            let on = super::flow_held(&row, true, |_| true);
+            assert_eq!(on, None, "reason: held_while_on {kind}");
+            let over = super::flow_held(&row, true, |k| k != key);
+            assert_eq!(over, Some("call_over"), "reason: key_not_asked {kind}");
+        }
+    }
+
+    // SS-F2 the plugin holds the flow's letters only: aibd's own (the drive's, a seat's next step,
+    // a raise's), the person's, a seat's and a call in a thread go as they did, off or on
+    #[test]
+    fn the_plugin_off_holds_nobody_elses_letter() {
+        let to = "seat_1111111111111111";
+        let mut others: Vec<aib_store::MessageRow> =
+            [super::Voice::Drive, super::Voice::Next, super::Voice::Perm]
+                .into_iter()
+                .filter_map(|v| super::voice_row(v, to, Some("work"), "t", "s", "flow-note:x", to))
+                .collect();
+        assert_eq!(others.len(), 3, "precondition: rows");
+        for from in ["human:00000000000000aa", "seat:seat_2222222222222222"] {
+            let mut r = others[0].clone();
+            r.from_key = from.to_owned();
+            r.item.insert("sender_seat".into(), json!(from));
+            r.item.insert("sender_kind".into(), json!("seat"));
+            others.push(r.clone());
+            // a name alone makes no letter of the flow's
+            r.item.insert("sender_seat".into(), json!(super::FLOW_FROM));
+            r.item.insert("post_id".into(), json!("m_1"));
+            others.push(r);
+        }
+        for r in others {
+            let from = r.from_key.clone();
+            let held = super::flow_held(&r, false, |_| false);
+            assert_eq!(held, None, "reason: anothers_letter_held {from}");
+        }
+    }
+
+    // SS-F3 both ways a letter of the flow's is written ask it first (the source's order: a seat's
+    // pipe is not stood in for here; tests/dev_flow_whole.rs walks one that lay there)
+    #[test]
+    fn both_ways_out_ask_whether_the_plugin_is_on() {
+        let src = include_str!("seat_send.rs");
+        for (of, settled) in [
+            ("async fn voice_send(", "return Err(code);"),
+            (
+                "pub async fn redeliver(",
+                "settle(&st, &r.message_id, Settled::Failed(code)).await;\n                continue;",
+            ),
+        ] {
+            let f = &src[src.find(of).expect("fn")..];
+            let f = &f[..f.find("\n}\n").expect("end")];
+            let asks = f.find("flow_held(&").expect("reason: not_asked");
+            let on = f[asks..].find("plugin_on()").is_some() || f[..asks].contains("plugin_on()");
+            assert!(on, "reason: asked_without_the_switch {of}");
+            let left = asks + f[asks..].find(settled).expect("reason: held_and_sent");
+            let writes = f.find(".write_input_alone(").expect("writes");
+            assert!(left < writes, "reason: written_first {of}");
+        }
+    }
+
     /// HH1–HH2 (r46 A1): a letter the seat could not be given is held for the person, with
     /// why; one the seat never takes stays failed and queued as before
     #[test]
@@ -2923,7 +3114,7 @@ mod tests {
         .unwrap();
         r.item
             .insert("reply_to".into(), serde_json::json!("q_0000000000000001"));
-        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b").unwrap();
+        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b", "").unwrap();
         let typed = String::from_utf8_lossy(&line).into_owned();
         assert!(
             !typed.contains("DISTINCT-ANSWER"),
@@ -3479,11 +3670,11 @@ mod tests {
                 ("next_line", next_line(t).unwrap()),
                 (
                     "thread_seat",
-                    thread_line(t, "t_1", Caller::Seat("x@ab12c")).unwrap(),
+                    thread_line(t, "t_1", Caller::Seat("x@ab12c"), "").unwrap(),
                 ),
                 (
                     "thread_user_page",
-                    thread_line(t, "t_1", Caller::UserPage).unwrap(),
+                    thread_line(t, "t_1", Caller::UserPage, "").unwrap(),
                 ),
             ];
             for (name, line) in not_persons {
@@ -3498,7 +3689,7 @@ mod tests {
                 ("person_line", person_line(t).unwrap()),
                 (
                     "thread_person",
-                    thread_line(t, "t_1", Caller::Person).unwrap(),
+                    thread_line(t, "t_1", Caller::Person, "").unwrap(),
                 ),
             ] {
                 let b = blocks_of(&line);
@@ -4245,23 +4436,23 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        let h = head(line_for(&row("seat:a", true), "請審", "寫程式席@a").unwrap());
+        let h = head(line_for(&row("seat:a", true), "請審", "寫程式席@a", "").unwrap());
         assert!(
             h.contains("t_0123456789abcdef") && h.contains("點名你") && h.contains("thread_send"),
             "reason: thread_call_not_said {h}"
         );
         assert!(h.contains("不是真人"), "{h}");
-        let h = head(line_for(&row("human:00000000000000aa", true), "請審", "x").unwrap());
+        let h = head(line_for(&row("human:00000000000000aa", true), "請審", "x", "").unwrap());
         assert!(h.starts_with("[aibd] 來自 真人:在共同對話"), "{h}");
         let mut page = row("human:00000000000000aa", true);
         page.item.insert("user_page".into(), json!(true));
-        let h = head(line_for(&page, "請審", "x").unwrap());
+        let h = head(line_for(&page, "請審", "x", "").unwrap());
         assert!(
             h.starts_with("[aibd] 來自 用戶頁:在共同對話"),
             "reason: user_page_said_person {h}"
         );
         // the person's one-to-one row (no thread) keeps person_line (5d33a cf8f32f8 N1)
-        let h = head(line_for(&row("human:00000000000000aa", false), "請審", "x").unwrap());
+        let h = head(line_for(&row("human:00000000000000aa", false), "請審", "x", "").unwrap());
         assert!(
             h.starts_with("[aibd] 來自 真人"),
             "reason: person_row_said_seat {h}"
@@ -4270,12 +4461,12 @@ mod tests {
         // block, its `/name` never a skill (afb95 OPINION-seat-slash-skill)
         let mut page1 = row("human:00000000000000aa", false);
         page1.item.insert("user_page".into(), json!(true));
-        let b = blocks_of(&line_for(&page1, "/loop", "x").unwrap());
+        let b = blocks_of(&line_for(&page1, "/loop", "x", "").unwrap());
         assert!(
             b.len() == 1 && b[0].starts_with("[aibd] 來自 用戶頁"),
             "reason: user_page_row_as_owner {b:?}"
         );
-        let h = head(line_for(&row("seat:a", false), "請審", "寫程式席@a").unwrap());
+        let h = head(line_for(&row("seat:a", false), "請審", "寫程式席@a", "").unwrap());
         assert!(
             h.contains("另一席的話") && !h.contains("thread_send"),
             "{h}"

@@ -42,8 +42,8 @@ po '    if !key_ok {' \
    '    if !key_ok && false { // knife' \
    a_page_cannot_open_what_it_may_not
 # PO6 the same key opens a second seat
-po '        Some(format!("page:{}", req.idem_key)),' \
-   '        Some(format!("page:{}:{}", req.idem_key, crate::guard::request_id())), // knife' \
+po '    open_checked(st, raw, Some(page_key(&req.idem_key)), Some(opened_by)).await' \
+   '    open_checked(st, raw, Some(page_key(&crate::guard::request_id())), Some(opened_by)).await // knife' \
    the_built_in_page_opens_a_safe_seat_once_per_key
 # PO7 the event does not say which page opened the seat
 po '    if let Some(by) = opened_by {' \

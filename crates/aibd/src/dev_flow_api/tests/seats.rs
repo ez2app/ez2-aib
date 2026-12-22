@@ -3,12 +3,19 @@
 use super::*;
 use crate::dev_flow_board::waiting_answer;
 use crate::dev_flow_desk::Desk;
-use crate::dev_flow_seats::seats_answer;
+use crate::dev_flow_seats::{seats_answer, Places};
 use crate::dev_flow_split::ITEM_DEFER;
 use aib_store::flow::{Ended, NewSpan};
 
 fn read(h: &Here, desk: Option<&Desk>, p: &str) -> Said {
-    seats_answer(true, Ok(h.db.clone()), &h.store, desk, p)
+    seats_answer(
+        true,
+        Ok(h.db.clone()),
+        &h.store,
+        desk,
+        &Places::default(),
+        p,
+    )
 }
 
 /// The project's AIs, how many work held against what `…/waiting` counts.

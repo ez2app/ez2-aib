@@ -557,6 +557,19 @@ pub fn is_member_now(
     Ok(m.iter().any(|x| x.member == member))
 }
 
+/// The seats that are members of `thread_id` now, in their order, each as its key.
+pub(crate) fn seats_now(
+    db: &aib_store::MessageDb,
+    thread_id: &str,
+) -> aib_store::Result<Vec<String>> {
+    let Some(t) = db.thread_get(thread_id)? else {
+        return Ok(Vec::new());
+    };
+    let all = members_now(&t, db.thread_members(thread_id)?);
+    let seats = all.into_iter().map(|m| m.member);
+    Ok(seats.filter(|m| m.starts_with("seat:")).collect())
+}
+
 pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> aib_store::Result<T> + Send + 'static,
 ) -> Option<T> {
@@ -1499,10 +1512,23 @@ pub(crate) async fn system_post_to_seat(
     auto: &str,
     seat: &str,
 ) -> bool {
-    let (Ok(post_id), Ok(line_id)) = (crate::sessions::new_id("q_"), crate::sessions::new_id("q_"))
-    else {
-        return false;
-    };
+    system_line_to_seat(st, thread_id, reply_to, text, auto, seat)
+        .await
+        .is_some()
+}
+
+/// [`system_post_to_seat`], answering the id of the seat's line (`None`: not written), so whoever
+/// wrote it can see when it is answered.
+pub(crate) async fn system_line_to_seat(
+    st: &AppState,
+    thread_id: &str,
+    reply_to: Option<&str>,
+    text: &str,
+    auto: &str,
+    seat: &str,
+) -> Option<String> {
+    let post_id = crate::sessions::new_id("q_").ok()?;
+    let line_id = crate::sessions::new_id("q_").ok()?;
     let mode = st.store.seat_meta(seat).ok().flatten().and_then(|m| m.mode);
     let call = SeatCall {
         thread_id,
@@ -1514,7 +1540,7 @@ pub(crate) async fn system_post_to_seat(
     };
     let (post, line) = call.rows(
         post_id,
-        line_id,
+        line_id.clone(),
         &crate::sessions::now_rfc3339(),
         now_unix(),
     );
@@ -1522,9 +1548,9 @@ pub(crate) async fn system_post_to_seat(
     let wrote = blocking(move || db.post_insert(post, vec![line])).await;
     if matches!(wrote, Some(Inserted::New)) {
         crate::bot::queue::kick();
-        true
+        Some(line_id)
     } else {
-        false
+        None
     }
 }
 

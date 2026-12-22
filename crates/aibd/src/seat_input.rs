@@ -302,6 +302,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_tick::CLEAR,
     crate::seat_tick::LIST,
     crate::seat_tick::PAUSE,
+    crate::seat_tick::SET_ASIDE,
     crate::legacy_send::ACT,
     crate::threads::OPEN,
     crate::threads::SEND,
@@ -327,6 +328,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_api::ITEM_MOVE,
     crate::dev_flow_split::ITEM_SKIP,
     crate::dev_flow_api::ITEM_RECHECK,
+    crate::dev_flow_api::CALL_AGAIN,
     crate::dev_flow_api::MERGE_BACK,
     crate::dev_flow_api::RULEBOOK_EDIT,
     crate::dev_flow_api::AI_LANG_SET,
@@ -368,6 +370,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_team_open::TEAM_OPEN,
+    crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,
@@ -973,7 +977,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             // FLOW 2.4.5 B: where a project is worked is the person's
             let act = body.get("type").and_then(Value::as_str);
-            if act == Some(crate::dev_flow_move::PROJECT_FOLDER) {
+            // 開工前試跑 is asked by the page alone
+            if act == Some(crate::dev_flow_move::PROJECT_FOLDER)
+                || act == Some(crate::dev_flow_try::TRY)
+                || act == Some(crate::dev_flow_team_open::TEAM_OPEN)
+            {
                 return crate::dev_flow_four::page_only().into_response();
             }
             // FLOW 2.3 (做法 r3 §8): where the graph's cells sit is the person's
@@ -3121,7 +3129,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             crate::seat_tick::SET
             | crate::seat_tick::CLEAR
             | crate::seat_tick::LIST
-            | crate::seat_tick::PAUSE,
+            | crate::seat_tick::PAUSE
+            | crate::seat_tick::SET_ASIDE,
         ) => {
             return crate::seat_tick::act(st, page, body).await
         }
@@ -3240,6 +3249,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::dev_flow_api::ACCEPT
             | crate::dev_flow_api::ITEM_MOVE
             | crate::dev_flow_api::ITEM_RECHECK
+            | crate::dev_flow_api::CALL_AGAIN
             | crate::dev_flow_api::MERGE_BACK
             | crate::dev_flow_api::RULEBOOK_EDIT
             | crate::dev_flow_api::AI_LANG_SET
@@ -3365,6 +3375,28 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::dev_flow_team::page_act(st, page, body).await;
+        }
+        Some(crate::dev_flow_team_open::TEAM_OPEN) => {
+            let open_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if open_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_team_open::page_act(st, Caller::Page(page), body).await;
+        }
+        Some(crate::dev_flow_try::TRY) => {
+            let try_page_elsewhere = held_as_user_page(&page).await || page.carried;
+            if try_page_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "AI Dev Flow is used from the built-in page in this pairing only",
+                );
+            }
+            return crate::dev_flow_try::page_act(st, body).await;
         }
         Some(
             crate::dev_flow_four::SMALL_ADD

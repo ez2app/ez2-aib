@@ -50,6 +50,7 @@ use crate::dev_flow_api::{
     refusal_of, replayed, said, seat_ok, sha256_hex, window_said, with_request_id, wrote,
     AibdWindow, Fresh, OwnerWindow, Said, WindowSaid,
 };
+use crate::dev_flow_brand::cannot_work;
 use crate::dev_flow_resume::Note;
 use crate::dev_flow_rulebook::{word, Lang, AI_LANG_DEFAULT};
 use crate::dev_flow_steps::{CLAIM, CODE, LOOKBACK, REVIEW};
@@ -61,8 +62,8 @@ use aib_core::flowrec::SpanKind;
 use aib_store::flow::{
     layers::Layers, needs_round, BreakdownRow, BreakerRow, DeferAct, DeferAt, DeferRow, FlowDb,
     FlowRefused, FlowTable, ItemMark, ItemRow, NewBreakdown, PrereqRow, PrereqSet, QueueRow,
-    ReqKey, SpanWrite, SplitItem, SplitView, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW, DEFER,
-    LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED,
+    ReqKey, SpanWrite, SplitItem, SplitView, TalkRow, TestsLock, Tree, UndeferAct, Wrote, BY_FLOW,
+    DEFER, LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, MARK_SPLIT_KEY, MARK_TESTS_LOCKED,
     MARK_TOO_BIG,
 };
 use aib_store::{MessageDb, Store};
@@ -72,7 +73,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
 
 /// The breaker hands in the whole tree (the breaker's token only).
@@ -98,6 +99,8 @@ pub const BREAKDOWN_READ: &str = "dev_flow_breakdown_read";
 pub const OP_TESTS_CONFIRM: &str = "dev_flow.how_to_test_confirm";
 /// The window's fixed words of 確認怎麼試, before the 怎麼試's 8 characters.
 pub const TESTS_WORDS: &str = "確認怎麼試";
+/// The breakdown there is was made of a draft older than the one confirmed last.
+pub const BREAKDOWN_OUTDATED: &str = "breakdown_outdated";
 /// How much of the item's name the window shows after the fixed words.
 pub const TESTS_NAME_SHOWN: usize = 20;
 
@@ -133,6 +136,27 @@ pub const CELLS: [&str; 4] = [CLAIM, CODE, REVIEW, LOOKBACK];
 pub const INTERRUPTED: &str = "interrupted";
 
 pub const BREAKDOWN_ID_PREFIX: &str = "dfb_";
+/// How many hex digits follow it ([`crate::sessions::new_id`]).
+const BREAKDOWN_ID_HEX: usize = 16;
+
+/// The id of the `n`th item (from 1) the breakdown `base` made.
+fn made_id(base: &str, n: usize) -> String {
+    format!("{base}-{n}")
+}
+
+/// Whether `id` is one [`made_id`] makes: the breakdown's own id, one hyphen and a number a
+/// breakdown can hold, written the one way. Such an id goes in a letter of the flow's.
+pub fn made_id_ok(id: &str) -> bool {
+    let Some((base, n)) = id.split_once('-') else {
+        return false;
+    };
+    let hex = base.strip_prefix(BREAKDOWN_ID_PREFIX).unwrap_or_default();
+    let low = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let nth = n.parse::<usize>().ok().filter(|x| x.to_string() == n);
+    hex.len() == BREAKDOWN_ID_HEX
+        && hex.bytes().all(low)
+        && nth.is_some_and(|x| (1..=ITEMS_MAX).contains(&x))
+}
 pub const DEFER_ID_PREFIX: &str = "dfx_";
 pub const NEEDS_ID_PREFIX: &str = "dfn_";
 pub const BREAKER_ID_PREFIX: &str = "dfk_";
@@ -355,6 +379,8 @@ fn refused_as(r: FlowRefused) -> Said {
 pub(crate) struct BreakerNow {
     pub(crate) seat: String,
     pub(crate) member: bool,
+    /// It has the flow's tool; without it no breakdown ever comes from it.
+    pub(crate) can: bool,
     pub(crate) named: Option<BreakerRow>,
 }
 
@@ -363,28 +389,50 @@ fn breaker_now(
     db: &FlowDb,
     project: &str,
 ) -> Result<Option<BreakerNow>, Refused> {
-    breaker_of(db, cx.msgs, project)
+    breaker_of(db, cx.msgs, cx.store, project)
 }
 
-/// The project's breaker now, read with the message library (5.2.4's 組隊 is the breaker's too).
+/// The project's breaker now, read with the message library (5.2.4's 組隊 is the breaker's too):
+/// the one named, else the one that collects. Where that one has no tool of the flow (a talk opened
+/// for the person to write the points), the first member of the talk that has.
 pub(crate) fn breaker_of(
     db: &FlowDb,
     msgs: &MessageDb,
+    store: &Store,
     project: &str,
 ) -> Result<Option<BreakerNow>, Refused> {
     let Some(talk) = db.talk(project).map_err(read_failed)? else {
         return Ok(None);
     };
     let named = db.breaker(project).map_err(read_failed)?;
-    let seat = named
-        .as_ref()
-        .map_or_else(|| talk.collector.clone(), |b| b.breaker.clone());
+    let seat = match &named {
+        Some(b) => b.breaker.clone(),
+        None => by_default(msgs, store, &talk),
+    };
     let member = crate::threads::is_member_now(msgs, &talk.thread_id, &seat).unwrap_or(false);
     Ok(Some(BreakerNow {
+        can: !cannot_work(store, id_of(&seat)),
         seat,
         member,
         named,
     }))
+}
+
+/// The id in a seat's key.
+fn id_of(key: &str) -> &str {
+    key.strip_prefix("seat:").unwrap_or(key)
+}
+
+/// Who breaks a draft down with nobody named for it ([`breaker_of`]); members not read: who
+/// collects, as the read says it cannot.
+fn by_default(msgs: &MessageDb, store: &Store, talk: &TalkRow) -> String {
+    if !cannot_work(store, id_of(&talk.collector)) {
+        return talk.collector.clone();
+    }
+    let all = crate::threads::seats_now(msgs, &talk.thread_id).unwrap_or_default();
+    let works = |s: &&String| crate::dev_flow_brand::works_now(store, id_of(s));
+    let first = all.iter().find(works);
+    first.unwrap_or(&talk.collector).clone()
 }
 
 fn no_talk() -> Said {
@@ -394,12 +442,13 @@ fn no_talk() -> Said {
     )
 }
 
-/// The breaker's fixed words (zh-TW, aibd's own; ids only, R32): what to read, what to hand in
-/// and the rules aibd does not check (第 3、5、6 條, 人看).
+/// The breaker's fixed words (zh-TW, aibd's own; ids only, R32): what to read, what to hand in,
+/// by the names the tool it has takes (`dev_flow_tool::DOS`), and the rules aibd does not check (第 3、5、6 條, 人看).
 pub fn split_words(project: &str, draft_id: &str, version: i64) -> String {
     format!(
         "請拆這個專案的草稿：專案 {project},草稿第 {version} 版(id {draft_id})。\
-         先用 dev_flow_talk_view 讀草稿，再用 {BREAKDOWN_SUBMIT} 一次交整棵樹：\
+         用工具 dev_flow:先 do=talk_read 讀草稿(每列的 point 就是那一列的 id)，\
+         再 do=breakdown(就是 {BREAKDOWN_SUBMIT})一次交整棵樹：\
          總綱(outline)→ 大項目(major)→ 小項目(minor)→ 任務(task)。\
          每個小項目寫 from_rows(草稿列的 id)和 part(完成那句話的哪一部分);\
          一個任務要一個 AI 做得完;共用的底層單獨一項、標 shared_base;\
@@ -529,6 +578,9 @@ struct BreakerBody {
     _kind: String,
     project: String,
     seat: String,
+    /// One not in the talk joins it first.
+    #[serde(default)]
+    join: bool,
     idem_key: String,
 }
 
@@ -632,7 +684,7 @@ const SUBMIT_TAKES: &str = "type, project, draft_version, items (key, parent_key
                             from_rows, part, how_to_test, minutes, shared_base, needs), \
                             rows_skipped (row, why), idem_key";
 const ASK_TAKES: &str = "type, project, idem_key";
-const BREAKER_TAKES: &str = "type, project, seat, idem_key";
+const BREAKER_TAKES: &str = "type, project, seat, join, idem_key";
 const TESTS_TAKES: &str = "type, item, sha256, ticket, idem_key";
 const DEFER_TAKES: &str = "type, item, reason, tree_rev, running_ok, running_seen, idem_key";
 const SKIP_TAKES: &str = "type, item, rev, why, idem_key";
@@ -949,7 +1001,7 @@ fn check_tree(
     }
     check_needs(items, &at)?;
     check_rows(items, &levels, skipped, rows)?;
-    let id_of = |i: usize| format!("{base}-{}", i + 1);
+    let id_of = |i: usize| made_id(base, i + 1);
     // siblings by parent, as handed in; shared_base first (第 5 條), the rest as they came
     let mut kids: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for (i, it) in items.iter().enumerate() {
@@ -1199,6 +1251,51 @@ fn ask_answer(cx: &SplitCx<'_>, who: &str, body: &Value) -> Said {
     )
 }
 
+/// The latest confirmed draft of `project`, where what is broken down is an older one and nobody
+/// claimed yet: its items are not worked, the breaker breaks the new draft down first. Once a
+/// task is claimed no breakdown is taken any more, and the one there is goes on.
+pub(crate) fn outdated(db: &FlowDb, project: &str) -> aib_store::Result<Option<i64>> {
+    let made = db.split_view(project)?.and_then(|v| v.breakdown);
+    let Some(made) = made.map(|b| b.draft_version) else {
+        return Ok(None);
+    };
+    let drafts = db.drafts(project)?;
+    let locked = drafts.iter().filter(|d| d.lock.is_some());
+    let last = locked.map(|d| d.version).max().filter(|v| *v > made);
+    Ok(match last {
+        Some(v) if !db.started(project)? => Some(v),
+        _ => None,
+    })
+}
+
+/// Whether the latest draft is confirmed and not broken down yet, with no task claimed: the
+/// breaker's turn.
+fn to_break(db: &FlowDb, project: &str) -> Result<bool, Refused> {
+    let drafts = db.drafts(project).map_err(read_failed)?;
+    if drafts.last().is_none_or(|d| d.lock.is_none()) {
+        return Ok(false);
+    }
+    let made = db.split_view(project).map_err(read_failed)?;
+    if made.is_some_and(|v| v.breakdown.is_none()) {
+        return Ok(true);
+    }
+    Ok(outdated(db, project).map_err(read_failed)?.is_some())
+}
+
+/// 409 `breakdown_outdated` for what would begin work on a breakdown of an older draft
+/// ([`outdated`]): no finger is asked for it and nobody is set to it.
+pub(crate) fn not_outdated(db: &FlowDb, project: &str) -> Result<(), Refused> {
+    match outdated(db, project).map_err(read_failed)? {
+        None => Ok(()),
+        Some(_) => Err(Refused::new(
+            StatusCode::CONFLICT,
+            BREAKDOWN_OUTDATED,
+            "a newer draft is confirmed and this breakdown is of the one before: the breaker \
+             breaks the new one down first",
+        )),
+    }
+}
+
 fn breaker_json(b: &BreakerRow) -> Value {
     json!({ "seat": b.breaker, "set_by": b.set_by, "at": b.at })
 }
@@ -1207,7 +1304,8 @@ fn breaker_done(b: &BreakerRow) -> String {
     kept_text(StatusCode::OK, &json!({ "breaker": breaker_json(b) }))
 }
 
-/// `dev_flow_breaker_set` (the page): a member of the thread now only (18992 r1 N1).
+/// `dev_flow_breaker_set` (the page): a member of the thread now only (18992 r1 N1), or one the
+/// person lets join it in the same press (`join`).
 fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let db = cx.db()?;
     let b: BreakerBody = parse(body, BREAKER_TAKES)?;
@@ -1223,12 +1321,23 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
         return no_talk();
     };
     let breaker = format!("seat:{}", b.seat);
+    // first: one that could not hand the breakdown in is not let into the talk for it
+    if cannot_work(cx.store, &b.seat) {
+        return Err(bad(
+            "breaker_cannot_break",
+            "a seat opened so has no tool to hand a breakdown in with; name one that has",
+        ));
+    }
+    if b.join {
+        crate::dev_flow_talk::join(cx.store, cx.msgs, &talk.thread_id, &b.seat, &fresh.now)?;
+    }
     if !cx.member_now(&talk.thread_id, &breaker) {
         return Err(bad(
             "breaker_not_member",
             "the breaker is a member of the project's thread",
         ));
     }
+    let project = b.project.clone();
     let row = BreakerRow {
         id: fresh.id,
         project: b.project,
@@ -1239,6 +1348,13 @@ fn breaker_answer(cx: &SplitCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sa
     let w = db
         .set_breaker(row, key, kept, breaker_done)
         .map_err(read_failed)?;
+    // the draft waits to be broken down: the one named now is told, as at 確認草稿
+    if let (Wrote::New(row), true) = (&w, to_break(&db, &project)?) {
+        if let Some(mut n) = split_note(cx, &db, &project)? {
+            n.key = format!("{}:{}", n.key, row.id);
+            cx.tell(n);
+        }
+    }
     wrote(w, |b| json!({ "breaker": breaker_json(&b) }))
 }
 
@@ -1328,6 +1444,16 @@ fn lock_of<'a>(marks: &'a [ItemMark], item: &str) -> Option<&'a ItemMark> {
         .find(|m| m.item == item && m.kind == MARK_TESTS_LOCKED)
 }
 
+/// The small items of `v`'s breakdown whose 怎麼試 the person has not confirmed, in the order of
+/// the items; one with none written has nothing to confirm.
+pub(crate) fn tests_unconfirmed(v: &SplitView) -> Vec<&str> {
+    let layers = Layers::of(&v.items, &v.broken);
+    let confirmed = |i: &ItemRow| lock_of(&v.marks, &i.id).is_some_and(|m| m.value == tests_sha(i));
+    let minors = v.items.iter().filter(|i| layers.is_split_minor(i));
+    let left = minors.filter(|i| !i.how_to_test.trim().is_empty() && !confirmed(i));
+    left.map(|i| i.id.as_str()).collect()
+}
+
 /// `dev_flow_how_to_test_confirm` (the page): a minor item of the tree now; the window shows
 /// the fixed words and the 怎麼試's 8 characters and binds the item and the whole hash. The same
 /// 怎麼試 locked already is 200 `already` with no window.
@@ -1364,6 +1490,7 @@ fn tests_answer(cx: &SplitCx<'_>, key_who: &str, by: &str, body: &Value, fresh: 
     if !in_tree {
         return refused_as(FlowRefused::NotCurrent);
     }
+    not_outdated(&db, &item.project)?;
     let sha = tests_sha(&item);
     if sha != b.sha256 {
         return refused_as(FlowRefused::TestsChanged);
@@ -2023,6 +2150,7 @@ pub(crate) fn view_json(v: &SplitView, breaker: Option<&BreakerNow>) -> Value {
         "breaker": breaker.map(|b| json!({
             "seat": b.seat,
             "member": b.member,
+            "can": b.can,
             "set_by": b.named.as_ref().map(|n| n.set_by.clone()),
         })),
         "started": v.started,
@@ -2060,7 +2188,17 @@ fn read_answer(cx: &SplitCx<'_>, id: &str, version: Option<i64>) -> Said {
         return refused_as(FlowRefused::ProjectMissing);
     };
     let breaker = breaker_now(cx, &db, id)?;
-    Ok((StatusCode::OK, view_json(&v, breaker.as_ref())))
+    let mut said = view_json(&v, breaker.as_ref());
+    said["to_break"] = json!(to_break(&db, id)?);
+    let aside: HashSet<String> = crate::dev_flow_summary::TreeNow::of(&v)
+        .out
+        .into_iter()
+        .collect();
+    let unsure = tests_unconfirmed(&v).into_iter();
+    let unsure: Vec<&str> = unsure.filter(|i| !aside.contains(*i)).collect();
+    said["tests_unconfirmed"] = json!(unsure);
+    said["can_break"] = json!(crate::dev_flow_talk::can_collect(cx.store));
+    Ok((StatusCode::OK, said))
 }
 
 /// `dev_flow_breakdown_read`: the tree now for its breaker, a member of the thread now (2.4.5
@@ -3242,6 +3380,28 @@ mod tests {
             code(&out),
             (StatusCode::BAD_REQUEST, "breaker_not_member".to_owned())
         );
+        // let in by the person in the same press; one that is not open is not
+        crate::dev_flow_api::tests::seat_in(&h.store, "seat_c1");
+        let mut join = set("seat_c1", "k3");
+        join["join"] = json!(true);
+        assert_eq!(ok(h.page(&join))["breaker"]["seat"], "seat:seat_c1");
+        join["seat"] = json!("seat_never");
+        join["idem_key"] = json!("k4");
+        let gone = (StatusCode::CONFLICT, "seat_not_open".to_owned());
+        assert_eq!(code(&h.page(&join)), gone, "reason: nobody_let_in");
+        // nor one that could not hand a breakdown in: read-only, of the machine, of no such tool
+        let unable = [("claude", "safe"), ("claude", "host"), ("grok", "work")];
+        for (i, (brand, mode)) in unable.into_iter().enumerate() {
+            let s = format!("seat_u{i}");
+            crate::dev_flow_api::tests::seat_as(&h.store, &s, brand, mode);
+            join["seat"] = json!(s);
+            join["idem_key"] = json!(format!("u{i}"));
+            let no = (StatusCode::BAD_REQUEST, "breaker_cannot_break".to_owned());
+            assert_eq!(code(&h.page(&join)), no, "reason: let_in {brand} {mode}");
+            let member = format!("seat:{s}");
+            let there = h.cx().member_now(THREAD, &member);
+            assert!(!there, "reason: in_the_talk_all_the_same {brand} {mode}");
+        }
         ok(h.page(&set(B, "k2")));
         assert_eq!(
             code(&h.seat(A, &submit(&p, 1, tree(), "b3"))),
@@ -3764,9 +3924,118 @@ mod tests {
         assert_eq!(n.seat, A);
         assert_eq!(n.key, format!("{SPLIT_KEY_PREFIX}dfd_1"));
         assert!(n.text.contains(BREAKDOWN_SUBMIT) && n.text.contains("dfd_1"));
+        // it has one tool, and no `do` but the ones that tool lists
+        for word in n.text.split("do=").skip(1) {
+            let name: String = (word.chars())
+                .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                .collect();
+            let known = crate::dev_flow_tool::DOS.iter().any(|d| d.name == name);
+            assert!(known, "reason: no_such_do {name}");
+        }
+        for what in ["do=talk_read", "do=breakdown"] {
+            assert!(n.text.contains(what), "reason: not_told {what}");
+        }
         assert!(!n.text.contains("綠界"), "reason: talk_words_in_note");
         ok(h.page(&json!({ "type": BREAKDOWN_ASK, "project": p, "idem_key": "a1" })));
         assert_eq!(h.notes().len(), 1, "reason: ask_not_sent");
+    }
+
+    /// A seat as the page opens it.
+    fn opened_as(h: &Here, id: &str, provider: &str, mode: &str) {
+        let seat = aib_store::Seat {
+            seat_id: id.to_owned(),
+            name: id.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let meta = aib_store::SeatMeta {
+            seat_id: id.to_owned(),
+            provider: provider.to_owned(),
+            role: None,
+            cwd: "x".to_owned(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: AT.to_owned(),
+            mode: Some(mode.to_owned()),
+            axis_id: None,
+            cabin: None,
+        };
+        let made = aib_store::NewEvent {
+            event_id: format!("evt_{id}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: id.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let got = h
+            .store
+            .create_seat_with_meta(seat, meta, made, None, 201, json!({}));
+        assert!(got.is_ok(), "precondition: seat");
+    }
+
+    // DSP21 (DNW82) one that collects with no tool of the flow (a talk the person writes the points
+    // of) breaks nothing down: the first member that has the tool does, and is the one told; with
+    // none, it is said; one that has none is not named, and one named while a draft waits is told
+    #[test]
+    fn who_breaks_it_down_is_one_that_can() {
+        let h = here();
+        opened_as(&h, "seat_n0", "claude", "safe");
+        opened_as(&h, "seat_n1", "claude", "safe");
+        opened_as(&h, "seat_y1", "claude", "work");
+        opened_as(&h, "seat_y2", "claude", "work");
+        let p = h.ready(&["seat_n0", "seat_n1", "seat_y1", "seat_y2"]);
+        let v = h.view(&p);
+        assert_eq!(
+            v["breaker"]["seat"], "seat:seat_y1",
+            "reason: one_that_cannot"
+        );
+        assert_eq!(v["breaker"]["can"], true);
+        assert_eq!(v["to_break"], true, "reason: nothing_to_ask_for");
+        assert_eq!(v["can_break"], json!(["seat_y1", "seat_y2"]));
+        let n = split_note(&h.cx(), &h.db, &p).expect("note");
+        assert_eq!(n.expect("note").seat, "seat_y1", "reason: told_another");
+        let set =
+            |s: &str, k: &str| json!({"type": BREAKER_SET, "project": p, "seat": s, "idem_key": k});
+        let no = code(&h.page(&set("seat_n1", "s1")));
+        assert_eq!(no.1, "breaker_cannot_break", "reason: named_all_the_same");
+        assert!(h.notes().is_empty(), "reason: told_when_refused");
+        ok(h.page(&set("seat_y2", "s2")));
+        let told = h.notes();
+        assert_eq!(told.len(), 1, "reason: named_and_not_told");
+        assert_eq!(told[0].seat, "seat_y2");
+        ok(h.page(&set("seat_y2", "s2")));
+        assert!(h.notes().is_empty(), "reason: told_twice");
+        ok(h.seat("seat_y2", &submit(&p, 1, tree(), "b1")));
+        let v = h.view(&p);
+        assert_eq!(v["to_break"], false, "reason: asked_again_for_it");
+        let left = v["tests_unconfirmed"].as_array().map(Vec::len);
+        assert!(
+            left > Some(0),
+            "reason: team_made_with_no_word_of_it {left:?}"
+        );
+        ok(h.page(&set("seat_y1", "s3")));
+        assert!(h.notes().is_empty(), "reason: told_with_nothing_to_break");
+    }
+
+    // DSP22 (DNW82) nobody in the talk has the tool: it is said, not waited for
+    #[test]
+    fn nobody_that_can_break_it_down_is_said() {
+        let h = here();
+        opened_as(&h, "seat_n0", "claude", "safe");
+        let p = h.ready(&["seat_n0"]);
+        let v = h.view(&p);
+        assert_eq!(v["breaker"]["seat"], "seat:seat_n0");
+        assert_eq!(v["breaker"]["can"], false, "reason: waited_for_for_ever");
+        assert_eq!(v["can_break"], json!([]));
     }
 
     // DSP15 the one table of who may send which, and every act on the page's list and the
@@ -3860,7 +4129,7 @@ mod tests {
             "reason: no_keys"
         );
         // 18992 REVIEW 5.1 碼 L2: 重拆 asks first, with what it clears
-        let again = "addEventListener('click', () => { S.againAsk = true; draw(); });";
+        let again = "    S.againAsk = true; draw();\n  });";
         assert!(js.contains(again), "reason: again_without_confirm");
         assert!(
             js.contains("fill(W.again_sure, { d, n })"),

@@ -21,6 +21,8 @@
       if (r.task && r.at && r.at.cell && keys.includes(r.at.cell) && r.dot === 'working') live[n.no] = keys.indexOf(r.at.cell);
       up.kids.push(n); node.set(r.id, n);
     }
+    // 拆解出來的樹多一層(總綱、大項、小項、任務):底下還不是任務的,是大項,不是小項
+    for (const n of node.values()) if (n.k === '小項' && n.kids.length && n.kids.every((x) => x.k !== '任務')) n.k = '大項';
     return { top, node, live };
   }
   // 一張任務卡 → 每站:0 還沒到、1 在這站、2 過了(照 key 對，不照位置)

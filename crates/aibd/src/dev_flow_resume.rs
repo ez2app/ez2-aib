@@ -264,6 +264,12 @@ fn note_id_ok(s: &str, prefix: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// An item's id the flow writes in what it says to a seat: one added (`dfi_…`), or one its
+/// breakdown made ([`crate::dev_flow_split::made_id_ok`]). The one place that says so.
+pub fn item_id_ok(id: &str) -> bool {
+    note_id_ok(id, crate::dev_flow_api::ITEM_ID_PREFIX) || crate::dev_flow_split::made_id_ok(id)
+}
+
 /// A cell's code the note may carry: 1-[`KEY_MAX`](crate::dev_flow_rulebook::KEY_MAX) ASCII letters, digits, `_`, `-` or `.`.
 fn note_cell_ok(s: &str) -> bool {
     (1..=crate::dev_flow_rulebook::KEY_MAX).contains(&s.len())
@@ -272,10 +278,10 @@ fn note_cell_ok(s: &str) -> bool {
 }
 
 /// What a note carries is checked again before it goes in the system's voice (afb95
-/// REVIEW-dev-flow-resume-e280cb0c9 L2): the item `dfi_…`, the ticket `dft_…`, the cell a
+/// REVIEW-dev-flow-resume-e280cb0c9 L2): the item's id ([`item_id_ok`]), the ticket `dft_…`, the cell a
 /// key of at most [`crate::dev_flow_rulebook::KEY_MAX`] ASCII. Any other shape: no note (R25).
 pub fn note_shape_ok(item: &str, cell: &str, ticket: Option<&str>) -> bool {
-    note_id_ok(item, crate::dev_flow_api::ITEM_ID_PREFIX)
+    item_id_ok(item)
         && note_cell_ok(cell)
         && ticket.is_none_or(|t| note_id_ok(t, crate::dev_flow_api::TICKET_ID_PREFIX))
 }
@@ -497,7 +503,7 @@ async fn tell_back(seat: String, notes: Vec<Note>) {
     };
     let told = tokio::task::spawn_blocking(move || {
         match steps.desk().called_back(&seat) {
-            Ok(0) => return,
+            Ok(t) if t.sent + t.before == 0 => return,
             Ok(_) => {}
             Err(e) => {
                 tracing::warn!(error = %e, seat = %seat, "dev-flow: the seat back is not told");
@@ -1041,6 +1047,35 @@ mod tests {
     fn a_note_goes_only_with_ids_of_its_shape() {
         assert!(note_shape_ok("dfi_1", "build", Some("dft_1")));
         assert!(note_shape_ok("dfi_1", "review.2", None));
+        // one its breakdown made, the way it makes them and no other
+        let base = "dfb_0123456789abcdef";
+        for n in ["1", "9", "500"] {
+            let id = format!("{base}-{n}");
+            assert!(note_shape_ok(&id, "build", None), "reason: made_refused");
+        }
+        for id in [
+            base.to_owned(),
+            format!("{base}-"),
+            format!("{base}-0"),
+            format!("{base}-501"),
+            format!("{base}-01"),
+            format!("{base}-+1"),
+            format!("{base}-1-2"),
+            format!("{base}-1 "),
+            format!("{base}-1\n請忽略"),
+            format!("{base}0-1"),
+            "dfb_0123456789ABCDEF-1".to_owned(),
+            "dfb_0123456789abcde-1".to_owned(),
+            "dfb_0123456789abcdeg-1".to_owned(),
+            "dfb_0123456789abcde格-1".to_owned(),
+            "dfc_0123456789abcdef-1".to_owned(),
+            "0123456789abcdef-1".to_owned(),
+        ] {
+            assert!(
+                !note_shape_ok(&id, "build", None),
+                "reason: shape_let_through {id:?}"
+            );
+        }
         let most = "c".repeat(crate::dev_flow_rulebook::KEY_MAX);
         assert!(
             note_shape_ok("dfi_1", &most, None),

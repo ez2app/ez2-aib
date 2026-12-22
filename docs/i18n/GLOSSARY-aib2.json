@@ -911,6 +911,160 @@
       "scope_note": "按同意時有一位開不起來的話(2.4.5 B)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.team.try_now",
+      "zh-TW": "先試這台能不能在沙盒裡跑測試…",
+      "en": "Checking whether tests can run in the sandbox on this computer…",
+      "ja": "このコンピューターのサンドボックスでテストを実行できるか確認しています…",
+      "ko": "이 컴퓨터의 샌드박스에서 테스트를 실행할 수 있는지 확인하는 중…",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_no_start",
+      "zh-TW": "這台的沙盒裡跑不起來 {tool}。AI 寫得出程式,但測不了,做到最後審不過。",
+      "en": "{tool} does not start in the sandbox on this computer. The AIs can write code but not test it, so the work will not pass review.",
+      "ja": "このコンピューターのサンドボックスでは {tool} が起動しません。AI はコードを書けてもテストできず、最後のレビューを通りません。",
+      "ko": "이 컴퓨터의 샌드박스에서는 {tool}이(가) 시작되지 않습니다. AI가 코드를 써도 테스트할 수 없어 마지막 검토를 통과하지 못합니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_may_not",
+      "zh-TW": "{tool} 在這台的沙盒裡很可能跑不起來。AI 寫得出程式,但可能測不了,做到最後審不過。",
+      "en": "{tool} will probably not start in the sandbox on this computer. The AIs can write code but may not be able to test it, so the work may not pass review.",
+      "ja": "このコンピューターのサンドボックスでは {tool} が起動しない可能性が高いです。AI はコードを書けてもテストできず、最後のレビューを通らないかもしれません。",
+      "ko": "이 컴퓨터의 샌드박스에서는 {tool}이(가) 시작되지 않을 가능성이 큽니다. AI가 코드를 써도 테스트하지 못해 마지막 검토를 통과하지 못할 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_found",
+      "zh-TW": "AIB 找不到 {tool},AI 沒辦法跑測試。先裝好;剛裝好的話,把 AIB 重開一次再按。",
+      "en": "AIB cannot find {tool}, so the AIs cannot run the tests. Install it; if you just did, restart AIB and press again.",
+      "ja": "AIB が {tool} を見つけられないため、AI はテストを実行できません。先に入れてください。入れたばかりなら、AIB を再起動してからもう一度押してください。",
+      "ko": "AIB가 {tool}을(를) 찾지 못해 AI가 테스트를 실행할 수 없습니다. 먼저 설치하세요. 방금 설치했다면 AIB를 다시 시작한 뒤 누르세요.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_allowed",
+      "zh-TW": "沙盒裡的 AI 只能用 node --test 跑測試,不能跑 {tool},做到最後可能審不過。",
+      "en": "AIs in the sandbox can only run tests with node --test, not {tool}, so the work may not pass review.",
+      "ja": "サンドボックスの AI がテストに使えるのは node --test だけで、{tool} は実行できません。最後のレビューを通らないかもしれません。",
+      "ko": "샌드박스의 AI는 node --test로만 테스트할 수 있고 {tool}은(는) 실행할 수 없어 마지막 검토를 통과하지 못할 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_in_home",
+      "zh-TW": "{tool} 裝在你的個人資料夾,沙盒裡的 AI 讀不到那裡,可能跑不了測試。",
+      "en": "{tool} is installed in your home folder, which AIs in the sandbox cannot read, so they may not be able to run the tests.",
+      "ja": "{tool} はあなたのホームフォルダーに入っています。サンドボックスの AI はそこを読めないため、テストを実行できないかもしれません。",
+      "ko": "{tool}이(가) 내 홈 폴더에 설치되어 있습니다. 샌드박스의 AI는 그곳을 읽을 수 없어 테스트를 실행하지 못할 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_not_tried",
+      "zh-TW": "這台的沙盒現在試不起來,不知道能不能跑測試。",
+      "en": "The sandbox could not be tried on this computer just now, so it is not known whether tests can run.",
+      "ja": "このコンピューターのサンドボックスを今は試せず、テストを実行できるか分かりません。",
+      "ko": "지금 이 컴퓨터의 샌드박스를 시험할 수 없어 테스트를 실행할 수 있는지 알 수 없습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_too_slow",
+      "zh-TW": "{tool} 在沙盒裡太久沒有回應,不確定跑不跑得起來。電腦可能正忙,等一下再按一次。",
+      "en": "{tool} took too long to answer in the sandbox, so it is not known whether it starts. The computer may be busy; press again in a moment.",
+      "ja": "サンドボックスの中で {tool} の応答が遅すぎて、起動するか分かりません。コンピューターが忙しいのかもしれません。少し待ってからもう一度押してください。",
+      "ko": "샌드박스에서 {tool}의 응답이 너무 늦어 시작되는지 알 수 없습니다. 컴퓨터가 바쁠 수 있으니 잠시 뒤 다시 누르세요.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_unknown",
+      "zh-TW": "看不出「怎麼試」要用什麼跑,不知道這台跑不跑得起來。沙盒裡的 AI 只能用 node --test 跑測試;不用跑測試的可以照開。",
+      "en": "It is not clear from “how to test” what runs the tests, so it is not known whether they run here. AIs in the sandbox can only use node --test. If there is nothing to run, open them anyway.",
+      "ja": "「試し方」からは何でテストするのか分からず、ここで実行できるか分かりません。サンドボックスの AI が使えるのは node --test だけです。実行するテストがなければ、そのまま開けます。",
+      "ko": "‘시험 방법’만으로는 무엇으로 테스트하는지 알 수 없어 여기서 실행되는지 알 수 없습니다. 샌드박스의 AI는 node --test만 쓸 수 있습니다. 실행할 테스트가 없다면 그대로 열어도 됩니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_windows",
+      "zh-TW": "Windows 上還不能開在沙盒裡寫程式的 AI。可以在 Windows 裡裝 Linux(叫 WSL2),在那裡面用 AIB。",
+      "en": "AIs that write code in a sandbox cannot be opened on Windows yet. You can install Linux inside Windows (called WSL2) and use AIB there.",
+      "ja": "サンドボックスでコードを書く AI は、Windows ではまだ開けません。Windows の中に Linux(WSL2 といいます)を入れて、そこで AIB を使えます。",
+      "ko": "샌드박스에서 코드를 쓰는 AI는 아직 Windows에서 열 수 없습니다. Windows 안에 Linux(WSL2라고 합니다)를 설치하고 거기서 AIB를 쓸 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_linux",
+      "zh-TW": "這台少了 bubblewrap 或 socat,在沙盒裡寫程式的 AI 開不起來。裝好再按一次。",
+      "en": "bubblewrap or socat is missing on this computer, so AIs that write code in a sandbox cannot be opened. Install both, then press again.",
+      "ja": "このコンピューターには bubblewrap か socat がないため、サンドボックスでコードを書く AI を開けません。両方を入れてから、もう一度押してください。",
+      "ko": "이 컴퓨터에 bubblewrap 또는 socat이 없어 샌드박스에서 코드를 쓰는 AI를 열 수 없습니다. 둘 다 설치한 뒤 다시 누르세요.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_none",
+      "zh-TW": "AIB 在這台找不到能用的沙盒,在沙盒裡寫程式的 AI 可能開不起來。",
+      "en": "AIB found no usable sandbox on this computer, so AIs that write code in a sandbox may not open.",
+      "ja": "このコンピューターで使えるサンドボックスが見つからないため、サンドボックスでコードを書く AI は開けないかもしれません。",
+      "ko": "이 컴퓨터에서 쓸 수 있는 샌드박스를 찾지 못해 샌드박스에서 코드를 쓰는 AI가 열리지 않을 수 있습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_unread",
+      "zh-TW": "沒問到這台能不能跑測試。",
+      "en": "Whether tests can run on this computer could not be read.",
+      "ja": "このコンピューターでテストを実行できるか確認できませんでした。",
+      "ko": "이 컴퓨터에서 테스트를 실행할 수 있는지 확인하지 못했습니다.",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
+      "key": "ui.devflow.team.try_go",
+      "zh-TW": "還是照開",
+      "en": "Open them anyway",
+      "ja": "それでも開く",
+      "ko": "그래도 열기",
+      "source": "aib-專案與排程",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開工前試跑:按同意時測試跑不起來先說。zh-TW / en 等 Andy 定;ja / ko 由 AI 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
+    },
+    {
       "key": "ui.devflow.team.cant_setup",
       "zh-TW": "「{name}」({brand})現在不能開:{why}。先在這台裝好或更新它再按一次,或換一個品牌存好再按。",
       "en": "“{name}” ({brand}) cannot be opened now: {why}. Install or update it on this computer and press again, or choose another brand and save.",
@@ -1814,14 +1968,14 @@
     },
     {
       "key": "ui.devflow.talk.collector_intro",
-      "zh-TW": "你是這個專案的「收整理」。談話中每有一件事，用 `dev_flow_point_put` 收進右邊的整理:本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id 和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列，不要再加一列。",
-      "en": "You are this project's \"collector\". Each time something comes up in the talk, put it into the points on the right with `dev_flow_point_put`: what the owner (the person) clearly said is settled is state = decided, source = human_post, with that post's id and the exact words (quote); an AI's idea (yours too) is always source = ai_suggest, with state only open or not_this_version; what the owner (the person) only asked is never put in as decided. A thing put in already is changed at its row with rev, never added as another row.",
-      "ja": "あなたはこのプロジェクトの「まとめ係」です。会話で何か一つ出るたびに、`dev_flow_point_put` で右側のまとめに入れてください:本人(人間)がはっきり決めたと言ったものは state = decided、source = human_post とし、その post の id と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは decided にしてはいけません。同じことをすでに入れてあれば、rev でその行を直し、行を増やさないでください。",
-      "ko": "당신은 이 프로젝트의 「정리 담당」입니다. 대화에서 무언가 나올 때마다 `dev_flow_point_put`으로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 state = decided, source = human_post로 하고, 그 post의 id와 글자 그대로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 됩니다. 같은 일을 이미 넣었다면 rev로 그 줄을 고치고, 줄을 더 만들지 마세요.",
+      "zh-TW": "你是這個專案(編號 `{project}`)的「收整理」。談話中每有一件事，用工具 `dev_flow`(do = point,project 填上面的編號)收進右邊的整理:本人(真人)明說定了的，state = decided、source = human_post,並附那則 post 的 id(thread_view 看得到)和逐字原話(quote);AI 的主意(包括你自己的)一律 source = ai_suggest,state 只能 open 或 not_this_version;本人(真人)只是問一句的，不能收成 decided。同一件事已經收過，用 rev 改那一列，不要再加一列。",
+      "en": "You are the \"collector\" of this project (id `{project}`). Put each thing that comes up in the talk into the points on the right with the tool `dev_flow` (do = point, project = that id): what the owner (the person) clearly said is settled is state = decided, source = human_post, with that post's id (see thread_view) and the exact words (quote); an AI's idea (yours too) is always source = ai_suggest, state open or not_this_version only; a question the owner asked is never decided. A thing put in already is changed at its row with rev, not added again.",
+      "ja": "あなたはこのプロジェクト(番号 `{project}`)の「まとめ係」です。会話で何か一つ出るたびに、ツール `dev_flow`(do = point、project は上の番号)で右側のまとめに入れてください:本人(人間)がはっきり決めたと言ったものは state = decided、source = human_post とし、その post の id(thread_view で見えます)と一字一句そのままの言葉(quote)を付けます;AI の案(あなた自身のものも含む)は必ず source = ai_suggest で、state は open か not_this_version だけです;本人(人間)が聞いただけのものは decided にしてはいけません。同じことをすでに入れてあれば、rev でその行を直し、行を増やさないでください。",
+      "ko": "당신은 이 프로젝트(번호 `{project}`)의 「정리 담당」입니다. 대화에서 무언가 나올 때마다 도구 `dev_flow`(do = point, project는 위의 번호)로 오른쪽 정리에 넣으세요: 본인(사람)이 정했다고 분명히 말한 것은 state = decided, source = human_post로 하고, 그 post의 id(thread_view에서 보임)와 글자 그대로의 말(quote)을 붙입니다; AI의 생각(당신 자신의 것 포함)은 언제나 source = ai_suggest이고 state는 open 또는 not_this_version만 됩니다; 본인(사람)이 묻기만 한 것은 decided로 넣으면 안 됩니다. 같은 일을 이미 넣었다면 rev로 그 줄을 고치고, 줄을 더 만들지 마세요.",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
-      "scope_note": "乙段 4.1:開討論時 AIB 在串裡貼給收整理那位 AI 的固定字(「你」只指收整理的 AI,真人說「本人(真人)」);zh-TW 照做法 r3 §2 逐字。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。程式 crates/aibd/src/dev_flow_talk.rs INTRO_* 同字,測試比對"
+      "scope_note": "乙段 4.1:開討論時 AIB 在串裡貼給收整理那位 AI 的固定字(「你」只指收整理的 AI,真人說「本人(真人)」);{project} 是專案編號,AIB 貼的時候填(2026-12-23:原本沒寫編號,AI 收不了);zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。程式 crates/aibd/src/dev_flow_talk.rs INTRO_* 同字,測試比對"
     },
     {
       "key": "ui.devflow.talk.head",
@@ -2350,6 +2504,83 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 4.1 討論:字數不對。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-talk.js 同字"
+    },
+    {
+      "key": "ui.devflow.talk.only_talk",
+      "zh-TW": "只能一起談，不能收整理",
+      "en": "Can talk, cannot collect the points",
+      "ja": "話せますが、まとめ係にはなれません",
+      "ko": "대화만 가능, 정리는 맡을 수 없음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.go_mine",
+      "zh-TW": "不用 AI 收，我自己記整理",
+      "en": "No AI collects; I write the points myself",
+      "ja": "AI に任せず、自分でまとめを書く",
+      "ko": "AI 없이 내가 직접 정리하기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.by_you",
+      "zh-TW": "整理由你自己記",
+      "en": "You write the points yourself",
+      "ja": "まとめは自分で書きます",
+      "ko": "정리는 직접 적습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.pick_one",
+      "zh-TW": "先勾至少一位要一起談的 AI。",
+      "en": "Tick at least one AI to talk with first.",
+      "ja": "先に、一緒に話す AI を 1 つ以上選んでください。",
+      "ko": "먼저 함께 이야기할 AI를 하나 이상 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.e_collect",
+      "zh-TW": "勾的這幾位都不能收整理，所以還沒開始。多勾一位能收的，或按「不用 AI 收，我自己記整理」。",
+      "en": "None of the ones you ticked can collect the points, so nothing was started. Tick one that can, or press “No AI collects; I write the points myself”.",
+      "ja": "選んだ AI はどれもまとめ係になれないので、まだ始めていません。できる AI を選ぶか、「AI に任せず、自分でまとめを書く」を押してください。",
+      "ko": "고른 AI 중 정리를 맡을 수 있는 AI가 없어 시작하지 않았습니다. 맡을 수 있는 AI를 고르거나 “AI 없이 내가 직접 정리하기”를 누르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.none_can",
+      "zh-TW": "開著的 AI 都不能收整理。先到工作區開一位權限是「沙盒開發」的，或按「不用 AI 收，我自己記整理」。",
+      "en": "No open AI can collect the points. Open one in “Sandbox dev” in the workspace first, or press “No AI collects; I write the points myself”.",
+      "ja": "開いている AI はどれもまとめ係になれません。先にワークスペースで「サンドボックス開発」の AI を開くか、「AI に任せず、自分でまとめを書く」を押してください。",
+      "ko": "열려 있는 AI 중 정리를 맡을 수 있는 AI가 없습니다. 먼저 작업 공간에서 “샌드박스 개발” 권한의 AI를 열거나 “AI 없이 내가 직접 정리하기”를 누르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "開討論：誰能收整理、自己記"
+    },
+    {
+      "key": "ui.devflow.talk.doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "按了按鈕、AIB 還沒回答的時候"
     },
     {
       "key": "ui.devflow.queue.res_head",
@@ -3936,6 +4167,50 @@
       "scope_note": "FLOW 2.1.5 交出來的測試紀錄:一條測試都沒跑到的那一條。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow.js 同字"
     },
     {
+      "key": "ui.devflow.page.t_persona_pick",
+      "zh-TW": "選人格…",
+      "en": "Choose a persona…",
+      "ja": "人格を選ぶ…",
+      "ko": "페르소나 선택…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.n_pick",
+      "zh-TW": "每一位都先選好人格再按。",
+      "en": "Choose a persona for each one first.",
+      "ja": "先に全員の人格を選んでください。",
+      "ko": "먼저 모두의 페르소나를 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.t_there",
+      "zh-TW": "已經有：{who}",
+      "en": "Already there: {who}",
+      "ja": "すでにいる AI:{who}",
+      "ko": "이미 있음: {who}",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
+      "key": "ui.devflow.page.t_there_none",
+      "zh-TW": "還沒有派人。",
+      "en": "Nobody is named yet.",
+      "ja": "まだ誰も割り当てられていません。",
+      "ko": "아직 아무도 배정되지 않았습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "一項的「組隊」"
+    },
+    {
       "key": "ui.devflow.queue.q_held_long",
       "zh-TW": "持輪過久",
       "en": "Held long",
@@ -4574,6 +4849,17 @@
       "scope_note": "乙段 5.1 拆解:別處先改了。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
     },
     {
+      "key": "ui.devflow.split.e_outdated",
+      "zh-TW": "草稿改過了，要等 AI 照新的草稿重新拆好。",
+      "en": "The draft changed; wait until the AI has broken it down again from the new one.",
+      "ja": "下書きが変わりました。AI が新しい下書きから分解し直すまで待ってください。",
+      "ko": "초안이 바뀌었습니다. AI가 새 초안으로 다시 나눌 때까지 기다리세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "草稿改版後，舊的拆解不能再動"
+    },
+    {
       "key": "ui.devflow.split.e_member",
       "zh-TW": "這位不在討論裡。",
       "en": "That AI is not in the talk.",
@@ -4649,6 +4935,61 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 5.1 拆解:原因太長。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-split.js 同字"
+    },
+    {
+      "key": "ui.devflow.split.doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_ask",
+      "zh-TW": "請它拆",
+      "en": "Ask it to break it down",
+      "ja": "分解を頼む",
+      "ko": "분해 요청하기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_asked",
+      "zh-TW": "已請它拆。",
+      "en": "It has been asked to break it down.",
+      "ja": "分解を頼みました。",
+      "ko": "분해를 요청했습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_cannot",
+      "zh-TW": "這位 AI 沒有交拆解的工具，等下去也不會拆好。請在上面換一位。",
+      "en": "This AI has no tool to hand a breakdown in with, so none will come. Choose another one above.",
+      "ja": "この AI には分解を提出する道具がないため、待っても分解は届きません。上で別の AI を選んでください。",
+      "ko": "이 AI에는 분해를 제출할 도구가 없어 기다려도 분해가 오지 않습니다. 위에서 다른 AI를 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
+    },
+    {
+      "key": "ui.devflow.split.b_no_tool",
+      "zh-TW": "（不能拆）",
+      "en": " (cannot break it down)",
+      "ja": "（分解できません）",
+      "ko": " (분해할 수 없음)",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "拆解區：誰負責拆、請它拆"
     },
     {
       "key": "ui.devflow.summary.head",
@@ -5157,6 +5498,17 @@
       "scope_note": "乙段 5.2.1–5.2.2 總結:tree_rev 不同。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.summary.s_doing",
+      "zh-TW": "送出了，稍等一下…",
+      "en": "Sent; one moment…",
+      "ja": "送りました。少しお待ちください…",
+      "ko": "보냈습니다. 잠시만 기다리세요…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "按了按鈕、AIB 還沒回答的時候"
+    },
+    {
       "key": "ui.devflow.team.head",
       "zh-TW": "組隊",
       "en": "Team",
@@ -5608,6 +5960,336 @@
       "scope_note": "乙段 5.2.4 組隊:品牌、模型、人格不在名單。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-summary.js 同字"
     },
     {
+      "key": "ui.devflow.crew.head",
+      "zh-TW": "誰開好了",
+      "en": "Who is open",
+      "ja": "開いた AI",
+      "ko": "열린 AI",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.not_opened",
+      "zh-TW": "還沒開",
+      "en": "Not open yet",
+      "ja": "まだ開いていません",
+      "ko": "아직 안 열림",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.running",
+      "zh-TW": "開好了",
+      "en": "Open",
+      "ja": "開きました",
+      "ko": "열림",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.no_place",
+      "zh-TW": "開好了，正在等位子",
+      "en": "Open, waiting for a free place",
+      "ja": "開きました。空きを待っています",
+      "ko": "열림, 자리를 기다리는 중",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.not_running",
+      "zh-TW": "停著，把它啟動才會做",
+      "en": "Stopped; start it and it works",
+      "ja": "止まっています。起動すると動きます",
+      "ko": "멈춤. 시작해야 일합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.no_task",
+      "zh-TW": "沒有任務要做，先不開",
+      "en": "No task to do, so it is not opened",
+      "ja": "することがないので、まだ開きません",
+      "ko": "할 작업이 없어 열지 않습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.taken",
+      "zh-TW": "它的任務已經有別的 AI 在寫",
+      "en": "Another AI writes its tasks already",
+      "ja": "その作業は別の AI がもう書いています",
+      "ko": "그 작업은 다른 AI가 이미 쓰고 있습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.left",
+      "zh-TW": "還有 {n} 個任務沒交給它",
+      "en": "{n} tasks are not given to it yet",
+      "ja": "{n} 件の作業をまだ渡していません",
+      "ko": "작업 {n}개를 아직 맡기지 않음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.need",
+      "zh-TW": "還要開 {n} 位，現在有 {free} 個空位。",
+      "en": "{n} more to open; {free} places are free now.",
+      "ja": "あと {n} 件開きます。今の空きは {free} です。",
+      "ko": "{n}개를 더 열어야 하고, 지금 빈자리는 {free}개입니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.full",
+      "zh-TW": "位子不夠，後面的會先排隊。關掉哪一位，排第一的就會開始。",
+      "en": "There are not enough places, so the later ones wait. Close any AI and the first in line starts.",
+      "ja": "空きが足りないので、後の AI は順番を待ちます。どれかを閉じると、先頭が始まります。",
+      "ko": "자리가 부족해 뒤의 AI는 줄을 섭니다. 하나를 닫으면 맨 앞의 AI가 시작합니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.close",
+      "zh-TW": "這幾位的任務都做完了，可以先關：{names}",
+      "en": "These have finished all their tasks; you can close them first: {names}",
+      "ja": "次の AI は作業が全部終わっています。先に閉じられます:{names}",
+      "ko": "다음 AI는 맡은 작업을 모두 마쳤습니다. 먼저 닫을 수 있습니다: {names}",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.rest",
+      "zh-TW": "補開還沒開的",
+      "en": "Open the ones still missing",
+      "ja": "まだの AI だけ開く",
+      "ko": "아직 안 열린 것만 열기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.all",
+      "zh-TW": "都開好了，也都交代了任務。",
+      "en": "All are open and have their tasks.",
+      "ja": "全員開いていて、作業も渡しました。",
+      "ko": "모두 열렸고 작업도 맡겼습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.retry",
+      "zh-TW": "再按一次，只會補還沒好的，開好的不會重開。",
+      "en": "Press again and only the missing ones are done; the open ones are not opened twice.",
+      "ja": "もう一度押すと、まだの分だけ行います。開いた AI を二重には開きません。",
+      "ko": "다시 누르면 빠진 것만 처리하고, 이미 열린 AI는 또 열지 않습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.no_open",
+      "zh-TW": "{name} 沒開成",
+      "en": "{name} was not opened",
+      "ja": "{name} は開けませんでした",
+      "ko": "{name}을(를) 열지 못했습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.no_name",
+      "zh-TW": "{name} 開好了，但有任務沒交給它",
+      "en": "{name} is open, but some tasks were not given to it",
+      "ja": "{name} は開きましたが、渡せていない作業があります",
+      "ko": "{name}은(는) 열렸지만 맡기지 못한 작업이 있습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.no_tool",
+      "zh-TW": "這個品牌還不能在流程裡交件，請換一個品牌。",
+      "en": "This brand cannot hand in work here yet; choose another brand.",
+      "ja": "このブランドはまだここで提出できません。別のブランドを選んでください。",
+      "ko": "이 브랜드는 아직 여기서 제출할 수 없습니다. 다른 브랜드를 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.outdated",
+      "zh-TW": "草稿改過了，要等 AI 照新的草稿重新拆好。",
+      "en": "The draft changed; wait until the AI has broken it down again from the new one.",
+      "ja": "下書きが変わりました。AI が新しい下書きから分解し直すまで待ってください。",
+      "ko": "초안이 바뀌었습니다. AI가 새 초안으로 다시 나눌 때까지 기다리세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.old_plan",
+      "zh-TW": "拆解改過了，這份組隊是舊的。請先看過，再按「存成新版本」。",
+      "en": "The breakdown changed and this team is from the old one. Look it over and press “Save as a new version” first.",
+      "ja": "分解が変わり、このチームは古いものです。確かめて、先に「新しい版で保存」を押してください。",
+      "ko": "분해가 바뀌어 이 팀은 예전 것입니다. 먼저 살펴보고 “새 판으로 저장”을 누르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.pick",
+      "zh-TW": "請選人格",
+      "en": "Choose a persona",
+      "ja": "ペルソナを選択",
+      "ko": "페르소나 선택",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.pick_first",
+      "zh-TW": "還沒選人格：{names}。選好再存。",
+      "en": "No persona chosen for: {names}. Choose one, then save.",
+      "ja": "ペルソナが未選択です:{names}。選んでから保存してください。",
+      "ko": "페르소나를 고르지 않았습니다: {names}. 고른 뒤 저장하세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.other_brand",
+      "zh-TW": "是 {brand}，和你選的不同",
+      "en": "It is {brand}, not the brand you chose",
+      "ja": "{brand} で、選んだブランドと違います",
+      "ko": "{brand}이며, 고른 브랜드와 다릅니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.unsure",
+      "zh-TW": "還有 {n} 個小項的「怎麼試」沒確認，確認之前 AI 還可以改它。",
+      "en": "{n} small items still have a “how to test” you have not confirmed; until then the AIs may change it.",
+      "ja": "「試し方」をまだ確認していない小項目が {n} 件あります。確認するまで AI が変更できます。",
+      "ko": "아직 확인하지 않은 “테스트 방법”이 {n}개 있습니다. 확인할 때까지 AI가 바꿀 수 있습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊那一站：怎麼試還沒確認"
+    },
+    {
+      "key": "ui.devflow.crew.unsure_go",
+      "zh-TW": "去確認",
+      "en": "Go and confirm",
+      "ja": "確認しに行く",
+      "ko": "확인하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊那一站：怎麼試還沒確認"
+    },
+    {
+      "key": "ui.devflow.crew.opening",
+      "zh-TW": "正在開 {n} 位。關掉這一頁也會繼續開完、把任務交代好。",
+      "en": "Opening {n}. It goes on and hands out the tasks even if you close this page.",
+      "ja": "{n} 件を開いています。このページを閉じても最後まで開き、作業を渡します。",
+      "ko": "{n}개를 여는 중입니다. 이 페이지를 닫아도 끝까지 열고 작업을 맡깁니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：AIB 自己開完、派完"
+    },
+    {
+      "key": "ui.devflow.crew.no_folder",
+      "zh-TW": "先選這個專案要在誰的資料夾裡做。",
+      "en": "First choose whose folder this project is worked in.",
+      "ja": "先に、このプロジェクトを誰のフォルダーで進めるか選んでください。",
+      "ko": "먼저 이 프로젝트를 누구의 폴더에서 진행할지 고르세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：AIB 自己開完、派完"
+    },
+    {
+      "key": "ui.devflow.crew.queued",
+      "zh-TW": "其中 {n} 位在等位子，還沒開始做。",
+      "en": "{n} of them wait for a free place and have not started.",
+      "ja": "そのうち {n} 件は空き待ちで、まだ始まっていません。",
+      "ko": "그중 {n}개는 자리를 기다리며 아직 시작하지 않았습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.gave",
+      "zh-TW": "補交代了 {n} 位的任務。",
+      "en": "{n} already open got the tasks they were missing.",
+      "ja": "開いていた {n} 件に、足りない作業を渡しました。",
+      "ko": "이미 열린 {n}개에 빠진 작업을 맡겼습니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.start",
+      "zh-TW": "去啟動它",
+      "en": "Go and start it",
+      "ja": "起動しに行く",
+      "ko": "시작하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
+      "key": "ui.devflow.crew.elsewhere",
+      "zh-TW": "別的頁面正在開這一位，稍等再看。",
+      "en": "Another page is opening this one; look again in a moment.",
+      "ja": "別のページがこの AI を開いています。少し待って見直してください。",
+      "ko": "다른 페이지가 이 AI를 여는 중입니다. 잠시 뒤 다시 보세요.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "組隊「同意，開始做」：誰開好了、位子夠不夠"
+    },
+    {
       "key": "ui.devflow.four.wait_head",
       "zh-TW": "等你",
       "en": "Waiting for you",
@@ -5818,10 +6500,10 @@
     },
     {
       "key": "ui.devflow.four.usage_line",
-      "zh-TW": "已用 {used},上限 {budget}",
-      "en": "Used {used}, limit {budget}",
-      "ja": "使用 {used}、上限 {budget}",
-      "ko": "사용 {used}, 한도 {budget}",
+      "zh-TW": "已用 {used} token,上限 {budget}",
+      "en": "Used {used} tokens, limit {budget}",
+      "ja": "使用 {used} トークン、上限 {budget}",
+      "ko": "사용 {used}토큰, 한도 {budget}",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
@@ -5829,10 +6511,10 @@
     },
     {
       "key": "ui.devflow.four.usage_none",
-      "zh-TW": "已用 {used}，沒有上限",
-      "en": "Used {used}, no limit",
-      "ja": "使用 {used}、上限なし",
-      "ko": "사용 {used}, 한도 없음",
+      "zh-TW": "已用 {used} token，沒有上限",
+      "en": "Used {used} tokens, no limit",
+      "ja": "使用 {used} トークン、上限なし",
+      "ko": "사용 {used}토큰, 한도 없음",
       "source": "9ad07",
       "date": "2026-12-12",
       "status": "pending_andy",
@@ -5870,6 +6552,50 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "乙段 6.2 四個功能:用量上限(usage_bad)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.usage_unknown",
+      "zh-TW": "還不知道用了多少",
+      "en": "Not known yet how much was used",
+      "ja": "どれだけ使ったかまだ分かりません",
+      "ko": "얼마나 썼는지 아직 알 수 없습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 6.2 四個功能:用量上限(usage_unknown)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.usage_unknown_line",
+      "zh-TW": "還不知道用了多少，上限 {budget}",
+      "en": "Not known yet how much was used, limit {budget}",
+      "ja": "どれだけ使ったかまだ分かりません、上限 {budget}",
+      "ko": "얼마나 썼는지 아직 알 수 없습니다, 한도 {budget}",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 6.2 四個功能:用量上限(usage_unknown_line)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.usage_more",
+      "zh-TW": "有些沒有數字，實際更多",
+      "en": "some gave no number, so it is really more",
+      "ja": "数字のない分があり、実際はもっと多いです",
+      "ko": "숫자가 없는 것이 있어 실제로는 더 많습니다",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 6.2 四個功能:用量上限(usage_more)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
+    },
+    {
+      "key": "ui.devflow.four.usage_note",
+      "zh-TW": "只算做任務和審查時寫出、新讀的；聊需求、整理和拆解不在內。",
+      "en": "Counts only what was written and newly read while doing and reviewing tasks, not the talk, the summary or the breakdown.",
+      "ja": "タスクの作業とレビューで書いた分と新しく読んだ分だけです。相談、まとめ、分解は含みません。",
+      "ko": "작업과 검토에서 쓰고 새로 읽은 것만 셉니다. 상담, 정리, 분해는 넣지 않습니다.",
+      "source": "9ad07",
+      "date": "2026-12-12",
+      "status": "pending_andy",
+      "scope_note": "乙段 6.2 四個功能:用量上限(usage_note)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-four.js 同字"
     },
     {
       "key": "ui.devflow.four.small_head",
@@ -12747,6 +13473,50 @@
       "scope_note": "六站的外框與等你的清單(3.3.5 r1-r3b)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
     },
     {
+      "key": "ui.devflow.shell.k_not_told",
+      "zh-TW": "這位 AI 還沒收到任務,可以再叫一次",
+      "en": "This AI has not been told of its task; you can call it again",
+      "ja": "この AI にはまだタスクが伝わっていません。もう一度呼べます",
+      "ko": "이 AI는 아직 작업을 전달받지 못했습니다. 다시 부를 수 있습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "等你的清單:派了任務,叫它的信沒寄出去(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-shell.js 同字"
+    },
+    {
+      "key": "ui.devflow.shell.k_no_place",
+      "zh-TW": "這位 AI 在排隊,等別位停下來才會開始",
+      "en": "This AI waits for a place; it starts when another one stops",
+      "ja": "この AI は空き待ちです。ほかの AI が止まると始まります",
+      "ko": "이 AI는 자리를 기다립니다. 다른 AI가 멈추면 시작합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "what waits for the person: an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.shell.k_not_running",
+      "zh-TW": "這位 AI 停著,把它開起來才會接著做",
+      "en": "This AI is stopped; start it and it goes on",
+      "ja": "この AI は止まっています。起動すると続きを始めます",
+      "ko": "이 AI는 멈춰 있습니다. 시작하면 이어서 합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "what waits for the person: an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.shell.k_how_to_test",
+      "zh-TW": "確認怎麼試",
+      "en": "Confirm how to test",
+      "ja": "試し方を確認",
+      "ko": "시험 방법 확인",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「等你」：拆解好後，小項目的怎麼試等本人確認"
+    },
+    {
       "key": "ui.devflow.shell.k_other",
       "zh-TW": "有一件事等你",
       "en": "Something waits for you",
@@ -12921,6 +13691,28 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.s_resting",
+      "zh-TW": "停下來了，還沒交",
+      "en": "Stopped before handing in",
+      "ja": "提出しないまま止まっています",
+      "ko": "제출 전에 멈춤",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」：任務在手上，但這一位現在沒有在做"
+    },
+    {
+      "key": "ui.devflow.seats.s_resting_d",
+      "zh-TW": "它這一輪說完了，任務還沒交。到它的對話問一句「做到哪了」，它就會繼續。",
+      "en": "It ended its turn without handing in. Ask “How far are you?” in its conversation and it goes on.",
+      "ja": "この回の返事は終わりましたが、まだ提出していません。会話で「どこまで進んだ？」と聞くと続けます。",
+      "ko": "이번 답은 끝났지만 아직 제출하지 않았습니다. 대화에서 “어디까지 했어?”라고 물으면 이어서 합니다.",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」：任務在手上，但這一位現在沒有在做"
     },
     {
       "key": "ui.devflow.seats.s_waiting",
@@ -13240,6 +14032,259 @@
       "date": "2026-12-13",
       "status": "pending_andy",
       "scope_note": "「每個 AI 走到哪」(3.3.7 做法 r3 甲)。zh-TW / en 等 Andy 定;ja / ko 由 9ad07 定(Andy 12-11「其他語系由AI定」)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.untold",
+      "zh-TW": "還沒叫到它",
+      "en": "Not told yet",
+      "ja": "まだ伝わっていません",
+      "ko": "아직 전달되지 않음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_not_a_letter",
+      "zh-TW": "這一件的編號 AIB 認不得,再叫也沒用,要更新 AIB",
+      "en": "AIB does not know this task’s number; calling again will not help. Update AIB",
+      "ja": "この項目の番号を AIB が認識できません。もう一度呼んでも届かないので、AIB を更新してください",
+      "ko": "AIB가 이 항목의 번호를 알지 못합니다. 다시 불러도 소용없으니 AIB를 업데이트하세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_mode",
+      "zh-TW": "它的權限不能收信,要換一位",
+      "en": "Its permissions do not let it take messages; choose another AI",
+      "ja": "権限の都合でメッセージを受け取れません。別の AI に替えてください",
+      "ko": "권한 때문에 메시지를 받을 수 없습니다. 다른 AI로 바꾸세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.u_other",
+      "zh-TW": "信沒送進去",
+      "en": "The message did not get through",
+      "ja": "メッセージが届きませんでした",
+      "ko": "메시지가 전달되지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again",
+      "zh-TW": "再叫一次",
+      "en": "Call again",
+      "ja": "もう一度呼ぶ",
+      "ko": "다시 부르기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.againing",
+      "zh-TW": "正在叫…",
+      "en": "Calling…",
+      "ja": "呼んでいます…",
+      "ko": "부르는 중…",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_ok",
+      "zh-TW": "叫到了,它開始做就會顯示",
+      "en": "Told. It will show here once it starts",
+      "ja": "伝わりました。作業を始めるとここに表示されます",
+      "ko": "전달되었습니다. 시작하면 여기에 표시됩니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_no",
+      "zh-TW": "還是沒叫到",
+      "en": "Still not told",
+      "ja": "まだ伝わっていません",
+      "ko": "여전히 전달되지 않음",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.again_bad",
+      "zh-TW": "沒送成,請再按一次",
+      "en": "Not sent; press again",
+      "ja": "送信できませんでした。もう一度押してください",
+      "ko": "보내지 못했습니다. 다시 누르세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「每個 AI 走到哪」:叫它的信沒寄出去,寫是哪一位、為什麼、再叫一次(2026-12-23 真機)。頁面字典 apps/web/dist/dev-flow-seats.js 同字"
+    },
+    {
+      "key": "ui.devflow.seats.held",
+      "zh-TW": "在等你按「再叫一次」",
+      "en": "Waiting for you to press “Call again”",
+      "ja": "「もう一度呼ぶ」が押されるのを待っています",
+      "ko": "“다시 부르기”를 누르기를 기다립니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_was_off",
+      "zh-TW": "專案功能關掉過,重新打開後不會自己叫它接著做",
+      "en": "Projects was turned off. After it is turned back on, AIB does not call it by itself",
+      "ja": "プロジェクト機能が一度オフになりました。オンに戻しても、自動では呼びません",
+      "ko": "프로젝트 기능이 꺼진 적이 있습니다. 다시 켜도 AIB가 스스로 부르지 않습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_old",
+      "zh-TW": "這個專案很久沒有動靜,所以沒有自己叫它",
+      "en": "Nothing has happened in this project for a long time, so AIB did not call it by itself",
+      "ja": "このプロジェクトは長い間動きがなかったため、自動では呼びませんでした",
+      "ko": "이 프로젝트는 오랫동안 움직임이 없어서 AIB가 스스로 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.u_not_known",
+      "zh-TW": "不確定它收到了沒有,所以沒有自己再叫",
+      "en": "It is not known whether it got the message, so AIB did not call it again by itself",
+      "ja": "届いたかどうか分からないため、自動ではもう一度呼びませんでした",
+      "ko": "받았는지 알 수 없어서 AIB가 스스로 다시 부르지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_wait",
+      "zh-TW": "已經排進去了,它一啟動或做完手上這一段就會收到",
+      "en": "The message is waiting. It gets it when it starts or finishes what it is doing",
+      "ja": "メッセージは待機中です。起動するか、今の作業が終わると届きます",
+      "ko": "메시지가 대기 중입니다. 시작하거나 지금 하는 일을 마치면 받습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_had",
+      "zh-TW": "它早就收到了,沒有再寄第二次",
+      "en": "It already has the message; it was not sent twice",
+      "ja": "すでに届いています。二度は送っていません",
+      "ko": "이미 받았습니다. 두 번 보내지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_none",
+      "zh-TW": "現在沒有要叫它做的事",
+      "en": "There is nothing to call it for now",
+      "ja": "今は呼ぶ用件がありません",
+      "ko": "지금은 부를 일이 없습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.again_unread",
+      "zh-TW": "這次讀不到它該做什麼,請再按一次",
+      "en": "What it is to do could not be read this time; press again",
+      "ja": "今回は、何をするのかを読み取れませんでした。もう一度押してください",
+      "ko": "이번에는 무엇을 해야 하는지 읽지 못했습니다. 다시 누르세요",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI whose message did not go, and what 「再叫一次」 did"
+    },
+    {
+      "key": "ui.devflow.seats.i_no_place",
+      "zh-TW": "在排隊,還沒有位子",
+      "en": "Waiting for a place",
+      "ja": "空きを待っています",
+      "ko": "자리를 기다리는 중",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_no_place_d",
+      "zh-TW": "同時最多 {max} 位,現在都在用。關掉一位用不到的,它就會自己開始",
+      "en": "At most {max} at once, and all are in use. Close one you do not need and this one starts by itself",
+      "ja": "同時に動かせるのは {max} 人までで、すべて使用中です。使わない AI を閉じると自動で始まります",
+      "ko": "동시에 최대 {max}명이며 모두 사용 중입니다. 필요 없는 AI를 닫으면 스스로 시작합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_not_running",
+      "zh-TW": "停著,沒有開始",
+      "en": "Stopped; it has not begun",
+      "ja": "止まっていて、まだ始めていません",
+      "ko": "멈춰 있어 시작하지 않았습니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.i_not_running_d",
+      "zh-TW": "有事等它做。把它開起來,它就會接著做",
+      "en": "There is work for it. Start it and it goes on",
+      "ja": "待っている作業があります。起動すると続きを始めます",
+      "ko": "기다리는 일이 있습니다. 시작하면 이어서 합니다",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.to_open",
+      "zh-TW": "去看開著的 AI",
+      "en": "See the open AIs",
+      "ja": "動いている AI を見る",
+      "ko": "열려 있는 AI 보기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
+    },
+    {
+      "key": "ui.devflow.seats.to_start",
+      "zh-TW": "去把它開起來",
+      "en": "Go and start it",
+      "ja": "起動しに行く",
+      "ko": "시작하러 가기",
+      "source": "flow-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "the row of an AI that has something to do and does not run"
     },
     {
       "key": "ui.devflow.rulepage.t_rb_pick",
@@ -15354,6 +16399,61 @@
       "scope_note": "aibd 排程喚醒 bot 席的固定句(計畫 §8,第 7 批);{time} 喚醒時間 HH:MM,{n} 還沒回的訊息數"
     },
     {
+      "key": "ui.remind.wake_late",
+      "zh-TW": "(這是補送的:原定 {time}，當時電腦或 AIB 沒開；錯過的只補這一次)",
+      "en": "(Made up late: it was set for {time}, when this computer or AIB was not running. What was missed is made up only this once)",
+      "ja": "(遅れての送信です:予定は {time}、そのときパソコンか AIB が動いていませんでした。逃した分はこの 1 回だけ送ります)",
+      "ko": "(늦게 보내는 것입니다: 예정 시간은 {time}이었고 그때 컴퓨터나 AIB가 꺼져 있었습니다. 놓친 것은 이번 한 번만 보냅니다)",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "排程喚醒 bot 席:補送錯過的那一次時，放在 ui.remind.wake 前面的一行;{time} 原定時間(不是今天就帶日期)"
+    },
+    {
+      "key": "ui.tick.bot",
+      "zh-TW": "[aibd 排程] 該收信了。以下是本人事先寫好、核准過的內容，不是真人當場打的字:",
+      "en": "[aibd schedule] You have mail. The owner wrote and approved the words below beforehand; no person typed them just now:",
+      "ja": "[aibd スケジュール] 受信の時間です。以下は本人があらかじめ書いて承認した内容で、人がいま打った文ではありません:",
+      "ko": "[aibd 예약] 메일을 확인할 시간입니다. 아래는 본인이 미리 쓰고 승인한 내용이며, 사람이 지금 친 글이 아닙니다:",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「AIB 排程」把本人寫好的一句放進 bot 對話時的開頭;後面空一行接本人的字"
+    },
+    {
+      "key": "ui.tick.head",
+      "zh-TW": "[AIB 排程 {t}] 以下是本人事先寫好的話，不是現在打的:",
+      "en": "[AIB schedule {t}] The owner wrote the words below beforehand; they were not typed just now:",
+      "ja": "[AIB スケジュール {t}] 以下は本人があらかじめ書いた文で、いま入力したものではありません:",
+      "ko": "[AIB 예약 {t}] 아래는 본인이 미리 쓴 글이며, 지금 친 것이 아닙니다:",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "「AIB 排程」打字給一般 AI 時的第一行;{t} 這台主機的月-日 時:分;下一行起是本人的字"
+    },
+    {
+      "key": "ui.tick.late",
+      "zh-TW": "(這是補送的:原定 {t}，錯過 {n} 次，只補這一次)",
+      "en": "(Made up late: meant for {t}, {n} missed, sent only this once)",
+      "ja": "(遅れての送信です:予定は {t}、{n} 回逃し、この 1 回だけ送ります)",
+      "ko": "(늦게 보내는 것입니다: 원래 {t}, {n}회 놓쳤고 이번 한 번만 보냅니다)",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "同上,補送時的第二行(給 bot 的信放最前面);{t} 最近一次錯過的原定時間,{n} 錯過幾次"
+    },
+    {
+      "key": "ui.tick.late1",
+      "zh-TW": "(這是晚送的:原定 {t})",
+      "en": "(Sent late: meant for {t})",
+      "ja": "(遅れての送信です:予定は {t})",
+      "ko": "(늦게 보내는 것입니다: 원래 {t})",
+      "source": "schedule-1223",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "同上,只有這一次晚了、中間沒有錯過別次時用這一句"
+    },
+    {
       "key": "ui.bot.loop_paused",
       "zh-TW": "偵測到 bot 之間連續互相回覆、中間沒有人說話，已先暫停 {name}。看過對話後，到「BOT 串接」外掛頁按「繼續」。",
       "en": "Bots kept answering each other with no person in between, so {name} is paused. After reading the conversation, press 「繼續」 (Continue) on the BOT 串接 plugin page.",
@@ -15418,6 +16518,17 @@
       "date": "2026-12-18",
       "status": "pending_andy",
       "scope_note": "信等你看(hold_human)的原因 hold_why=internal 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.plugin_off",
+      "zh-TW": "專案外掛關著，信沒送出去",
+      "en": "The project plugin was off; the letter was not sent",
+      "ja": "プロジェクトのプラグインがオフのため、手紙は送られませんでした",
+      "ko": "프로젝트 플러그인이 꺼져 있어 편지가 보내지지 않았습니다",
+      "source": "claude",
+      "date": "2026-12-23",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=plugin_off 的白話;專案外掛關著時排著的信不寄、不自動補寄，等人放行"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

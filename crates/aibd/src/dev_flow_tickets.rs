@@ -188,7 +188,9 @@ impl FormRefused {
             FormRefused::LinesShort(_) => "every line of how_to_test needs its own line",
             FormRefused::LineUnknown(_) => "a line names a number not in force, or one twice",
             FormRefused::Task => "a claim names the task it is filed on",
-            FormRefused::Rule => "a rule is R and its number, in one list only",
+            FormRefused::Rule => {
+                "a rule is R and its number, in one list only; task_read's rules has them"
+            }
             FormRefused::File => "a file is a path relative to the repository",
             FormRefused::Verdict => "verdict is pass (every line ok) or fail (a line not ok)",
         }

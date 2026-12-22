@@ -573,7 +573,7 @@ pub static SEAT_WATCH: Timer = Timer::resident(
 pub static SEAT_REMIND: Timer = Timer::resident(
     "seat.remind",
     secs(60),
-    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation (plan §13, §8, batch 7)",
+    "only while the stuck-alert plugin's auto reminder is on with words set, a reminder waits for a turn to end, or the BOT 串接 plugin is on with wake times set: judge each seat as the stuck badge does (no output in a turn, or waiting for a reply, for its minutes; a bot seat's line unanswered for them) and send the owner's reminder, between turns only, at most its set times a spell; at each wake time post every bot seat a wake line in its newest conversation, and of the times missed the newest one once (plan §13, §8, batch 7; Andy 12-22)",
 );
 
 /// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
@@ -587,7 +587,7 @@ pub static CONSENT_WATCH: Timer = Timer::operation(
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
-    "only while <data>/seat_ticks.json lists a seat: type each listed seat its sentence when its period (5 min to 1 day) has passed, between turns only (ORDER-webonly-today 7, a9136 11-20)",
+    "only while the AIB schedule plugin (aib-schedule) is on, its list is not paused and <data>/seat_ticks.json lists a seat: see what became of the sentence typed last, and give each listed seat its next when its period (5 min to 1 day) has passed or its hour has come on this computer's clock, between turns only; a bot seat gets it as a letter (ORDER-webonly-today 7, a9136 11-20; Andy 12-22)",
 );
 
 /// account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account §4): a seat at its limit goes on
@@ -803,6 +803,14 @@ pub static DEV_FLOW_DIFF_WAIT: Timer = Timer::operation(
     "only while a seat reads what a commit it reviews changed (do=diff): wait for its turn (two at a time), then re-check the git being read until it ends, end it at 15 s (FLOW 2.4.5 B r12b, afb95 12-12)",
 );
 
+/// 開工前試跑: a program's trial in the sandbox (crate::dev_flow_try).
+pub static DEV_FLOW_TRY_WAIT: Timer = Timer::operation(
+    "dev_flow.try_wait",
+    ms(20),
+    secs(10),
+    "only while the page asks, before it opens a team, whether what its tests are run with starts in the sandbox: re-check the program being tried until it ends, end it at 10 s",
+);
+
 /// FLOW 3.3.4: a seat's program ended in the middle of a turn.
 pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
     "dev_flow.turn_left",
@@ -837,6 +845,7 @@ pub static ALL: &[&Timer] = &[
     &DEV_FLOW_COUNCIL_WAIT,
     &DEV_FLOW_TURN_LEFT,
     &DEV_FLOW_DIFF_WAIT,
+    &DEV_FLOW_TRY_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,

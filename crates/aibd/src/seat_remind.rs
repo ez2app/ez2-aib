@@ -27,10 +27,10 @@
 //!   backend yet): `wake_times` of the 「BOT 串接」 plugin's shared settings (`HH:MM`, this
 //!   computer's local clock), while that plugin is on. At each time every bot seat gets one wake
 //!   line in its newest conversation, naming how many lines it has not answered; the second-brain
-//!   freshness line is added by the way it goes out, as for every letter. A time is kept for
-//!   [`WAKE_LATE`] minutes (a pass a little late still wakes), once a day; a time missed while
-//!   aibd was down is not made up.
-//! - What was sent is counted here, in memory (a restart may send one reminder again); each
+//!   freshness line is added by the way it goes out, as for every letter. A pass at most
+//!   [`WAKE_LATE`] minutes late is in time; of the times missed (aibd down, the computer asleep)
+//!   the newest is made up once and says so ([`crate::seat_wake`]; Andy 12-22 23:57).
+//! - The reminders sent are counted here, in memory (a restart may send one again); each
 //!   reminder and wake is journaled (`seat.remind.sent`, `seat.wake.sent`) with the seat and the
 //!   reason code, never the text.
 //! - The pass runs only while a reminder is on with words to say, or a wake time is set with
@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{json, Value};
 
 use crate::api::AppState;
+use crate::seat_wake::{self as wake, Busy, Kept};
 use crate::seat_watch::Fact;
 
 /// The setting that turns the reminder on.
@@ -52,7 +53,7 @@ pub const TEXT: &str = "remind_text";
 pub const TIMES: &str = "remind_times";
 /// The most [`TIMES`] may be.
 pub const TIMES_MAX: i64 = 5;
-/// Minutes after a wake time a pass still wakes.
+/// Minutes after a wake time a pass is still in time.
 pub const WAKE_LATE: i64 = 10;
 /// The journal's event for a reminder sent.
 pub const SENT_EVENT: &str = "seat.remind.sent";
@@ -186,21 +187,6 @@ pub fn wake_minutes(s: &str) -> Vec<i64> {
     s.split(',').filter_map(minute_of).collect()
 }
 
-/// The wake time due at the local minute `now_min` (one not yet done `today`): it began at most
-/// [`WAKE_LATE`] minutes ago. `done` holds the `day@HH:MM` already woken.
-pub fn wake_due(
-    times: &[i64],
-    now_min: i64,
-    today: &str,
-    done: &std::collections::BTreeSet<String>,
-) -> Option<String> {
-    times
-        .iter()
-        .filter(|t| now_min >= **t && now_min - **t < WAKE_LATE)
-        .map(|t| format!("{today}@{:02}:{:02}", t / 60, t % 60))
-        .find(|k| !done.contains(k))
-}
-
 /// The bot reminder's words before the owner's own (`{minutes}`; glossary `ui.remind.bot`).
 pub const BOT_ZH: &str =
     "[aibd 卡住提醒] 這則訊息已 {minutes} 分鐘以上沒有回覆。以下是本人事先寫好的提醒:";
@@ -214,6 +200,17 @@ pub const WAKE_ZH: &str = "[aibd 排程喚醒 {time}] 依本人設定的時間�
 pub const WAKE_EN: &str = "[aibd scheduled wake {time}] Sent at a time the owner set, not typed by a person just now. Messages not answered yet: {n}. Report any progress here.";
 pub const WAKE_JA: &str = "[aibd 定時起動 {time}] 本人が設定した時刻に送信、人がいま打った文ではありません。未返信のメッセージ:{n} 件。進捗があればここで報告してください。";
 pub const WAKE_KO: &str = "[aibd 예약 깨우기 {time}] 본인이 정한 시간에 보낸 것이며, 사람이 지금 친 글이 아닙니다. 아직 답하지 않은 메시지: {n}건. 진행이 있으면 여기에 알려 주세요.";
+
+/// The line before a wake that is made up (`{time}`: when it was meant for; glossary
+/// `ui.remind.wake_late`).
+pub const LATE_ZH: &str = "(這是補送的:原定 {time}，當時電腦或 AIB 沒開；錯過的只補這一次)";
+pub const LATE_EN: &str = "(Made up late: it was set for {time}, when this computer or AIB was not running. What was missed is made up only this once)";
+pub const LATE_JA: &str = "(遅れての送信です:予定は {time}、そのときパソコンか AIB が動いていませんでした。逃した分はこの 1 回だけ送ります)";
+pub const LATE_KO: &str = "(늦게 보내는 것입니다: 예정 시간은 {time}이었고 그때 컴퓨터나 AIB가 꺼져 있었습니다. 놓친 것은 이번 한 번만 보냅니다)";
+
+fn late_text(lang: &str, at: &str) -> String {
+    pick(lang, [LATE_ZH, LATE_EN, LATE_JA, LATE_KO]).replace("{time}", at)
+}
 
 fn pick(lang: &str, w: [&'static str; 4]) -> &'static str {
     match lang {
@@ -276,6 +273,9 @@ fn active(st: &AppState) -> bool {
 /// Start the pass when it has something to do and is not running (aibd's start, a settings
 /// change).
 pub fn ensure_started(st: AppState) {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(st.clone());
+    // a time set just before it comes is owed from now, not from the next look
+    see_times(&wake_now(&st));
     // a bot's reminder and wake are posts, written on the server's runtime
     let Ok(rt) = tokio::runtime::Handle::try_current() else {
         return;
@@ -308,7 +308,6 @@ struct Memory {
     spells: BTreeMap<String, Spell>,
     /// A regular seat's reminder line waiting for its turn to end.
     waiting: BTreeMap<String, Vec<u8>>,
-    woken: std::collections::BTreeSet<String>,
 }
 
 fn run(st: &AppState, rt: &tokio::runtime::Handle, mem: &mut Memory) {
@@ -326,7 +325,7 @@ fn run(st: &AppState, rt: &tokio::runtime::Handle, mem: &mut Memory) {
             remind_bots(st, rt, mem, &c, now);
         }
         if !wake.is_empty() {
-            wake_bots(st, rt, mem, &wake, now);
+            wake_bots(st, rt, &wake, now);
         }
     }
 }
@@ -559,42 +558,136 @@ pub const AUTO_STUCK: &str = "stuck_remind";
 /// The `auto` mark of a wake post.
 pub const AUTO_WAKE: &str = "scheduled_wake";
 
-fn wake_bots(
-    st: &AppState,
-    rt: &tokio::runtime::Handle,
-    mem: &mut Memory,
-    times: &[i64],
-    now: i64,
-) {
-    let Some(local) = crate::touch::date_says_now(now, "+%m-%d %H:%M") else {
+/// The wakes had, read from their file the first time.
+static KEPT: std::sync::OnceLock<std::sync::Mutex<Kept>> = std::sync::OnceLock::new();
+
+fn kept() -> std::sync::MutexGuard<'static, Kept> {
+    KEPT.get_or_init(|| {
+        let read = crate::workspace::data_file(wake::FILE).map(|p| wake::load(&p));
+        std::sync::Mutex::new(read.unwrap_or_default())
+    })
+    .lock()
+    .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether the wakes had are on disk.
+fn keep(k: &Kept) -> bool {
+    let Some(p) = crate::workspace::data_file(wake::FILE) else {
+        return false;
+    };
+    match wake::save(&p, k) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "seat wakes: not written, so nobody is woken");
+            false
+        }
+    }
+}
+
+/// The settings' times are owed from now on when they were not there before.
+fn see_times(times: &[i64]) {
+    let now = crate::alarm::now_secs();
+    let Some(l) = crate::seat_tick_when::local_at(now) else {
         return;
     };
-    let Some((today, hm)) = local.split_once(' ') else {
+    let mut k = kept();
+    let was = k.clone();
+    k.times(times, wake::stamp(l));
+    if *k != was {
+        keep(&k);
+    }
+}
+
+/// The state of this aibd, for [`switched`]: the plugin area has none.
+static STATE: std::sync::Mutex<Option<AppState>> = std::sync::Mutex::new(None);
+
+/// 「BOT 串接」 was switched: off, its times are forgotten, so that on again they are owed from then
+/// (nothing is made up for the time it was off) and the pass runs.
+pub fn switched(on: bool) {
+    see_times(&[]);
+    let st = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let (true, Some(st)) = (on, st) {
+        ensure_started(st);
+    }
+}
+
+/// What of an earlier wake is still open for `seat`, and whether it is paused.
+fn busy_of(st: &AppState, seat: &str) -> Busy {
+    let mut b = Busy {
+        paused: crate::bot::loop_guard::Paused::load(&crate::registry::data_of(st)).is_paused(seat),
+        ..Busy::default()
+    };
+    let rows = st
+        .messages
+        .open_to(&format!("seat:{seat}"), aib_store::PAGE_MAX)
+        .unwrap_or_default();
+    for r in rows {
+        let is = |k: &str| r.item.get(k).and_then(Value::as_str);
+        if is("auto") == Some(AUTO_WAKE) {
+            b.queued |= is("status") == Some("queued");
+            b.open |= is("status") != Some("queued");
+        }
+    }
+    b
+}
+
+fn wake_bots(st: &AppState, rt: &tokio::runtime::Handle, times: &[i64], now: i64) {
+    let Some(l) = crate::seat_tick_when::local_at(now) else {
         return;
     };
-    let Some(now_min) = minute_of(hm) else {
-        return;
-    };
-    let Some(key) = wake_due(times, now_min, today, &mem.woken) else {
-        return;
-    };
-    // the day's other entries are kept, older days' go
-    mem.woken.retain(|k| k.starts_with(today));
-    mem.woken.insert(key.clone());
-    let at = key.split_once('@').map_or("", |(_, t)| t).to_owned();
-    for seat in bot_seats(st) {
+    let now = wake::stamp(l);
+    let seats = bot_seats(st);
+    {
+        let mut k = kept();
+        k.times(times, now);
+        // none read (the store busy) is not none there: what they had is kept
+        if !seats.is_empty() {
+            k.only(&seats);
+        }
+    }
+    for seat in seats {
+        let busy = busy_of(st, &seat);
         let thread = st
             .messages
             .threads_list(None, Some(&format!("seat:{seat}")), 1)
             .ok()
             .and_then(|v| v.into_iter().next());
+        // on disk before the post: an aibd that dies here does not wake it a second time
+        let mut k = kept();
+        let was = k.clone();
+        let Some(d) = k.due(&seat, now, WAKE_LATE, busy) else {
+            if *k != was {
+                keep(&k);
+            }
+            continue;
+        };
+        let before = k.woken(&seat, d, now);
+        if !keep(&k) {
+            *k = was;
+            continue;
+        }
+        drop(k);
         let Some(thread) = thread else {
             continue; // never talked to: no conversation to wake it in
         };
         let unanswered = open_of(st, &seat).iter().filter(|o| !o.reminder).count();
-        let text = wake_text(&crate::alarm::lang_of(st), &at, unanswered);
+        let at = wake::said(d.at, now);
+        let lang = crate::alarm::lang_of(st);
+        let mut text = wake_text(&lang, &at, unanswered);
+        if d.late {
+            text = format!("{}\n{text}", late_text(&lang, &at));
+        }
         if post_blocking(st, rt, &thread.thread_id, None, &text, AUTO_WAKE, &seat) {
-            journal(st, WAKE_EVENT, json!({"seat": seat, "at": at}));
+            journal(
+                st,
+                WAKE_EVENT,
+                json!({"seat": seat, "at": at, "late": d.late}),
+            );
+        } else {
+            // not posted, not woken: tried again at the next look
+            let mut k = kept();
+            k.seats.insert(seat, before);
+            keep(&k);
         }
     }
 }
@@ -775,21 +868,31 @@ mod tests {
         );
     }
 
-    /// Wake times: `HH:MM` list, each kept 10 minutes, once a day.
+    /// Wake times: `HH:MM` list; one a little late is in time, one long past is made up once.
     #[test]
     fn a_wake_time_wakes_once_within_its_minutes() {
         assert_eq!(wake_minutes("09:00, 14:30"), vec![540, 870]);
         assert!(wake_minutes("9:00").is_empty(), "reason: bad_taken");
         assert!(wake_minutes("").is_empty());
         let t = wake_minutes("09:00, 14:30");
-        let mut done = std::collections::BTreeSet::new();
-        assert_eq!(wake_due(&t, 539, "12-20", &done), None, "reason: early");
-        let k = wake_due(&t, 541, "12-20", &done).unwrap();
-        assert_eq!(k, "12-20@09:00");
-        done.insert(k);
-        assert_eq!(wake_due(&t, 545, "12-20", &done), None, "reason: twice");
-        assert_eq!(wake_due(&t, 550, "12-20", &done), None, "reason: late");
-        assert_eq!(wake_due(&t, 540, "12-21", &done).unwrap(), "12-21@09:00");
+        let day = 20_000 * 1440;
+        let mut k = Kept::default();
+        k.times(&t, day);
+        k.seats.insert("b".into(), wake::Woken::default());
+        let mut look = |m: i64| {
+            let d = k.due("b", day + m, WAKE_LATE, Busy::default())?;
+            k.woken("b", d, day + m);
+            Some((wake::said(d.at, day + m), d.late))
+        };
+        assert_eq!(look(539), None, "reason: early");
+        assert_eq!(look(541), Some(("09:00".into(), false)));
+        assert_eq!(look(545), None, "reason: twice");
+        assert_eq!(look(550), None, "reason: twice_later");
+        // missed: made up once, and it says so (it was not, before 12-23)
+        assert_eq!(look(870 + 10), Some(("14:30".into(), true)));
+        assert_eq!(look(870 + 11), None, "reason: made_up_twice");
+        assert!(late_text("zh-TW", "14:30").contains("原定 14:30"));
+        assert!(late_text("xx", "14:30").contains("補送"));
         assert!(wake_text("zh-TW", "09:00", 2).contains(":2 則"));
         assert!(wake_text("xx", "09:00", 0).starts_with("[aibd 排程喚醒 09:00]"));
         assert!(wake_text("ko", "09:00", 1).contains("1건"), "reason: ko");
@@ -863,6 +966,7 @@ mod tests {
         for (key, words) in [
             ("ui.remind.bot", [BOT_ZH, BOT_EN, BOT_JA, BOT_KO]),
             ("ui.remind.wake", [WAKE_ZH, WAKE_EN, WAKE_JA, WAKE_KO]),
+            ("ui.remind.wake_late", [LATE_ZH, LATE_EN, LATE_JA, LATE_KO]),
         ] {
             let t = terms
                 .iter()

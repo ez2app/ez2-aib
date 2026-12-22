@@ -1,6 +1,6 @@
 //! AI Dev Flow 5.2.4, the team (FLOW 乙段 5.2 做法 r3b §3; 18992 r1 M1 / L2): which seats write
-//! which minor items, with which brand, model, role, persona and second brain, and the one AI
-//! that only reviews. Every version is a row of `team_plans`, only added to.
+//! which minor items, with which brand, model, role, persona and second brain, and the two AIs
+//! that only review. Every version is a row of `team_plans`, only added to.
 //!
 //! - `dev_flow_team_propose {project, breakdown_version, seats, reviewer, idem_key}`: the
 //!   project's breaker only (its seat token, a member of the talk's thread now), the first
@@ -19,6 +19,10 @@
 //!   the brand's list; a writer's role not 審查 nor 旁聽, the reviewer's 審查, 驗收 or one the
 //!   person added; a persona and a brain of the lists; each minor item of the tree now in one
 //!   seat only, and every minor item not put aside in one.
+//! - Two review ([`REVIEWS_NEEDED`](crate::dev_flow_steps::REVIEWS_NEEDED) in the merge's own
+//!   rule): `reviewer2` is the second, another seat. A plan with none (an older one's, a breaker
+//!   that named one) gets one like the first under another name, so a team opened as planned can
+//!   pass a task and not only write it.
 //! - Read: `GET /api/v1/dev-flow/projects/{id}/team`: the latest version, every version, the
 //!   AI's latest, and the lists to choose from with why a brand cannot write here.
 
@@ -33,6 +37,7 @@ use crate::dev_flow_api::{
     with_request_id, wrote, Fresh, Said,
 };
 use crate::dev_flow_brand::{has_now, no_review, no_write, Has};
+use crate::dev_flow_seats::Places;
 use crate::dev_flow_summary::TreeNow;
 use aib_store::flow::{
     layers::Layers, FlowDb, FlowRefused, FlowTable, NewTeamPlan, ReqKey, SplitView, TeamPlanRow,
@@ -347,6 +352,8 @@ struct ProposeBody {
     breakdown_version: i64,
     seats: Vec<SeatPlan>,
     reviewer: ReviewerPlan,
+    #[serde(default)]
+    reviewer2: Option<ReviewerPlan>,
     idem_key: String,
 }
 
@@ -359,6 +366,8 @@ struct EditBody {
     breakdown_version: i64,
     seats: Vec<SeatPlan>,
     reviewer: ReviewerPlan,
+    #[serde(default)]
+    reviewer2: Option<ReviewerPlan>,
     #[serde(default)]
     adds: Adds,
     idem_key: String,
@@ -373,14 +382,28 @@ struct RestoreBody {
     idem_key: String,
 }
 
+impl ProposeBody {
+    fn reviewers(&self) -> (&ReviewerPlan, Option<&ReviewerPlan>) {
+        (&self.reviewer, self.reviewer2.as_ref())
+    }
+}
+
+impl EditBody {
+    fn reviewers(&self) -> (&ReviewerPlan, Option<&ReviewerPlan>) {
+        (&self.reviewer, self.reviewer2.as_ref())
+    }
+}
+
 /// The body read as a 組隊 proposed (a test's way to ask which keys it takes).
 #[cfg(test)]
 pub(crate) fn parsed(body: &Value) -> Result<(), Refused> {
     parse::<ProposeBody>(body, PROPOSE_TAKES).map(drop)
 }
 
-const PROPOSE_TAKES: &str = "type, project, breakdown_version, seats, reviewer, idem_key";
-const EDIT_TAKES: &str = "type, project, breakdown_version, seats, reviewer, adds, idem_key";
+const PROPOSE_TAKES: &str =
+    "type, project, breakdown_version, seats, reviewer, reviewer2, idem_key";
+const EDIT_TAKES: &str =
+    "type, project, breakdown_version, seats, reviewer, reviewer2, adds, idem_key";
 const RESTORE_TAKES: &str = "type, project, idem_key";
 
 // ---- the checks ----
@@ -530,12 +553,39 @@ fn minors_of(v: &SplitView) -> (Vec<String>, HashSet<String>) {
     (minors, now.out)
 }
 
+/// `name` and a number none of `taken` has, no longer than a name may be.
+fn second_name(name: &str, taken: &HashSet<&str>) -> String {
+    let room = crate::dev_flow::NAME_MAX - 4;
+    let base: String = name.chars().take(room).collect();
+    let nth = (2..).map(|n| format!("{} {n}", base.trim_end()));
+    let mut free = nth.filter(|x| !taken.contains(x.as_str()));
+    free.next().unwrap_or(base)
+}
+
+/// The plan as it is read: one of before two reviewed has the second as [`check_plan`] makes it.
+fn with_two(mut plan: Value) -> Value {
+    if plan["reviewer"].is_object() && !plan["reviewer2"].is_object() {
+        let mut second = plan["reviewer"].clone();
+        let named = {
+            let name = |v: &Value| v["name"].as_str().unwrap_or_default().to_owned();
+            let seats = plan["seats"].as_array().into_iter().flatten();
+            let mut all: Vec<String> = seats.map(name).collect();
+            all.push(name(&second));
+            let taken: HashSet<&str> = all.iter().map(String::as_str).collect();
+            second_name(&name(&second), &taken)
+        };
+        second["name"] = json!(named);
+        plan["reviewer2"] = second;
+    }
+    plan
+}
+
 /// The plan checked (做法 r3b §3) and as it is written; a refusal answers.
 fn check_plan(
     lists: &Lists,
     view: &SplitView,
     seats: &[SeatPlan],
-    reviewer: &ReviewerPlan,
+    (reviewer, second): (&ReviewerPlan, Option<&ReviewerPlan>),
     adds: &Adds,
 ) -> Result<Value, Said> {
     if seats.is_empty() || seats.len() > SEATS_MAX || !adds_ok(adds) {
@@ -589,18 +639,27 @@ fn check_plan(
             m,
         ));
     }
-    let r = reviewer;
-    if !names.insert(r.name.as_str()) {
-        return Err(off("seat_twice", "each seat's name once", &r.name, &r.name));
+    let mut both = Vec::with_capacity(2);
+    for r in [Some(reviewer), second].into_iter().flatten() {
+        if !names.insert(r.name.as_str()) {
+            return Err(off("seat_twice", "each seat's name once", &r.name, &r.name));
+        }
+        if !FOR_REVIEWER.contains(&r.role.as_str()) && !c.person_role(&r.role) {
+            let msg = "the reviewer is 審查, 驗收 or a role the person added";
+            return Err(off("role_not_for_reviewer", msg, &r.name, &r.role));
+        }
+        let (model, brain) = (r.model.as_deref(), r.brain.as_deref());
+        let mut rv = c.common(&r.name, &r.brand, model, &r.persona, brain, false)?;
+        rv["role"] = json!(r.role);
+        both.push(rv);
     }
-    if !FOR_REVIEWER.contains(&r.role.as_str()) && !c.person_role(&r.role) {
-        let msg = "the reviewer is 審查, 驗收 or a role the person added";
-        return Err(off("role_not_for_reviewer", msg, &r.name, &r.role));
-    }
-    let (model, brain) = (r.model.as_deref(), r.brain.as_deref());
-    let mut rv = c.common(&r.name, &r.brand, model, &r.persona, brain, false)?;
-    rv["role"] = json!(r.role);
-    Ok(json!({ "seats": out, "reviewer": rv, "adds": adds_json(adds) }))
+    let mut both = both.into_iter();
+    Ok(with_two(json!({
+        "seats": out,
+        "reviewer": both.next(),
+        "reviewer2": both.next(),
+        "adds": adds_json(adds),
+    })))
 }
 
 // ---- what an answer is made with ----
@@ -637,7 +696,7 @@ fn plan_json(p: &TeamPlanRow) -> Value {
         "id": p.id,
         "version": p.version,
         "breakdown_version": p.breakdown_version,
-        "plan": serde_json::from_str::<Value>(&p.plan_json).unwrap_or(Value::Null),
+        "plan": serde_json::from_str(&p.plan_json).map_or(Value::Null, with_two),
         "from_ai": p.from_ai,
         "who": p.who,
         "at": p.at,
@@ -664,6 +723,8 @@ fn view_at(db: &FlowDb, project: &str, version: Option<i64>) -> Result<SplitView
             }),
         )));
     }
+    // a team of a breakdown an older draft made would begin the old work
+    crate::dev_flow_split::not_outdated(db, project).map_err(Err)?;
     Ok(view)
 }
 
@@ -689,7 +750,8 @@ fn propose_answer(cx: &TeamCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
     if let Some(first) = seen(&db, &key)? {
         return first;
     }
-    let Some(breaker) = crate::dev_flow_split::breaker_of(&db, cx.msgs, &b.project)? else {
+    let Some(breaker) = crate::dev_flow_split::breaker_of(&db, cx.msgs, cx.store, &b.project)?
+    else {
         return Err(not_breaker());
     };
     if breaker.seat != who || !breaker.member {
@@ -699,7 +761,7 @@ fn propose_answer(cx: &TeamCx<'_>, seat: &str, body: &Value, fresh: Fresh) -> Sa
         Ok(v) => v,
         Err(said) => return said,
     };
-    let plan = match check_plan(cx.lists, &view, &b.seats, &b.reviewer, &Adds::default()) {
+    let plan = match check_plan(cx.lists, &view, &b.seats, b.reviewers(), &Adds::default()) {
         Ok(p) => p,
         Err(said) => return said,
     };
@@ -731,7 +793,7 @@ fn edit_answer(cx: &TeamCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
         Ok(v) => v,
         Err(said) => return said,
     };
-    let plan = match check_plan(cx.lists, &view, &b.seats, &b.reviewer, &b.adds) {
+    let plan = match check_plan(cx.lists, &view, &b.seats, b.reviewers(), &b.adds) {
         Ok(p) => p,
         Err(said) => return said,
     };
@@ -783,12 +845,13 @@ fn restore_answer(cx: &TeamCx<'_>, who: &str, body: &Value, fresh: Fresh) -> Sai
 }
 
 /// The read of the route.
-fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
+fn read_answer(cx: &TeamCx<'_>, project: &str, places: &Places) -> Said {
     let db = cx.db()?;
     let Some(view) = db.split_view(project).map_err(read_failed)? else {
         return refused_as(FlowRefused::ProjectMissing);
     };
     let plans = db.team_plans(project).map_err(read_failed)?;
+    let team = plans.last().map(plan_json);
     let (minors, aside) = minors_of(&view);
     let minor_rows: Vec<Value> = minors
         .iter()
@@ -818,6 +881,14 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
             .map(|(u, n)| json!({ "uid": u, "name": n }))
             .collect::<Vec<_>>()
     };
+    // of the breakdown there is now: a plan of an older one names small items that are not
+    let now = view.breakdown.as_ref().map(|b| b.version);
+    let plan = team
+        .as_ref()
+        .filter(|t| t["breakdown_version"].as_i64() == now);
+    let crew = plan.map(|t| crate::dev_flow_crew::opened(&db, cx.store, places, &view, &t["plan"]));
+    let crew = crew.transpose().map_err(read_failed)?;
+    let free = crate::dev_flow_crew::finished(&db, cx.store, places).map_err(read_failed)?;
     let versions: Vec<Value> = plans
         .iter()
         .map(|p| json!({ "version": p.version, "from_ai": p.from_ai, "who": p.who, "at": p.at }))
@@ -825,7 +896,7 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
     let v = json!({
         "project": project,
         "breakdown_version": view.breakdown.as_ref().map(|b| b.version),
-        "team": plans.last().map(plan_json),
+        "team": team,
         "ai_version": plans.iter().rev().find(|p| p.from_ai).map(|p| p.version),
         "versions": versions,
         "brands": brands,
@@ -833,8 +904,24 @@ fn read_answer(cx: &TeamCx<'_>, project: &str) -> Said {
         "personas": pair(cx.lists.personas.as_slice()),
         "brains": pair(cx.lists.brains.as_slice()),
         "minors": minor_rows,
+        "opened": crew,
+        "finished": free,
     });
-    Ok((StatusCode::OK, v))
+    Ok((StatusCode::OK, with_places(v, places)))
+}
+
+/// `places`: how many AIs run at once here, how many do, how many wait for one to stop, and how
+/// many the team as planned opens (null: none planned).
+fn with_places(mut v: Value, p: &Places) -> Value {
+    let plan = &v["team"]["plan"];
+    let writes = plan["seats"].as_array().map(Vec::len);
+    let reviews = crate::dev_flow_crew::REVIEWERS.iter();
+    let reviews = reviews.filter(|k| plan[**k].is_object()).count();
+    let needs = writes.map(|w| w + reviews);
+    let mut places = p.json();
+    places["needs"] = json!(needs);
+    v["places"] = places;
+    v
 }
 
 pub(crate) fn page_answer(
@@ -933,7 +1020,13 @@ pub async fn team(
     if !id_ok(&id) {
         return bad("invalid_request", "project is an id").into_response();
     }
-    said(with_cx(&st, move |cx| read_answer(cx, &id)).await)
+    said(read_now(&st, &id).await)
+}
+
+/// The team of the project `id` as the page reads it.
+pub(crate) async fn read_now(st: &AppState, id: &str) -> Said {
+    let (id, places) = (id.to_owned(), Places::now(&st.sessions));
+    with_cx(st, move |cx| read_answer(cx, &id, &places)).await
 }
 
 #[cfg(test)]
@@ -942,8 +1035,8 @@ mod tests {
     use crate::dev_flow_brand::{NOT_HERE, READ_ONLY_HERE};
     use aib_core::flowrec::event::TEAM_PLANNED;
     use aib_store::flow::{
-        DeferAct, DraftLock, DraftRow, NewBreakdown, NewProject, Put, Request, SplitItem, TalkRow,
-        Wrote, LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, PERSON,
+        DeferAct, DraftLock, DraftRow, NewBreakdown, NewProject, NewRole, Put, Request, Role,
+        SplitItem, TalkRow, Wrote, LEVEL_MAJOR, LEVEL_MINOR, LEVEL_OUTLINE, LEVEL_TASK, PERSON,
     };
     use aib_store::{Member, ThreadRow};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1226,7 +1319,74 @@ mod tests {
         }
 
         fn view(&self) -> Value {
-            ok(read_answer(&self.cx(), P))
+            ok(read_answer(&self.cx(), P, &Places::default()))
+        }
+
+        /// The seat a page's `seat_open` sent with `key` made, of `brand`.
+        fn open_as(&self, key: &str, id: &str, brand: &str) {
+            let seat = aib_store::Seat {
+                seat_id: id.to_owned(),
+                name: id.to_owned(),
+                state: "CREATED".to_owned(),
+                revision: 1,
+                created_at: AT.to_owned(),
+                updated_at: AT.to_owned(),
+            };
+            let meta = aib_store::SeatMeta {
+                seat_id: id.to_owned(),
+                provider: brand.to_owned(),
+                role: None,
+                cwd: "/w".to_owned(),
+                model: None,
+                model_pinned: false,
+                resume_id: None,
+                project_uid: Some(P.to_owned()),
+                persona_uid: Some("aib000".to_owned()),
+                brain_route: None,
+                updated_at: AT.to_owned(),
+                mode: Some("work".to_owned()),
+                axis_id: None,
+                cabin: None,
+            };
+            let event = aib_store::NewEvent {
+                event_id: format!("ev_{id}"),
+                aggregate_type: "seat".to_owned(),
+                aggregate_id: id.to_owned(),
+                sequence: 1,
+                event_type: "seat.opened".to_owned(),
+                correlation_id: None,
+                occurred_at: AT.to_owned(),
+                payload: json!({}),
+            };
+            let kept = crate::seats::page_open_kept(key);
+            let said = json!({ "seat": { "seat_id": id } });
+            let store = &self.store;
+            let made = store.create_seat_with_meta(seat, meta, event, Some(kept), 201, said);
+            assert!(
+                matches!(made, Ok(aib_store::SeatCreate::Created(_))),
+                "reason: seat_not_made"
+            );
+        }
+
+        fn away(&self, id: &str) {
+            let ev = format!("ev_a_{id}");
+            let gone = self.store.archive_seat(id, ev, AT.to_owned(), "test");
+            assert!(gone.is_ok(), "reason: not_put_away");
+        }
+
+        fn name(&self, item: &str, role: Role, seat: &str) {
+            let r = NewRole {
+                id: format!("dfr_{item}_{}_{seat}", role.as_str()),
+                item: item.to_owned(),
+                role,
+                seat: seat.to_owned(),
+                active: true,
+                set_by: PAGE.to_owned(),
+                at: AT.to_owned(),
+            };
+            let k = key(&r.id);
+            let w = self.db.assign(r, k, kept, |_| String::new());
+            assert!(matches!(w, Ok(Wrote::New(_))), "reason: not_named");
         }
 
         fn defer(&self, item: &str) {
@@ -1337,6 +1497,235 @@ mod tests {
         } else {
             assert_eq!(code(&s).1, "brand_cannot_review");
         }
+    }
+
+    // DTM9 two review, from the start: a plan that names one has a second like it under another
+    // name, one that names two keeps both, each checked; a plan of before is read so too, and
+    // what is given back is as it is read
+    #[test]
+    fn two_review_from_the_start() {
+        let h = here();
+        let v = ok(h.page(&edit(one("claude"), reviewer("claude"), "e1")));
+        let plan = &v["team"]["plan"];
+        assert_eq!(plan["reviewer"]["name"], "審的");
+        assert_eq!(plan["reviewer2"]["name"], "審的 2", "reason: one_reviews");
+        assert_eq!(plan["reviewer2"]["brand"], "claude");
+        let mut two = edit(one("claude"), reviewer("claude"), "e2");
+        two["reviewer2"] = reviewer("claude");
+        assert_eq!(code(&h.page(&two)).1, "seat_twice", "reason: one_twice");
+        two["reviewer2"]["name"] = json!("另一位");
+        two["reviewer2"]["brand"] = json!("grok");
+        two["idem_key"] = json!("e3");
+        let s = h.page(&two);
+        assert_eq!(code(&s).1, "brand_cannot_review", "reason: unchecked");
+        two["reviewer2"]["brand"] = json!("claude");
+        two["reviewer2"]["role"] = json!("author");
+        two["idem_key"] = json!("e4");
+        let s = h.page(&two);
+        assert_eq!(code(&s).1, "role_not_for_reviewer", "reason: unchecked");
+        two["reviewer2"]["role"] = json!("verifier");
+        two["idem_key"] = json!("e5");
+        let v = ok(h.page(&two));
+        assert_eq!(v["team"]["plan"]["reviewer2"]["name"], "另一位");
+        // one written before two reviewed; the name it would take is another seat's
+        let old = json!({ "seats": [{ "name": "r 2" }], "reviewer": { "name": "r" }, "adds": {} });
+        assert_eq!(with_two(old.clone())["reviewer2"]["name"], "r 3");
+        assert_eq!(with_two(with_two(old.clone())), with_two(old));
+        assert_eq!(with_two(Value::Null), Value::Null);
+        let long = "字".repeat(crate::dev_flow::NAME_MAX);
+        let second = second_name(&long, &HashSet::from([long.as_str()]));
+        assert!(name_ok(&second) && second != long, "reason: name_too_long");
+        // how many places the team needs, beside what there is
+        let p = crate::dev_flow_seats::Places::of(4, &["seat_a", "seat_b"], &["seat_c"]);
+        let v = with_places(h.view(), &p);
+        let want = json!({ "max": 4, "used": 2, "queued": 1, "needs": 3 });
+        assert_eq!(v["places"], want, "reason: places_unsaid");
+        let none = with_places(json!({ "team": null }), &p);
+        assert_eq!(none["places"]["needs"], Value::Null);
+    }
+
+    /// What `…/team` says of each of the plan: who, how it is, its seat and what is left.
+    fn crew(h: &Here, p: &Places) -> Vec<String> {
+        let v = ok(read_answer(&h.cx(), P, p));
+        let row = |r: &Value| {
+            let left = r["left"].as_array().expect("left").iter();
+            let left: Vec<&str> = left.filter_map(Value::as_str).collect();
+            let t = |k: &str| r[k].as_str().unwrap_or("-").to_owned();
+            assert_eq!(r["key"].is_string(), r["state"] == "not_opened", "{r}");
+            format!(
+                "{} {} {} {}",
+                t("who"),
+                t("state"),
+                t("seat"),
+                left.join("+")
+            )
+        };
+        let rows = v["opened"].as_array().expect("reason: not_said").iter();
+        rows.map(row).collect()
+    }
+
+    fn open_key(h: &Here, who: &str) -> String {
+        let v = h.view();
+        let mut rows = v["opened"].as_array().expect("rows").iter();
+        let row = rows.find(|r| r["who"] == who);
+        let key = row.and_then(|r| r["key"].as_str());
+        key.expect("reason: no_key_to_open_it_with").to_owned()
+    }
+
+    /// Two writers and two reviewers, the first reviewer of another brand than the second (put in
+    /// the plan as kept: which brands review is this machine's to say, not every one's).
+    fn planned(h: &Here) {
+        let two = json!([
+            writer("寫一", "claude", &["s1"]),
+            writer("寫二", "claude", &["s2"])
+        ]);
+        ok(h.page(&edit(two, reviewer("claude"), "e1")));
+        let team = h.view()["team"].clone();
+        let mut plan = team["plan"].clone();
+        plan["reviewer"]["brand"] = json!("codex");
+        let p = NewTeamPlan {
+            id: format!("{TEAM_ID_PREFIX}two"),
+            project: P.to_owned(),
+            breakdown_version: team["breakdown_version"].as_i64().expect("version"),
+            plan_json: plan.to_string(),
+            from_ai: false,
+            who: PERSON.to_owned(),
+            at: AT.to_owned(),
+        };
+        let w = h.db.plan_team(p, key("two"), kept, |_| String::new());
+        assert!(matches!(w, Ok(Wrote::New(_))), "reason: not_planned");
+    }
+
+    // DTM21 (DNW78) which place of the plan is opened is what AIB opened for it, not who was named
+    // first (試走線 on 0009 L1, L2): the one whose open failed is the one still to open, before and
+    // after the page is read again, and one put away is opened anew in its own place
+    #[test]
+    fn each_place_of_the_plan_is_its_own() {
+        let h = here();
+        assert_eq!(h.view()["opened"], Value::Null, "reason: none_planned");
+        planned(&h);
+        let any = Places::default();
+        let none = [
+            "0 not_opened - t1",
+            "1 not_opened - t2",
+            "reviewer not_opened - t1+t2",
+            "reviewer2 not_opened - t1+t2",
+        ];
+        assert_eq!(crew(&h, &any), none);
+        let keys = ["0", "1", "reviewer", "reviewer2"].map(|w| open_key(&h, w));
+        let apart: HashSet<&String> = keys.iter().collect();
+        assert_eq!(apart.len(), 4, "reason: one_key_for_two_places");
+        // the first reviewer's open failed: every other is opened, and named after
+        h.open_as(&keys[0], "seat_w", "claude");
+        h.open_as(&keys[1], "seat_x", "claude");
+        h.open_as(&keys[3], "seat_q", "claude");
+        let unnamed = [
+            "0 running seat_w t1",
+            "1 running seat_x t2",
+            "reviewer not_opened - t1+t2",
+            "reviewer2 running seat_q t1+t2",
+        ];
+        assert_eq!(crew(&h, &any), unnamed, "reason: opened_and_not_known");
+        h.name("t1", Role::Write, "seat_w");
+        h.name("t2", Role::Write, "seat_x");
+        for t in ["t1", "t2"] {
+            h.name(t, Role::Review, "seat_q");
+        }
+        let one_short = [
+            "0 running seat_w ",
+            "1 running seat_x ",
+            "reviewer not_opened - t1+t2",
+            "reviewer2 running seat_q ",
+        ];
+        assert_eq!(crew(&h, &any), one_short, "reason: place_of_another");
+        assert_eq!(
+            open_key(&h, "reviewer"),
+            keys[2],
+            "reason: failed_open_used_its_key"
+        );
+        h.open_as(&keys[2], "seat_r", "codex");
+        for t in ["t1", "t2"] {
+            h.name(t, Role::Review, "seat_r");
+        }
+        let p = Places::of(4, &["seat_w", "seat_x"], &["seat_q"]);
+        let both = [
+            "0 running seat_w ",
+            "1 running seat_x ",
+            "reviewer not_running seat_r ",
+            "reviewer2 no_place seat_q ",
+        ];
+        assert_eq!(crew(&h, &p), both, "reason: not_said_how_it_is");
+        // put away: opened anew in its own place, under a key of its own
+        h.away("seat_r");
+        assert_eq!(
+            crew(&h, &any),
+            one_short,
+            "reason: put_away_moves_the_other"
+        );
+        let anew = open_key(&h, "reviewer");
+        assert!(!keys.contains(&anew), "reason: the_one_put_away_again");
+        h.away("seat_w");
+        assert_eq!(
+            crew(&h, &any)[0],
+            "0 not_opened - t1",
+            "reason: writer_put_away"
+        );
+        h.open_as(&open_key(&h, "0"), "seat_v", "claude");
+        assert_eq!(
+            crew(&h, &any)[..2],
+            ["0 running seat_v t1", "1 running seat_x "]
+        );
+    }
+
+    // DTM22 (DNW78) those named by hand, or before places had keys, are known by their brand, not
+    // by who was named first; what another writes is not taken from it; with no task none is opened
+    #[test]
+    fn who_was_named_by_hand_is_known_by_its_brand() {
+        let h = here();
+        planned(&h);
+        let any = Places::default();
+        h.open_as("k1", "seat_q", "claude");
+        h.open_as("k2", "seat_r", "codex");
+        h.open_as("k3", "seat_w", "claude");
+        for s in ["seat_q", "seat_r"] {
+            for t in ["t1", "t2"] {
+                h.name(t, Role::Review, s);
+            }
+        }
+        h.name("t1", Role::Write, "seat_w");
+        let rows = [
+            "0 running seat_w ",
+            "1 not_opened - t2",
+            "reviewer running seat_r ",
+            "reviewer2 running seat_q ",
+        ];
+        assert_eq!(crew(&h, &any), rows, "reason: known_by_who_was_first");
+        // one writes all of it: the second of the plan has nothing left, and is not opened for it
+        h.name("t2", Role::Write, "seat_w");
+        assert_eq!(crew(&h, &any)[1], "1 taken - ", "reason: taken_from_it");
+        // one that writes a task of the team reviews none for it
+        h.away("seat_r");
+        h.open_as("k4", "seat_x", "codex");
+        h.name("t2", Role::Write, "seat_x");
+        h.name("t1", Role::Review, "seat_x");
+        assert_eq!(crew(&h, &any)[2], "reviewer not_opened - t2");
+        // who may be closed for a place: one that runs with nothing left of what it is named for
+        h.open_as("k5", "seat_z", "claude");
+        h.name("t1", Role::Review, "seat_z");
+        let up = Places::of(4, &["seat_q", "seat_z", BREAKER], &[]);
+        let v = ok(read_answer(&h.cx(), P, &up));
+        assert_eq!(v["finished"], json!([]), "reason: one_with_work_named");
+        // put aside, there is nothing to open one for
+        h.defer("s1");
+        assert_eq!(
+            crew(&h, &any)[0],
+            "0 no_task - ",
+            "reason: opened_for_nothing"
+        );
+        let v = ok(read_answer(&h.cx(), P, &up));
+        let who = v["finished"].as_array().expect("list").iter();
+        let who: Vec<&str> = who.filter_map(|s| s["seat"].as_str()).collect();
+        assert_eq!(who, ["seat_z"], "reason: who_to_close_unsaid");
     }
 
     // DTM3 (r3 L2) a brand changed with no model gets its default; one that never said one is

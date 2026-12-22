@@ -28,6 +28,14 @@ pub const CALL_WHY_TURN: &str = "turn";
 pub const CALL_WHY_PLUGIN_OFF: &str = "plugin_off";
 /// Why a row was written: the seat was started again and is told again.
 pub const CALL_WHY_CALLED_BACK: &str = "called_back";
+/// Why a row was written: the seat, started again after a stop, was told of this before. Its
+/// letter says so: what is done is not done again.
+pub const CALL_WHY_AGAIN: &str = "again";
+/// Why a row was written: the plugin was switched off and on since. Its letter waits for the
+/// person: what a plugin that was off let lie is not made up for.
+pub const CALL_WHY_WAS_OFF: &str = "was_off";
+/// Why a row was written: its project had not moved for long. Its letter waits for the person.
+pub const CALL_WHY_OLD: &str = "old";
 
 /// What a seat is called to do: the act on the item, the ticket it is about (none: no ticket
 /// yet) and the item's last step (none: not claimed yet).
@@ -57,6 +65,7 @@ pub struct CallWant {
     pub id: String,
     pub key: CallKey,
     pub how: String,
+    pub why: String,
 }
 
 /// What a turn left: the seat's calls on now (oldest first), and the rows this turn wrote.
@@ -118,6 +127,39 @@ pub(super) fn calls_on_in(c: &Connection, seat: &str) -> rusqlite::Result<Vec<Ca
     rows.collect()
 }
 
+/// The task itself, and the tasks of its project.
+const OF_ITEM: &str = "= ?1";
+const OF_PROJECT: &str = "IN (SELECT id FROM items WHERE project =
+    (SELECT project FROM items WHERE id = ?1))";
+const THE_PROJECT: &str = "(SELECT project FROM items WHERE id = ?1)";
+
+/// When one of the items `of` (with `item`) last moved: whatever a seat, the person or AIB did
+/// that can give someone their turn. A table added later for such a thing is to be added here.
+fn moved_in(c: &Connection, of: &str, item: &str) -> rusqlite::Result<Option<String>> {
+    let sql = format!(
+        "SELECT MAX(at) FROM (
+             SELECT MAX(at) AS at FROM steps WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM tickets WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_roles WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_testers WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_sendbacks WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM defers WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_prereqs WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM item_marks WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM afterclean_marks WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM guard_answers WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM cell_reports WHERE item {of}
+             UNION ALL SELECT MAX(at) FROM resource_marks WHERE item {of}
+             UNION ALL SELECT MAX(a.at) FROM wait_answers a JOIN waits w ON w.id = a.wait
+                 WHERE w.item {of}
+             UNION ALL SELECT MAX(at) FROM project_folders WHERE project = {THE_PROJECT}
+             UNION ALL SELECT MAX(at) FROM rulebook_assigns WHERE project = {THE_PROJECT}
+             UNION ALL SELECT MAX(last_alive) FROM spans WHERE kind = 'work'
+                 AND run IN (SELECT 'task:' || id FROM items WHERE id {of}))"
+    );
+    c.query_row(&sql, params![item], |r| r.get(0))
+}
+
 fn insert_call(tx: &Transaction<'_>, r: &CallRow) -> rusqlite::Result<usize> {
     tx.execute(
         "INSERT INTO seat_calls (id, seat, item, act, about, step, state, how, why, at)
@@ -176,7 +218,7 @@ fn turn_in(
             key: w.key,
             state: CALL_ON.to_owned(),
             how: w.how,
-            why: CALL_WHY_TURN.to_owned(),
+            why: w.why,
             at: at.to_owned(),
         };
         insert_call(tx, &row)?;
@@ -290,6 +332,29 @@ impl FlowDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// Whether the call `key` of `seat` would be on for the first time since the plugin was
+    /// switched off: the seat's last row is that end, and the task has not moved since.
+    pub fn off_since(&self, seat: &str, key: &CallKey) -> Result<bool> {
+        let c = self.read()?;
+        let sql = format!("{CALL_SELECT} WHERE c.seat = ?1 ORDER BY c.rowid DESC LIMIT 1");
+        let last = c.query_row(&sql, params![seat], call_from).optional()?;
+        let Some(off) = last.filter(|r| r.why == CALL_WHY_PLUGIN_OFF) else {
+            return Ok(false);
+        };
+        let moved = moved_in(&c, OF_ITEM, &key.item)?;
+        Ok(moved.is_none_or(|at| at <= off.at))
+    }
+
+    /// When the task last moved ([`moved_in`]). None: never.
+    pub fn moved_at(&self, item: &str) -> Result<Option<String>> {
+        Ok(moved_in(&*self.read()?, OF_ITEM, item)?)
+    }
+
+    /// [`FlowDb::moved_at`] of whichever task of `item`'s project moved last.
+    pub fn project_moved_at(&self, item: &str) -> Result<Option<String>> {
+        Ok(moved_in(&*self.read()?, OF_PROJECT, item)?)
+    }
+
     /// The letter of the call row `call` is in the message library (said once; again is nothing).
     pub fn call_sent(&self, call: &str, at: &str) -> Result<()> {
         let (call, at) = (call.to_owned(), at.to_owned());
@@ -309,6 +374,33 @@ impl FlowDb {
             tx.commit()?;
             Ok(())
         })
+    }
+
+    /// Why the letter of the call row `call` did not go; `None`: it went, or is asked of nobody
+    /// any more. Whether that is news. Kept while aibd runs: a start sends what is unsent again,
+    /// and says it anew.
+    pub fn call_untold(&self, call: &str, why: Option<&'static str>) -> bool {
+        let mut all = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+        match why {
+            Some(w) => all.insert(call.to_owned(), w) != Some(w),
+            None => all.remove(call).is_some(),
+        }
+    }
+
+    /// The calls on now whose letter did not go, each with why, oldest first.
+    pub fn calls_untold(&self) -> Result<Vec<(CallRow, &'static str)>> {
+        let all = {
+            let kept = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.clone()
+        };
+        let mut out = Vec::new();
+        for (id, why) in all {
+            if let Some(row) = self.call_on(&id)? {
+                out.push((row, why));
+            }
+        }
+        out.sort_by(|a, b| (&a.0.at, &a.0.id).cmp(&(&b.0.at, &b.0.id)));
+        Ok(out)
     }
 
     /// When the letter of the call row `call` went into the message library; none: not yet.
@@ -369,10 +461,20 @@ impl FlowDb {
 
     /// Every call on of `seat` (none: of every seat) taken back because of `why`; how many.
     pub fn calls_end(&self, seat: Option<&str>, why: &str, at: &str) -> Result<usize> {
+        self.end_calls(seat, &[], why, at)
+    }
+
+    /// [`FlowDb::calls_end`] of `seat`, the rows `stay` left as they are.
+    pub fn calls_end_but(&self, seat: &str, stay: &[String], why: &str, at: &str) -> Result<usize> {
+        self.end_calls(Some(seat), stay, why, at)
+    }
+
+    fn end_calls(&self, seat: Option<&str>, stay: &[String], why: &str, at: &str) -> Result<usize> {
         let (seat, why, at) = (seat.map(str::to_owned), why.to_owned(), at.to_owned());
+        let stay = stay.to_vec();
         self.write(move |c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let on: Vec<CallRow> = {
+            let mut on: Vec<CallRow> = {
                 let sql = format!(
                     "{CALL_SELECT} WHERE (?1 IS NULL OR c.seat = ?1) AND {CALL_IS_ON}
                      ORDER BY c.rowid"
@@ -381,6 +483,7 @@ impl FlowDb {
                 let rows = st.query_map(params![seat], call_from)?;
                 rows.collect::<rusqlite::Result<_>>()?
             };
+            on.retain(|r| !stay.contains(&r.id));
             for r in &on {
                 end_call(&tx, r, &why, &at)?;
             }

@@ -170,6 +170,8 @@ pub const OP_ACCEPT: &str = "dev_flow.accept";
 pub const ITEM_MOVE: &str = "dev_flow_item_move";
 /// The person's 「再看一次」 on a task waiting for disk space (page only; 甲段其餘 §C).
 pub const ITEM_RECHECK: &str = "dev_flow_item_recheck";
+/// The letters a seat was not told, sent now (the person's 再叫一次).
+pub const CALL_AGAIN: &str = "dev_flow_call_again";
 /// The person's 合回 of an item whose reviews light it (page only; 3.1 §5): aibd merges the
 /// head the passes are on, through `seats::merge_back` with that head expected.
 pub const MERGE_BACK: &str = "dev_flow_merge_back";
@@ -207,7 +209,7 @@ pub const TASK_ACCEPT: &str = "dev_flow_task_accept";
 pub const OP_TASK_ACCEPT: &str = "dev_flow.task_accept";
 
 /// The reads `capabilities.ai_dev_flow` lists.
-pub const READS: [&str; 38] = [
+pub const READS: [&str; 39] = [
     crate::guard::DEV_FLOW_PROJECTS,
     crate::guard::DEV_FLOW_PROJECT,
     crate::guard::DEV_FLOW_ITEM,
@@ -228,6 +230,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_PROJECT_TREE,
     crate::guard::DEV_FLOW_PROJECT_WAITING,
     crate::guard::DEV_FLOW_PROJECT_SEATS,
+    crate::guard::DEV_FLOW_PROJECT_NEXT,
     crate::guard::DEV_FLOW_PROJECT_CELLS,
     crate::guard::DEV_FLOW_BOARD,
     crate::guard::DEV_FLOW_PROJECT_BREAKDOWN,
@@ -248,7 +251,7 @@ pub const READS: [&str; 38] = [
     crate::guard::DEV_FLOW_ITEM_TESTERS,
 ];
 /// The acts `capabilities.ai_dev_flow` lists.
-pub const ACTS: [&str; 69] = [
+pub const ACTS: [&str; 72] = [
     crate::dev_flow::CREATE,
     ITEM_ADD,
     ITEM_EDIT,
@@ -258,6 +261,7 @@ pub const ACTS: [&str; 69] = [
     ITEM_MOVE,
     crate::dev_flow_split::ITEM_SKIP,
     ITEM_RECHECK,
+    CALL_AGAIN,
     MERGE_BACK,
     RULEBOOK_EDIT,
     AI_LANG_SET,
@@ -291,6 +295,8 @@ pub const ACTS: [&str; 69] = [
     crate::dev_flow_team::TEAM_PROPOSE,
     crate::dev_flow_team::TEAM_EDIT,
     crate::dev_flow_team::TEAM_RESTORE,
+    crate::dev_flow_team_open::TEAM_OPEN,
+    crate::dev_flow_try::TRY,
     crate::dev_flow_four::SMALL_ADD,
     crate::dev_flow_four::WAIT_ANSWER,
     crate::dev_flow_four::USAGE_LIMIT_SET,
@@ -392,6 +398,8 @@ pub enum FlowAct {
     Accept,
     ItemMove,
     ItemRecheck,
+    /// 再叫一次: the letters of a seat that did not go.
+    CallAgain,
     MergeBack,
     RulebookEdit,
     AiLangSet,
@@ -413,7 +421,7 @@ pub enum FlowAct {
 }
 
 impl FlowAct {
-    pub const ALL: [FlowAct; 24] = [
+    pub const ALL: [FlowAct; 25] = [
         FlowAct::ProjectCreate,
         FlowAct::ItemAdd,
         FlowAct::ItemEdit,
@@ -422,6 +430,7 @@ impl FlowAct {
         FlowAct::Accept,
         FlowAct::ItemMove,
         FlowAct::ItemRecheck,
+        FlowAct::CallAgain,
         FlowAct::MergeBack,
         FlowAct::RulebookEdit,
         FlowAct::AiLangSet,
@@ -450,6 +459,7 @@ impl FlowAct {
             FlowAct::Accept => ACCEPT,
             FlowAct::ItemMove => ITEM_MOVE,
             FlowAct::ItemRecheck => ITEM_RECHECK,
+            FlowAct::CallAgain => CALL_AGAIN,
             FlowAct::MergeBack => MERGE_BACK,
             FlowAct::RulebookEdit => RULEBOOK_EDIT,
             FlowAct::AiLangSet => AI_LANG_SET,
@@ -501,6 +511,7 @@ pub fn who_may(act: FlowAct) -> WhoMay {
         FlowAct::Accept => WhoMay::PageOnly,
         FlowAct::ItemMove => WhoMay::PageOnly,
         FlowAct::ItemRecheck => WhoMay::PageOnly,
+        FlowAct::CallAgain => WhoMay::PageOnly,
         // 3.1 §5: AI 不能自己合 (規格 8)
         FlowAct::MergeBack => WhoMay::PageOnly,
         // 2.1 (R24): the rules and the AI's language are the person's own
@@ -1341,6 +1352,7 @@ fn project_items_answer(on: bool, opened: Opened, id: &str) -> Said {
         StatusCode::OK,
         json!({
             "project": t.project.id,
+            "name": t.project.name,
             "tree_rev": t.project.tree_rev,
             "rulebook": rulebook,
             "items": items,
@@ -1356,8 +1368,28 @@ async fn read_off(id: String, f: fn(bool, Opened, &str) -> Said) -> Response {
 
 /// `GET /api/v1/dev-flow/items/{id}`: the item, the cell it is in, its rules, its last tickets
 /// and who writes and reviews it.
-pub async fn item(UrlPath(id): UrlPath<String>) -> Response {
-    read_off(id, item_answer).await
+pub async fn item(
+    axum::extract::State(st): axum::extract::State<AppState>,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    let places = crate::dev_flow_seats::Places::now(&st.sessions);
+    let read = move || item_answer(plugin_on(), opened(), &id).map(|a| with_rest(a, &places));
+    let got = tokio::task::spawn_blocking(read).await;
+    said(got.unwrap_or_else(|_| Err(not_finished())))
+}
+
+/// `progress.resting` of a task said to be worked: its AIs run and are all in no turn.
+fn with_rest(
+    (code, mut v): (StatusCode, Value),
+    places: &crate::dev_flow_seats::Places,
+) -> (StatusCode, Value) {
+    let named = |role: &str| v["roles"][role].as_array().cloned().unwrap_or_default();
+    let all: Vec<Value> = named("write").into_iter().chain(named("review")).collect();
+    let rests = |s: &Value| s.as_str().is_some_and(|s| places.rests(s));
+    if v["progress"]["state"] == "working" && !all.is_empty() && all.iter().all(rests) {
+        v["progress"]["resting"] = json!(true);
+    }
+    (code, v)
 }
 
 /// `GET /api/v1/dev-flow/projects/{id}/items`: the project's tree_rev and every item of it
@@ -1485,6 +1517,16 @@ struct RecheckBody {
     idem_key: String,
 }
 
+/// `dev_flow_call_again`'s body: the seat to tell.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallAgainBody {
+    #[serde(rename = "type")]
+    _kind: String,
+    seat: String,
+    idem_key: String,
+}
+
 /// `dev_flow_item_assign`'s body: `cancel` takes the seat off the role.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1529,6 +1571,7 @@ const ASSIGN_TAKES: &str = "type, item, role, seat, cancel, idem_key";
 const ACCEPT_TAKES: &str = "type, item, verdict, ticket, lines, saw, cell, idem_key";
 const MOVE_TAKES: &str = "type, item, parent, position, tree_rev, idem_key";
 const RECHECK_TAKES: &str = "type, item, idem_key";
+const CALL_AGAIN_TAKES: &str = "type, seat, idem_key";
 const MERGE_TAKES: &str = "type, item, idem_key";
 const RULEBOOK_TAKES: &str =
     "type, rulebook, base_version, cells, restore, dry_run, backfill_ok, idem_key";
@@ -2012,6 +2055,9 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         return replayed(&first);
     }
     let item = item_of(&db, &b.item)?;
+    if kind == TicketKind::Claim {
+        crate::dev_flow_split::not_outdated(&db, &item.project)?;
+    }
     let Some(steps) = cx.steps.clone() else {
         return Err(Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -2056,8 +2102,18 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         body: b.body,
         at: fresh.now.clone(),
     };
+    // another review had moved the task: this one is kept beside it (`late`), and moved nothing
+    let late = after.late();
+    let answer = move |row: &TicketRow| {
+        let mut v = json!({ "ticket": ticket_json(row) });
+        if late {
+            v["late"] = json!(true);
+        }
+        v
+    };
+    let said = move |row: &TicketRow| kept_text(StatusCode::OK, &answer(row));
     let w = db
-        .file_ticket_with(t, filer, extra, key, kept, ticket_done)
+        .file_ticket_with(t, filer, extra, key, kept, said)
         .map_err(read_failed)?;
     if let Wrote::New(row) = &w {
         if let Some(l) = listed {
@@ -2069,7 +2125,7 @@ fn file_answer(cx: &Cx<'_>, filer: Filer, who: &str, body: &Value, fresh: Fresh)
         // 席交單時 (甲段其餘 §C): a task held for space is looked at again
         crate::dev_flow_resource::ticket_filed(&row.item);
     }
-    wrote(w, |row| json!({ "ticket": ticket_json(&row) }))
+    wrote(w, |row| answer(&row))
 }
 
 /// 合回 (3.1 §5): lit for the item now (`dev_flow_steps::merge_state`, the review list read at
@@ -2209,7 +2265,7 @@ async fn merged_mark(item: Option<String>, r: Response) -> Response {
 /// 甲段其餘 §D (R25): a seat named to write or review is one the main database has and has not
 /// archived, whatever the page says it opened; 409 `seat_not_open` else, nothing written and
 /// nothing kept under the key (a refusal of the moment).
-fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+pub(crate) fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
     match store.seat(seat) {
         Ok(Some(s)) if s.state != aib_store::ARCHIVED => Ok(()),
         Ok(_) => Err(Refused::new(
@@ -2222,6 +2278,35 @@ fn seat_named_ok(store: &Store, seat: &str) -> Result<(), Refused> {
             Err(not_finished())
         }
     }
+}
+
+/// 「再叫一次」: what the seat is called to is judged now and every letter it has still to get is
+/// sent, each under its own key, so one that went is not sent twice. Nothing is kept under the
+/// request's key: sent again, it is another look.
+fn call_again_answer(cx: &Cx<'_>, body: &Value) -> Said {
+    cx.db()?;
+    let b: CallAgainBody = parse(body, CALL_AGAIN_TAKES)?;
+    check_idem(&b.idem_key)?;
+    if !seat_ok(&b.seat) {
+        return Err(bad("invalid_request", "seat is a seat's id"));
+    }
+    seat_named_ok(cx.store, &b.seat)?;
+    let Some(steps) = cx.steps.as_deref() else {
+        return Err(Refused::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "dev_flow_unavailable",
+            "who is called to what is not running; see the log",
+        ));
+    };
+    let desk = steps.desk();
+    let judged = desk.now_for(&b.seat);
+    let told = desk.tell(&b.seat, true).map_err(read_failed)?;
+    let left = steps.untold_of(&b.seat).map_err(read_failed)?;
+    Ok((
+        StatusCode::OK,
+        json!({ "seat": b.seat, "judged": judged, "sent": told.sent, "queued": told.queued,
+            "before": told.before, "left": left.len(), "why": left.first() }),
+    ))
 }
 
 /// 「再看一次」 (甲段其餘 §C): one look at a task held for disk space, kept under the key as
@@ -2287,6 +2372,13 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     }
     if !b.cancel {
         seat_named_ok(cx.store, &b.seat)?;
+        if role.is_some() {
+            works_ok(cx.store, &b.seat)?;
+        }
+        if role == Some(Role::Write) {
+            let of = item_of(&db, &b.item)?;
+            crate::dev_flow_split::not_outdated(&db, &of.project)?;
+        }
         // FLOW 6.2.2 §2.1: no seat named while a rollback of the project runs
         crate::dev_flow_four::not_rolling_back(&db, &b.item)?;
     }
@@ -2306,6 +2398,20 @@ fn assign_answer(cx: &Cx<'_>, who: &str, body: &Value, fresh: Fresh) -> Said {
     let key = key_of(who, b.idem_key, body_sha(body), &fresh.now);
     let w = db.assign(r, key, kept, role_done).map_err(read_failed)?;
     wrote(w, |row| json!({ "role": role_json(&row) }))
+}
+
+/// 409 `no_flow_tool`: whatever a seat is named for it hands something in, and that is with the
+/// flow's tool ([`crate::dev_flow_brand::works_the_flow`]).
+fn works_ok(store: &Store, seat: &str) -> Result<(), Refused> {
+    if crate::dev_flow_brand::cannot_work(store, seat) {
+        return Err(Refused::new(
+            StatusCode::CONFLICT,
+            crate::dev_flow_brand::NO_FLOW_TOOL,
+            "a seat opened so has no tool of the flow to hand anything in with: name one of a \
+             brand and a mode that has",
+        ));
+    }
+    Ok(())
 }
 
 /// The role of [`ITEM_ASSIGN`](FlowAct::ItemAssign) that is not one of [`Role`]: the seat that
@@ -2335,6 +2441,7 @@ fn tester_answer(
                  name one of another brand",
             ));
         }
+        works_ok(cx.store, &b.seat)?;
     }
     // read before its spans: what the task came to since is planned again
     let mut leaves = db.tester_leaves(&b.item).map_err(read_failed)?;
@@ -2465,7 +2572,7 @@ fn back_of(db: &FlowDb, b: &SendBackRow) -> (String, String) {
 /// 驗收 too; `back` (不對) on that very task is let through: it sends the work back from there.
 /// A task put aside holds nothing ([`rb::counted_tasks`]). One in a cell of a kind this build does
 /// not know holds the 驗收 too (afb95 on b21db0038 L1): what it waits on is not known here.
-fn not_waiting(
+pub(crate) fn not_waiting(
     db: &FlowDb,
     item: &ItemRow,
     cell: &str,
@@ -4468,6 +4575,7 @@ pub(crate) fn page_answer(
         FlowAct::Accept => accept_answer(cx, who, body, fresh),
         FlowAct::ItemMove => move_answer(cx, &who.key, body, fresh),
         FlowAct::ItemRecheck => recheck_answer(cx, &who.key, body, fresh),
+        FlowAct::CallAgain => call_again_answer(cx, body),
         FlowAct::MergeBack => Err(bad(
             "invalid_request",
             "dev_flow_merge_back is answered by its own arm",
@@ -4513,6 +4621,8 @@ fn id_prefix(act: FlowAct) -> &'static str {
         FlowAct::Accept => TICKET_ID_PREFIX,
         FlowAct::ItemMove => ITEM_ID_PREFIX,
         FlowAct::ItemRecheck => ITEM_ID_PREFIX,
+        // it makes no row
+        FlowAct::CallAgain => ITEM_ID_PREFIX,
         FlowAct::MergeBack => ITEM_ID_PREFIX,
         FlowAct::RulebookEdit => BACKFILL_ID_PREFIX,
         FlowAct::AiLangSet => SETTING_ID_PREFIX,
@@ -4655,7 +4765,7 @@ pub async fn seat_act(st: AppState, seat: String, body: Value) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::dev_flow_resume::{first_action, plan_at_start, plan_called_back, Act, Marks};
     use crate::dev_flow_split::{skip_the_older_way, ITEM_SKIP};
@@ -4903,9 +5013,10 @@ mod tests {
         /// A new id with the prefix aibd gives the act's row (the flow's notes take those only).
         fn fresh_as(&self, prefix: &str) -> Fresh {
             let n = self.n.fetch_add(1, Ordering::SeqCst);
+            let clock = self.notes.clock.lock().expect("clock").clone();
             Fresh {
                 id: format!("{prefix}{n}"),
-                now: AT.to_owned(),
+                now: clock.unwrap_or_else(|| AT.to_owned()),
             }
         }
 
@@ -5136,7 +5247,7 @@ mod tests {
     }
 
     /// A seat in the main database as an open writes it (甲段其餘 §D, R25: a role names one).
-    fn seat_in(store: &Store, id: &str) {
+    pub(crate) fn seat_in(store: &Store, id: &str) {
         let seat = aib_store::Seat {
             seat_id: id.to_owned(),
             name: id.to_owned(),
@@ -5156,6 +5267,46 @@ mod tests {
             payload: json!({}),
         };
         let made = store.create_seat(seat, event, None, 201, json!({}));
+        assert!(made.is_ok(), "reason: seat_not_made {id}");
+    }
+
+    /// [`seat_in`], opened with `provider` in `mode`.
+    pub(crate) fn seat_as(store: &Store, id: &str, provider: &str, mode: &str) {
+        let seat = aib_store::Seat {
+            seat_id: id.to_owned(),
+            name: id.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let meta = aib_store::SeatMeta {
+            seat_id: id.to_owned(),
+            provider: provider.to_owned(),
+            role: None,
+            cwd: "x".to_owned(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: AT.to_owned(),
+            mode: Some(mode.to_owned()),
+            axis_id: None,
+            cabin: None,
+        };
+        let event = aib_store::NewEvent {
+            event_id: format!("ev_{id}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: id.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat_with_meta(seat, meta, event, None, 201, json!({}));
         assert!(made.is_ok(), "reason: seat_not_made {id}");
     }
 
@@ -5595,6 +5746,7 @@ mod tests {
             FlowAct::Accept => known(parse::<AcceptBody>(&body, ACCEPT_TAKES).map(drop)),
             FlowAct::ItemMove => known(parse::<ItemMoveBody>(&body, MOVE_TAKES).map(drop)),
             FlowAct::ItemRecheck => known(parse::<RecheckBody>(&body, RECHECK_TAKES).map(drop)),
+            FlowAct::CallAgain => known(parse::<CallAgainBody>(&body, CALL_AGAIN_TAKES).map(drop)),
             FlowAct::MergeBack => known(parse::<MergeBody>(&body, MERGE_TAKES).map(drop)),
             FlowAct::RulebookEdit => known(parse::<RulebookBody>(&body, RULEBOOK_TAKES).map(drop)),
             FlowAct::AiLangSet => known(parse::<AiLangBody>(&body, AI_LANG_TAKES).map(drop)),
@@ -13403,6 +13555,14 @@ mod tests {
     // ---- FLOW 2.4.5 B: whom the flow calls (`called.rs` beside) ----
 
     mod called;
+
+    // ---- the same on the tasks a breakdown made (`made.rs` beside) ----
+
+    mod made;
+
+    // ---- the next thing for the person (`next.rs` beside) ----
+
+    mod next;
 
     // ---- FLOW 3.3.8: 先不做, one act (`aside.rs` beside) ----
 

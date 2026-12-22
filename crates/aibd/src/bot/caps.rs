@@ -163,6 +163,15 @@ pub fn is_bot(provider: &str) -> bool {
     of(provider).is_some_and(|c| c.wired)
 }
 
+/// The wired bots paid by use: each letter costs.
+pub fn paid_brands() -> Vec<&'static str> {
+    TABLE
+        .iter()
+        .filter(|c| c.wired && c.via == Via::Api)
+        .map(|c| c.id)
+        .collect()
+}
+
 /// How a seat of this provider word's letters go; none for a word that is no wired bot.
 pub fn via_of(provider: &str) -> Option<Via> {
     of(provider).filter(|c| c.wired).map(|c| c.via)

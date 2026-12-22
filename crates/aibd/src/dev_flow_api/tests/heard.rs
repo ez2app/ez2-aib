@@ -319,7 +319,12 @@ fn a_seat_aib_does_not_hear_is_not_named_for_it() {
         assert_eq!(unheard("seat_x"), false);
         assert_eq!(unheard("seat_l"), false);
         let named = h.page(&assign(&item, "tester", "seat_g", "t1"));
-        let want = if no { "tester_not_heard" } else { "" };
+        // with nothing to hear it still has no tool to report with
+        let want = if no {
+            "tester_not_heard"
+        } else {
+            "no_flow_tool"
+        };
         assert_eq!(code(&named).1, want, "reason: named {proof}");
         ok(h.page(&assign(&item, "tester", "seat_x", "t2")));
         // taken off again whatever the brand

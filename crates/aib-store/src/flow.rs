@@ -274,7 +274,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -7371,6 +7371,8 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 /// it: on macOS and Linux that lets go of every lock the process has on it (18992, 3.3.7 N4).
 pub struct FlowDb {
     path: PathBuf,
+    /// The calls whose letter did not go, and why ([`FlowDb::call_untold`]); of this run.
+    untold: std::sync::Mutex<BTreeMap<String, &'static str>>,
     idle: reader::Idle,
     tx: Option<mpsc::Sender<Job>>,
     writer: Option<JoinHandle<()>>,
@@ -7404,6 +7406,7 @@ impl FlowDb {
             .map_err(|_| FlowOpenError::Writer)?;
         Ok(FlowDb {
             path: path.to_path_buf(),
+            untold: std::sync::Mutex::default(),
             idle: reader::Idle::default(),
             tx: Some(tx),
             writer: Some(writer),
@@ -8998,6 +9001,19 @@ impl FlowDb {
         Ok(talk_in(&c, project)?)
     }
 
+    /// The talk in force whose thread is `thread_id`, if a project has one.
+    pub fn talk_in_thread(&self, thread_id: &str) -> Result<Option<TalkRow>> {
+        let c = self.read()?;
+        let last = c
+            .query_row(
+                &format!("{TALK_SELECT} WHERE thread_id = ?1 ORDER BY rowid DESC LIMIT 1"),
+                params![thread_id],
+                talk_from,
+            )
+            .optional()?;
+        Ok(last)
+    }
+
     /// Write the project's talk once (一個專案只一條): a project with one already is
     /// `TalkThere` with it, nothing written; `TalkRow::project` must be a project.
     pub fn open_talk(
@@ -9272,6 +9288,12 @@ impl FlowDb {
     }
 
     // ---- FLOW 5.1.1-5.1.3: the breakdown, its order and 先不做 (做法 r3; version V_SPLIT) ----
+
+    /// Whether a claim was filed in `project`: from then on it is not broken down again.
+    pub fn started(&self, project: &str) -> Result<bool> {
+        let c = self.read()?;
+        Ok(started_in(&c, project)?)
+    }
 
     /// Write a breakdown as the project's next version (1, 2, …) in one transaction with its
     /// items, their lines and marks, its 要先有 and the request (18992 r1 L2: all of it or none
@@ -11859,13 +11881,88 @@ fn answer_wait_in(
     Ok(Ok(()))
 }
 
-/// The usage the project counted toward its limit (rows with a conversion).
+/// The usage the project counted toward its limit: the rows of `usage_counts` with a
+/// conversion, and what the turns of its AIs wrote and read for the first time
+/// ([`rounds`], every item of the project; one put aside is spent all the same).
 fn usage_total_in(c: &Connection, project: &str) -> rusqlite::Result<i64> {
     c.query_row(
-        "SELECT COALESCE(SUM(milli), 0) FROM usage_counts WHERE project = ?1",
+        "SELECT (SELECT COALESCE(SUM(milli), 0) FROM usage_counts WHERE project = ?1)
+              + (SELECT COALESCE(SUM(s.output + s.fresh), 0)
+                   FROM round_shares s JOIN items i ON i.id = s.item WHERE i.project = ?1)",
         params![project],
         |r| r.get(0),
     )
+}
+
+/// What stands behind a project's usage: whether anything of it has a number at all (none: the
+/// total is no 0, it is not known), and whether something worked here has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsageKnown {
+    pub any: bool,
+    pub all: bool,
+}
+
+/// [`UsageKnown`] of `project`. Without a number: a row with no conversion, a turn whose program
+/// said none, and a seat that wrote or reviewed here with no turn told (a codex seat).
+fn usage_known_in(c: &Connection, project: &str) -> rusqlite::Result<UsageKnown> {
+    c.query_row(
+        "WITH shares AS (
+             SELECT r.seat AS seat, s.output AS n
+               FROM round_shares s JOIN items i ON i.id = s.item JOIN rounds r ON r.id = s.round
+              WHERE i.project = ?1),
+         worked AS (
+             SELECT substr(s.who, 6) AS seat FROM spans s
+               JOIN items i ON i.id = substr(s.run, length(?2) + 1)
+              WHERE i.project = ?1 AND substr(s.run, 1, length(?2)) = ?2
+                AND s.kind = 'work' AND substr(s.who, 1, 5) = 'seat:'
+             UNION
+             SELECT t.who FROM tickets t JOIN items i ON i.id = t.item
+              WHERE i.project = ?1 AND t.kind = 'review' AND t.who <> ?3)
+         SELECT EXISTS (SELECT 1 FROM usage_counts WHERE project = ?1 AND milli IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM shares WHERE n IS NOT NULL),
+                EXISTS (SELECT 1 FROM usage_counts WHERE project = ?1 AND milli IS NULL)
+             OR EXISTS (SELECT 1 FROM shares WHERE n IS NULL)
+             OR EXISTS (SELECT 1 FROM worked WHERE seat NOT IN (SELECT seat FROM shares))",
+        params![project, dry::FLOW_RUN_PREFIX, PERSON],
+        |r| {
+            Ok(UsageKnown {
+                any: r.get(0)?,
+                all: !r.get::<_, bool>(1)?,
+            })
+        },
+    )
+}
+
+/// The 80 % reminder of `project` at its usage now, written when its limit is that near and it
+/// has none for this limit yet (`usage_80:<limit>`; a limit changed is counted again).
+fn remind_80_in(
+    tx: &Transaction<'_>,
+    p: &ProjectRow,
+    total: i64,
+    wait_id: String,
+    at: &str,
+) -> rusqlite::Result<Option<WaitRow>> {
+    let Some(budget) = p.budget_milli.filter(|b| usage_past_80(total, *b)) else {
+        return Ok(None);
+    };
+    let key = format!("{WAIT_USAGE_80}:{budget}");
+    if latest_wait_in(tx, &p.id, &key)?.is_some() {
+        return Ok(None);
+    }
+    let text = json!({ "budget_milli": budget, "used_milli": total }).to_string();
+    let w = WaitRow {
+        id: wait_id,
+        project: p.id.clone(),
+        item: None,
+        kind: WAIT_USAGE_80.to_owned(),
+        key,
+        content_sha256: sha256_hex(&text),
+        content_json: text,
+        step_json: None,
+        made_at: at.to_owned(),
+    };
+    insert_wait(tx, &w)?;
+    Ok(Some(w))
 }
 
 /// 80 % of a limit reached: `total * 100 >= budget * 80`, a limit above 0 only.
@@ -12091,27 +12188,7 @@ impl FlowDb {
                 params![u.id, u.project, u.item, u.brand, u.milli, u.at],
             )?;
             let total = usage_total_in(&tx, &u.project)?;
-            let mut warned = None;
-            if let Some(budget) = p.budget_milli.filter(|b| usage_past_80(total, *b)) {
-                let key = format!("{WAIT_USAGE_80}:{budget}");
-                if latest_wait_in(&tx, &u.project, &key)?.is_none() {
-                    let content = json!({ "budget_milli": budget, "used_milli": total });
-                    let text = content.to_string();
-                    let w = WaitRow {
-                        id: wait_id,
-                        project: u.project.clone(),
-                        item: None,
-                        kind: WAIT_USAGE_80.to_owned(),
-                        key,
-                        content_sha256: sha256_hex(&text),
-                        content_json: text,
-                        step_json: None,
-                        made_at: u.at.clone(),
-                    };
-                    insert_wait(&tx, &w)?;
-                    warned = Some(w);
-                }
-            }
+            let warned = remind_80_in(&tx, &p, total, wait_id, &u.at)?;
             tx.commit()?;
             Ok(UsageAfter {
                 total,
@@ -12119,6 +12196,28 @@ impl FlowDb {
                 warned,
             })
         })
+    }
+
+    /// The 80 % reminder after a turn was counted ([`FlowDb::round_ended`]): the one written now,
+    /// or none (no limit, not that near, or said already for this limit).
+    pub fn remind_80(&self, project: &str, wait_id: String, at: &str) -> Result<Option<WaitRow>> {
+        let (project, at) = (project.to_owned(), at.to_owned());
+        self.write(move |c| {
+            let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let Some(p) = project_in(&tx, &project)? else {
+                return Ok(None);
+            };
+            let total = usage_total_in(&tx, &project)?;
+            let w = remind_80_in(&tx, &p, total, wait_id, &at)?;
+            tx.commit()?;
+            Ok(w)
+        })
+    }
+
+    /// Whether the project's usage has a number at all, and whether everything in it has one.
+    pub fn usage_known(&self, project: &str) -> Result<UsageKnown> {
+        let c = self.read()?;
+        Ok(usage_known_in(&c, project)?)
     }
 
     /// The usage the project counted toward its limit.
@@ -16582,6 +16681,54 @@ mod tests {
         assert!(f.warned.is_none() && f.total == 86);
     }
 
+    // USE1 what a project's AIs took in their turns is its usage, written and newly read of every
+    // task of it and of no other project; with no number told it is not known, never 0; and the
+    // 80 % reminder comes of the turns too, once a limit
+    #[test]
+    fn a_projects_usage_is_what_its_turns_took() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let db = open_at(&d.path().join(FLOW_FILE));
+        with_item(&db);
+        let known = |any, all| UsageKnown { any, all };
+        let now = || {
+            let k = db.usage_known("p1").expect("known");
+            (db.usage_total("p1").expect("total"), k)
+        };
+        assert_eq!(now(), (0, known(false, true)), "reason: known_of_nothing");
+        at_work(&db, "w1", "i1", TEN);
+        assert_eq!(now(), (0, known(false, false)), "reason: a_zero_for_none");
+        let none = rounds::RoundRow {
+            tokens: None,
+            ..a_round("r0", 0)
+        };
+        db.round_ended(none).expect("round");
+        assert_eq!(now(), (0, known(false, false)), "reason: a_zero_for_none");
+        db.round_ended(a_round("r1", 78)).expect("round");
+        // written 78 and newly read 2; what is read again from the cache is not counted
+        assert_eq!(
+            now(),
+            (80, known(true, false)),
+            "reason: not_what_was_taken"
+        );
+        assert_eq!(db.usage_total("p2").expect("other"), 0);
+        let remind = |id: &str| {
+            let w = db.remind_80("p1", id.to_owned(), ELEVEN).expect("remind");
+            w.map(|w| (w.id, w.kind))
+        };
+        assert_eq!(remind("w80"), None, "reason: reminded_with_no_limit");
+        let budget = |b: i64, k: &str| {
+            let rev = db.project("p1").expect("read").expect("p").rev;
+            let set = db.set_budget("p1".into(), rev, Some(b), key(k, k), keep, |_| "x".into());
+            assert!(matches!(set, Ok(Wrote::New(_))));
+        };
+        budget(101, "kl");
+        assert_eq!(remind("w81"), None, "reason: reminded_too_early");
+        budget(100, "km");
+        let said = Some(("w82".to_owned(), WAIT_USAGE_80.to_owned()));
+        assert_eq!(remind("w82"), said, "reason: not_reminded");
+        assert_eq!(remind("w83"), None, "reason: reminded_twice");
+    }
+
     fn a_rollback(id: &str, project: &str) -> NewRollback {
         NewRollback {
             id: id.into(),
@@ -17987,6 +18134,7 @@ mod tests {
                 step: None,
             },
             how: calls::CALL_LETTER.into(),
+            why: calls::CALL_WHY_TURN.into(),
         }
     }
 

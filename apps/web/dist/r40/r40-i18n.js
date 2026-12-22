@@ -202,6 +202,12 @@
     '權限': ['Permissions', '権限', '권한'],
     '開啟本席': ['Open this seat', 'この席を開く', '이 자리 열기'],
     '關閉本席': ['Close this seat', 'この席を閉じる', '이 자리 닫기'],
+    // 雙擊的不是對話現在開著的那一位(r40-seat.js)
+    '切到這一位': ['Switch to this AI', 'この AI に切り替える', '이 AI로 전환'],
+    '對話現在開著的是另一位。先切到這一位,才能改它的設定或關掉它。': ['The chat has another AI open. Switch to this one first; then you can change its settings or close it.', '会話で開いているのは別の AI です。先にこの AI に切り替えると、設定の変更や終了ができます。', '대화에 다른 AI가 열려 있습니다. 먼저 이 AI로 전환해야 설정을 바꾸거나 닫을 수 있습니다.'],
+    '切不過去。請在左欄點這一位,再試一次': ['Could not switch. Click this AI in the left column and try again', '切り替えられませんでした。左の列でこの AI をクリックして、もう一度お試しください', '전환하지 못했습니다. 왼쪽 열에서 이 AI를 누른 뒤 다시 시도하세요'],
+    '沒有送出:要動到的不是這一位。請關掉這個窗,重新點這一位再試': ['Not sent: it would have acted on another AI. Close this window, click this AI again and retry', '送信しませんでした:別の AI に対する操作になるところでした。この画面を閉じ、この AI をもう一度クリックしてください', '보내지 않았습니다: 다른 AI에 적용될 뻔했습니다. 이 창을 닫고 이 AI를 다시 눌러 시도하세요'],
+    '沒有送出:現在讀不到這一位是不是在跑,請再試一次': ['Not sent: could not read whether this AI is running. Try again', '送信しませんでした:この AI が動いているか読み取れません。もう一度お試しください', '보내지 않았습니다: 이 AI가 실행 중인지 읽지 못했습니다. 다시 시도하세요'],
     'Token 消耗': ['Token use', 'トークン消費', '토큰 사용'],
     '剛開的席位,還沒有紀錄。': ['This seat just opened; no records yet.', '開いたばかりの席なので、まだ記録がありません。', '방금 연 자리라 아직 기록이 없습니다.'],
     // 設定頁
@@ -312,6 +318,8 @@
     '清理空間:只列 AI 工具留下的舊版、下載快取與紀錄檔,你勾、你確認,才搬進 AIB 的垃圾桶(7 天後才真的刪)': ['Free up space: lists only old versions, download caches and logs left by AI tools; nothing moves to the AIB trash until you tick it and confirm (really deleted after 7 days)', '空き容量の確保:AI ツールが残した古いバージョン、ダウンロードキャッシュ、ログだけを並べます。あなたが選んで確認してから AIB のごみ箱へ移します(本当に消えるのは 7 日後)', '공간 정리: AI 도구가 남긴 옛 버전, 다운로드 캐시, 로그 파일만 보여 줍니다. 직접 고르고 확인해야 AIB 휴지통으로 옮깁니다(7일 뒤에 실제로 삭제)'],
     '效能與溫度:熱或記憶體吃緊時只降 AIB 自己開的程式的優先順序、太熱時暫不開新席;優化鈕列出要做的事,你確認才做': ['Performance and temperature: when it runs hot or memory is tight, only programs AIB started get a lower priority, and no new seats open while it is too hot; the optimize button lists what it will do and waits for your OK', 'パフォーマンスと温度:熱いときやメモリが足りないときは AIB が起動したプログラムの優先度だけを下げ、熱すぎる間は新しい席を開きません。最適化ボタンはやることを並べ、あなたが確認してから実行します', '성능과 온도: 뜨겁거나 메모리가 부족하면 AIB가 연 프로그램의 우선순위만 낮추고, 너무 뜨거우면 새 자리를 열지 않습니다; 최적화 버튼은 할 일을 보여 주고 확인해야 실행합니다'],
     '多帳號接力:同一家 AI 先登入好幾組帳號,一組用到上限,新開的席自動改用下一組;加、刪、排順序都要你確認': ['Multi-account relay: sign in to several accounts of the same AI; when one hits its limit, newly opened seats use the next one; adding, removing and reordering all need your OK', '複数アカウントのリレー:同じ AI に複数のアカウントでログインしておき、1 つが上限に達すると新しく開く席は次のアカウントを使います。追加・削除・並べ替えはあなたの確認が必要です', '다중 계정 릴레이: 같은 AI에 여러 계정으로 로그인해 두고, 한 계정이 한도에 닿으면 새로 여는 자리가 다음 계정을 씁니다; 추가, 삭제, 순서 변경은 모두 확인이 필요합니다'],
+    '帶來:左欄和上方的「排程」': ['Adds: "Schedule" in the left column and at the top', '追加:左欄と上の「スケジュール」', '추가: 왼쪽 열과 위쪽의 "예약"'],
+    'AIB 排程': ['AIB Schedule', 'AIB スケジュール', 'AIB 예약'],
     '帶來:左欄「專案」的開發流程': ['Adds: the dev flow under "Projects" in the left column', '追加:左欄「プロジェクト」の開発フロー', '추가: 왼쪽 열 "프로젝트"의 개발 흐름'],
     '帶來:左欄「專案」的開發流程 · AI 開發流程:把一件事拆成小項目,AI 照規章一步一步做、交單、互審,你驗收': ['Adds: the dev flow under "Projects" in the left column · AI dev flow: splits a job into small items; the AIs follow the rules step by step, hand in, review each other, and you accept', '追加:左欄「プロジェクト」の開発フロー · AI 開発フロー:作業を小さな項目に分け、AI がルールどおり一歩ずつ進め、提出し、相互レビューし、あなたが受け入れます', '추가: 왼쪽 열 "프로젝트"의 개발 흐름 · AI 개발 흐름: 일을 작은 항목으로 나누고, AI가 규칙대로 한 단계씩 진행하고 제출하고 서로 검토하며, 당신이 승인합니다'],
     'AIB 主機:其他主機的 CPU、記憶體、空間、溫度與誰在用,只在你看著時才量;空間門檻與清理(先列給你看)': ['AIB hosts: CPU, memory, disk, temperature and who is using the other hosts, measured only while you are looking; disk thresholds and cleanup (listed for you first)', 'AIB ホスト:ほかのホストの CPU、メモリ、ディスク、温度とだれが使っているかを、見ている間だけ計測。ディスクのしきい値と整理(先に一覧を見せます)', 'AIB 호스트: 다른 호스트의 CPU, 메모리, 디스크, 온도와 사용 중인 사람을 보고 있을 때만 측정; 디스크 기준과 정리(먼저 목록을 보여 줌)'],

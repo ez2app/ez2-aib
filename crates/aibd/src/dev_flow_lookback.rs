@@ -430,7 +430,8 @@ pub fn prompt(
     };
     Ok(format!(
         "{} 任務:回頭看,看完再領下一個任務。主項目 {}%,{next};同專案的席:{};\
-         你上次回頭看以後動過的:{};{}。交回頭看單 {SUBMIT}:每則訊息一行 {{id, rev, how}}",
+         你上次回頭看以後動過的:{};{}。用 dev_flow 工具 do=lookback 交回頭看單:\
+         read 每則訊息一行 {{id, rev, how}}",
         item.id,
         r.done_pct,
         list(&now),

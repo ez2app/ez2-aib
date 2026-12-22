@@ -37,6 +37,12 @@ async fn another_seats_words_do_not_reach_a_host_seat_and_the_owners_do() {
     let n = host_seat::owner_says_yes();
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
+    // the timed sentences are a plugin, off until switched on: on here, so that what refuses one
+    // for a host seat below is the rule on host seats
+    let home = dir.path().join("aib-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::env::set_var("EZ2_AIB_HOME", &home);
+    aib_plugin::set_switch(&aib_plugin::switches_file(&home), "aib-schedule", true).unwrap();
     // a 1.x seat code with a folder in this machine's mail ledger (what a move asks for)
     let state = dir.path().join("state");
     std::fs::create_dir_all(state.join("dm-queue").join("7ebca")).unwrap();

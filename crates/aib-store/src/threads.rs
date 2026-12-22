@@ -284,6 +284,21 @@ impl MessageDb {
         })
     }
 
+    /// One more member of a free thread, once: one it has keeps the role it has. Whether it is a
+    /// new one; a thread that is not there, or is a tree item's (its members are its
+    /// assignments), gets none.
+    pub fn thread_join(&self, thread_id: &str, m: Member, at: &str) -> Result<bool> {
+        let (t, at) = (thread_id.to_owned(), at.to_owned());
+        self.write(move |c| {
+            let n = c.execute(
+                "INSERT OR IGNORE INTO thread_members (thread_id, member, role, added)
+                 SELECT thread_id, ?2, ?3, ?4 FROM threads WHERE thread_id = ?1 AND node IS NULL",
+                params![t, m.member, m.role, at],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
     /// Give a thread its kind, once: a thread that has one keeps it (the writer gives it when
     /// it opens the thread, §17-1). A kind not in [`CATEGORIES`] is refused.
     pub fn thread_set_category(&self, thread_id: &str, category: &str) -> Result<bool> {
@@ -889,6 +904,21 @@ impl MessageDb {
 
     /// §18: the posts that carry a document link (`doc` in the item), newest first, at most
     /// `limit`: (thread id, message id, item).
+    /// The items of the posts of `thread_id` that AI Dev Flow made as `flow`, in the order
+    /// written.
+    pub fn posts_of_flow(&self, thread_id: &str, flow: &str) -> Result<Vec<serde_json::Value>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT item FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND from_key NOT LIKE 'seat:%' AND from_key NOT LIKE 'human:%'
+             AND json_extract(item, '$.flow') = ?2 ORDER BY rowid",
+        )?;
+        let rows = st.query_map(params![thread_id, flow], |r| r.get::<_, String>(0))?;
+        let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let read = |t: &String| serde_json::from_str(t).ok();
+        Ok(all.iter().filter_map(read).collect())
+    }
+
     pub fn posts_with_docs(&self, limit: usize) -> Result<Vec<(String, String, String)>> {
         let c = self.read()?;
         let mut st = c.prepare(

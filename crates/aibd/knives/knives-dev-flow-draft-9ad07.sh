@@ -13,6 +13,8 @@ kt() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_talk.rs "$1" "$2" --
          -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
 kf() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
+kw() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_brand.rs "$1" "$2" --expect-fail "$3" \
+         -- cargo test -p aibd --locked --lib dev_flow_talk::tests::; }
 ks() { python3 -I scripts/knife.py crates/aib-store/src/flow.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aib-store --locked --lib flow::tests::; }
 
@@ -212,8 +214,38 @@ kt '    let Some(left) = open_left(&d.rows_json) else {' \
    '    let Some(left) = open_left(&d.rows_json).or(Some(0)) else {' \
    a_draft_that_does_not_read_asks_no_window
 
+# DDR46 (DDR2) the collector's words are posted with the blank where the project's id goes: it has
+# read what to do and cannot do it (Andy's walk, 2026-12-23)
+kt '    intro_text(lang).replace(INTRO_PROJECT, project)' \
+   '    intro_text(lang).replace(INTRO_PROJECT, INTRO_PROJECT.trim_end_matches(project))' \
+   the_collectors_first_words_are_the_glossarys_in_four_languages
+# DDR47 (DDR25) a seat with no tool of the flow is said to collect
+kw ' && has_flow_tool(&m.provider)' \
+   ' && !has_flow_tool("")' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR48 (DDR25) a seat of a mode with no token of the flow is said to collect
+kw '    crate::dev_flow_read::flow_mode_may(m.mode.as_deref())' \
+   '    crate::dev_flow_read::flow_mode_may(m.mode.as_deref().and(Some("work")))' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR49 (DDR25) one that cannot is named all the same: its points never come
+kt '    if cannot_work(cx.store, &b.seat) {' \
+   '    if cannot_work(cx.store, &b.seat) && b.seat.is_empty() {' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR52 (DDR25) a talk opens with nobody to collect, and says nothing
+kt '    if !b.no_collector && b' \
+   '    if !b.no_collector && b.project.is_empty() && b' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR50 (DDR25) the one named is not told: it does not know it collects
+kt '        *tell = Some(intro);' \
+   '        *tell = Some(intro).filter(|i| i.seat.is_empty());' \
+   a_collector_can_collect_and_is_told_the_project
+# DDR51 (DDR12) a sentence ends at the dot of add.mjs
+kt "is_none_or(|(_, n)| n.is_whitespace() || !n.is_ascii())" \
+   "is_none_or(|(_, n)| n.is_whitespace() || !n.is_ascii() || c == '.')" \
+   a_draft_is_made_from_the_points_and_says_who_said_it
+
 # DDR0 the control: a change to a comment only must leave every dev_flow_talk test green (R18)
 cargo run -q --locked -p aib-xtask -- knife-control --name DDR0 \
   --mark crates/aibd/src/dev_flow_talk.rs '/// The collector'\''s fixed words in `lang` (one of [`LANGS`]; anything else: zh-TW, the original).' \
-  --run 'test dev_flow_talk::tests::=24' \
+  --run 'test dev_flow_talk::tests::=25' \
   -- cargo test -p aibd --locked --lib dev_flow_talk::tests::

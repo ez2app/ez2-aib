@@ -169,6 +169,26 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"Bot connections: open bot seats, and aibd sends their letters and brings back their replies. Letters for Claude Duet go as comments on the GitHub pull request you name, and replies that start with \"[Duet]\" come back into aib. The letters' text is kept in that GitHub repository."},
         "icon":"mail"}"#,
     ),
+    // 「AIB 排程」 (Andy 12-23 00:49: a plugin, at work only when it is on): the timed sentences
+    // (crate::seat_tick). Only the systems whose owner key signs an entry are named
+    (
+        crate::seat_tick::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"aib-schedule","version":"1.0.0",
+        "summary":"AIB 排程:時間到了,替你對一位 AI 說一句你寫好的話;每隔幾分鐘或每天幾點,錯過只補一次,額度用完就等;新增和修改要你按指紋",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos"],"permissions":["seats.message"],"updated":"2026-12-23",
+        "titles":{
+        "zh-TW":"AIB 排程",
+        "ko":"AIB 예약",
+        "ja":"AIB スケジュール",
+        "en":"AIB Schedule"},
+        "summaries":{
+        "zh-TW":"AIB 排程:時間到了,替你對一位 AI 說一句你寫好的話;每隔幾分鐘或每天幾點,錯過只補一次,額度用完就等;新增和修改要你按指紋",
+        "ko":"AIB 예약: 정한 시간이 되면 미리 써 둔 말을 AI 한 명에게 대신 전합니다. 몇 분마다 또는 매일 정한 시각에 보내며, 놓치면 한 번만 보충하고 사용량이 다 차면 기다립니다. 추가와 수정에는 지문 확인이 필요합니다.",
+        "ja":"AIB スケジュール:時間になると、あなたが書いておいた一言を 1 人の AI に代わりに伝えます。数分ごと、または毎日決まった時刻に。逃した分は 1 回だけ送り、使用量が上限なら待ちます。追加と変更には指紋の確認が必要です。",
+        "en":"AIB Schedule: when the time comes, it says a sentence you wrote to one AI for you. Every so many minutes or at a set time each day; a missed one is made up once, and one that meets a usage limit waits. Adding and changing need your fingerprint."},
+        "icon":"clock"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
@@ -357,6 +377,11 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
     {
         return Err((StatusCode::NOT_FOUND, "no_such_plugin"));
     }
+    // entries left from before wait for their owner's look, and before the switch: none goes between
+    if name == crate::seat_tick::PLUGIN && on && !builtin_on(home, &name) {
+        crate::seat_tick::hold_for_a_look()
+            .map_err(|_| (StatusCode::CONFLICT, "switch_not_written"))?;
+    }
     aib_plugin::set_switch(&aib_plugin::switches_file(home), &name, on)
         .map_err(|_| (StatusCode::CONFLICT, "switch_not_written"))?;
     if name == crate::dev_flow::PLUGIN {
@@ -372,6 +397,12 @@ pub fn set(home: &Path, body: &Value, windows: bool) -> Result<Value, (StatusCod
             // 2.4.5 B: on again, each seat is told anew what it is to do
             s.desk().plugin_off();
         }
+    }
+    if name == crate::seat_tick::PLUGIN {
+        crate::seat_tick::switched(on);
+    }
+    if name == crate::duet_mailbox::PLUGIN {
+        crate::seat_remind::switched(on);
     }
     Ok(list(home, windows))
 }
@@ -1178,7 +1209,7 @@ mod tests {
                 .map(|(k, _)| k.clone())
                 .collect()
         };
-        assert_eq!(BUILTIN.len(), 7);
+        assert_eq!(BUILTIN.len(), 8);
         for (name, text) in BUILTIN {
             let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
             let card = aib_plugin::card::of_plugin(&m);

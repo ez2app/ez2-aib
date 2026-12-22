@@ -99,6 +99,9 @@ pub const DEV_FLOW_PROJECT_TREE: &str = "/api/v1/dev-flow/projects/{id}/tree";
 pub const DEV_FLOW_PROJECT_WAITING: &str = "/api/v1/dev-flow/projects/{id}/waiting";
 /// FLOW 3.3.7 (做法 r3 甲): how far every AI of a project is (a read; `crate::dev_flow_seats`).
 pub const DEV_FLOW_PROJECT_SEATS: &str = "/api/v1/dev-flow/projects/{id}/seats";
+/// What the person does next in a project, and who may be chosen for it (a read;
+/// `crate::dev_flow_next`).
+pub const DEV_FLOW_PROJECT_NEXT: &str = "/api/v1/dev-flow/projects/{id}/next";
 /// FLOW 2.1.4 (做法 r3 乙): what each cell of a project's rulebooks was walked (a read;
 /// `crate::dev_flow_cells`).
 pub const DEV_FLOW_PROJECT_CELLS: &str = "/api/v1/dev-flow/projects/{id}/cells";
@@ -280,6 +283,7 @@ pub const ROUTES: &[&str] = &[
     DEV_FLOW_PROJECT_TREE,
     DEV_FLOW_PROJECT_WAITING,
     DEV_FLOW_PROJECT_SEATS,
+    DEV_FLOW_PROJECT_NEXT,
     DEV_FLOW_PROJECT_CELLS,
     DEV_FLOW_BOARD,
     DEV_FLOW_PROJECT_BREAKDOWN,

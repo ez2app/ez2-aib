@@ -145,7 +145,13 @@ pub const DOS: [Do; 21] = [
     write(
         "team",
         crate::dev_flow_team::TEAM_PROPOSE,
-        &["project", "breakdown_version", "seats", "reviewer"],
+        &[
+            "project",
+            "breakdown_version",
+            "seats",
+            "reviewer",
+            "reviewer2",
+        ],
         &["project", "breakdown_version", "seats", "reviewer"],
     ),
     Do {
@@ -260,7 +266,7 @@ pub const EXAMPLES: [(&str, &str); 7] = [
     ),
     (
         "team",
-        r#"{"project":"dfp_1","breakdown_version":1,"seats":[{"name":"Writer","brand":"claude","role":"role uid","persona":"persona uid","minors":["dfi_1"]}],"reviewer":{"name":"Reviewer","brand":"codex","role":"role uid","persona":"persona uid"}}"#,
+        r#"{"project":"dfp_1","breakdown_version":1,"seats":[{"name":"Writer","brand":"claude","role":"role uid","persona":"persona uid","minors":["dfi_1"]}],"reviewer":{"name":"Reviewer","brand":"codex","role":"role uid","persona":"persona uid"},"reviewer2":{"name":"Second reviewer","brand":"claude","role":"role uid","persona":"persona uid"}}"#,
     ),
     (
         "council_conclude",
@@ -455,7 +461,8 @@ fn described() -> String {
         "AI Dev Flow (開發流程): read your task and hand in its tickets. do picks one; each takes \
          the keys listed and no other. task_read first: it gives your task's words, where it \
          stands and its tickets with their ids (ticket: one of them in full). claim, done and \
-         review hand in a form; review's about is the id of the claim or done you read. A \
+         review hand in a form; review's about is the id of the claim or done you read; the \
+         numbers of a form's rules are in task_read's rules, each with what it asks. A \
          reviewer reads the work with diff: first the list, then a file of it by its number; \
          of=tree is every file at the done's head, changed or not. fetch \
          brings one head of task_read's bring into your copy; then git merge that same sha. A \
@@ -484,7 +491,7 @@ fn described() -> String {
 }
 
 /// Each key's shape in the tool's schema.
-const SHAPES: [(&str, &str, &str); 50] = [
+const SHAPES: [(&str, &str, &str); 51] = [
     ("item", "string", "a task's id"),
     ("ticket", "string", "one of the task's ticket ids"),
     (
@@ -550,6 +557,7 @@ const SHAPES: [(&str, &str, &str); 50] = [
     ("breakdown_version", "integer", "from breakdown_read"),
     ("seats", "array", "the writing seats"),
     ("reviewer", "object", ""),
+    ("reviewer2", "object", "another seat: two review"),
     ("council", "string", "a council's id"),
     ("verdict", "string", "council_conclude: go, revise or stop"),
     ("per_member", "array", "{member, said}"),
@@ -734,6 +742,39 @@ mod tests {
         }
     }
 
+    /// What a seat reads names what it can call: `do=…` of its one tool, never the act behind it
+    /// (the 回頭看 and the queue's words named one: no AI has a tool of that name).
+    #[test]
+    fn no_words_to_a_seat_name_an_act_it_has_no_tool_of() {
+        let sources = [
+            ("talk", include_str!("dev_flow_talk.rs")),
+            ("lookback", include_str!("dev_flow_lookback.rs")),
+            ("queue", include_str!("dev_flow_queue.rs")),
+            ("desk", include_str!("dev_flow_desk.rs")),
+            ("steps", include_str!("dev_flow_steps.rs")),
+            ("custom", include_str!("dev_flow_custom.rs")),
+            ("council", include_str!("dev_flow_council.rs")),
+        ];
+        let acts: Vec<&str> = DOS.iter().filter_map(|d| d.act).collect();
+        let cjk = |l: &str| l.chars().any(|c| ('\u{3040}'..='\u{d7af}').contains(&c));
+        let mut read = 0;
+        for (of, all) in sources {
+            let own = all.split("#[cfg(test)]\nmod tests").next().unwrap_or(all);
+            for line in own.lines().map(str::trim) {
+                if line.starts_with("//") || !cjk(line) {
+                    continue;
+                }
+                read += 1;
+                let named = acts.iter().find(|a| line.contains(**a));
+                assert_eq!(named, None, "reason: act_named_to_a_seat {of}: {line}");
+                let by_const = ["{SUBMIT}", "{QUEUE_JOIN}", "{QUEUE_LEAVE}", "{POINT_PUT}"];
+                let named = by_const.iter().find(|a| line.contains(**a));
+                assert_eq!(named, None, "reason: act_named_to_a_seat {of}: {line}");
+            }
+        }
+        assert!(read > 100, "reason: sources_not_read {read}");
+    }
+
     /// The act names written in the sources: `pub const X: &str = "dev_flow_…";` outside tests.
     #[test]
     fn every_act_written_in_the_sources_is_registered() {
@@ -756,6 +797,7 @@ mod tests {
             include_str!("dev_flow_summary.rs"),
             include_str!("dev_flow_talk.rs"),
             include_str!("dev_flow_team.rs"),
+            include_str!("dev_flow_try.rs"),
         ];
         let mut known: BTreeSet<&str> = DOS.iter().filter_map(|d| d.act).collect();
         known.extend(NOT_GIVEN.iter().map(|(a, _)| *a));

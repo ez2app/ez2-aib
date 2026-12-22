@@ -114,7 +114,8 @@ fn wait(id: &str, kind: &str, of: Option<&String>) -> WaitRow {
 }
 
 // WTG1 a task passed waits for 驗收 and for 合回, each its own thing and each once; what was done
-// waits no more, and a task accepted asks for no 合回 nobody needs
+// waits no more. 合回 comes first, and one accepted before it is merged is still to be merged: its
+// files are in its writer's own copy, and nobody would say so (Andy's walk, 2026-12-23)
 #[test]
 fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
     let h = here();
@@ -125,15 +126,15 @@ fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
     for s in [B, C] {
         ok(h.seat(s, &file(&item, "review", "fine", "r1")));
     }
-    let both = of(&[("accept", &item), ("merge", &item)]);
-    assert_eq!(waits(&h, "dfp_1"), both);
-    let kept = crate::dev_flow_afterclean::keep_merged(&h.db, &item, &"1".repeat(40), AT);
-    assert_eq!(kept, Some(true), "precondition: merged");
-    let left = of(&[("accept", &item)]);
-    assert_eq!(waits(&h, "dfp_1"), left, "reason: merged_still_asked");
+    let both = of(&[("merge", &item), ("accept", &item)]);
+    assert_eq!(waits(&h, "dfp_1"), both, "reason: accepted_before_merged");
     let body = accept(&item, VERDICT_OK, "v1");
     let t = asked(h.page(&body));
     ok(h.page(&with_ticket(&body, &t)));
+    let left = of(&[("merge", &item)]);
+    assert_eq!(waits(&h, "dfp_1"), left, "reason: left_in_the_writers_copy");
+    let kept = crate::dev_flow_afterclean::keep_merged(&h.db, &item, &"1".repeat(40), AT);
+    assert_eq!(kept, Some(true), "precondition: merged");
     assert_eq!(waits(&h, "dfp_1"), of(&[]), "reason: done_still_asked");
     // WTG6 all of it done and a rollback stopped: the project is under 等你, its station 完成
     assert_eq!(on_board(&h, "dfp_1")["tab"], "done", "precondition: done");
@@ -142,6 +143,91 @@ fn a_passed_task_waits_to_be_accepted_and_merged_until_each_is_done() {
     let row = on_board(&h, "dfp_1");
     assert_eq!(row["tab"], "waiting", "reason: done_and_not_seen");
     assert_eq!(row["station_now"], "done");
+}
+
+// WTG30 (the whole walk, 2026-12-23) a task passed by its two waits for no yes while a review of
+// another of its small item is out: the act refuses it then. One alone in its small item waits
+// for nothing more
+#[test]
+fn a_task_is_accepted_once_the_reviews_of_its_small_item_are_in() {
+    let h = here();
+    let t = read_by_two(&h, "Fruit", &[A, A]);
+    let alone = read_by_two(&h, "Nuts", &[C]).remove(0);
+    for (seat, x) in [(A, &t[0]), (A, &t[1]), (C, &alone)] {
+        hands_in(&h, seat, x);
+    }
+    let passes = |s: &str, x: &str| {
+        ok(h.seat(s, &file(x, "review", "fine", &format!("{s}-{x}"))));
+    };
+    passes(B, &t[1]);
+    for s in [B, D] {
+        passes(s, &t[0]);
+        passes(s, &alone);
+    }
+    let accepts = || -> Vec<String> {
+        let all = waits(&h, "dfp_1").into_iter();
+        all.filter(|(k, _)| k == "accept").map(|(_, i)| i).collect()
+    };
+    let yes = accept(&t[0], VERDICT_OK, "v1");
+    let no = code(&h.page(&yes)).1;
+    assert_eq!(no, "not_waiting_on_this", "precondition");
+    let now = [alone.clone()];
+    assert_eq!(accepts(), now, "reason: asked_for_what_is_refused");
+    passes(D, &t[1]);
+    let mut all = accepts();
+    all.sort();
+    let mut every = vec![t[0].clone(), t[1].clone(), alone];
+    every.sort();
+    assert_eq!(all, every, "reason: not_asked_for");
+    asked(h.page(&yes));
+}
+
+// WTG9 合回 of a task is not asked for while an earlier one of the same seat, sent back, is not
+// passed again: one branch holds both, so the press would be refused (the walk of a whole
+// project, 2026-12-23); another seat's waits for nothing, and all are asked for once it is passed
+#[test]
+fn a_merge_that_would_bring_work_sent_back_is_not_asked_for() {
+    let (h, _hands, _keeper) = here_timed();
+    let p = h.project();
+    let names = [("Pear", A), ("Yam", A), ("Fig", D)];
+    let [pear, yam, fig] = names.map(|(t, by)| h.another(t, &[by], &[B, C]));
+    let hand_in = |by: &str, item: &str, n: &str| {
+        ok(h.seat(by, &file(item, "done", DONE_TEXT, &format!("d{n}{item}"))));
+    };
+    let pass = |item: &str, by: &[&str], n: &str| {
+        for s in by {
+            ok(h.seat(s, &file(item, "review", "fine", &format!("r{n}{item}"))));
+        }
+    };
+    for (item, by) in [(&pear, A), (&yam, A), (&fig, D)] {
+        ok(h.seat(by, &file(item, "claim", "mine", &format!("c{item}"))));
+        hand_in(by, item, "1");
+    }
+    pass(&pear, &[B], "1");
+    ok(h.seat(C, &fail(&pear, "f1")));
+    pass(&yam, &[B, C], "1");
+    pass(&fig, &[B, C], "1");
+    let merges = || {
+        let all = waits(&h, &p).into_iter().filter(|(k, _)| k == "merge");
+        let mut all: Vec<String> = all.map(|(_, i)| i).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(
+        merges(),
+        std::slice::from_ref(&fig),
+        "reason: a_press_that_is_refused"
+    );
+    hand_in(A, &pear, "2");
+    assert_eq!(
+        merges(),
+        std::slice::from_ref(&fig),
+        "reason: not_passed_again_yet"
+    );
+    pass(&pear, &[B, C], "2");
+    let mut every = [pear, yam, fig];
+    every.sort();
+    assert_eq!(merges(), every, "reason: never_asked_for");
 }
 
 // WTG7 (afb95 on 91bba8274 L1) a writer with no copy off a seat's folder is never merged here;
@@ -197,6 +283,44 @@ fn work_that_cannot_be_merged_here_is_not_said_to_be_merged() {
     let p = p.expect("reason: no_project");
     let gone = p.for_person(&|_| Err(StoreError::Invalid("x")));
     assert!(gone.is_err(), "reason: unread_is_nothing");
+}
+
+// WTG10 (review of 0031 M1) one accepted that can never be merged here waits for nothing: another
+// writer named changes nothing of it. One that can be merged is asked for all the same
+#[test]
+fn work_accepted_and_never_to_be_merged_here_is_not_asked_for() {
+    let h = here();
+    let item = h.item(&[A], &[B, C]);
+    ok(h.seat(A, &file(&item, "claim", "mine", "c1")));
+    ok(h.seat(A, &file(&item, "done", DONE_TEXT, "d1")));
+    for s in [B, C] {
+        ok(h.seat(s, &file(&item, "review", "fine", "r1")));
+    }
+    let row = FolderRow {
+        id: "dfw_1".to_owned(),
+        project: "dfp_1".to_owned(),
+        folder: "/f".to_owned(),
+        owner: D.to_owned(),
+        by: BY.to_owned(),
+        at: AT.to_owned(),
+        left: "{}".to_owned(),
+    };
+    let moment = h.db.folder_moment("dfp_1").expect("moment");
+    assert!(h.db.folder_put(row, None, &moment).expect("put"));
+    let said = |owner: &str| {
+        let snap = h.db.snapshot().expect("snapshot");
+        let p = Project::read(&h.db, &snap, "dfp_1").expect("read");
+        let p = p.expect("reason: no_project");
+        let all = p.for_person(&|_| Ok(Ok(owner.to_owned()))).expect("said");
+        let words: Vec<&str> = all.iter().map(|(why, _)| why.as_str()).collect();
+        words.join(",")
+    };
+    assert_eq!(said(B), "cannot_merge", "precondition: not from here");
+    let body = accept(&item, VERDICT_OK, "v1");
+    let t = asked(h.page(&body));
+    ok(h.page(&with_ticket(&body, &t)));
+    assert_eq!(said(B), "", "reason: nothing_ends_it");
+    assert_eq!(said(D), "merge", "reason: left_in_the_writers_copy");
 }
 
 // WTG2 what another task needs and nobody writes, or too few review, is the person's to name; with
@@ -532,7 +656,7 @@ fn work_merged_into_another_folder_is_listed_as_the_seat_is_told() {
     let copy = |(s, _, f): (&str, &str, &str)| (s.to_owned(), SeatCopy::Of(f.into()));
     *h.notes.copies.lock().expect("copies") = of_two.map(copy).to_vec();
     assert_eq!(h.now(A)["why"], "merge_not_here", "precondition: apart");
-    let both = of(&[("accept", &x), ("merge_not_here", &x)]);
+    let both = of(&[("merge_not_here", &x), ("accept", &x)]);
     assert_eq!(waits(&h, "dfp_1"), both);
 }
 
@@ -556,7 +680,7 @@ fn work_nobody_is_called_to_review_is_not_asked_to_be_merged() {
     assert_eq!(h.cell(&pear).as_deref(), Some(LOOKBACK), "precondition: 1");
     assert!(h.on(B).is_empty() && h.on(D).is_empty(), "precondition: 2");
     assert_eq!(h.now(A)["why"], "merge_not_here", "reason: told_to_press");
-    let both = of(&[("accept", &pear), ("merge_not_here", &pear)]);
+    let both = of(&[("merge_not_here", &pear), ("accept", &pear)]);
     assert_eq!(waits(&h, &p), both, "reason: nobody_asked_to_accept");
     h.accepted(&pear, "v1");
     assert_eq!(waits(&h, &p), of(&[("merge_not_here", &pear)]));

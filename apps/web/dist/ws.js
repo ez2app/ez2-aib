@@ -2288,7 +2288,7 @@
   // 四欄;急件只看 aibd 的 level(信橋來的 aibd 一律給一般,本文寫「急」不算);過時用 aibd 的 age_min,不用本機時鐘;這段不送任何 act
   const INB_COLS = [['unread', '未讀'], ['read_open', '讀了沒結'], ['waiting_you', '等你'], ['done', '已結']];
   // 7ebca 12:22:blocked.reason = aibd 列的 failed_code(1.x 寄前檢查的代號 aibd 不會出;配速類寄出當下就拒、不建列)
-  const INB_BLOCK = { safe_cannot_send_to_dgrs: '安全模式的席不能寄給全權席', carried_pair_safe_seats_only: '換版前的配對只能送到安全模式的席', user_page_safe_seats_only: '自訂頁面只能送到安全模式的席', host_seat_person_only: '管理主機的席只收本人的字,請回報本人、由本人轉給它', seat_mode_takes_no_input: '收件席這個模式不收字', seat_mode_cannot_send_to_legacy: '這個模式不能寄給舊式席', not_a_member: '收件席不在這串對話裡', text_expired: '放太久過期了,沒送', text_refused: '內容被擋(太長或有不准的字)', legacy_off: '這台沒開舊信帳,寄不到舊式席', seat_unknown: '找不到收件席', seat_not_in_cabin: '收件席不在這個艙', write_failed: '寫入失敗,沒送出', internal: 'AIB 內部出錯,沒送出' };
+  const INB_BLOCK = { safe_cannot_send_to_dgrs: '安全模式的席不能寄給全權席', carried_pair_safe_seats_only: '換版前的配對只能送到安全模式的席', user_page_safe_seats_only: '自訂頁面只能送到安全模式的席', host_seat_person_only: '管理主機的席只收本人的字,請回報本人、由本人轉給它', seat_mode_takes_no_input: '收件席這個模式不收字', seat_mode_cannot_send_to_legacy: '這個模式不能寄給舊式席', not_a_member: '收件席不在這串對話裡', text_expired: '放太久過期了,沒送', text_refused: '內容被擋(太長或有不准的字)', legacy_off: '這台沒開舊信帳,寄不到舊式席', seat_unknown: '找不到收件席', seat_not_in_cabin: '收件席不在這個艙', write_failed: '寫入失敗,沒送出', internal: 'AIB 內部出錯,沒送出', plugin_off: '專案外掛關著,沒送出' };
   // 5d33a r3 N3:標急的人只認三個固定值,其他字一律不顯示(防寄件端塞字)
   const INB_LVBY = { andy: '你', '519d0': '@519d0(統籌)', system: '系統' };
   function inbCol(m) { return m.done_at || m.superseded_by ? 'done' : m.held_human ? 'waiting_you' : m.read_at ? 'read_open' : 'unread'; }
@@ -5218,7 +5218,7 @@
       try { const b = new Uint8Array(await C.digest('SHA-256', new TextEncoder().encode(txt))); TDIG[txt] = [...b.slice(0, 8)].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return; }
     }
   }
-  const TICK_SKIP = { seat_not_found: '找不到這一席', seat_mode_takes_no_input: '這種模式收不了字', text_refused: '那句被擋下(格式不對)', not_running: '它沒在跑', gone: '它已收掉', unsigned_not_sent: '從檔案來的那句還沒簽章,暫不送', changed_since_approved: '字跟本人核准那版不同,不送', expired: '本人核准已過 30 天,不送;按「重新核准」', bad_signature: '核准的簽章驗不過,不送;按「重新核准」', revoked: '這筆核准已撤銷,不送', file_missing: 'ticks 資料夾裡找不到那個檔,不送', file_bad: '那個檔讀不了,不送' };
+  const TICK_SKIP = { turn_failed: '中途出錯,沒做完', ended_unseen: '結束了,沒看到結果', end_unknown: '送到了,沒看到它做完', went_on: '額度用完後接著做了', account_limit: '額度用完,恢復後送一次', account_limit_again: '送了 3 次都遇到額度用完', seat_not_running: '它沒開著', account_costs: '它在用要花錢的 API Key,等訂閱恢復', account_back: '訂閱恢復了,要把它關掉再打開', costs_not_ticked: '要另外付錢,沒有勾可以用', planned: '只記錄,沒送', seat_not_found: '找不到這一席', seat_mode_takes_no_input: '這種模式收不了字', text_refused: '那句被擋下(格式不對)', not_running: '它沒在跑', gone: '它已收掉', unsigned_not_sent: '從檔案來的那句還沒簽章,暫不送', changed_since_approved: '字跟本人核准那版不同,不送', expired: '本人核准已過 30 天,不送;按「重新核准」', bad_signature: '核准的簽章驗不過,不送;按「重新核准」', revoked: '這筆核准已撤銷,不送', file_missing: 'ticks 資料夾裡找不到那個檔,不送', file_bad: '那個檔讀不了,不送' };
   function tickRows() {
     const out = [];
     for (const x of S.tickLog || []) {
@@ -5441,7 +5441,7 @@
     if (tickNeedsOk(t)) return `<button type="button" class="ppo tk on pz" data-tickask="${esc(s.seat_id)}" title="${esc([tickOkWhy(t), tickInfo(t)].filter(Boolean).join(';'))}">⏱ 待核准</button>`;
     if (t.file && !t.signed) return `<button type="button" class="ppo tk on pz" data-tickask="${esc(s.seat_id)}" title="${esc(tickInfo(t))}">⏱ 檔·未簽章</button>`;
     if (Number(t.stuck) >= 3) return `<button type="button" class="ppo tk on pz bad" data-tickask="${esc(s.seat_id)}" title="${esc(tickInfo(t))}">⏱ 卡 ${Number(t.stuck) | 0} 輪</button>`;
-    return `<button type="button" class="ppo tk on${S.tickPaused ? ' pz' : ''}" data-tickask="${esc(s.seat_id)}" title="${S.tickPaused ? '已全部暫停;' : ''}每 ${esc(String(t.every_min))} 分送「${esc(String(t.text || '').slice(0, 60))}」;點這裡改或停">⏱ ${S.tickPaused ? '暫停' : esc(String(t.every_min)) + ' 分'}</button>`;
+    return `<button type="button" class="ppo tk on${S.tickPaused || t.off ? ' pz' : ''}" data-tickask="${esc(s.seat_id)}" title="${S.tickPaused ? '已全部暫停;' : t.off ? '這一個先停著;' : ''}${t.daily ? (t.days ? '每週幾天 ' : '每天 ') + esc(String(t.daily)) : '每 ' + esc(String(t.every_min)) + ' 分'}送「${esc(String(t.text || '').slice(0, 60))}」;點這裡改或停">⏱ ${S.tickPaused || t.off ? '暫停' : t.daily ? esc(String(t.daily)) : esc(String(t.every_min)) + ' 分'}</button>`;
   }
   function tickBar() {
     const T = S.tickEdit, s = T && seatById(T.seat); if (!T) return '';

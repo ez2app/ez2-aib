@@ -4,7 +4,9 @@
 //! - **Writes**: a seat that changes files (`pipe_modes` has `work`), in a copy of its own off
 //!   another's folder (`seats::works_off_another`, what the open refuses by).
 //! - **Reviews**: a seat that works the flow with its token (`flow_mode_may`) without the
-//!   fingerprint of a dgrs one: `work` again. It needs no copy (`do=diff`).
+//!   fingerprint of a dgrs one: `work` again. It needs no copy (`do=diff`). Its brand is one AIB
+//!   gives the flow's tool ([`FLOW_TOOL_BRANDS`]): another opens and works, and has nothing to
+//!   hand a review in with, so its task would wait for ever.
 //! - Both: its program is listed and there (`workspace::brand_ready`), and the version it says is
 //!   one a seat of it starts at (`session_policy_swap::says_measured`, the seat gate's). A file
 //!   its maker did not sign as its entry says is never run, and a version that could not be read
@@ -22,6 +24,37 @@ pub const NO_COPY: &str = "no_copy_off_another";
 pub const NOT_HERE: &str = "not_here";
 /// Its program is here at a version AIB does not start.
 pub const VERSION: &str = "version_not_usable";
+/// AIB gives a seat of it no tool of the flow: it can hand in no review and no test.
+pub const NO_FLOW_TOOL: &str = "no_flow_tool";
+
+/// The brands whose seats AIB opens with its own tools, the flow's among them (`seats.rs`: a
+/// config for claude, settings for codex).
+pub const FLOW_TOOL_BRANDS: [&str; 2] = ["claude", "codex"];
+
+/// Whether a seat of `brand` is given the flow's tool.
+pub fn has_flow_tool(brand: &str) -> bool {
+    FLOW_TOOL_BRANDS.contains(&brand)
+}
+
+/// Whether a seat opened as `m` says works the flow with its own token: its mode may, and AIB
+/// gave it the tool. The one rule for who collects, writes, reviews and tests.
+pub fn works_the_flow(m: &aib_store::SeatMeta) -> bool {
+    crate::dev_flow_read::flow_mode_may(m.mode.as_deref()) && has_flow_tool(&m.provider)
+}
+
+/// Whether the main database says `seat` does not ([`works_the_flow`]). Not read, or not there:
+/// not said; its own act is refused then.
+pub fn cannot_work(store: &aib_store::Store, seat: &str) -> bool {
+    let meta = store.seat_meta(seat).ok().flatten();
+    meta.is_some_and(|m| !works_the_flow(&m))
+}
+
+/// Whether `seat` is open and has a tool of the flow; not read or not known: no.
+pub fn works_now(store: &aib_store::Store, seat: &str) -> bool {
+    let open = store.seat(seat).ok().flatten();
+    let meta = store.seat_meta(seat).ok().flatten();
+    open.is_some_and(|s| s.state != aib_store::ARCHIVED) && meta.is_some_and(|m| works_the_flow(&m))
+}
 
 /// What this machine has of a brand: none, all that is needed; else [`NOT_HERE`] or [`VERSION`].
 pub type Has = Option<&'static str>;
@@ -44,7 +77,18 @@ fn why_not(works: bool, copies: bool, has: Has) -> Has {
 
 /// Why `brand` cannot review a task here; none: it can.
 pub fn no_review(brand: &str, has: Has) -> Option<&'static str> {
-    (!works(brand)).then_some(READ_ONLY_HERE).or(has)
+    review_why(works(brand), has_flow_tool(brand), has)
+}
+
+/// [`no_review`] of a brand that `works`, and has a `tool` of the flow.
+fn review_why(works: bool, tool: bool, has: Has) -> Has {
+    if !works {
+        return Some(READ_ONLY_HERE);
+    }
+    if !tool {
+        return Some(NO_FLOW_TOOL);
+    }
+    has
 }
 
 /// Whether a seat of `brand` that works the flow opens here with no fingerprint.
@@ -167,6 +211,18 @@ mod tests {
         assert_eq!(claude, (None, 0), "reason: asked_for_nothing");
     }
 
+    // BRD4 the brands said to have the flow's tool are the ones seats.rs opens with it
+    #[test]
+    fn the_brands_with_the_flows_tool_are_the_ones_opened_with_it() {
+        let src = include_str!("seats.rs");
+        for b in aib_seatopen::AIB2_BRANDS {
+            let opened = src.contains(&format!(
+                "if let (Ok(a), \"{b}\") = (argv.as_mut(), req.provider.as_str()) {{"
+            ));
+            assert_eq!(has_flow_tool(b), opened, "reason: tool_said_wrong {b}");
+        }
+    }
+
     // BRD2 (r12a §0) who may do what: claude both; codex reviews where it works and writes
     // nowhere yet; the others neither. What this machine lacks is said last
     #[test]
@@ -189,10 +245,17 @@ mod tests {
         let no = why_not(true, false, None);
         assert_eq!(no, Some(NO_COPY), "reason: no_copy_and_writes");
         assert_eq!(why_not(false, true, None), Some(READ_ONLY_HERE));
+        // a brand that works and has no tool of the flow reviews nowhere, on every system
+        assert_eq!(review_why(true, true, None), None);
+        assert_eq!(review_why(true, true, Some(VERSION)), Some(VERSION));
+        let no = review_why(true, false, None);
+        assert_eq!(no, Some(NO_FLOW_TOOL), "reason: reviews_with_no_tool");
+        assert_eq!(review_why(false, false, None), Some(READ_ONLY_HERE));
         for b in ["grok", "copilot", "agy"] {
             if works(b) {
                 assert_eq!(no_write(b, None), Some(NO_COPY));
-                assert_eq!(no_review(b, None), None);
+                let no = no_review(b, None);
+                assert_eq!(no, Some(NO_FLOW_TOOL), "reason: reviews_with_no_tool");
             } else {
                 assert_eq!(no_write(b, None), Some(READ_ONLY_HERE));
                 let no = no_review(b, None);

@@ -13,8 +13,14 @@
   const isGo = (b) => b.matches('[data-restart]');
   const isMsw = (b) => b.matches('[data-msw]'); // ws.js 標頭的「換模型」
   const isDev = (b) => b.matches('[data-sendback],[data-rcpask],[data-trust]'); // 交回本機原倉(新分支)、跑收據:開發用;升成受信任(r43 L2,aeb5c VERIFY-r42-86911aa61f:外面多了第 5 顆)也收進「更多」
-  // 這一席現在的樣子:讀對話框標頭的鈕(面板也是讀這些)
+  const five = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
+  // 標頭那一排鈕是哪一席的(五碼):鈕自己帶的席號。面板的鈕照抄「對話現在開著的那一席」,雙擊的是別位頭像時兩邊不是同一席
+  //   (2026-12-23 真機:面板寫這一席,關掉的是對話開著的那一席)。一顆都沒帶席號 = 不知道,'' ⇒ 送出前再問 AIB(own)
+  const headOf = (B) => { for (const b of B) for (const v of Object.values(b.dataset || {})) if (/^seat_[0-9a-z]{5}/.test(v)) return five(v); return ''; };
+  const other = () => { const B = btns(), h = headOf(B); return !B.length || (!!h && h !== code()); };
+  // 這一席現在的樣子:讀對話框標頭的鈕(面板也是讀這些);標頭是別席的就什麼都不能按
   function seatState() {
+    if (other()) return { run: false, session: '', seat: '', canGo: false, canStop: false, other: true };
     const B = btns(), st = B.find(isStop), go = B.find(isGo);
     return { run: !!st, session: st ? st.dataset.stop : '', seat: go ? go.dataset.restart : '', canGo: !!go && !go.disabled, canStop: !!st && !st.disabled };
   }
@@ -27,6 +33,13 @@
     const box = $o(), spa = box && box.querySelector('.box.sp .spa');
     if (!spa || spa.querySelector('[data-r40pw]')) return;
     const B = btns(), s = seatState();
+    if (s.other) { // 照抄來的每一顆都會動到別席:全部拿掉,只留「切到這一位」
+      for (const b of spa.querySelectorAll('[data-spa]')) b.remove();
+      spa.insertAdjacentHTML('beforeend', `<button class="s g" type="button" data-r40pw="here" ${busy ? 'disabled' : ''}>切到這一位</button>`);
+      spa.insertAdjacentHTML('afterend', '<p class="dim sm">對話現在開著的是另一位。先切到這一位,才能改它的設定或關掉它。</p>');
+      say(spa);
+      return;
+    }
     // Andy 12-17「按鈕太複雜了，把不必要的收掉」:換模型拿掉(上面「AI 模型」那格就能換);開發用的兩顆(交回本機原倉、跑收據)收進「更多」;
     //   開啟 / 關閉只出現在用得到的那一顆(不再一顆亮一顆灰)
     const more = [];
@@ -35,8 +48,9 @@
       ? `<button class="s red" type="button" data-r40pw="close" ${!s.canStop || busy ? 'disabled' : ''}>關閉本席</button>`
       : `<button class="s" type="button" data-r40pw="open" ${!s.canGo || busy ? 'disabled' : ''}>開啟本席</button>`);
     if (more.length) { spa.insertAdjacentHTML('beforeend', '<details class="spmore" data-r40more><summary class="s">更多</summary><div class="spa"></div></details>'); const m = spa.querySelector('[data-r40more] .spa'); for (const b of more) m.append(b); }
-    if (note && note.code === code() && Date.now() < note.until) spa.insertAdjacentHTML('afterend', `<p class="${note.bad ? 'bad' : 'dim'} sm" data-r40pwnote role="status">${esc(note.text)}</p>`);
+    say(spa);
   }
+  function say(spa) { if (note && note.code === code() && Date.now() < note.until) spa.insertAdjacentHTML('afterend', `<p class="${note.bad ? 'bad' : 'dim'} sm" data-r40pwnote role="status">${esc(note.text)}</p>`); }
   const back = () => { try { if (typeof panel === 'function') panel(); } catch (e) {} inject(); }; // eslint-disable-line no-undef
 
   function ask(kind) {
@@ -50,10 +64,33 @@
     ask.s = s; ask.n = n; ask.c = code();
   }
 
+  // 送出前問 AIB:要停的那一段、要開的那一席,是不是面板上這一席。不是、或讀不到,就不送(空字串 = 可以送)
+  const NOT_SAME = '沒有送出:要動到的不是這一位。請關掉這個窗,重新點這一位再試', NOT_READ = '沒有送出:現在讀不到這一位是不是在跑,請再試一次';
+  async function own(kind, s, c) {
+    if (!c) return NOT_READ;
+    if (kind === 'open') return five(s.seat) === c ? '' : NOT_SAME;
+    let L = null;
+    try { L = window.r40stop ? await window.r40stop.load() : null; } catch (e) { L = null; }
+    const x = Array.isArray(L) && s.session ? L.find((y) => y && String(y.id || y.session_id) === s.session) : null;
+    return !x || !x.seat_id ? NOT_READ : five(x.seat_id) === c ? '' : NOT_SAME;
+  }
+  // 「切到這一位」:請對話換到面板上這一席,標頭換好了才重畫那一排鈕
+  async function here() {
+    const c = code();
+    busy = true; back();
+    try { CW.f.contentWindow.__dlg.go(c); } catch (e) { /* 下面會說切不過去 */ } // eslint-disable-line no-undef
+    for (let i = 0; i < 20 && other(); i++) await new Promise((ok) => setTimeout(ok, 150));
+    busy = false;
+    note = other() ? { code: c, text: '切不過去。請在左欄點這一位,再試一次', bad: true, until: Date.now() + 20000 } : null;
+    if (code() === c && document.querySelector('#over .box.sp')) back();
+  }
+
   async function run(kind) {
     const s = ask.s, n = ask.n, c = ask.c;
     if (!s || !window.r40owner) return back();
     busy = true; back();
+    const stop = await own(kind, s, c);
+    if (stop) { busy = false; note = { code: c, text: stop, bad: true, until: Date.now() + 60000 }; if (code() === c) back(); return; }
     // aeb5c N4:按了「關閉」左欄那一位馬上寫「停止中…」(AIB 停一席要等它收尾,最多好幾秒),不要讓人以為按了沒用
     const mark = (how) => { if (kind !== 'close') return; try { if (typeof window.R40_STOP === 'function') window.R40_STOP(c, how); } catch (e) { /* 左欄下次讀到 */ } };
     mark('ing');
@@ -82,11 +119,15 @@
   }
 
   document.addEventListener('click', (e) => {
+    // 面板開著的時候對話換了別席:照抄的那幾顆(權限、交接並清空…)也會動到別席,擋下來重畫
+    const copied = e.target.closest && e.target.closest('#over [data-spa]');
+    if (copied && copied.dataset.spa !== undefined && other()) { e.preventDefault(); e.stopImmediatePropagation(); back(); return; }
     const t = e.target.closest && e.target.closest('[data-r40pw]');
     if (!t) return;
     e.preventDefault(); e.stopImmediatePropagation();
     const k = t.dataset.r40pw;
     if (k === 'open' || k === 'close') ask(k);
+    else if (k === 'here') here();
     else if (k === 'no') back();
     else if (k === 'yes') run(t.dataset.k);
   }, true);
