@@ -915,6 +915,7 @@ async fn rejoin_with(
                 .ok_or(Skip::PersonaText)?,
         );
     }
+    let role = crate::seat_role::of_seat(st, &seat.seat_id, meta.role.as_deref()).await;
     // 519d0 11-21 M6 / A14: a restarted seat is told its mode (and a work seat its commands)
     // as an opened one is; every brand but claude by its session (seat_pack; security review
     // pending)
@@ -927,14 +928,14 @@ async fn rejoin_with(
             .ok_or(Skip::PersonaText)?;
         st.sessions.set_persona(
             &seat.seat_id,
-            crate::seat_pack::rules(&meta.provider, &mode, card.as_deref()),
+            crate::seat_pack::rules(&meta.provider, &mode, role.as_ref(), card.as_deref()),
         );
     }
     if crate::seats::told_its_mode(&meta.provider) {
-        let (persona, m) = (file.clone(), mode.clone());
+        let (persona, m, role) = (file.clone(), mode.clone(), role.clone());
         file = Some(
             tokio::task::spawn_blocking(move || {
-                crate::seats::seat_prompt_file(&private, &m, persona.as_deref()).ok()
+                crate::seats::seat_prompt_file(&private, &m, role.as_ref(), persona.as_deref()).ok()
             })
             .await
             .ok()

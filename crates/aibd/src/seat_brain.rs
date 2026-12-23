@@ -105,6 +105,7 @@ pub fn leave_out(rows: &mut [Value]) {
         o.remove("brain");
         o.remove("brain_told");
         o.remove("persona_used");
+        o.remove("role");
     }
 }
 

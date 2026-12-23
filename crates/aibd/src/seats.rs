@@ -210,6 +210,11 @@ pub fn view_with(
         // what it was told of that brain as it last started: filled by the person's list too
         // ([`crate::seat_brief::fill`])
         "brain_told": null,
+        // the role it was opened with: filled by the person's list ([`crate::seat_role`],
+        // security review pending); null here for none, else its uid alone
+        "role": m.and_then(|m| m.role.as_deref()).map(|r| {
+            serde_json::json!({"uid": r, "name": null, "archived": null, "why": "not_read"})
+        }),
         "brain": crate::seat_brain::unread(
             m.and_then(|m| m.brain_route.as_deref()).filter(|r| !r.is_empty()),
         ),
@@ -929,6 +934,9 @@ pub const WORK_DENY_NAMES: &[&str] = &[
     // both names [`crate::folders::folder`] may give it (3e53b REVIEW-denyall L1)
     "seat-git",
     "seat-git.noindex",
+    // what a seat is to remember for itself alone: not made yet, named before it is, so that a
+    // seat opened earlier than the first of it does not read it either
+    "seat-memory",
     // the Ez2 host card's certificate and end point (ez2_host::DIR in pv13; L1)
     "ez2host",
     "messages.sqlite",
@@ -1267,26 +1275,26 @@ pub fn seat_prompt_head(mode: &str) -> String {
     t
 }
 
-/// A claude seat's system prompt: [`seat_prompt_head`], then its persona card's text (aibd's
-/// kept copy, `persona`). Kept in aibd's private folder `dir` by the text's hash, as a card's
+/// A claude seat's system prompt: [`seat_prompt_head`], then its role and its persona card's text
+/// (aibd's kept copy, `persona`). Kept in aibd's private folder `dir` by the text's hash, as a card's
 /// text is.
 pub fn seat_prompt_file(
     dir: &std::path::Path,
     mode: &str,
+    role: Option<&crate::seat_role::Role>,
     persona: Option<&str>,
 ) -> std::io::Result<std::path::PathBuf> {
     let mut text = seat_prompt_head(mode).into_bytes();
-    if let Some(p) = persona {
-        let card = std::fs::read(p)?;
-        // which part wins, whose card, and its words (seat_pack; security review pending)
-        let part = match std::str::from_utf8(&card) {
-            Ok(t) => crate::seat_pack::persona_part(t).map(String::into_bytes),
-            Err(_) => Some(card),
-        };
-        if let Some(part) = part {
-            text.extend_from_slice(b"\n\n");
-            text.extend(part);
-        }
+    let card = persona.map(std::fs::read).transpose()?;
+    // which part wins, its role, whose card, and its words (seat_pack; security review pending)
+    let (card, raw) = match card.map(String::from_utf8) {
+        Some(Err(e)) => (None, Some(e.into_bytes())),
+        c => (c.and_then(Result::ok), None),
+    };
+    let part = crate::seat_pack::chosen(role, card.as_deref()).map(String::into_bytes);
+    for part in part.into_iter().chain(raw) {
+        text.extend_from_slice(b"\n\n");
+        text.extend(part);
     }
     let sha = crate::preview::sha256_hex(&text);
     let path = dir.join(format!("work-prompt-{}.md", &sha[..16]));
@@ -1300,10 +1308,15 @@ pub fn told_its_mode(provider: &str) -> bool {
     matches!(provider, "claude")
 }
 
-/// A14: what a codex seat gets as developerInstructions: [`seat_prompt_head`], then its card.
-pub fn codex_instructions(mode: &str, card: Option<&str>) -> String {
+/// A14: what a codex seat gets as developerInstructions: [`seat_prompt_head`], then its role
+/// and its card.
+pub fn codex_instructions(
+    mode: &str,
+    role: Option<&crate::seat_role::Role>,
+    card: Option<&str>,
+) -> String {
     let mut t = seat_prompt_head(mode);
-    if let Some(c) = card.and_then(crate::seat_pack::persona_part) {
+    if let Some(c) = crate::seat_pack::chosen(role, card) {
         t.push_str("\n\n");
         t.push_str(&c);
     }
@@ -1503,6 +1516,7 @@ pub async fn list(
             let metas = st.store.seat_metas()?;
             let own = st.sessions.private_dir();
             crate::seat_persona::fill(&mut v, own, st.personas.as_ref(), &metas);
+            crate::seat_role::fill(&mut v, &metas, &crate::registry::data_of(&st), &st.messages);
             crate::seat_brain::fill(&mut v, &metas, || {
                 crate::seat_brain::Brains::read(&crate::registry::data_of(&st), &st.messages)
             });
@@ -2015,6 +2029,10 @@ struct RawOpen {
     /// The role it joins those nodes with ([`crate::assign::with_seat_role`]); never from a body.
     #[serde(skip)]
     join_role: &'static str,
+    /// The role a page picked, by a uid aibd knows ([`crate::seat_role`], checked by
+    /// [`page_open`]); kept with the seat and told, never a permission. Never read from a body.
+    #[serde(skip)]
+    role: Option<String>,
     /// A page's handoff and memory pack, read from the pending folder before the open
     /// ([`crate::seat_carry::gather`]): copied into `<cwd>/.aib/` once the folder is known,
     /// before the seat starts (PREREAD-seat-carry-a9136-1121); never from a body.
@@ -2657,8 +2675,10 @@ struct PageOpen {
     /// 「可寫回」; off unless sent). Refused for any other brand.
     #[serde(default)]
     brain_write: bool,
-    /// N-ws-open-bind: a role uid; a role is kept on a tree item's assignment, not on a seat
-    /// (11-14 ruling), so without an item it is taken and not stored.
+    /// N-ws-open-bind: a role uid (`GET /api/v1/roles`), kept with the seat and told to it
+    /// (12-22, in place of the 11-14 ruling that kept a role on a tree item's assignment only: a
+    /// seat with no item had none). An item that names a role for the seat still goes first, and
+    /// what a seat may do is never read from here.
     #[serde(default)]
     role: Option<String>,
     /// Work in the same folder as this seat (0eed7 STUCK-live-in 15:23: the demo's author and
@@ -2845,6 +2865,25 @@ pub async fn page_open(
     {
         return Refusal(why, "it is archived: restore it first").into_response();
     }
+    // the role is told and kept: one nobody knows is said now, not left out unsaid
+    let req = PageOpen {
+        role: req.role.filter(|r| !r.is_empty()),
+        ..req
+    };
+    if let Some(r) = req.role.clone() {
+        let data = crate::registry::data_of(&st);
+        match tokio::task::spawn_blocking(move || crate::seat_role::read(&data, &r)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(crate::seat_role::Unknown::NotListed)) => {
+                return Refusal("role", "role must be a uid GET /api/v1/roles lists")
+                    .into_response()
+            }
+            Ok(Err(why)) => {
+                return Refusal(why.as_str(), "the list of roles could not be read").into_response()
+            }
+            Err(_) => return internal(),
+        }
+    }
     if req.base.is_some() && req.repo.is_none() {
         return Refusal("base", "base goes with repo").into_response();
     }
@@ -3026,6 +3065,7 @@ pub async fn page_open(
         tree: tree_cwd.is_some(),
         join_nodes_of: join_of,
         join_role: crate::assign::with_seat_role(req.role.as_deref()),
+        role: req.role,
         carry,
         perm,
         handoff: None,
@@ -3708,6 +3748,9 @@ async fn open_checked_inner(
     if let Some(p) = &req.project_uid {
         bound["project_uid"] = serde_json::json!(p);
     }
+    if let Some(r) = &req.role {
+        bound["role"] = serde_json::json!(r);
+    }
     let idem = key.map(|k| IdemKey {
         scope: OPEN_SCOPE.into(),
         key: k,
@@ -3890,15 +3933,19 @@ async fn open_checked_inner(
         };
         a.extend(codex_talk_args(exe, data, &req.mode));
     }
+    // read once: the seat is told the same role as its answer names
+    let role = crate::seat_role::of_seat(&st, "a new seat", req.role.as_deref()).await;
     let prompt_file = if told_its_mode(&req.provider) && !req.dry_run {
-        let (dir, persona, mode) = (
+        let (dir, persona, mode, role) = (
             st.sessions.private_dir().to_path_buf(),
             persona_file.clone(),
             req.mode.clone(),
+            role.clone(),
         );
-        let kept =
-            tokio::task::spawn_blocking(move || seat_prompt_file(&dir, &mode, persona.as_deref()))
-                .await;
+        let kept = tokio::task::spawn_blocking(move || {
+            seat_prompt_file(&dir, &mode, role.as_ref(), persona.as_deref())
+        })
+        .await;
         match kept
             .ok()
             .and_then(Result::ok)
@@ -4031,7 +4078,7 @@ async fn open_checked_inner(
     let meta = SeatMeta {
         seat_id: seat_id.clone(),
         provider: req.provider.clone(),
-        role: None,
+        role: req.role.clone(),
         cwd: cwd.clone(),
         model: req.model.clone(),
         model_pinned: req.model.is_some(),
@@ -4081,6 +4128,9 @@ async fn open_checked_inner(
     payload["opened_via"] = serde_json::json!(if opened_by.is_some() { "page" } else { "ctl" });
     if let Some(by) = opened_by {
         payload["opened_by"] = by;
+    }
+    if let Some(r) = &req.role {
+        payload["role"] = serde_json::json!(r);
     }
     let event = NewEvent {
         event_id,
@@ -4224,6 +4274,9 @@ async fn open_checked_inner(
                 crate::assign::join_nodes(&st, other, &seat_id, by, req.join_role).await;
             }
             response["persona"] = told;
+            response["role"] = role.as_ref().map_or(serde_json::Value::Null, |r| {
+                serde_json::json!({"uid": r.uid, "name": r.name, "archived": false, "why": null})
+            });
             // S89-live-2: codex takes the card in thread/start, not as a file in argv, and grok,
             // copilot and agy with the first message (seat_pack; security review pending): the
             // kept text (sha checked when kept) goes to the session that starts now; A14: after
@@ -4236,7 +4289,12 @@ async fn open_checked_inner(
                 match text {
                     Ok(Ok(t)) => st.sessions.set_persona(
                         &seat_id,
-                        crate::seat_pack::rules(&req.provider, &req.mode, t.as_deref()),
+                        crate::seat_pack::rules(
+                            &req.provider,
+                            &req.mode,
+                            role.as_ref(),
+                            t.as_deref(),
+                        ),
                     ),
                     _ => {
                         archive_unstarted(&st, &seat_id, "persona_unread", "aibd:persona_unread")
@@ -6596,7 +6654,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let card = d.path().join("persona-ab.md");
         std::fs::write(&card, "我是測試人格").unwrap();
-        let p = seat_prompt_file(d.path(), "work", card.to_str()).unwrap();
+        let p = seat_prompt_file(d.path(), "work", None, card.to_str()).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(
             text.starts_with(&aib_seatopen::mode_note(
@@ -6614,7 +6672,8 @@ mod tests {
             "reason: card_lost {text}"
         );
         for m in ["safe", "dgrs"] {
-            let t = std::fs::read_to_string(seat_prompt_file(d.path(), m, None).unwrap()).unwrap();
+            let t = std::fs::read_to_string(seat_prompt_file(d.path(), m, None, None).unwrap())
+                .unwrap();
             assert_eq!(
                 t,
                 aib_seatopen::mode_note(m, crate::workspace::work_net_blocked()),
@@ -6631,7 +6690,7 @@ mod tests {
     /// A14: a codex seat's developerInstructions start with its mode, card or not.
     #[test]
     fn a_codex_seat_is_told_its_mode_in_thread_start() {
-        let t = codex_instructions("safe", Some("我是測試人格"));
+        let t = codex_instructions("safe", None, Some("我是測試人格"));
         assert!(
             t.starts_with(&aib_seatopen::mode_note(
                 "safe",
@@ -6639,7 +6698,10 @@ mod tests {
             )) && t.ends_with("\n\n我是測試人格"),
             "reason: codex_mode_lost {t}"
         );
-        assert_eq!(codex_instructions("work", None), seat_prompt_head("work"));
+        assert_eq!(
+            codex_instructions("work", None, None),
+            seat_prompt_head("work")
+        );
     }
 
     /// B4-1b-2b K5: the provider is told which seat and which card, by env (IFACE §4).
@@ -6768,6 +6830,7 @@ mod tests {
             tree: false,
             join_nodes_of: None,
             join_role: "observer",
+            role: None,
             carry: Vec::new(),
             perm: None,
             handoff: None,

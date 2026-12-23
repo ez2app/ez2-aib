@@ -72,14 +72,14 @@ python3 -I scripts/knife.py crates/aibd/src/agy_work.rs \
   -- cargo test -p aibd --locked --lib 'agy_work::tests::a_work_seat_is_told_its_rules_until_a_turn_heard_them'
 # sp-mode (a seat started again in another mode is told the old one)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-  '                crate::seats::seat_prompt_file(&private, &m, persona.as_deref()).ok()' \
-  '                crate::seats::seat_prompt_file(&private, &m.replace("safe", "work"), persona.as_deref()).ok()' \
+  '                crate::seats::seat_prompt_file(&private, &m, role.as_ref(), persona.as_deref()).ok()' \
+  '                crate::seats::seat_prompt_file(&private, &m.replace("safe", "work"), role.as_ref(), persona.as_deref()).ok()' \
   --expect-fail 'every_brand_is_given_its_mode_and_persona_when_a_conversation_begins' \
   -- cargo test -p aibd --locked --test seat_first_words 'every_brand_is_given_its_mode_and_persona_when_a_conversation_begins'
 # sp-mode-session (the same for the brands told by their session)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs \
-  '            crate::seat_pack::rules(&meta.provider, &mode, card.as_deref()),' \
-  '            crate::seat_pack::rules(&meta.provider, "safe", card.as_deref()),' \
+  '            crate::seat_pack::rules(&meta.provider, &mode, role.as_ref(), card.as_deref()),' \
+  '            crate::seat_pack::rules(&meta.provider, "safe", role.as_ref(), card.as_deref()),' \
   --expect-fail 'seat_pack::tests::an_open_and_every_later_start_ask_here' \
   -- cargo test -p aibd --locked --lib 'seat_pack::tests::an_open_and_every_later_start_ask_here'
 # sp-marks (a card that looks like the marks stays so)
