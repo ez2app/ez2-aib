@@ -21887,6 +21887,8 @@ lateChecks.push((async () => {
     && JSON.stringify(sets[2]) === JSON.stringify({ unlimited_bots: 'grokapi,musebot' }) && r.museOn.includes('長時間不限制開著'),
   'reason: bot_connect_muse_local_folder_tab ' + JSON.stringify(sets));
 })());
+// 桌面圖示:瀏覽器分頁(favicon.ico)和 Windows 的 aib-start.exe 是同一張,六種大小
+{ const ic = (f) => fs.readFileSync(path.join(__dirname, f)), web = ic('../dist/favicon.ico'); ok(web.readUInt32LE(0) === 65536 && web.readUInt16LE(4) === 6 && web.equals(ic('../../../crates/aib-start/assets/aib.ico')), 'reason: uiux_icon_same_picture_everywhere'); }
 // uiux 派工單(r40/r40-dispatch.js):純函式直接跑;送出的那幾條用真的 r40-dispatch.js + 真的 r40-data.js 開席那一段 + 真的 r40-owner.js,只代回 fetch
 { const dpP = path.join(__dirname, '../dist/r40/r40-dispatch.js'), dps = fs.readFileSync(dpP, 'utf8'), DP = require(dpP), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), i18 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const J = JSON.stringify, V1 = (o) => Object.assign({ n: '甲', kind: 'new', stop: null, bad: '', fp: false, text: '', swap: false }, o), ver = (o) => ({ capabilities: Object.assign({ input_modes: ['safe', 'work', 'dgrs'] }, o) });

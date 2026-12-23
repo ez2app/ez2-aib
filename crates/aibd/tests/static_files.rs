@@ -257,6 +257,18 @@ async fn the_web_build_serves_the_workspace_page() {
     assert_eq!(s, StatusCode::OK);
     assert!(body.contains("app.js"), "{body}");
     assert!(!body.contains(TOKEN));
+    // the icon of the browser's tab: no page names it, the browser asks for this address itself
+    let ask = Method::GET;
+    let r = serve(
+        aibd::static_files::ASSETS,
+        &ask,
+        "/favicon.ico",
+        &HeaderMap::new(),
+    );
+    let (s, h, b) = body_of(r).await;
+    assert_eq!(s, StatusCode::OK, "reason: no_tab_icon");
+    assert_eq!(h["content-type"], "image/x-icon", "reason: tab_icon_type");
+    assert!(b.starts_with(&[0, 0, 1, 0, 6, 0]), "reason: tab_icon_file");
     // FLOW 1.1b: AI Dev Flow's page, opened from the plugins page
     let (s, _, body) = get("/dev-flow.html", false).await;
     assert_eq!(s, StatusCode::OK);

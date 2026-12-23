@@ -3,8 +3,8 @@
 //! as the Start-menu AIB on Windows ([`crate::winsetup`] `SHORTCUT_ARGS` = `ctl web`).
 //!
 //! `aibd install` (the default label only: the app opens the default aibd) writes
-//! `~/Applications/AIB.app` with two things in it: `Contents/Info.plist` and
-//! `Contents/MacOS/AIB`, a symbolic link to the installed aibd, so an installed update is the
+//! `~/Applications/AIB.app` with three things in it: `Contents/Info.plist`, the icon
+//! `Contents/Resources/aib.icns` and `Contents/MacOS/AIB`, a symbolic link to the installed aibd, so an installed update is the
 //! app's update too. Started as `…/AIB.app/Contents/MacOS/AIB` with nothing after it, aibd runs
 //! `ctl web` ([`is_app_launch`]). An `AIB.app` that is not ours (another bundle id, or a link
 //! itself) is left as it is; `aibd uninstall` removes only ours.
@@ -22,6 +22,10 @@ pub const APP: &str = "AIB.app";
 pub const EXEC: &str = "AIB";
 /// The bundle id that marks the app as ours.
 pub const BUNDLE_ID: &str = "app.ez2.aib.open";
+/// The app's icon (`Contents/Resources/aib.icns`).
+pub const ICON: &str = "aib.icns";
+/// The icon's bytes: the same picture as the page's `favicon.ico`.
+pub const ICON_BYTES: &[u8] = include_bytes!("../assets/aib.icns");
 
 /// Started as the app: the program's own path (`argv[0]`, which LaunchServices sets to the
 /// bundle's executable; `current_exe` would follow the link to aibd) ends in
@@ -46,6 +50,7 @@ pub fn info_plist(version: &str) -> String {
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
 <plist version=\"1.0\">\n<dict>\n\
 \t<key>CFBundleExecutable</key>\n\t<string>{EXEC}</string>\n\
+\t<key>CFBundleIconFile</key>\n\t<string>{ICON}</string>\n\
 \t<key>CFBundleIdentifier</key>\n\t<string>{BUNDLE_ID}</string>\n\
 \t<key>CFBundleName</key>\n\t<string>AIB</string>\n\
 \t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
@@ -64,8 +69,8 @@ fn exists(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok()
 }
 
-/// Is the `AIB.app` at `app` ours: a real folder (not a link, nor `Contents` / `Contents/MacOS`
-/// inside it), its Info.plist a plain file
+/// Is the `AIB.app` at `app` ours: a real folder (not a link, nor `Contents`, `Contents/MacOS`
+/// or `Contents/Resources` inside it), its Info.plist a plain file
 /// naming [`BUNDLE_ID`], its executable a link or nothing.
 pub fn ours(app: &Path) -> bool {
     if is_link(app) || !app.is_dir() {
@@ -73,7 +78,8 @@ pub fn ours(app: &Path) -> bool {
     }
     // 3e53b REVIEW-op1 N1: a folder inside that is a link sends the writes (and the removes)
     // somewhere else
-    let inner = [app.join("Contents"), app.join("Contents").join("MacOS")];
+    let contents = app.join("Contents");
+    let inner = [contents.join("MacOS"), contents.join("Resources"), contents];
     if inner.iter().any(|d| is_link(d)) {
         return false;
     }
@@ -112,6 +118,7 @@ pub fn place(apps: &Path, exe: &Path, version: &str) -> Result<Placed, String> {
     }
     let macos = app.join("Contents").join("MacOS");
     std::fs::create_dir_all(&macos).map_err(|e| format!("{}: {e}", macos.display()))?;
+    place_icon(&app.join("Contents").join("Resources"))?;
     let plist = app.join("Contents").join("Info.plist");
     let tmp = app.join("Contents").join(".Info.plist.tmp");
     std::fs::write(&tmp, info_plist(version)).map_err(|e| format!("{}: {e}", tmp.display()))?;
@@ -128,7 +135,24 @@ pub fn place(apps: &Path, exe: &Path, version: &str) -> Result<Placed, String> {
     if !ours(&app) || back.as_deref() != Some(exe) {
         return Err(format!("{} does not read back as written", app.display()));
     }
+    // Finder keeps an app's old picture until the app's own folder has a new date; a date that
+    // cannot be set only leaves the old picture there longer
+    let now = std::time::SystemTime::now();
+    let _ = std::fs::File::open(&app).and_then(|d| d.set_modified(now));
     Ok(Placed::Written(app))
+}
+
+/// Write the icon into the app's `Resources`. What has the name is replaced, not written into
+/// (it may be a link).
+fn place_icon(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let (icon, tmp) = (dir.join(ICON), dir.join(".aib.icns.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::write(&tmp, ICON_BYTES).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &icon).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("{}: {e}", icon.display())
+    })
 }
 
 #[cfg(unix)]
@@ -178,7 +202,7 @@ pub fn log_failure(why: &str) {
     }
 }
 
-/// `aibd uninstall`: remove ours (its two files and its folders when empty); anything else
+/// `aibd uninstall`: remove ours (its three files and its folders when empty); anything else
 /// under `apps` is left. `None` = nothing of ours was there.
 pub fn remove(apps: &Path) -> Option<String> {
     let app = apps.join(APP);
@@ -195,8 +219,11 @@ pub fn remove(apps: &Path) -> Option<String> {
     let macos = contents.join("MacOS");
     let _ = std::fs::remove_file(macos.join(EXEC));
     let _ = std::fs::remove_file(contents.join("Info.plist"));
+    let resources = contents.join("Resources");
+    let _ = std::fs::remove_file(resources.join(ICON));
     // remove_dir refuses a folder with anything else in it
     let _ = std::fs::remove_dir(&macos);
+    let _ = std::fs::remove_dir(&resources);
     let _ = std::fs::remove_dir(&contents);
     let _ = std::fs::remove_dir(&app);
     Some(if exists(&app) {
@@ -250,10 +277,37 @@ mod tests {
             plist.contains(BUNDLE_ID) && plist.contains("aibd 1 &lt;x&gt;"),
             "{plist}"
         );
+        // the icon the Info.plist names is there, whole
+        let icon = apps.join("AIB.app/Contents/Resources/aib.icns");
+        assert!(
+            plist.contains("<key>CFBundleIconFile</key>\n\t<string>aib.icns</string>"),
+            "reason: icon_not_named"
+        );
+        assert_eq!(
+            std::fs::read(&icon).unwrap(),
+            ICON_BYTES,
+            "reason: icon_file"
+        );
+        let told = u32::from_be_bytes(ICON_BYTES[4..8].try_into().unwrap());
+        assert!(
+            ICON_BYTES.starts_with(b"icns") && told as usize == ICON_BYTES.len(),
+            "reason: icon_not_whole"
+        );
+        // an app from before the icon gets it; a link with the icon's name is not followed
+        let own = d.path().join("own.icns");
+        std::fs::write(&own, b"theirs").unwrap();
+        std::fs::remove_file(&icon).unwrap();
+        std::os::unix::fs::symlink(&own, &icon).unwrap();
         // again, another place: ours is rewritten, the link follows
         let exe2 = d.path().join("bin2").join("aibd");
         assert!(matches!(place(&apps, &exe2, "2"), Ok(Placed::Written(_))));
         assert_eq!(std::fs::read_link(&exec).unwrap(), exe2);
+        assert!(!is_link(&icon), "reason: icon_link_kept");
+        assert_eq!(
+            std::fs::read(&own).unwrap(),
+            b"theirs",
+            "reason: icon_written_through_a_link"
+        );
         // somebody else's AIB.app: left byte for byte
         let theirs = d.path().join("theirs");
         let app = theirs.join(APP);
@@ -313,6 +367,17 @@ mod tests {
         std::os::unix::fs::symlink(&far, app.join("Contents/MacOS")).unwrap();
         assert_eq!(place(&inner, &exe, "1"), Ok(Placed::NotOurs(app)));
         assert!(!far.join(EXEC).exists(), "reason: written_through_a_link");
+        // the same for Contents/Resources
+        let inner_res = d.path().join("inner_res");
+        let app = inner_res.join(APP);
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), info_plist("1")).unwrap();
+        std::os::unix::fs::symlink(&far, app.join("Contents/Resources")).unwrap();
+        assert_eq!(place(&inner_res, &exe, "1"), Ok(Placed::NotOurs(app)));
+        assert!(
+            !far.join(ICON).exists(),
+            "reason: icon_written_through_a_folder_link"
+        );
         assert!(remove(&inner).unwrap().starts_with("APP-LEFT"));
         // uninstall: ours goes, the installed aibd stays
         assert!(remove(&apps).unwrap().starts_with("APP-REMOVED"));
