@@ -44,7 +44,8 @@
     ['第二大腦還沒設資料夾：先到「第二大腦」外掛設好，這一格才能用。', 'The Second brain has no folder yet. Set it in the Second brain plugin first, then this field can be used.', 'セカンドブレインのフォルダがまだありません。先に「セカンドブレイン」プラグインで設定すると、この欄を使えます。', '세컨드 브레인 폴더가 아직 없습니다. 먼저 「세컨드 브레인」 플러그인에서 정하면 이 칸을 쓸 수 있습니다.'],
     ['存檔中…', 'Saving…', '保存中…', '저장 중…'],
     ['存共用設定', 'Save shared settings', '共通設定を保存', '공용 설정 저장'],
-    ['先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁現在就能設定。', 'First finish "{0}": {1}. "{2}" can be used after that; the other tabs can be set up now.', '先に「{0}」を済ませてください:{1}。済むと「{2}」が使えます。他のタブは今すぐ設定できます。', '먼저 「{0}」을(를) 끝내세요: {1}. 끝나면 「{2}」을(를) 쓸 수 있습니다. 다른 탭은 지금 설정할 수 있습니다.'],
+    ['先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁不用等它。', 'First finish "{0}": {1}. "{2}" can be used after that; the other tabs do not wait for it.', '先に「{0}」を済ませてください:{1}。済むと「{2}」が使えます。他のタブはこれを待つ必要はありません。', '먼저 「{0}」을(를) 끝내세요: {1}. 끝나면 「{2}」을(를) 쓸 수 있습니다. 다른 탭은 기다리지 않아도 됩니다.'],
+    ['先完成「{0}」:{1}。', 'First finish "{0}": {1}.', '先に「{0}」を済ませてください:{1}。', '먼저 「{0}」을(를) 끝내세요: {1}.'],
     ['長時間不限制', 'No hourly limit', '長時間の制限なし', '시간당 제한 없음'],
     ['開著:不受每小時上限，直到你關掉', 'On: no hourly limit until you switch it off', 'オン:オフにするまで 1 時間の上限なし', '켜짐: 끌 때까지 시간당 상한 없음'],
     ['關著', 'Off', 'オフ', '꺼짐'],
@@ -270,7 +271,7 @@
         return `<label class="bc-lab${grey ? ' bc-grey' : ''}">${esc(t(label))}<input class="bc-in" type="${type}" spellcheck="false" data-bcf="${k}" value="${esc(cur)}"${S.busy || grey ? ' disabled' : ''}></label>`
           + (grey ? `<small class="bc-dim">${esc(t('第二大腦還沒設資料夾：先到「第二大腦」外掛設好，這一格才能用。'))}</small>` : '');
       }).join('') + `<button type="button" class="bc-sm" data-bc="save"${S.busy ? ' disabled' : ''}>${esc(S.busy === 'save' ? t('存檔中…') : t('存共用設定'))}</button></div>`;
-      if (!sh.ready && sh.first_missing) h += `<p class="bc-gate" role="status">${esc(t('先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁現在就能設定。', T(sh.first_missing.title), T(sh.first_missing.say), tabsOf().filter(greyTab).map((x) => x.title).join(t('、'))))}</p>`;
+      if (!sh.ready && sh.first_missing) h += `<p class="bc-gate" role="status">${esc(t(tabsOf().some(greyTab) ? '先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁不用等它。' : '先完成「{0}」:{1}。', T(sh.first_missing.title), T(sh.first_missing.say), tabsOf().filter(greyTab).map((x) => x.title).join(t('、'))))}</p>`;
       return h;
     }
 

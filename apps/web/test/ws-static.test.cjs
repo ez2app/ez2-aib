@@ -22292,6 +22292,8 @@ lateChecks.push((async () => {
     for (const b of [{ 'data-bc': 'api', 'data-bcid': 'grokapi' }, { 'data-bc': 'key', 'data-bcid': 'grokapi' }, { 'data-bc': 'long', 'data-bcid': 'grokapi' }, { 'data-bc': 'resume', 'data-bcid': 'grokapi', 'data-bcseat': 'seat_g1' }, { 'data-bc': 'check', 'data-bcid': 'grokapi' }]) { f.press(b); await tick(); }
     f.press({ 'data-bctab': 'codex' }); r.free.push(f.el.innerHTML); f.press({ 'data-bc': 'check', 'data-bcid': 'codexbot' }); await tick();
     f.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.freeSent = f.sent.filter((s) => s[0] !== 'bot_connect_status').map((s) => s[0] + ':' + (s[1].bot || s[1].seat || s[1].id)).join(' ');
+    // 沒有分頁靠信箱:只說還缺什麼，不寫「完成後「」才能用」
+    const w = mountWith(() => { const s = ST(false); s.tabs.shift(); return s; }); await tick(); r.noMail = w.el.innerHTML;
     let ready = true;
     const a = mountWith((t, b) => t === 'bot_connect_status' ? ST(ready) : t === 'bot_check' ? { bot: b.bot, ok: false, line: '卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo', steps: [{ step: 'settings', title: '設定在不在', state: 'pass', say: '過了' }, { step: 'credentials', title: '金鑰或授權有效', state: 'fail', say: '通行碼沒勾到信箱 repo' }, { step: 'send', title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] }
       : t === 'bot_key_set' || t === 'bot_api_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
@@ -22320,9 +22322,10 @@ lateChecks.push((async () => {
     && r.free[0].includes('data-bc="resume" data-bcid="grokapi" data-bcseat="seat_g1"')
     && r.freeSent === 'bot_api_set:grokapi bot_key_set:grokapi plugin_settings_set:duet-mailbox bot_resume:seat_g1 bot_check:grokapi bot_check:codexbot',
   'reason: bot_connect_no_mailbox_stops_the_other_bots ' + r.freeSent);
+  ok(r.noMail && r.noMail.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。</p>') && !r.noMail.includes('完成後') && !r.noMail.includes('bc-grey'), 'reason: bot_connect_gate_names_no_tab');
   // 共用在上、分頁在下;沒設好 ⇒ 靠信箱的分頁灰、寫先完成哪一項、按鈕不能按、按了也不送
   ok(r.grey.indexOf('共用設定') < r.grey.indexOf('role="tablist"') && /data-bctab="claude"[^>]*class="bc-grey"/.test(r.grey) && r.grey.includes('class="bc-pane bc-grey"')
-    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後「Claude Duet」才能用，其他分頁現在就能設定') && r.grey.includes('aria-disabled="true"')
+    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後「Claude Duet」才能用，其他分頁不用等它。') && r.grey.includes('aria-disabled="true"')
     && /data-bc="check"[^>]*disabled/.test(r.grey) && !r.greySent.includes('bot_check') && r.grey.includes('要先完成') && r.grey.includes('Claude Duet</button>') && r.grey.includes('Muse</button>'),
   'reason: bot_connect_tabs_grey_until_shared_is_set');
   ok(!r.ok.includes('bc-grey') && !r.ok.includes('先完成') && r.ok.includes('已設好:me/box,PR #7') && r.ok.includes('共送出 3 封、收回 2 封') && !/data-bc="check"[^>]*disabled/.test(r.ok)

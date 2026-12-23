@@ -14,5 +14,7 @@ k 'b.id === id && mail(b)' 'b.id === id || mail(b)'
 k "mail = (b) => b.via === 'github_mailbox'" "mail = (b) => b.via === 'none'"
 # BMG3 the mailbox bot's tab does not show that it waits
 k '(x.bots || []).some((b) => !ready(b.id))' '(x.bots || []).some((b) => !b.id)'
+# BMG5 with no tab that waits, the line still says which one does
+k 'tabsOf().some(greyTab) ?' 'tabsOf().length ?'
 # BMG4 「繼續」 does not say whose seat it is
 k 'data-bc="resume" data-bcid="${esc(id)}"' 'data-bc="resume"'
