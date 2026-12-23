@@ -4226,10 +4226,8 @@ jobs:
     strategy:
       fail-fast: false
       # how many of the groups run at once. The account runs at most 40 hosted jobs for every pull request
-      # together. 14 for the first round: that many computers were free when it was opened, and the jobs that
-      # start after the cells of other pull requests keep their places. 28 once nothing else is running; this one
-      # number is all there is to change
-      max-parallel: 14
+      # together; this leaves the others twelve. This one number is all there is to change
+      max-parallel: 28
       matrix:
         shard: ${{ fromJSON(needs.crate-knives-plan.outputs.groups) }}
     # 330 / step 300 (11-29 20:1x, as the macOS cells: #906 cells 1/4 and 3/4 took 99 and 103 of their 140 minutes,
