@@ -46,9 +46,10 @@
 //! rc: 0 good; 1 a hole, or something not judged; 2 usage, a file not read, a plan that is not
 //! whole; 3 no hole seen and not everything reached (or not finished yet).
 
-use aib_knife::outcome::{decide_noop, Noop, Run};
+use aib_knife::outcome::{Noop, Run};
 use aib_knife::read_sh::{parse_sh, ShItem};
-use aib_knife::runner::{effective_cmd, group_knives_by_cmd, run_plain};
+use aib_knife::runner::{baseline, effective_cmd, group_knives_by_cmd, run_plain};
+use aib_knife::spec::Knife;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -1385,15 +1386,27 @@ fn run_cmd(words: &[String]) -> Result<(u8, String), String> {
     Ok((t.rc(), one(n, plan.len(), &t)))
 }
 
-/// What a page's own test says when every check of it ran and passed; exit 0 alone is no pass
-/// (as aib-knife asks before the first page knife).
-const PAGE_PASSED: &str = "項全部通過";
-
-/// Whether a command is green with no knife in, as aib-knife asks before the first knife of it.
-fn green(cmd: &[String], run: &Run) -> bool {
-    let page = cmd.first().is_some_and(|c| c == "node");
-    let said = run.output.as_deref().unwrap_or_default();
-    decide_noop(run, None) == Noop::Green && (!page || said.contains(PAGE_PASSED))
+/// What one command says with no knife in, for each knife of it that bit (script and knife):
+/// aib-knife's own word ([`baseline`]), as before the first knife. And why, for each that is red.
+fn looked_at(knives: Vec<(String, Knife)>, run: &Run) -> (Vec<Line>, Vec<String>) {
+    let (mut out, mut why) = (Vec::new(), Vec::new());
+    for (file, k) in knives {
+        let noop = baseline(&k, run);
+        let said = match noop {
+            Noop::Green => Said::EndGreen,
+            _ => Said::EndRed,
+        };
+        if said == Said::EndRed {
+            why.push(format!("{file} {}: {noop:?} rc={:?}", k.name, run.rc));
+        }
+        out.push(Line {
+            file,
+            name: k.name,
+            said,
+            tenths: 0,
+        });
+    }
+    (out, why)
 }
 
 /// The knives that bit and were not looked at once more yet: script and name.
@@ -1406,8 +1419,8 @@ fn bites(results: &[Line]) -> BTreeSet<(&str, &str)> {
     bit.difference(&ended).copied().collect()
 }
 
-/// A command's own limit, and the knives of it that bit: script and name.
-type Bites = (u64, Vec<(String, String)>);
+/// A command's own limit, and the knives of it that bit, each with its script.
+type Bites = (u64, Vec<(String, Knife)>);
 
 /// Each command whose knives bit, once more on the tree as it is, and for each of those knives
 /// what came of it. Not of those that were looked at already.
@@ -1421,7 +1434,7 @@ fn end_check(us: &[Unit], results: &[Line]) -> Result<Vec<Line>, String> {
                     let (cmd, limit) = effective_cmd(&k);
                     let of = by_cmd.entry(cmd).or_default();
                     of.0 = of.0.max(limit);
-                    of.1.push((u.path.clone(), k.name));
+                    of.1.push((u.path.clone(), k));
                 }
             }
         }
@@ -1437,27 +1450,23 @@ fn end_check(us: &[Unit], results: &[Line]) -> Result<Vec<Line>, String> {
         let run = run_plain(Path::new("."), &cmd, limit);
         let run = run.map_err(|e| format!("{}: {e}", cmd.join(" ")))?;
         let secs = t0.elapsed().as_secs_f64();
-        let (said, n) = match green(&cmd, &run) {
-            true => (Said::EndGreen, knives.len()),
-            false => (Said::EndRed, knives.len()),
-        };
-        println!(
-            "{} secs={secs:.1} knives={n} {}",
-            said.word(),
-            cmd.join(" ")
-        );
-        if said == Said::EndRed {
+        let (lines, why) = looked_at(knives, &run);
+        for said in [Said::EndGreen, Said::EndRed] {
+            let n = lines.iter().filter(|l| l.said == said).count();
+            if n > 0 {
+                let word = said.word();
+                println!("{word} secs={secs:.1} knives={n} {}", cmd.join(" "));
+            }
+        }
+        for l in &why {
+            println!("  {l}");
+        }
+        if !why.is_empty() {
             for l in crate::knife_baseline::red_tail(&run) {
                 println!("  {l}");
             }
         }
-        let line = |(file, name)| Line {
-            file,
-            name,
-            said,
-            tenths: 0,
-        };
-        out.extend(knives.into_iter().map(line));
+        out.extend(lines);
     }
     Ok(out)
 }
@@ -1968,6 +1977,46 @@ mod tests {
         );
     }
 
+    /// Each knife is asked for the test it names, whatever the exit; only the page's own test is
+    /// asked for the page's words.
+    #[test]
+    fn a_bite_counts_at_the_end_only_when_its_own_test_is_seen_passing() {
+        let knife = |test: &str| Knife {
+            name: "k001@L1".into(),
+            file: "apps/web/dist/a.js".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: test.into(),
+            cmd: vec!["node".into()],
+            timeout_s: 60,
+        };
+        let said = |out: &str, tests: &[&str]| -> (Vec<Said>, usize) {
+            let run = Run {
+                rc: Some(0),
+                timed_out: false,
+                leftovers: aib_knife::outcome::Leftovers::NoneSeen,
+                output: Some(out.to_owned()),
+            };
+            let knives = tests.iter().map(|t| ("a.sh".to_owned(), knife(t)));
+            let (lines, why) = looked_at(knives.collect(), &run);
+            (lines.iter().map(|l| l.said).collect(), why.len())
+        };
+        let (a, page) = ("lamp::a", "the_page_is_checked_without_a_browser");
+        let (green, red) = ((vec![Said::EndGreen], 0), (vec![Said::EndRed], 1));
+        assert_eq!(said("test lamp::a ... ok\nlamp: all ok\n", &[a]), green);
+        assert_eq!(said("test lamp::b ... ok\n", &[a]), red, "stopped_half_way");
+        assert_eq!(said("", &[a]), red, "nothing_ran");
+        assert_eq!(said("test lamp::a ... FAILED\n", &[a]), red, "said_failed");
+        assert_eq!(said("12 項全部通過\n", &[page]), green);
+        assert_eq!(said("12\n", &[page]), red, "a page that did not say it");
+        let both = said("test lamp::a ... ok\n", &[a, "lamp::b"]);
+        assert_eq!(
+            both,
+            (vec![Said::EndGreen, Said::EndRed], 1),
+            "each_its_own"
+        );
+    }
+
     #[test]
     fn a_bite_counts_when_its_command_is_still_green_at_the_end() {
         let us = [unit("a.sh", 1, &["k001@L1"])];
@@ -1980,18 +2029,6 @@ mod tests {
         let cut = Tally::of(&us, std::slice::from_ref(&bit));
         assert_eq!((cut.rc(), cut.bit, cut.title()), (3, 0, "時間不夠"));
         assert!(cut.adds_up() && cut.lists().contains("沒複查到"));
-        let run = |rc, out: &str| Run {
-            rc: Some(rc),
-            timed_out: false,
-            leftovers: aib_knife::outcome::Leftovers::NoneSeen,
-            output: Some(out.to_owned()),
-        };
-        let cargo = ["cargo".to_owned()];
-        let node = ["node".to_owned()];
-        assert!(green(&cargo, &run(0, "test a ... ok\n")));
-        assert!(!green(&cargo, &run(101, "test a ... FAILED\n")));
-        assert!(!green(&node, &run(0, "")), "a page that said nothing");
-        assert!(green(&node, &run(0, "12 項全部通過\n")));
         let plan = [us.to_vec()];
         let red = [bit, line("a.sh", "k001@L1", Said::EndRed)];
         let s = whole_scripts(&plan, &red);

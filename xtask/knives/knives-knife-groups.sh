@@ -92,5 +92,13 @@ kng '        by.entry(zones.get(n).cloned())' \
 kng '    bit.difference(&ended).copied().collect()' \
     '    bit.union(&ended).copied().collect()' \
     a_knife_that_asks_for_a_zone_is_run_after_the_others_and_looked_at_there
+# KNG22 what stopped half way or ran nothing at the end is green by its exit
+kng '            Noop::Green => Said::EndGreen,' \
+    '            Noop::Green | Noop::NotSeenPassing(_) => Said::EndGreen,' \
+    a_bite_counts_at_the_end_only_when_its_own_test_is_seen_passing
+# KNG23 what said FAILED and left with 0 at the end is green
+kng '            Noop::Green => Said::EndGreen,' \
+    '            Noop::Green | Noop::Red => Said::EndGreen,' \
+    a_bite_counts_at_the_end_only_when_its_own_test_is_seen_passing
 
-echo "KNIVES-OK knife-groups 21"
+echo "KNIVES-OK knife-groups 23"

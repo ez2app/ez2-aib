@@ -5,7 +5,7 @@
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
 use crate::anchor::{apply, line_ends, restored};
-use crate::names::panic_lines;
+use crate::names::{find_expected, panic_lines, passed_names, Hit};
 use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
 };
@@ -568,13 +568,25 @@ const PAGE_PASSED: &str = "項全部通過";
 /// What ws-static says when its own deadline ended it: no check said no.
 const PAGE_TIMEOUT: &str = "ws-static: TIMEOUT";
 
-/// [`decide_noop`] for the command of `k`: a page's is green only when it says all passed.
-fn baseline(k: &Knife, r: &Run) -> Noop {
+/// What a run with no knife in says for `k`: green only when the test `k` names is seen passing
+/// ([`decide_noop`]); a short name that two tests end in is seen when both passed, as a bite is
+/// the one of them that falls. The page's own test has no such line for a test and says once that
+/// all passed. Before the first knife, and at the end of a group (`aib-xtask knife-groups`).
+pub fn baseline(k: &Knife, r: &Run) -> Noop {
     let said = |w: &str| r.output.as_deref().unwrap_or("").contains(w);
-    match decide_noop(r, None) {
-        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) => Noop::Red,
+    let page = is_page_knife(k);
+    let named = (!page).then_some(std::slice::from_ref(&k.expect_fail));
+    match decide_noop(r, named) {
+        Noop::Green if page && !said(PAGE_PASSED) => Noop::Red,
+        Noop::NotSeenPassing(_) if several_passed(k, r) => Noop::Green,
         n => n,
     }
+}
+
+/// Whether two tests or more that end in the short name `k` gives are seen passing.
+fn several_passed(k: &Knife, r: &Run) -> bool {
+    let passed = passed_names(r.output.as_deref().unwrap_or(""));
+    matches!(find_expected(&passed, &k.expect_fail), Hit::Ambiguous(_))
 }
 
 pub fn effective_cmd(k: &Knife) -> (Vec<String>, u64) {
@@ -822,12 +834,18 @@ fn run_worker_batch(
     out_lock: Arc<Mutex<Summary>>,
 ) -> Result<(), String> {
     let mut place = Place::open(repo, src)?;
-    let mut baseline_ok: Option<Vec<String>> = None;
+    // the last run with no knife in that ended well, and its command: each knife of the command
+    // asks it for the test it names itself
+    let mut base: Option<(Vec<String>, Run)> = None;
 
     for k in &knives {
         let (cmd, timeout_s) = effective_cmd(k);
-        if run_noop && baseline_ok.as_ref() != Some(&cmd) {
-            let base = match place.run(&cmd, timeout_s) {
+        if run_noop {
+            let now = match base.take().filter(|(of, _)| *of == cmd) {
+                Some((_, r)) => Ok(r),
+                None => place.run(&cmd, timeout_s),
+            };
+            let now = match now {
                 Ok(r) => r,
                 // a program that is not here: each knife of it is counted, and the rest go on
                 Err(e) => {
@@ -842,17 +860,16 @@ fn run_worker_batch(
                 }
             };
             go_on()?;
-            let noop = baseline(k, &base);
+            let (noop, rc) = (baseline(k, &now), now.rc);
+            if matches!(noop, Noop::Green | Noop::NotSeenPassing(_)) {
+                base = Some((cmd.clone(), now));
+            }
             if noop != Noop::Green {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.not_run += 1;
-                println!(
-                    "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
-                    k.name, base.rc
-                );
+                println!("NOT-RUN {} reason=baseline({noop:?}) rc={rc:?}", k.name);
                 continue;
             }
-            baseline_ok = Some(cmd.clone());
         }
 
         let target_path = match resolve_safe_target(place.root(), &k.file) {
@@ -914,7 +931,7 @@ fn run_worker_batch(
                 }
                 if !restore_ok {
                     place = place.renew(repo, src)?;
-                    baseline_ok = None;
+                    base = None;
                 }
                 continue;
             }
@@ -966,7 +983,7 @@ fn run_worker_batch(
         }
         if v.stop {
             place = place.renew(repo, src)?;
-            baseline_ok = None;
+            base = None;
         }
     }
 
@@ -1384,7 +1401,7 @@ mod tests {
     fn a_file_changed_while_the_knife_runs_stops_the_run() {
         let t = TempRoot::create("aib-knife-test").unwrap();
         fs::write(t.path.join("f.txt"), "one\n").unwrap();
-        let sh = "grep -q one f.txt && exit 0; echo mine > f.txt; exit 1";
+        let sh = "grep -q one f.txt && echo 'test t ... ok' && exit 0; echo mine > f.txt; exit 1";
         let k = Knife {
             name: "edited".into(),
             file: "f.txt".into(),
@@ -1413,7 +1430,8 @@ mod tests {
                 [
                     "cmd",
                     "/C",
-                    "findstr one f.txt >nul && exit 0 || (findstr cut f.txt >nul && echo one> f.txt\
+                    "findstr one f.txt >nul && (echo test m::t ... ok& exit 0) || (\
+                     findstr cut f.txt >nul && echo one> f.txt\
                      & echo test m::t ... FAILED& exit 1)",
                 ],
             )
@@ -1423,7 +1441,8 @@ mod tests {
                 [
                     "sh",
                     "-c",
-                    "grep -q one f.txt && exit 0; grep -q cut f.txt && echo one > f.txt; \
+                    "grep -q one f.txt && echo 'test m::t ... ok' && exit 0; \
+                     grep -q cut f.txt && echo one > f.txt; \
                      echo 'test m::t ... FAILED'; exit 1",
                 ],
             )
@@ -1463,9 +1482,9 @@ mod tests {
             timeout_s: 60,
         };
         let here: &[&str] = if cfg!(windows) {
-            &["cmd", "/C", "exit 0"]
+            &["cmd", "/C", "echo test t ... ok"]
         } else {
-            &["sh", "-c", "exit 0"]
+            &["sh", "-c", "echo 'test t ... ok'"]
         };
         let gone: &[&str] = &["aib-no-such-program"];
         let knives = vec![knife("a", gone), knife("b", gone), knife("c", here)];
@@ -1535,13 +1554,14 @@ mod tests {
             [
                 "cmd",
                 "/C",
-                r"findstr one f.txt >nul && exit 0 & (if exist target\aib-knife\restore echo test m::t ... FAILED) & exit 1",
+                r"findstr one f.txt >nul && (echo test m::t ... ok& exit 0) & (if exist target\aib-knife\restore echo test m::t ... FAILED) & exit 1",
             ]
         } else {
             [
                 "sh",
                 "-c",
-                "grep -q one f.txt && exit 0; test -f target/aib-knife/restore \
+                "grep -q one f.txt && echo 'test m::t ... ok' && exit 0; \
+                 test -f target/aib-knife/restore \
                  && echo 'test m::t ... FAILED'; exit 1",
             ]
         };
@@ -1685,9 +1705,85 @@ mod tests {
         let judged = |r: &Run| decide_node_page(1, Some(true), Some(r)).outcome;
         assert_eq!(judged(&all), Outcome::Survived);
         assert_eq!(judged(&cut), Outcome::NotFallen, "said_nobody_noticed");
-        // another command's own words are not asked for that
-        k.file = "crates/a.rs".into();
-        assert_eq!(baseline(&k, &cut), Noop::Green);
+        // another command is not asked for the page's words, but for the test it names
+        k.file = "apps/web/dist/lamp.js".into();
+        k.expect_fail = "lamp::a".into();
+        let lamp = run("test lamp::a ... ok\nlamp: all ok\n");
+        assert_eq!(baseline(&k, &lamp), Noop::Green, "asked_as_the_page");
+        assert_ne!(baseline(&k, &all), Noop::Green, "its_test_not_seen");
+    }
+
+    /// Exit 0 is no green start by itself: the run may have stopped half way, run nothing, or said
+    /// FAILED all the same.
+    #[test]
+    fn a_start_is_green_only_when_the_named_test_is_seen_passing() {
+        let mut k = Knife {
+            name: "k".into(),
+            file: "a.rs".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: "m::t".into(),
+            cmd: vec!["cargo".into()],
+            timeout_s: 60,
+        };
+        let on = |k: &Knife, out: &str| {
+            let r = Run {
+                rc: Some(0),
+                timed_out: false,
+                leftovers: Leftovers::NoneSeen,
+                output: Some(out.to_owned()),
+            };
+            baseline(k, &r)
+        };
+        let of = |out: &str| on(&k, out);
+        let unseen = Noop::NotSeenPassing(vec!["m::t".to_owned()]);
+        assert_eq!(of("test m::a ... ok\ntest m::t ... ok\n"), Noop::Green);
+        assert_eq!(of("test m::a ... ok\n"), unseen, "stopped_half_way");
+        assert_eq!(of("running 0 tests\n"), unseen, "nothing_ran");
+        assert_eq!(of("test m::t ... FAILED\n"), Noop::Red, "said_failed");
+        let other = "test m::t ... ok\ntest m::a ... FAILED\n";
+        assert_eq!(of(other), Noop::Red, "another_said_failed");
+        k.expect_fail = "t".into();
+        let two = "test m::t ... ok\ntest n::t ... ok\n";
+        assert_eq!(on(&k, two), Noop::Green, "both_passed");
+        let one = "test m::t ... ok\ntest n::t ... FAILED\n";
+        assert_eq!(on(&k, one), Noop::Red, "one_of_two_failed");
+    }
+
+    /// Two knives of one command name two tests, and only one of them runs: the other knife is
+    /// NOT-RUN, whichever comes first, and the command is not run again to ask.
+    #[test]
+    fn each_knife_of_a_command_is_asked_for_its_own_test() {
+        let line = if cfg!(windows) {
+            "echo ran>> ran.txt& findstr one f.txt >nul && (echo test m::a ... ok& exit 0) \
+             || (echo test m::a ... FAILED& exit 1)"
+        } else {
+            "echo ran >> ran.txt; grep -q one f.txt && echo 'test m::a ... ok' && exit 0; \
+             echo 'test m::a ... FAILED'; exit 1"
+        };
+        let shell = if cfg!(windows) {
+            ["cmd", "/C", line]
+        } else {
+            ["sh", "-c", line]
+        };
+        let knife = |test: &str| Knife {
+            name: test.into(),
+            file: "f.txt".into(),
+            old: "one".into(),
+            new: "cut".into(),
+            expect_fail: test.into(),
+            cmd: shell.map(str::to_owned).into(),
+            timeout_s: 60,
+        };
+        for order in [["m::a", "m::gone"], ["m::gone", "m::a"]] {
+            let t = TempRoot::create("aib-knife-test").unwrap();
+            fs::write(t.path.join("f.txt"), "one\n").unwrap();
+            let knives = order.map(knife).into();
+            let s = run_knives_with_workers(&t.path, &Source::InPlace, knives, true, 1, 0).unwrap();
+            assert_eq!((s.bit, s.not_run), (1, 1), "not_its_own_test {order:?}");
+            let ran = at(&t.path, "ran.txt").lines().count();
+            assert_eq!(ran, 2, "asked_again {order:?}");
+        }
     }
 
     #[test]

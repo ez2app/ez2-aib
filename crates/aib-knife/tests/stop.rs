@@ -52,7 +52,7 @@ mod unix {
 
     /// The command puts something away when it is asked to end, as a control does; its own child
     /// does not listen, so the whole tree has to be ended.
-    const WAITS: &str = r#"sh -c 'grep -q one f.txt && exit 0; trap "echo > ended; exit 1" TERM; (trap "" TERM; exec sleep 300) & echo $! > child; mv child pid; wait'"#;
+    const WAITS: &str = r#"sh -c 'grep -q one f.txt && echo "test t ... ok" && exit 0; trap "echo > ended; exit 1" TERM; (trap "" TERM; exec sleep 300) & echo $! > child; mv child pid; wait'"#;
 
     fn started(root: &Path) -> std::process::Child {
         let c = Command::new(env!("CARGO_BIN_EXE_aib-knife"))
@@ -111,7 +111,7 @@ mod unix {
     #[test]
     fn a_stop_is_heard_while_a_left_child_holds_the_output() {
         let t = tree(
-            "bash -c 'grep -q one f.txt && exit 0; set -m; sleep 90 & echo $! > child; mv child pid; exit 1'",
+            "bash -c 'grep -q one f.txt && echo \"test t ... ok\" && exit 0; set -m; sleep 90 & echo $! > child; mv child pid; exit 1'",
         );
         let mut c = started(t.path());
         let pid = text(t.path(), "pid").trim().to_owned();
@@ -134,7 +134,7 @@ mod unix {
     #[test]
     fn a_count_is_left_only_by_a_run_that_ended() {
         let bites =
-            "sh -c 'grep -q one f.txt && exit 0; ls out/* > seen; echo \"test t ... FAILED\"; exit 1'";
+            "sh -c 'grep -q one f.txt && echo \"test t ... ok\" && exit 0; ls out/* > seen; echo \"test t ... FAILED\"; exit 1'";
         for (command, stops, code) in [(bites, false, 0), (WAITS, true, 2)] {
             let (t, out) = (tree(command), tempfile::tempdir().expect("out"));
             let at = out.path().join("count");
@@ -167,7 +167,7 @@ mod unix {
     /// aeb5c 12-12 L4: a command runs under 022 whatever `aib-knife` was started under.
     #[test]
     fn a_knifes_command_runs_under_umask_022() {
-        let t = tree("sh -c 'umask > mask; grep -q one f.txt'");
+        let t = tree("sh -c 'umask > mask; grep -q one f.txt && echo \"test t ... ok\"'");
         let o = Command::new("sh")
             .current_dir(t.path())
             .args(["-c", "umask 077; exec \"$0\" --in-place k.sh"])
@@ -209,7 +209,7 @@ mod windows {
     use aib_sys::job::Member;
     use std::process::{Child, Command, Stdio};
 
-    const WAITS: &str = "cmd /C 'findstr one f.txt >nul && exit 0 || (echo in> in.txt & ping -n 300 127.0.0.1 >nul)'";
+    const WAITS: &str = "cmd /C 'findstr one f.txt >nul && (echo test t ... ok& exit 0) || (echo in> in.txt & ping -n 300 127.0.0.1 >nul)'";
 
     /// `aib-knife` in a Job of ours, its knife in and its command waiting.
     fn started(root_dir: &Path, job: &Job) -> (Child, Member) {
