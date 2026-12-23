@@ -472,11 +472,13 @@ fn life_from_ps(rc: Option<i32>, out: &str, err: &str) -> Life {
 /// with the pid second; no process gives one line of plain words (in the system's language);
 /// on stderr only its `INFO:` line is taken for that.
 fn life_from_tasklist(pid: u32, rc: Option<i32>, out: &str, err: &str) -> Life {
-    if rc == Some(0) && out.trim().is_empty() && err.trim_start().starts_with("INFO:") {
+    let none = |s: &str| s.trim_start().starts_with("INFO:") && s.trim().lines().count() == 1;
+    if rc == Some(0) && out.trim().is_empty() && none(err) {
         return Life::Gone;
     }
     let rows: Vec<&str> = out.lines().filter(|l| !l.trim().is_empty()).collect();
-    if rc != Some(0) || rows.is_empty() {
+    let bad = |l: &&str| ["ERROR:", "WARNING:"].iter().any(|w| l.contains(w));
+    if rc != Some(0) || rows.is_empty() || rows.iter().any(bad) || err.contains("ERROR:") {
         return Life::Unknown;
     }
     let field = format!("\",\"{pid}\",\"");
@@ -922,6 +924,13 @@ mod tests {
             (Some(0), "", none, Life::Gone),
             (Some(0), "", "warning\r\n", Life::Unknown),
             (Some(1), "", none, Life::Unknown),
+            (
+                Some(0),
+                "ERROR: The RPC server is unavailable.\r\n",
+                "",
+                Life::Unknown,
+            ),
+            (Some(0), "x\r\n", "ERROR: x\r\n", Life::Unknown),
             (Some(0), none, "", Life::Gone),
             (
                 Some(0),

@@ -539,6 +539,18 @@ mod unix {
             "看不懂 git 給的推送清單",
             "old_check_row_passed_over",
         );
+        // spaces of other scripts, which only the old one takes for some
+        for name in ["fix\u{3000}a", "fix\u{a0}a", "fix\u{85}a", "fix\u{2028}a"] {
+            let mut c = b.cmd("git");
+            c.args(["push", "origin", &format!("HEAD:refs/heads/{name}")]);
+            blocked(&mut c, "j.txt:1 命中第 3 個詞", "old_check_cuts_a_name");
+        }
+        blocked(
+            b.hook().env("EZ2_HIDE_WORDS_ALLOW", "~nobody/words"),
+            "別人的家目錄",
+            "old_check_other_home_allow",
+        );
+        blocked(b.hook().env("HOME", ""), "沒有 HOME", "old_check_no_home");
         blocked(
             b.hook().env("EZ2_HIDE_WORDS", "~nobody/words"),
             "別人的家目錄",
@@ -547,6 +559,18 @@ mod unix {
         let list = std::fs::read(b.at("words")).unwrap();
         std::fs::write(b.at("words"), [b"\xef\xbb\xbf", &list[..]].concat()).unwrap();
         blocked(&mut b.hook(), "BOM", "old_check_mark");
+        // the same list where it is by itself
+        let home = b.at("home").join(".ez2-aib/private");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::copy(b.at("words"), home.join("hide-words.txt")).unwrap();
+        let from_home = |v: &str| {
+            let mut c = b.hook();
+            c.env("HOME", b.at("home")).env("EZ2_HIDE_WORDS", v);
+            c
+        };
+        blocked(&mut from_home(""), "BOM", "old_check_mark_at_home");
+        let short = "~/.ez2-aib/private/hide-words.txt";
+        blocked(&mut from_home(short), "BOM", "old_check_mark_by_tilde");
         std::fs::write(b.at("words"), &list).unwrap();
         std::fs::write(&old, "").unwrap();
         blocked(&mut b.hook(), "不是最後那一版", "any_old_check_asked");

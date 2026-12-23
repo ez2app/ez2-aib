@@ -58,3 +58,7 @@ hook '"~"*) stop' '"~~"*) stop' the_hook_asks_an_old_trees_own_check
 hook ' = efbbbf ]' ' = none ]' the_hook_asks_an_old_trees_own_check
 # HW21 only the tree that is pushed is looked at for the Rust check
 hook 'for c in "$TOP" "$MAIN_TOP"; do' 'for c in "$TOP" "$TOP"; do' the_hook_asks_the_rust_check_first_wherever_it_is
+# HW22 a name with a space of another script in it is cut there, and the row passed over
+hook "awk 'NF { print \"here\", \$2, \"there\", \$4 }'" "awk 1" the_hook_asks_an_old_trees_own_check
+# HW23 without a home there is no list
+hook '[ -n "${HOME:-}" ] || stop' '[ -n "x${HOME:-}" ] || stop' the_hook_asks_an_old_trees_own_check
