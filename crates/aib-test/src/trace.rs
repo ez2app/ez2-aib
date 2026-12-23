@@ -36,6 +36,10 @@ struct Line {
     two: Option<String>,
     /// the program started; in a `begin`: the one that started this
     of: u64,
+    /// the other names of `p`, through links
+    r: Vec<String>,
+    /// the file has more names that are no links
+    m: bool,
 }
 
 /// A file of the project that the test wrote, with its first bytes.
@@ -94,6 +98,8 @@ pub struct Trace {
     pub first: BTreeMap<String, BTreeSet<String>>,
     /// What was moved: when, from where and to where.
     pub moves: Vec<(usize, String, String)>,
+    /// What it read and is not so any more (`changed-while-running`).
+    pub unsteady: BTreeSet<String>,
 }
 
 impl Trace {
@@ -138,6 +144,70 @@ pub fn unseen(why: &str) -> bool {
     ["worker", "native-addon", "ended-early"].contains(&why)
         || why.starts_with("program:")
         || why.starts_with("builtin:")
+}
+
+/// What says nothing about reading or writing that was not seen. Every other word may.
+pub const HARMLESS: [&str; 4] = ["clock", "random", "machine", PORT];
+
+/// It took a port by its number.
+const PORT: &str = "fixed-port";
+
+/// With this word something may have been read or written that nobody saw.
+pub fn blinds(why: &str) -> bool {
+    // what was seen, and what is said of a test without a report or of one that was run again
+    let seen = [WRITES, "changed-while-running", "no-report", "red-together"];
+    !HARMLESS.contains(&why) && !seen.contains(&why)
+}
+
+const WRITES: &str = "writes-outside";
+
+/// With this word in the record of a run that came out like this it did not keep to itself: others may
+/// have met it, or it them. One that hung or was stopped was seen until it was ended.
+pub fn strays(how: &str, why: &str) -> bool {
+    let cut_short = why == "ended-early" && ["timed-out", "stopped"].contains(&how);
+    why == WRITES || why == PORT || (blinds(why) && !cut_short)
+}
+
+/// It wrote, made, moved or took away something, or was about to, that is in no temporary folder of its
+/// own (`mkdtemp`: nobody else knows its name), or it listed a folder outside the project, where others
+/// make theirs. The names are looked at in small letters, as some systems do.
+pub fn outside(text: &str, ours: &Path, root: &Path) -> bool {
+    let small = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let real = |p: &Path| small(&std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned()));
+    let ours = small(ours);
+    let roots = [small(root), real(root)];
+    let mut temp: Vec<PathBuf> = Vec::new();
+    for l in text.lines() {
+        let Ok(l) = serde_json::from_str::<Line>(l) else {
+            continue; // said elsewhere
+        };
+        let names: Vec<PathBuf> =
+            l.p.iter()
+                .chain(&l.r)
+                .map(|p| small(Path::new(p)))
+                .collect();
+        if names.first().is_none_or(|p| p.starts_with(&ours)) {
+            continue;
+        }
+        let its = names.iter().all(|p| temp.iter().any(|t| p.starts_with(t)));
+        match l.e.as_str() {
+            "made" if l.n.as_deref() == Some("temp") => temp.extend(names),
+            "will" if l.n.as_deref() == Some("temp") => {}
+            "write" | "gone" | "will" | "made" | "lent" | "left" | "moved" => {
+                if !its || l.m {
+                    return true;
+                }
+            }
+            "dir" => {
+                let here = |p: &PathBuf| roots.iter().any(|r| p.starts_with(r));
+                if !its && !names.iter().all(here) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Read the whole trace, right after the run. `tree` is the project; the paths come out as
@@ -193,10 +263,12 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
             sizes.extend(l.z.clone().zip(l.t.clone()));
             continue;
         }
-        if made.iter().any(|m| Path::new(p).starts_with(m)) {
+        // (what it was about to make: only those that run beside it ask for that)
+        if l.e == "will" || made.iter().any(|m| Path::new(p).starts_with(m)) {
             continue;
         }
         let name = tree.name(p);
+        let what = name.clone();
         let steady = match l.e.as_str() {
             "made" if Path::new(p).starts_with(tree.root()) => {
                 whose.push((PathBuf::from(p), true));
@@ -371,6 +443,7 @@ pub fn read(text: &str, tree: &Tree) -> Trace {
         };
         if !steady {
             t.cannot.insert("changed-while-running".into());
+            t.unsteady.insert(what);
         }
     }
     t.seen.stems = stems.into_iter().map(|((p, n), h)| (p, n, h)).collect();
@@ -530,6 +603,62 @@ mod tests {
 
     fn read_a(h: &str) -> String {
         format!("{{\"e\":\"file\",\"pid\":1,\"p\":\"ROOT/a\",\"h\":\"{h}\"}}\n")
+    }
+
+    #[test]
+    fn what_keeps_to_itself() {
+        let of = |lines: &[&str]| {
+            let all: Vec<String> = lines
+                .iter()
+                .map(|l| format!("{{{l},\"pid\":1}}\n"))
+                .collect();
+            outside(&all.concat(), Path::new("/ours"), Path::new("/p"))
+        };
+        let will = r#""e":"will","p":"/tmp/z-XXXXXX","n":"temp""#;
+        let temp = r#""e":"made","p":"/tmp/z-1","r":["/private/tmp/z-1"],"n":"temp""#;
+        for l in [
+            r#""e":"write","p":"/tmp/z-1/f""#,
+            r#""e":"write","p":"/TMP/z-1/f""#,
+            r#""e":"write","p":"/private/tmp/z-1/f""#,
+            r#""e":"gone","p":"/tmp/z-1""#,
+            r#""e":"dir","p":"/tmp/z-1""#,
+            r#""e":"dir","p":"/p/d""#,
+            r#""e":"dir","p":"/P""#,
+            r#""e":"file","p":"/q""#,
+            r#""e":"stat","p":"/q""#,
+            r#""e":"left","p":"/ours/report""#,
+            r#""e":"cannot","why":"clock""#,
+        ] {
+            assert!(!of(&[will, temp, l]), "{l}");
+        }
+        for l in [
+            r#""e":"write","p":"/tmp/z-2/f""#,
+            r#""e":"write","p":"/tmp/z-1/link/f","r":["/p/f"]"#,
+            r#""e":"write","p":"/tmp/z-1/f","m":true"#,
+            r#""e":"write","p":"/p/f""#,
+            r#""e":"gone","p":"/p/f""#,
+            r#""e":"moved","p":"/p/f","n":"/p/g""#,
+            r#""e":"left","p":"/p/f""#,
+            r#""e":"lent","p":"/p/f""#,
+            r#""e":"made","p":"/tmp/y""#,
+            r#""e":"will","p":"/tmp/y""#,
+            r#""e":"dir","p":"/tmp""#,
+            r#""e":"dir","p":"/p/link","r":["/tmp"]"#,
+        ] {
+            assert!(of(&[will, temp, l]), "{l}");
+        }
+        for (how, why, want) in [
+            ("", "writes-outside", true),
+            ("", "fixed-port", true),
+            ("", "program:x", true),
+            ("", "ended-early", true),
+            ("timed-out", "ended-early", false),
+            ("timed-out", "program:x", true),
+            ("", "clock", false),
+            ("", "red-together", false),
+        ] {
+            assert_eq!(strays(how, why), want, "{how} {why}");
+        }
     }
 
     #[test]

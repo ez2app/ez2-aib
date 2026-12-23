@@ -14,7 +14,7 @@ ko() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" -- cargo te
 # AT0 control: a comment changes, every unit test stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name AT0 \
   --mark crates/aib-test/src/decide.rs '/// How long a green stands without a real run: 3 days, doubled each time a run after (nearly)' \
-  --run 'test =45' \
+  --run 'test =66' \
   -- cargo test -p aib-test --locked --lib
 # AT1 a red one is used again
 kl crates/aib-test/src/decide.rs '    if !last.passed() {' '    if !last.passed() && false {' each_reason_alone_makes_it_run
@@ -103,7 +103,7 @@ kr crates/aib-test/hook/record.cjs "if (process.env[n]) look(() => file(process.
 # AT43 a certificate stands for ever
 kr crates/aib-test/hook/record.cjs "  reader(tls, 'connect', 'clock'); // a certificate has a last day" "" this_machine_by_another_door
 # AT44 another process is asked whether it lives
-kr crates/aib-test/hook/record.cjs "if (!mine.has(Math.abs(Number(pid)))) cannot('machine');" "" this_machine_by_another_door
+kr crates/aib-test/hook/record.cjs "if (!mine.has(Math.abs(Number(pid)))) cannot('signal');" "" this_machine_by_another_door
 # AT45 a socket that is a file is not said
 kr crates/aib-test/hook/record.cjs "    if (typeof at === 'string' && !(Number(at) >= 0)) look(() => write(at)); // a socket is a file" "" doors_that_are_files
 # AT46 a nearer node on the PATH is not looked for
@@ -145,7 +145,7 @@ ko crates/aib-test/src/run.rs '            if !r.passed() && r.at_ms() >= here.a
 # AT65 a run in which nothing ran leaves the green
 ko crates/aib-test/src/ledger.rs '"not-started" | "stopped" | "not-here")' '"not-started" | "stopped" | "not-here" | "nothing-ran")' a_run_that_was_no_green_takes_the_green_away
 # AT66 only the ways to write somebody thought of are looked at
-ko crates/aib-test/src/run.rs '            .any(|c| !["clock", "random", "machine", "fixed-port"].contains(&c.as_str()));' '            .any(|c| c == "no-recorder" || c == "writes-outside" || c.starts_with("program:"));' a_file_changed_by_another_door_is_no_green
+ko crates/aib-test/src/run.rs '            .any(|c| !trace::HARMLESS.contains(&c.as_str()));' '            .any(|c| c == "no-recorder" || c == "writes-outside" || c.starts_with("program:"));' a_file_changed_by_another_door_is_no_green
 # AT67 a read that empties the file is a read
 ko crates/aib-test/hook/record.cjs "else notBy(byFlag(a[0], a[1] && a[1].flag)); });" "else file(a[0]); });" a_file_changed_by_another_door_is_no_green
 # AT68 the only copy goes with the round
@@ -195,7 +195,7 @@ ko crates/aib-test/hook/record.cjs "      if (s.isSymbolicLink() && !itself)" " 
 # AT91 nobody hears that there is no copy
 ko crates/aib-test/src/run.rs '            out.push(one);' '            if one.place.is_some() { out.push(one); }' what_could_not_be_kept_is_told
 # AT92 one that ran out of its order is red
-ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && round > 0 && !whole_again {' '                if false {' a_suite_that_needs_its_order_stays_green
+ko crates/aib-test/src/run.rs '                if states[n] == State::Miss && round > 0 && !whole_again && !settled {' '                if false {' a_suite_that_needs_its_order_stays_green
 # AT93 a release takes the window's settings away
 ko crates/aib-test/src/run.rs '(**n == "NODE_TEST_CONTEXT" && ' '(' a_release_takes_no_setting_away
 # AT94 what a test had left there is told as somebody's work

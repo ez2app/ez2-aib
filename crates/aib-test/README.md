@@ -44,7 +44,9 @@ let row: Row = p.run_one(&it, &opts, &mut on_event)?;     // one item
 let mut r = p.round();                                    // one after another, looking once
 let row: Row = r.one(&it, &opts, &mut on_event)?;
 let again: Vec<Item> = r.end();                           // no longer true: run these, and ask again until none comes
+let rows: Vec<Row> = r.many(&items, 4, &opts, &mut on_event)?;   // up to 4 at once; the rows in the order of items
 let sum: Summary = p.run(&items, &opts, &mut on_event)?;  // in the order given, never re-ordered
+let sum: Summary = p.run_lanes(&items, 4, &opts, &mut on_event)?;   // the same with up to 4 at once
 
 pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one place that says "use again"
 ```
@@ -58,7 +60,8 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
 - `why`, `why_all`, `run_one` and `run` each look at the project anew when they begin, so one `Project`
   may stay open. A test that is red at the end of `run` because it ran after others it stands before (it was
   used again first, and then no longer could be) is not called red yet: all are run once more in the order
-  given (`in-order`). Many items: `run` and `why_all`, which read the project once, not once an item.
+  given (`in-order`), unless one of them did not pass before that or changed what git follows. Many items:
+  `run` and `why_all`, which read the project once, not once an item.
 - `round`, for a caller that names the next item only when it has seen the last answer: it looks once at its
   beginning, and `end` looks once more. A file changed in between is found there and not before, so no
   `reused` of a round holds until `end` gives nothing back: what it gives is run in the same round
@@ -72,7 +75,7 @@ pub fn decide(history: &History, item: &Item, now: &Now) -> Answer;   // the one
 ```text
 aib-test list [--root DIR] [--json] [FILE…]
 aib-test why  [--root DIR] [--json] [FILE…]
-aib-test run  [--root DIR] [--json] [--level dev|release] [--fresh] [--stop-at-red] [--timeout S] [--] [FILE…]
+aib-test run  [--root DIR] [--json] [--level dev|release] [--fresh] [--stop-at-red] [--timeout S] [--lanes N|auto] [--] [FILE…]
 ```
 
 No `--root` = the nearest folder up from here with a `package.json`, `.git`, `pyproject.toml` or
@@ -117,12 +120,71 @@ a test, as below.
 | `wait` | `release` `fresh` `in-order` `marked` `never-ran` `record-bad` `interrupted` `last-not-green` `nothing-ran` `had-skips` `unstable` `test-changed` `tool-changed` `env-changed` `cannot-tell` `expired` `file-changed` `folder-changed` `new-file` `date-passed` `project-changed` |
 | `reused` | `same` |
 | `miss` | `failed` `changed-project` `timed-out` (a case had already failed) |
-| `norun` | `timed-out` `not-started` `nothing-ran` `stopped` `tree-changed` `not-here` (the file says `aib: needs darwin`, `linux`, `windows` or `tool:<program>`) |
+| `norun` | `red-together` `changed-together` `ran-beside` `out-of-order` `lane-lost` (only on several lanes) `timed-out` `not-started` `nothing-ran` `stopped` `tree-changed` `not-here` (the file says `aib: needs darwin`, `linux`, `windows` or `tool:<program>`) |
 
 `cannot-tell` carries what could not be told in `detail`: `clock` `random` `network` `program:<name>`
 `worker` `native-addon` `builtin:<name>` `machine` `fixed-port` `unresolved`
-`source-maps` `writes-outside` `changed-while-running` `ended-early` `no-recorder` … New ones may come: show them as
+`source-maps` `signal` `v8-flags` `writes-outside` `changed-while-running` `ended-early` `no-recorder` … New ones may come: show them as
 they are.
+
+## Several at once (`many`, `run_lanes`, `--lanes`)
+
+For who writes a program on top of it: `INTERFACE-lanes.md` (zh-TW).
+
+One lane is as it was, line for line. With more, two things hold. **Only files whose last run is on record and
+kept to itself run beside each other; every other one runs alone, in its place in the list**: after all that stand
+before it, before all that stand after it, so what one makes for the next one is there as on one lane. And **a run
+beside others counts when it is green and nothing says that it was disturbed; every other one is made again, alone,
+and that one counts.** One file has one `run` line, one `row` line and one last event, whichever run it is of (but see
+"For the first time").
+
+What sends a run back to be made alone:
+
+| what is seen | which |
+|---|---|
+| it did not pass, or its time was up | it |
+| something git follows, the index or the commit is another than before (looked at before the first start and after every end), or git no longer answers | all that ran in that time, whoever did it |
+| another one that ran beside it hung, and was ended: it can have left something half done | each one beside it |
+| what it read is not so any more at its end | it |
+
+**What keeps to itself** writes, makes, moves and takes away only in temporary folders of its own (`mkdtemp`), starts no
+program and no worker, uses no network, takes no port by its number, sends no signal, and lists no folder outside the
+project (others make theirs there). Through links too: before each such line the recorder asks where the name leads.
+
+**What runs beside nobody**: a file with no record yet, or whose test file is another one than in its last run; one
+that did not keep to itself in its last run; every command but Node; everything at `--level release`, where no
+recorder is put in. So a first run, and a release, take as long on many lanes as on one, and a checkout that keeps no
+state folder is a first run each time. This only says when a file runs, never what counts.
+
+**For the first time** a test does not keep to itself, though its file is the same (a module it uses is another one,
+or a file that it reads), while others run beside it: those that stand before it may have met what only those behind
+it should, those behind it may have missed it, and what they in turn would have made is not there. A second run would
+only find what the first one left. So nothing more is begun (`wait`), and all that were not done when it began, all
+behind it and it itself are `norun` with `out-of-order`: no red and no green, with a `note` once. One behind it may
+have been told as green or as used again before that: a second event says so, and the last one counts. The exit is 4
+(or 1 for a red that stands). What was used again is looked at once more then, and not run. The next run asks each of
+this list one after another, once (`alone/all` holds their names until they ran so): one change costs one such round,
+however many files it makes write. One that was seen to change what git follows is `changed-project`.
+
+- **So what gains is tests that only read and compute, or that keep what they write in a folder from `mkdtemp`.**
+  A file that writes is a wall: those before it end first. Where every file writes, many lanes take as long as one.
+- **`together`** on the row and the event says why it is the second run: `red-together` (not green beside
+  others, green alone; also told as a `note`), `changed-together`, or `ran-beside` (only that beside it ran one
+  that hung; nothing that it read was seen to change). Red alone is a plain red.
+- `red-together` is kept (`alone/` beside the ledger): that file is run alone from then on, until the file
+  changes. That green is not used again (`cannot-tell`: `red-together`); the next one alone may be. One that
+  uses a folder with a fixed name outside the project, or lists one, is kept there too, without that word.
+- **A followed file that is not as it was before they began, though all of them kept to themselves** (a formatter, a
+  person at work, a commit): all that ran at that time are `norun` with `tree-changed` and the file's name. So the exit
+  is never 0. The file stays as it is: aib-test never writes to the project.
+- A green one is told when all that ran beside it have ended, since one of them may still start a program.
+- The sum of the whole project is asked as before: once before the first start and at the end of the round.
+- `--stop-at-red`: a red one is run alone first, nothing new begins meanwhile, and it stops when it is red
+  then. Others that were waiting to be run alone are `norun` with that word, which takes their last green away.
+- What was not begun (a stop, a first red, a thread of ours that broke) gives a row `wait` with `stopped`,
+  `first-red`, `out-of-order` or `lane-lost`: no event, no line in the ledger, and part of `wait` in the summary.
+- Where git does not answer at all, they run one after another.
+- A file one test left behind may be told as a `note` when another one writes over it in the same moment.
 
 ## The project's own files
 
@@ -221,6 +283,11 @@ messages and output before they are written or said: `[MY_TOKEN]`.
 
 The recorder adds about 40 ms to every Node that starts, so a first round takes longer than without,
 and tests of a few milliseconds gain little. What is saved is the whole time of each test used again.
+
+On several lanes one more `git status` for each end (several ends at one moment share it), and one run more for
+each file in the table above. In the first round that is every file that starts a program or writes, and every one
+beside it. After each end what it did is compared with what those beside it read, on the caller's thread: a test that
+touches thousands of files costs there about as much as reading its record.
 
 Reading the whole project, twice a round: a `why` takes 0.07 s in all for 840 files (7 MB), about 1 s for 64,000 files
 (1.8 GB), on 4 cores with the files already in memory; a first look at a slow disk takes longer (not measured).

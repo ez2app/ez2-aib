@@ -15,6 +15,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod lanes;
+
 /// Where one item stands. The words are the per-knife design's, so one page shows both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
@@ -147,6 +149,9 @@ pub struct StateEvent {
     /// The end of what a red one printed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// [`Row::together`]
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub together: String,
 }
 
 /// The counts add up to `total`, always.
@@ -691,46 +696,111 @@ impl Project {
         opts: &Opts,
         on: &mut dyn FnMut(&Event),
     ) -> Result<Summary, Error> {
+        self.run_lanes(items, 1, opts, on)
+    }
+
+    /// [`Project::run`] with up to `lanes` of them at once, as [`Round::many`] does it. With 1 it is
+    /// `run`.
+    pub fn run_lanes(
+        &mut self,
+        items: &[Item],
+        lanes: usize,
+        opts: &Opts,
+        on: &mut dyn FnMut(&Event),
+    ) -> Result<Summary, Error> {
         let mut states = vec![State::Wait; items.len()];
         let mut cells = vec![None; items.len()];
         let (mut held, mut wrong) = (0, 0);
-        for (n, i) in items.iter().enumerate() {
-            if items[..n]
-                .iter()
-                .any(|b| (&b.file, &b.runner) == (&i.file, &i.runner))
-            {
-                return Err(Error::Usage(format!("{} is named twice", i.file)));
-            }
-        }
+        no_twins(items)?;
         self.look_again();
         let mut todo: Vec<usize> = (0..items.len()).collect();
         let (mut round, mut whole_again) = (0, false);
-        let mut held_back = None;
+        // one of them did not pass in its place, or it changed what git follows, which it does not when
+        // it writes the same once more: the round is no green, and what they left could make them pass
+        // now, so nothing is asked anew after that and every red is one
+        let mut settled = false;
+        let settles = |r: &Row, round: i32| {
+            (round == 0 && !r.passed() && r.state != State::Reused.code() && r.why != "not-here")
+                || ["changed-project", "tree-changed"].contains(&r.why.as_str())
+        };
+        let mut held_back: Vec<(usize, Event)> = Vec::new();
+        let mut used: BTreeMap<usize, String> = BTreeMap::new();
         let mut ran = Vec::new();
         'all: while !todo.is_empty() {
             let mut out_of_order = false;
-            for n in std::mem::take(&mut todo) {
+            let mut now = std::mem::take(&mut todo);
+            if lanes > 1 && !whole_again {
+                let these: Vec<Item> = now.iter().map(|n| items[*n].clone()).collect();
+                let mut unsure = |e: &Event| match e {
+                    Event::State(s) if round > 0 && s.state == State::Miss.code() => {
+                        let n = items
+                            .iter()
+                            .position(|i| (&i.id, &i.file) == (&s.id, &s.file));
+                        held_back.push((n.unwrap_or(0), e.clone()));
+                    }
+                    e => on(e),
+                };
+                let done = self.several(&these, lanes, opts, &mut unsure);
+                let mut all_begun = true;
+                settled |= done.iter().any(|d| settles(&d.1, round));
+                let lost = done.iter().any(|d| d.1.why == lanes::OUT_OF_ORDER);
+                for (n, (state, row)) in now.drain(..).zip(done) {
+                    (states[n], cells[n]) = (state, row.cells);
+                    if state == State::Reused {
+                        used.insert(n, row.go.clone());
+                    }
+                    held += usize::from(row.forecast == "held");
+                    wrong += usize::from(row.forecast == "wrong");
+                    out_of_order |= state == State::Miss && round > 0 && !settled;
+                    match state {
+                        State::Wait => all_begun = false,
+                        _ => ran.push((opts.level, row)),
+                    }
+                }
+                let red = states.contains(&State::Miss) && opts.stop == Stop::FirstRed;
+                // nobody knows what some are: asked now, they would find what the others left. What was used
+                // again is looked at all the same, and not run
+                if lost {
+                    self.settle(&mut ran); // first: it goes by what the project was before them
+                    self.look_again();
+                    for (n, was) in std::mem::take(&mut used) {
+                        let i = &items[n];
+                        if states[n] == State::Reused
+                            && !self.ask(i, opts.level).is_ok_and(|a| a.reuse)
+                        {
+                            states[n] = State::NoRun;
+                            self.unsay(i, opts.level, &was, on);
+                        }
+                    }
+                    break 'all; // nobody is asked after this
+                }
+                if !out_of_order && (red || !all_begun) {
+                    break 'all;
+                }
+            }
+            for n in now {
                 if aib_sys::stop::asked() {
                     break 'all;
                 }
                 // red only because it ran out of its order? Then nobody hears of it as a red
                 let mut unsure = |e: &Event| match e {
                     Event::State(s) if s.state == State::Miss.code() => {
-                        held_back = Some((n, e.clone()))
+                        held_back.push((n, e.clone()))
                     }
                     e => on(e),
                 };
                 let (state, row) = if round > 0 && !whole_again {
                     self.one(&items[n], opts, whole_again, &mut unsure)?
                 } else {
-                    held_back = held_back.filter(|(m, _)| *m != n); // it is asked anew
+                    held_back.retain(|(m, _)| *m != n); // it is asked anew
                     self.one(&items[n], opts, whole_again, on)?
                 };
                 (states[n], cells[n]) = (state, row.cells);
                 held += usize::from(row.forecast == "held");
                 wrong += usize::from(row.forecast == "wrong");
+                settled |= settles(&row, round);
                 ran.push((opts.level, row));
-                if states[n] == State::Miss && round > 0 && !whole_again {
+                if states[n] == State::Miss && round > 0 && !whole_again && !settled {
                     out_of_order = true;
                     break;
                 }
@@ -758,8 +828,8 @@ impl Project {
             }
         }
         self.settle(&mut ran);
-        if let Some((_, e)) = held_back {
-            on(&e); // stopped before it could be asked anew: it stays red
+        for (_, e) in held_back {
+            on(&e); // it could not be asked anew: it stays red
         }
         let mut sum = Summary::of(&states, opts.level);
         (sum.forecast_held, sum.forecast_wrong) = (held, wrong);
@@ -835,6 +905,24 @@ impl Project {
         again: bool,
         on: &mut dyn FnMut(&Event),
     ) -> Result<(State, Row), Error> {
+        let begun = match self.begin(item, opts, again, on) {
+            Ok(begun) => begun,
+            Err(done) => return Ok(*done),
+        };
+        let (state, row, output, _) = self.really(item, opts, &begun.go);
+        let row = self.say_end(&begun, (state, row, output), on);
+        self.write(opts.level, row.clone());
+        Ok((state, row))
+    }
+
+    /// Everything before it runs. `Err`: it need not run, or cannot; that is said and written.
+    fn begin(
+        &mut self,
+        item: &Item,
+        opts: &Opts,
+        again: bool,
+        on: &mut dyn FnMut(&Event),
+    ) -> Result<Begun, Box<(State, Row)>> {
         let mut answer = self.ask(item, opts.level).unwrap_or_else(|e| {
             // no record is no reason to stop: it runs, and the end of the round says so
             let said = match e {
@@ -853,13 +941,6 @@ impl Project {
             id: item.id.clone(),
             file: item.file.clone(),
             ..StateEvent::default()
-        };
-        let say = |on: &mut dyn FnMut(&Event), state: State, e: StateEvent| {
-            on(&Event::State(Box::new(StateEvent {
-                at: rfc3339_ms(now_ms()),
-                state: state.code(),
-                ..e
-            })));
         };
         self.count += 1;
         let go = format!("{:x}-{:x}-{}", now_ms(), std::process::id(), self.count);
@@ -881,7 +962,7 @@ impl Project {
                 },
             );
             self.write(opts.level, row.clone());
-            return Ok((State::Reused, row));
+            return Err(Box::new((State::Reused, row)));
         }
         say(
             on,
@@ -907,7 +988,7 @@ impl Project {
                 },
             );
             self.write(opts.level, row.clone());
-            return Ok((State::NoRun, row));
+            return Err(Box::new((State::NoRun, row)));
         }
         let usual_s = {
             let h = self
@@ -940,8 +1021,21 @@ impl Project {
         if item.runner == Runner::Node {
             let _ = self.whole(); // before it runs: what it stands on
         }
-        let (state, mut row, output) = self.really(item, opts, &go);
-        if answer.by_record {
+        Ok(Begun {
+            go,
+            base,
+            by_record: answer.by_record,
+        })
+    }
+
+    /// Say how it ended. The line of it is still to be written.
+    fn say_end(
+        &mut self,
+        begun: &Begun,
+        (state, mut row, output): (State, Row, Option<String>),
+        on: &mut dyn FnMut(&Event),
+    ) -> Row {
+        if begun.by_record {
             row.forecast = match state {
                 State::Bit => "held",
                 State::Miss => "wrong",
@@ -953,6 +1047,7 @@ impl Project {
         for text in std::mem::take(&mut self.said) {
             on(&Event::Note { text });
         }
+        let base = begun.base.clone();
         say(
             on,
             state,
@@ -964,26 +1059,41 @@ impl Project {
                 forecast: (!row.forecast.is_empty()).then(|| row.forecast.clone()),
                 fails: row.fails.clone(),
                 output,
+                together: row.together.clone(),
                 ..base
             },
         );
-        self.write(opts.level, row.clone());
-        Ok((state, row))
+        row
     }
 
     /// Start it, wait for it, and say what came of it.
-    fn really(&mut self, item: &Item, opts: &Opts, go: &str) -> (State, Row, Option<String>) {
+    fn really(&mut self, item: &Item, opts: &Opts, go: &str) -> (State, Row, Option<String>, bool) {
+        let place = Place::new(&self.state, go);
+        let done = self.ready(item, opts, &place).and_then(|mut ready| {
+            ready.before = Some(self.git_dirty());
+            let ran = ready.run()?;
+            Ok((ready, ran))
+        });
+        let (state, row, output, hints) = self.judge(item, opts, go, place, done);
+        (state, row, output, hints.strays)
+    }
+
+    /// What came of it, and its folder goes. Beside others or alone, it is judged here.
+    fn judge(
+        &mut self,
+        item: &Item,
+        opts: &Opts,
+        go: &str,
+        place: Place,
+        ran: Result<(Ready, (GroupRun, f64)), String>,
+    ) -> (State, Row, Option<String>, Hints) {
         let mut row = ledger::line("row", item, opts.level, go, now_ms());
-        let dir = self.state.join("go").join(go);
-        let held = std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::File::create(dir.join("lock")))
-            .and_then(|f| f.lock().map(|()| f));
-        let mut needed = false;
-        let done = match &held {
-            Ok(_) => self.really_in(item, opts, &dir, &mut row, &mut needed),
-            Err(e) => Err(format!("{}: {e}", dir.display())),
-        };
-        drop(held);
+        let (mut needed, mut hints) = (false, Hints::default());
+        let done = ran.and_then(|(ready, ran)| {
+            self.judge_in(item, ready, ran, &mut row, &mut needed, &mut hints)
+        });
+        let dir = place.dir.clone();
+        drop(place);
         if !needed {
             let _ = std::fs::remove_dir_all(&dir); // ours; one left behind is only room
         }
@@ -1008,17 +1118,15 @@ impl Project {
             }
             f.name = hide.out_of(&f.name);
         }
-        (state, row, output.map(|o| hide.out_of(&o)))
+        (state, row, output.map(|o| hide.out_of(&o)), hints)
     }
 
-    fn really_in(
-        &mut self,
-        item: &Item,
-        opts: &Opts,
-        dir: &Path,
-        row: &mut Row,
-        needed: &mut bool,
-    ) -> Result<(State, Option<String>), String> {
+    /// Everything its program is started with.
+    fn ready(&mut self, item: &Item, opts: &Opts, place: &Place) -> Result<Ready, String> {
+        if let Some(e) = &place.bad {
+            return Err(e.clone());
+        }
+        let dir = &place.dir;
         let root = self.tree.root().to_path_buf();
         let (exe, tool, _) = self.tool(&item.runner)?;
 
@@ -1055,18 +1163,43 @@ impl Project {
             let given = serde_json::to_string(&given).unwrap_or_default();
             env.push(("AIB_TEST_GIVEN".into(), given.into()));
         }
-        let before = self.git_dirty();
-        let start = Instant::now();
-        let run = run_with_timeout(
-            exe.as_os_str(),
-            &args(item, &root, &tap),
-            &root,
-            &env,
-            opts.timeout,
-        )
-        .map_err(|e| format!("{}: {e}", item.runner.word()))?;
-        row.secs = round(start.elapsed().as_secs_f64());
-        row.tool = tool;
+        Ok(Ready {
+            args: args(item, &root, &tap),
+            what: item.runner.word().to_owned(),
+            timeout: opts.timeout,
+            before: None,
+            exe,
+            tool,
+            env,
+            root,
+            dir: dir.clone(),
+            trace,
+            tap,
+            record,
+        })
+    }
+
+    fn judge_in(
+        &mut self,
+        item: &Item,
+        ready: Ready,
+        (run, secs): (GroupRun, f64),
+        row: &mut Row,
+        needed: &mut bool,
+        hints: &mut Hints,
+    ) -> Result<(State, Option<String>), String> {
+        let Ready {
+            root,
+            dir,
+            trace,
+            tap,
+            record,
+            before,
+            ..
+        } = ready;
+        let dir = dir.as_path();
+        row.secs = round(secs);
+        row.tool = ready.tool;
         row.env.clone_from(&self.env);
         if item.runner == Runner::Node {
             row.whole = self.whole().ok();
@@ -1140,7 +1273,23 @@ impl Project {
             }
             t.cannot.insert("no-report".into());
         }
+        // what is no word of the record (a folder outside the project that it found already there): it does
+        // not keep to itself, and runs beside nobody the next time
+        hints.strays = t.cannot.iter().any(|c| trace::strays(&row.why, c));
+        if record && !hints.strays {
+            let text = std::fs::read(&trace).unwrap_or_default();
+            if trace::outside(&String::from_utf8_lossy(&text), dir, &root) {
+                self.keep_alone(item);
+                hints.strays = true;
+            }
+        }
         row.cannot = t.cannot.into_iter().map(|c| node::clean(&c)).collect();
+        (hints.unsteady, hints.changed) = (t.unsteady, changed.len());
+        hints.own = changed
+            .iter()
+            .filter(|c| c.own)
+            .map(|c| c.file.clone())
+            .collect();
         if !changed.is_empty() {
             if state == State::Bit {
                 row.why = "changed-project".into();
@@ -1158,8 +1307,8 @@ impl Project {
         let blind = row
             .cannot
             .iter()
-            .any(|c| !["clock", "random", "machine", "fixed-port"].contains(&c.as_str()));
-        if blind && state == State::Bit {
+            .any(|c| !trace::HARMLESS.contains(&c.as_str()));
+        if let (true, State::Bit, Some(before)) = (blind, state, before) {
             let after = self.git_dirty();
             if after != before {
                 row.why = "tree-changed".into();
@@ -1395,6 +1544,7 @@ impl Project {
             let mut one = Changed {
                 file,
                 followed,
+                own: is.is_none() || w.left.iter().any(|l| its.as_ref() == Some(l)),
                 aside: true,
                 what: if is.is_some() { "changed" } else { "removed" },
                 place: None,
@@ -1565,6 +1715,8 @@ struct Changed {
     file: String,
     /// Git follows it: the test did not pass.
     followed: bool,
+    /// What stands there now is what this very test left, also when others ran beside it.
+    own: bool,
     /// Its first bytes were moved to where they stay; `false` = they are still in the round's folder.
     aside: bool,
     what: &'static str,
@@ -1605,6 +1757,105 @@ fn told(all: &[Changed]) -> Vec<String> {
         out.push(t);
     }
     out
+}
+
+fn say(on: &mut dyn FnMut(&Event), state: State, e: StateEvent) {
+    on(&Event::State(Box::new(StateEvent {
+        at: rfc3339_ms(now_ms()),
+        state: state.code(),
+        ..e
+    })));
+}
+
+/// One file twice in one go would be two runs under one name in the record.
+fn no_twins(items: &[Item]) -> Result<(), Error> {
+    for (n, i) in items.iter().enumerate() {
+        if items[..n]
+            .iter()
+            .any(|b| (&b.file, &b.runner) == (&i.file, &i.runner))
+        {
+            return Err(Error::Usage(format!("{} is named twice", i.file)));
+        }
+    }
+    Ok(())
+}
+
+/// One that was said to run and has not ended.
+struct Begun {
+    go: String,
+    base: StateEvent,
+    by_record: bool,
+}
+
+/// The folder of one run. Its lock says to other rounds that the run goes on.
+struct Place {
+    dir: PathBuf,
+    bad: Option<String>,
+    _lock: Option<std::fs::File>,
+}
+
+impl Place {
+    fn new(state: &Path, go: &str) -> Self {
+        let dir = state.join("go").join(go);
+        let held = std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::File::create(dir.join("lock")))
+            .and_then(|f| f.lock().map(|()| f));
+        let bad = held.as_ref().err();
+        Self {
+            bad: bad.map(|e| format!("{}: {e}", dir.display())),
+            dir,
+            _lock: held.ok(),
+        }
+    }
+}
+
+/// What a program is started with, and where it says what it did.
+#[derive(Clone)]
+struct Ready {
+    what: String,
+    exe: PathBuf,
+    args: Vec<OsString>,
+    root: PathBuf,
+    env: Vec<(OsString, OsString)>,
+    timeout: Duration,
+    tool: BTreeMap<String, String>,
+    dir: PathBuf,
+    trace: PathBuf,
+    tap: PathBuf,
+    /// Our recorder is in it.
+    record: bool,
+    /// [`Project::git_dirty`] before it began. `None`: it runs beside others, and who started it
+    /// watches the project ([`lanes`]).
+    before: Option<Option<BTreeMap<String, String>>>,
+}
+
+impl Ready {
+    /// Start it and wait for it: how it ended, and the seconds.
+    fn run(&self) -> Result<(GroupRun, f64), String> {
+        let start = Instant::now();
+        let run = run_with_timeout(
+            self.exe.as_os_str(),
+            &self.args,
+            &self.root,
+            &self.env,
+            self.timeout,
+        )
+        .map_err(|e| format!("{}: {e}", self.what))?;
+        Ok((run, start.elapsed().as_secs_f64()))
+    }
+}
+
+/// What a row does not say and [`lanes`] has to know.
+#[derive(Default)]
+struct Hints {
+    /// What was not what it had read any more when it ended.
+    unsteady: BTreeSet<String>,
+    /// How many of the last `fails` are of followed files that it changed.
+    changed: usize,
+    /// Those of them that are still as it left them.
+    own: BTreeSet<String>,
+    /// It did not keep to itself.
+    strays: bool,
 }
 
 fn args(item: &Item, root: &Path, tap: &Path) -> Vec<OsString> {

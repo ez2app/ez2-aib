@@ -120,6 +120,11 @@ pub struct Row {
     /// Used again: the `go` it stands on.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub of: String,
+    /// It ran beside others, that run does not count, and this one is of the test alone.
+    /// `red-together`: it was not green beside them, and alone it is. `changed-together`: files
+    /// changed beside it that it may have read. `ran-beside`: beside it ran one that nobody saw through.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub together: String,
     /// [`Row::sum`], kept so that an old green can be told without all it read.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub key: String,

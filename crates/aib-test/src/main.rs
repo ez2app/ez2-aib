@@ -8,15 +8,20 @@ use std::time::Duration;
 
 const USAGE: &str =
     "usage: aib-test list|why|run [--root DIR] [--json] [--level dev|release] [--fresh]
-                [--stop-at-red] [--timeout S] [--ids FILE] [--] [FILE...]
+                [--stop-at-red] [--timeout S] [--lanes N|auto] [--ids FILE] [--] [FILE...]
   list  what there is to run            why  would it run, and why (runs nothing)
   run   run it, or use the last green again when nothing the test read has changed
+  --lanes N   up to N files at once (auto = one for each core; without it, one after another): those
+              that kept to themselves the last time. A first run, what writes or starts programs, other
+              commands and a release run one after another. What is not green beside others, or may
+              have been disturbed, is run once more alone, and that counts
 exit: 0 all green, 1 red, 2 wrong use or no test, 3 the record failed, 4 something was not run";
 
 struct Cli {
     act: String,
     root: Option<PathBuf>,
     json: bool,
+    lanes: usize,
     ids: Option<String>,
     files: Vec<String>,
     opts: Opts,
@@ -31,6 +36,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         act: act.clone(),
         root: None,
         json: false,
+        lanes: 1,
         ids: None,
         files: Vec::new(),
         opts: Opts::new(Level::Dev),
@@ -44,6 +50,16 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             "--level" => c.opts.level = Level::parse(&value()?),
             "--fresh" => c.opts.fresh = true,
             "--stop-at-red" => c.opts.stop = Stop::FirstRed,
+            "--lanes" => {
+                let n = value()?;
+                c.lanes = match n.as_str() {
+                    "auto" => std::thread::available_parallelism().map_or(1, usize::from),
+                    n => n.parse().map_err(|_| "--lanes needs a number, or auto")?,
+                };
+                if c.lanes == 0 {
+                    return Err("--lanes needs at least 1".into());
+                }
+            }
             "--ids" => c.ids = Some(value()?),
             "--timeout" => {
                 let s: u64 = value()?.parse().map_err(|_| "--timeout needs seconds")?;
@@ -133,9 +149,21 @@ fn json(mut v: serde_json::Value) {
     put(&v.to_string());
 }
 
-fn words(e: &Event) {
+/// `many`: others go on between two lines of one file, so each line names its own.
+fn words(e: &Event, many: bool) {
     match e {
         Event::State(s) => {
+            let of = if many {
+                format!("{}: ", s.file)
+            } else {
+                String::new()
+            };
+            let alone = match s.together.as_str() {
+                "" => "",
+                "red-together" => ", alone (not green beside others)",
+                "ran-beside" => ", alone (one that hung ran beside it)",
+                _ => ", alone (something changed while others ran beside it)",
+            };
             let why = s.why.as_deref().unwrap_or("");
             let about = if s.detail.is_empty() {
                 String::new()
@@ -149,9 +177,12 @@ fn words(e: &Event) {
                     s.read.unwrap_or(0)
                 )),
                 "wait" => put(&format!("> {}  runs ({why}{about})", s.file)),
-                "bit" => put(&format!("  passed in {} s", s.seconds.unwrap_or(0.0))),
+                "bit" => put(&format!(
+                    "  {of}passed in {} s{alone}",
+                    s.seconds.unwrap_or(0.0)
+                )),
                 "miss" => {
-                    put(&format!("  RED ({why})"));
+                    put(&format!("  {of}RED ({why})"));
                     for f in &s.fails {
                         let at = match (&f.file, f.line) {
                             (Some(p), Some(l)) => format!("{p}:{l}  "),
@@ -169,7 +200,7 @@ fn words(e: &Event) {
                         put(s.output.as_deref().unwrap_or(""));
                     }
                 }
-                "norun" => put(&format!("  NOT RUN ({why}{about})")),
+                "norun" => put(&format!("  {of}NOT RUN ({why}{about})")),
                 _ => {}
             }
         }
@@ -251,11 +282,11 @@ fn go(c: &Cli) -> Result<u8, Error> {
             Ok(0)
         }
         _ => {
-            let sum = p.run(&items, &c.opts, &mut |e| {
+            let sum = p.run_lanes(&items, c.lanes, &c.opts, &mut |e| {
                 if c.json {
                     json(serde_json::to_value(e).unwrap_or_default());
                 } else {
-                    words(e);
+                    words(e, c.lanes > 1);
                 }
             })?;
             Ok(sum.exit)

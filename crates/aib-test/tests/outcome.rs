@@ -1478,8 +1478,17 @@ fn a_strange_name_is_run_like_any_other() {
     }
     b.git(&["add", "-A"]);
     let mut p = Project::open(&b.root(), &b.state()).unwrap();
+    // (these temporary folders can be in a git project of somebody: then it is one always)
+    let above = Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(b.dir.path())
+        .output();
+    let above = above.is_ok_and(|o| o.status.success());
     for git in [true, false] {
         if !git {
+            if above {
+                break;
+            }
             std::fs::remove_dir_all(b.root().join(".git")).unwrap();
         }
         let all = p.list(&[]).unwrap();
@@ -1499,9 +1508,10 @@ fn a_strange_name_is_run_like_any_other() {
             .unwrap();
         c.status.code()
     };
-    assert_eq!(bin(&["run", "./-a.test.mjs"]), Some(0));
-    assert_eq!(bin(&["run", "--", "-a.test.mjs"]), Some(0));
-    assert_eq!(bin(&["run", "-a.test.mjs"]), Some(2));
+    // (without git the root is looked for above it, and that can be somebody's project)
+    assert_eq!(bin(&["run", "--root", ".", "./-a.test.mjs"]), Some(0));
+    assert_eq!(bin(&["run", "--root", ".", "--", "-a.test.mjs"]), Some(0));
+    assert_eq!(bin(&["run", "--root", ".", "-a.test.mjs"]), Some(2));
 }
 
 /// In a round the project is looked at once, and what changed meanwhile is found at its end.

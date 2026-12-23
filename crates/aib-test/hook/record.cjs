@@ -20,6 +20,8 @@
 //   write k was z t about to be written, moved or removed; k = where the bytes it had were kept (null: not)
 //   moved n        what was n is here now
 //   left z t       a file of the project as this process last wrote it, size and time
+//   (r m)          with any of these and with dir: the other names of it, through links, and whether the file
+//                  has more names that are no links. For several tests at once
 //   cannot         something this file cannot see through: the test is run every time
 //
 // A function of `fs` that is not in the tables below is wrapped as `cannot`, so a new Node with a
@@ -41,6 +43,7 @@ function record() {
   const R = {};
   for (const n of ['openSync', 'writeSync', 'closeSync', 'fstatSync', 'readFileSync', 'readdirSync', 'statSync', 'lstatSync',
     'copyFileSync', 'realpathSync', 'readlinkSync']) R[n] = fs[n].bind(fs);
+  const native = fs.realpathSync.native.bind(fs.realpathSync);
   const cwd = process.cwd.bind(process);
   const isWin = process.platform === 'win32';
   const noCase = isWin || process.platform === 'darwin';
@@ -53,8 +56,35 @@ function record() {
   const text = JSON.stringify;
   const bytes = Buffer.from.bind(Buffer);
   const pid = process.pid;
+  /// Where this name leads now; of one that is not there, where it would be.
+  function leads(p, links = 0) {
+    try { return native(p); } catch { /* not there, or a link to nothing */ }
+    const up = path.dirname(p);
+    if (up === p || links > 40) return p;
+    const at = path.join(leads(up, links), path.basename(p));
+    let to = null;
+    try { to = R.readlinkSync(p); } catch { /* no link */ }
+    return to === null ? at : leads(path.resolve(path.dirname(at), to), links + 1);
+  }
+  const TOUCHES = new Set(['write', 'gone', 'left', 'moved', 'made', 'will', 'lent', 'dir']);
+  /// What it touches can have another name, and be another one's under that.
+  function allNames(o) {
+    const { e, p, n } = o;
+    if (!TOUCHES.has(e) || typeof p !== 'string') return o;
+    const own = (x) => path.join(leads(path.dirname(x)), path.basename(x)); // the name itself, a link too
+    const r = new Set([own(p), leads(p)]);
+    if (e === 'moved') { r.add(n); r.add(own(n)); }
+    r.delete(p);
+    const more = r.size > 0 ? { r: [...r] } : {};
+    if (e === 'write' || e === 'left') try {
+      const s = R.statSync(p);
+      if (s.isFile() && s.nlink > 1) more.m = true;
+    } catch { /* not there */ }
+    return { __proto__: null, ...o, ...more };
+  }
   function emit(o) {
     try {
+      o = allNames(o);
       // no prototype: a `toJSON` put on every object is not ours. `q` counts, so a lost line shows.
       const line = bytes(text({ __proto__: null, ...o, pid, q: ++said1 }) + '\n');
       if (fd >= 0) {
@@ -375,13 +405,13 @@ function record() {
   function tell() {
     for (const [p, w] of last) if (!same(toldOf.get(p), w)) { toldOf.set(p, w); emit({ e: 'left', p, z: w[0], t: w[1] }); }
   }
-  function made(p) { // under both its names, when a folder above it is a link (macOS: /tmp)
+  function made(p, n) { // under both its names, when a folder above it is a link (macOS: /tmp)
     const a = abs(p, true);
     if (a === null) return;
-    emit({ e: 'made', p: a });
+    emit({ e: 'made', p: a, n });
     let r = a;
     try { r = R.realpathSync(a); } catch { /* one name */ }
-    if (r !== a) emit({ e: 'made', p: r });
+    if (r !== a) emit({ e: 'made', p: r, n });
   }
   function under(p, why, read) { // a whole folder at once: each folder in it, and with `read` each file
     const all = [abs(p)];
@@ -561,10 +591,11 @@ function record() {
     // what was there before is asked first: a folder left by an earlier run is not its own
     each(o, 'cp', (a) => { const [from, to] = [abs(a[0]), abs(a[1])]; if (to !== null) { writeAll(to, from); emit({ e: 'gone', p: to }); } under(a[0], 'fs.cp', true); return to &&  [from, to, time()]; },
       (a, r, by) => { if (by) wroteAll(realOf(by[1]), by[0], by[2]); });
-    each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
+    // `will`: said before, as the others: when an asynchronous one is known to be done it can be long there
+    each(o, 'mkdir', (a) => { if (abs(a[0]) !== null) emit({ e: 'will', p: abs(a[0]) }); if (abs(a[0]) !== null) there(path.dirname(abs(a[0]))); for (let p = abs(a[0]); p !== null; p = path.dirname(p)) { there(p); if (!deep(a) || exists(p) || p === path.dirname(p)) break; } },
       (a, r) => { if (!deep(a)) made(a[0]); else if (r) made(r); });
     for (const n of ['mkdtemp', 'mkdtempDisposable'])
-      each(o, n, (a) => { const p = abs(a[0]); if (p !== null) there(path.dirname(p + 'x')); }, (a, r) => made(r && typeof r === 'object' && !(r instanceof Uint8Array) ? r.path : r));
+      each(o, n, (a) => { const p = abs(a[0]); if (p !== null) { emit({ e: 'will', p: p + 'XXXXXX', n: 'temp' }); there(path.dirname(p + 'x')); } }, (a, r) => made(r && typeof r === 'object' && !(r instanceof Uint8Array) ? r.path : r, 'temp'));
     // everything else, now or in a later Node: not seen through
     for (const n of Object.keys(o)) {
       const base = n.endsWith('Sync') ? n.slice(0, -4) : n;
@@ -604,7 +635,15 @@ function record() {
   function overHandle(h) { // the class of what fs.promises.open gives is not to be had before
     if (handles || !h || typeof h !== 'object' || typeof h.stat !== 'function') return;
     handles = true;
-    reader(Object.getPrototypeOf(h), 'stat', 'fstat');
+    const P = Object.getPrototypeOf(h);
+    reader(P, 'stat', 'fstat');
+    // through one that was opened only to read; the others say what they write
+    for (const n of ['chmod', 'chown', 'utimes']) {
+      const f = P[n];
+      if (typeof f !== 'function') continue;
+      P[n] = { [n](...a) { if (!opened.get(this.fd)) cannot('writes-outside'); return call(f, this, a); } }[n];
+      copyProps(f, P[n]);
+    }
   }
   function toWrite(h, w) { // each has ways to write of its own
     opened.set(h.fd, w); // its number can be taken and used
@@ -749,19 +788,26 @@ function record() {
   for (const n of ['uptime', 'cpuUsage', 'resourceUsage', 'memoryUsage', 'constrainedMemory', 'availableMemory', 'threadCpuUsage', 'getActiveResourcesInfo']) reader(process, n, 'machine');
   reader(process.memoryUsage, 'rss', 'machine');
   const bare = process._kill;
-  if (bare) process._kill = function _kill(...a) { if (byTest((f) => /per_thread$/.test(f.getFileName()))) cannot('machine'); return Reflect.apply(bare, this, a); };
-  for (const n of ['_debugProcess', 'initgroups', 'setgroups', 'setegid', 'seteuid', 'setgid', 'setuid', '_getActiveHandles', '_getActiveRequests']) reader(process, n, 'machine');
+  if (bare) process._kill = function _kill(...a) { if (byTest((f) => /per_thread$/.test(f.getFileName()))) cannot('signal'); return Reflect.apply(bare, this, a); };
+  reader(process, '_debugProcess', 'signal');
+  for (const n of ['initgroups', 'setgroups', 'setegid', 'seteuid', 'setgid', 'setuid', '_getActiveHandles', '_getActiveRequests']) reader(process, n, 'machine');
   reader(process, 'execve', 'program:other');
   for (const n of ['loadEnvFile', 'binding', '_linkedBinding', 'dlopen']) reader(process, n, n === 'dlopen' ? 'native-addon' : 'process.' + n);
   const chdir = process.chdir;
   process.chdir = function (...a) { look(() => there(a[0])); return call(chdir, this, a); }; // from there on we see only its real name
   copyProps(chdir, process.chdir);
   const mine = new Set([process.pid]); // the programs this one started
-  const signal = process.kill;
-  process.kill = function kill(pid, ...a) { if (!mine.has(Math.abs(Number(pid)))) cannot('machine'); return Reflect.apply(signal, this, [pid, ...a]); };
+  const signal = process.kill; // to a program that is not its own: another test can wait for that
+  process.kill = function kill(pid, ...a) { if (!mine.has(Math.abs(Number(pid)))) cannot('signal'); return Reflect.apply(signal, this, [pid, ...a]); };
   if (process.report) { reader(process.report, 'getReport', 'machine'); reader(process.report, 'writeReport', 'writes-outside'); wrap(process.report, 'writeReport', named); }
+  // where it writes one, and when: that it does so later, by itself, nobody sees
+  for (const n of process.report ? ['directory', 'filename', 'signal', 'reportOnSignal', 'reportOnFatalError', 'reportOnUncaughtException'] : []) {
+    const d = Object.getOwnPropertyDescriptor(process.report, n);
+    if (d && d.set && d.configurable) Object.defineProperty(process.report, n, { ...d, set(v) { cannot('writes-outside'); return Reflect.apply(d.set, this, [v]); } });
+  }
   const os = require('node:os');
-  for (const n of ['freemem', 'loadavg', 'uptime', 'networkInterfaces', 'getPriority', 'setPriority', 'cpus', 'hostname', 'userInfo', 'release', 'version', 'totalmem', 'availableParallelism']) reader(os, n, 'machine');
+  for (const n of ['freemem', 'loadavg', 'uptime', 'networkInterfaces', 'getPriority', 'cpus', 'hostname', 'userInfo', 'release', 'version', 'totalmem', 'availableParallelism']) reader(os, n, 'machine');
+  reader(os, 'setPriority', 'signal'); // of another program too
   const homedir = os.homedir;
   os.homedir = function (...a) { if (!process.env[isWin ? 'USERPROFILE' : 'HOME']) cannot('machine'); return call(homedir, this, a); }; // else the account's own
   copyProps(homedir, os.homedir);
@@ -817,8 +863,10 @@ function record() {
   wt.Worker = new Proxy(wt.Worker, { construct(t, a, nt) { cannot('worker'); look(tell); return Reflect.construct(t, a, nt === wt.Worker ? t : nt); } });
   wt.Worker.prototype.constructor = wt.Worker;
   const v8 = require('node:v8');
-  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'setFlagsFromString', 'takeCoverage', 'getHeapCodeStatistics',
-    'getCppHeapStatistics', 'queryObjects', 'startCpuProfile', 'setHeapSnapshotNearHeapLimit']) reader(v8, n, 'machine');
+  for (const n of ['getHeapStatistics', 'getHeapSpaceStatistics', 'getHeapSnapshot', 'getHeapCodeStatistics',
+    'getCppHeapStatistics', 'queryObjects', 'startCpuProfile']) reader(v8, n, 'machine');
+  for (const n of ['takeCoverage', 'setHeapSnapshotNearHeapLimit']) reader(v8, n, 'writes-outside');
+  reader(v8, 'setFlagsFromString', 'v8-flags'); // some of them write files
   reader(v8, 'writeHeapSnapshot', 'writes-outside');
   wrap(v8, 'writeHeapSnapshot', named);
   if (v8.GCProfiler) reader(v8.GCProfiler.prototype, 'start', 'machine');
@@ -914,6 +962,15 @@ function record() {
   };
   function named(a) { if (typeof a[0] === 'string') write(a[0]); } // it writes what is named
   const nameOf = (f) => path.basename(String(f)).slice(0, 60);
+  // folders that Node itself writes to as it ends; ours are the same for all tests
+  const ENDS = ['NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE'];
+  const atFirst = ENDS.map((k) => process.env[k] || '');
+  const writesAtEnd = (o) => ENDS.some((k, n) => {
+    const all = o.envPairs ? o.envPairs.map(String).filter((x) => x.startsWith(k + '=')).map((x) => x.slice(k.length + 1)) : [(o.env || process.env)[k]];
+    return String(all.at(-1) ?? '') !== atFirst[n];
+  });
+  // said before it begins: one that ends meanwhile may have met it
+  function before(f, o) { tell(); gives(o.stdio); if (writesAtEnd(o) && sameNode(f, o)) cannot('writes-outside'); }
   function child(f, args, o, pid) { // one line for each program started; Rust wants a begin and an end from it
     const node = sameNode(f, o);
     if (node && follows(o) && plainArgs(args)) return emit({ e: 'child', of: pid || 0 });
@@ -922,7 +979,7 @@ function record() {
   }
   const spawn = cp.ChildProcess.prototype.spawn;
   cp.ChildProcess.prototype.spawn = function (o) {
-    look(() => { tell(); gives(o && o.stdio); });
+    look(() => before(o && o.file, o || {}));
     const r = Reflect.apply(spawn, this, [o]);
     if (this.pid) mine.add(this.pid);
     look(() => child(o && o.file, ((o && o.args) || []).slice(1), o || {}, this.pid));
@@ -931,7 +988,7 @@ function record() {
   const spawnSync = cp.spawnSync;
   cp.spawnSync = function (...a) {
     const o = (Array.isArray(a[1]) ? a[2] : a[1]) || {};
-    look(() => { tell(); gives(o.stdio); });
+    look(() => before(o.shell ? 'sh' : a[0], o));
     const r = Reflect.apply(spawnSync, this, a);
     look(() => child(o.shell ? 'sh' : a[0], Array.isArray(a[1]) ? a[1] : [], o, r && r.pid));
     return r;
@@ -942,7 +999,7 @@ function record() {
   cp.execFileSync = function (...a) { // no number of the process to be had: Rust counts the begins
     const args = Array.isArray(a[1]) ? a[1] : [];
     const o = (Array.isArray(a[1]) || a[1] == null ? a[2] : a[1]) || {};
-    look(() => { tell(); gives(o.stdio); });
+    look(() => before(o.shell ? 'sh' : a[0], o));
     try { return call(execFileSync, this, a); } finally { look(() => child(o.shell ? 'sh' : a[0], args, o, 0)); }
   };
   copyProps(execFileSync, cp.execFileSync);
