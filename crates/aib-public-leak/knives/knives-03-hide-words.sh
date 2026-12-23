@@ -48,17 +48,13 @@ hook() { python3 -I scripts/knife.py scripts/hooks/pre-push "$1" "$2" --expect-f
   -- cargo test -p aib-public-leak --locked --test hide_words "unix::$3"; }
 # HW16 the hook asks the old Python check though there is a Rust one
 hook 'if [ -z "$FROM" ]; then' 'if true; then # knife' the_hook_asks_the_rust_check_first_wherever_it_is
-# HW17 any old check is asked, one with nothing in it too
-hook '= "$OLD_CHECK" ] ||' '!= "" ] ||' the_hook_asks_an_old_trees_own_check
-# HW18 a row with a space in the ref goes to the old check, which passes over it
-hook "'NF != 4 { exit 1 }'" "'NF < 4 { exit 1 }'" the_hook_asks_an_old_trees_own_check
-# HW19 a list in another home is one that is not there
-hook '"~"*) stop' '"~~"*) stop' the_hook_asks_an_old_trees_own_check
-# HW20 a list with a mark in front loses its first entry
-hook ' = efbbbf ]' ' = none ]' the_hook_asks_an_old_trees_own_check
+# HW17 the old check is trusted while there is a list
+hook '&& [ -z "$HAS" ] && exit 0' '&& exit 0' an_old_trees_own_check_lets_nothing_by_while_there_is_a_list
+# HW18 a list in another home is one that is not there
+hook '"~"*) HAS=1' '"~~"*) HAS=1' an_old_trees_own_check_lets_nothing_by_while_there_is_a_list
+# HW19 without a home there is no list
+hook '[ -z "${HOME:-}" ] || ' '' an_old_trees_own_check_lets_nothing_by_while_there_is_a_list
+# HW20 a list by its short name that is not there blocks for ever
+hook 'LIST=$HOME/${LIST#??} ;;' ';;' an_old_trees_own_check_lets_nothing_by_while_there_is_a_list
 # HW21 only the tree that is pushed is looked at for the Rust check
 hook 'for c in "$TOP" "$MAIN_TOP"; do' 'for c in "$TOP" "$TOP"; do' the_hook_asks_the_rust_check_first_wherever_it_is
-# HW22 a name with a space of another script in it is cut there, and the row passed over
-hook "awk 'NF { print \"here\", \$2, \"there\", \$4 }'" "awk 1" the_hook_asks_an_old_trees_own_check
-# HW23 without a home there is no list
-hook '[ -n "${HOME:-}" ] || stop' '[ -n "x${HOME:-}" ] || stop' the_hook_asks_an_old_trees_own_check

@@ -511,15 +511,15 @@ mod unix {
         none
     }
 
-    /// A tree from before the Rust check has the old one: that is asked, only as the repo last had
-    /// it, and what it let through and the Rust one does not is refused before.
+    /// A tree from before the Rust check has the old one: it says what it finds, and with a private
+    /// list on the machine nothing goes on from there, whatever it says. Without a list it does.
     #[test]
-    fn the_hook_asks_an_old_trees_own_check() {
+    fn an_old_trees_own_check_lets_nothing_by_while_there_is_a_list() {
         if no_python() {
             return;
         }
         let b = Repo::new();
-        let old = put_old_check(&b.at("repo"));
+        put_old_check(&b.at("repo"));
         b.commit("j.txt", "uses vendor-x\n", "change");
         let blocked = |c: &mut Command, words: &str, why: &str| {
             let o = c.output().unwrap();
@@ -531,54 +531,39 @@ mod unix {
             "j.txt:1 命中第 3 個詞",
             "old_check_not_asked",
         );
-        // a ref with a space in it: the old one passes over the row
+        // a row it passes over, for a name with a space
         let mut c = b.cmd("git");
-        c.args(["push", "origin", "HEAD@{0 seconds ago}:refs/heads/sp"]);
-        blocked(
-            &mut c,
-            "看不懂 git 給的推送清單",
-            "old_check_row_passed_over",
-        );
-        // spaces of other scripts, which only the old one takes for some
-        for name in ["fix\u{3000}a", "fix\u{a0}a", "fix\u{85}a", "fix\u{2028}a"] {
-            let mut c = b.cmd("git");
-            c.args(["push", "origin", &format!("HEAD:refs/heads/{name}")]);
-            blocked(&mut c, "j.txt:1 命中第 3 個詞", "old_check_cuts_a_name");
-        }
-        blocked(
-            b.hook().env("EZ2_HIDE_WORDS_ALLOW", "~nobody/words"),
-            "別人的家目錄",
-            "old_check_other_home_allow",
-        );
-        blocked(b.hook().env("HOME", ""), "沒有 HOME", "old_check_no_home");
+        c.args(["push", "origin", "HEAD:refs/heads/fix\u{3000}a"]);
+        blocked(&mut c, "舊的那支會漏", "old_check_trusted");
         blocked(
             b.hook().env("EZ2_HIDE_WORDS", "~nobody/words"),
-            "別人的家目錄",
-            "old_check_other_home",
+            "舊的那支會漏",
+            "other_home_is_no_list",
         );
-        let list = std::fs::read(b.at("words")).unwrap();
-        std::fs::write(b.at("words"), [b"\xef\xbb\xbf", &list[..]].concat()).unwrap();
-        blocked(&mut b.hook(), "BOM", "old_check_mark");
-        // the same list where it is by itself
-        let home = b.at("home").join(".ez2-aib/private");
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::copy(b.at("words"), home.join("hide-words.txt")).unwrap();
-        let from_home = |v: &str| {
-            let mut c = b.hook();
-            c.env("HOME", b.at("home")).env("EZ2_HIDE_WORDS", v);
-            c
-        };
-        blocked(&mut from_home(""), "BOM", "old_check_mark_at_home");
-        let short = "~/.ez2-aib/private/hide-words.txt";
-        blocked(&mut from_home(short), "BOM", "old_check_mark_by_tilde");
-        std::fs::write(b.at("words"), &list).unwrap();
-        std::fs::write(&old, "").unwrap();
-        blocked(&mut b.hook(), "不是最後那一版", "any_old_check_asked");
-        put_old_check(&b.at("repo"));
+        let mut c = b.hook();
+        c.env("HOME", "").env("EZ2_HIDE_WORDS", "");
+        blocked(&mut c, "舊的那支會漏", "no_home_is_no_list");
+        // the list where it is by itself, in a folder with odd signs in its name; then without one
+        let home = b.at("ho\\new me");
+        let there = home.join(".ez2-aib/private");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::copy(b.at("words"), there.join("hide-words.txt")).unwrap();
         b.write("j.txt", b"clean\n");
         b.git(&["commit", "-q", "--amend", "-am", "change"]);
-        let o = b.hook().output().unwrap();
-        assert!(o.status.success(), "reason: old_check_blocks {}", said(&o));
+        for v in ["", "~/.ez2-aib/private/hide-words.txt"] {
+            let mut c = b.hook();
+            c.env("HOME", &home).env("EZ2_HIDE_WORDS", v);
+            blocked(&mut c, "舊的那支會漏", "list_at_home_not_seen");
+        }
+        std::fs::remove_file(there.join("hide-words.txt")).unwrap();
+        for v in ["", "~/.ez2-aib/private/hide-words.txt"] {
+            b.commit("k.txt", &format!("clean {v}\n"), "change");
+            let mut c = b.hook();
+            c.env("HOME", &home).env("EZ2_HIDE_WORDS", v);
+            let o = c.output().unwrap();
+            assert!(o.status.success(), "reason: no_list_blocks {}", said(&o));
+            assert!(said(&o).contains("略過：沒有私有清單"), "{}", said(&o));
+        }
     }
 
     /// Never the old one while there is a Rust one, whether in the tree that is pushed or only in
@@ -599,11 +584,10 @@ mod unix {
             } else {
                 main
             };
-            // one that would say so
-            std::fs::write(put_old_check(&from), "").unwrap();
+            put_old_check(&from);
             let o = c.output().unwrap();
             assert!(
-                o.status.success() && !said(&o).contains("最後那一版"),
+                o.status.success() && !said(&o).contains("舊的那支"),
                 "reason: old_check_first {worktree} {}",
                 said(&o)
             );

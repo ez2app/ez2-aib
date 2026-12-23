@@ -18,38 +18,24 @@ FROM=""
 for c in "$TOP" "$MAIN_TOP"; do
   if [ -r "$c/crates/aib-public-leak/src/hide_words.rs" ]; then FROM=$c; break; fi
 done
-# a branch from before the Rust check, pushed where the main checkout has none either: its own old one,
-# and only the one this repo last had, with what that one let through refused first
-OLD_CHECK=311839aade14937d02a3ae45ea6df81722ffddcb
+# A tree from before the Rust check, and none in the main checkout either. Its own old one passes over some
+# things, so it may say what it finds, but only a machine without a private list goes on from here.
 if [ -z "$FROM" ]; then
-  stop() { echo "✖ pre-push $1,擋下這次 push" >&2; exit 1; }
-  OLD=""
+  LIST=${EZ2_HIDE_WORDS:-$HOME/.ez2-aib/private/hide-words.txt}
+  case $LIST in "~/"*) LIST=$HOME/${LIST#??} ;; esac
+  case $LIST in "~"*) HAS=1 ;; *) HAS="" ;; esac
+  if [ -z "${HOME:-}" ] || [ -e "$LIST" ] || [ -L "$LIST" ]; then HAS=1; fi
   for c in "$TOP/scripts/check-hide-words.py" "$MAIN_TOP/scripts/check-hide-words.py"; do
-    if [ -r "$c" ]; then OLD=$c; break; fi
+    if [ -r "$c" ]; then
+      PY=/usr/bin/python3
+      [ -x "$PY" ] || PY=python3
+      "$PY" -I "$c" --pre-push "$@" && [ -z "$HAS" ] && exit 0
+      echo "✖ pre-push 這棵樹還沒有 Rust 版的檢查,舊的那支會漏,擋下這次 push:先把主要的工作區更新到有 crates/aib-public-leak 的版本" >&2
+      exit 1
+    fi
   done
-  [ -n "$OLD" ] || stop "找不到 crates/aib-public-leak/src/hide_words.rs,也找不到 scripts/check-hide-words.py(找過 $TOP 與 $MAIN_TOP)"
-  [ "$(git hash-object --no-filters "$OLD")" = "$OLD_CHECK" ] || stop "這棵樹的 scripts/check-hide-words.py 不是最後那一版"
-  for v in "${EZ2_HIDE_WORDS:-}" "${EZ2_HIDE_WORDS_ALLOW:-}"; do
-    case $v in "~"|"~/"*) ;; "~"*) stop "私有清單寫在別人的家目錄,找不到" ;; esac
-  done
-  [ -n "${HOME:-}" ] || stop "沒有 HOME,找不到私有清單"
-  # both by their whole path, so that the old one looks where the Rust one would
-  at() { case $1 in "~/"*) echo "$HOME/${1#??}" ;; "~") echo "$HOME" ;; /*|[A-Za-z]:*) echo "$1" ;; *) echo "./$1" ;; esac; }
-  EZ2_HIDE_WORDS=$(at "${EZ2_HIDE_WORDS:-$HOME/.ez2-aib/private/hide-words.txt}")
-  EZ2_HIDE_WORDS_ALLOW=$(at "${EZ2_HIDE_WORDS_ALLOW:-$HOME/.ez2-aib/private/hide-words-allow.txt}")
-  export EZ2_HIDE_WORDS EZ2_HIDE_WORDS_ALLOW
-  if [ -r "$EZ2_HIDE_WORDS" ] && [ "$(head -c 3 <"$EZ2_HIDE_WORDS" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then
-    stop "私有清單前面有 BOM,第一個詞會漏掉;請存成沒有 BOM 的 UTF-8"
-  fi
-  ROWS=$(cat)
-  if [ -n "$ROWS" ] && ! printf '%s\n' "$ROWS" | LC_ALL=C awk 'NF != 4 { exit 1 }'; then
-    stop "看不懂 git 給的推送清單"
-  fi
-  PY=/usr/bin/python3
-  [ -x "$PY" ] || PY=python3
-  # without the names, which it does not use: it cuts a row at any space there is, U+3000 too
-  printf '%s\n' "$ROWS" | LC_ALL=C awk 'NF { print "here", $2, "there", $4 }' | "$PY" -I "$OLD" --pre-push "$@"
-  exit $?
+  echo "✖ pre-push 找不到 crates/aib-public-leak/src/hide_words.rs,也找不到 scripts/check-hide-words.py(找過 $TOP 與 $MAIN_TOP),擋下這次 push" >&2
+  exit 1
 fi
 if ! command -v cargo >/dev/null 2>&1; then
   echo "✖ pre-push 找不到 cargo,檢查跑不起來,擋下這次 push" >&2
