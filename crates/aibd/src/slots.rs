@@ -259,10 +259,11 @@ pub const TAGS: [&str; 6] = ["決定", "注意", "用量", "卡住", "可推進"
 /// 519d0 11-19 07:22): its usage ran out (`額度`) or it must log in again (`登入`). Only these
 /// fixed words reach a card, never the output itself.
 pub fn end_reason(lines: &[&str]) -> Option<&'static str> {
-    const USAGE: [&str; 8] = [
+    const USAGE: [&str; 9] = [
         "usage limit",
         "limit reached",
         "hit your limit",
+        "hit your session limit",
         "rate limit",
         "5-hour limit",
         "weekly limit",
@@ -2091,6 +2092,11 @@ mod tests {
             "reason: output_shown"
         );
         assert_eq!(end_reason(&["你的額度已用完"]), Some("額度"));
+        assert_eq!(
+            end_reason(&["You've hit your session limit"]),
+            Some("額度"),
+            "reason: session_limit_not_a_reason"
+        );
         // a failed turn's reason is read too (its card id is the event id)
         let tf = ev(
             9,

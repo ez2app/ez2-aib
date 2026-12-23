@@ -2563,13 +2563,29 @@ pub fn is_usage_limit_text(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
     low.contains("hit your weekly limit")
         || low.contains("hit your usage limit")
-        || low.contains("hit your limit")
+        || CLAUDE_USED_UP.iter().any(|w| low.contains(w))
         || low.contains("out of usage credits")
         || low.contains("regain access on")
         || low.contains("credit balance is too low")
         || USED_UP_SAID.iter().any(|(_, w)| low.contains(w))
         || low.contains("exceeded your current quota")
 }
+
+/// What claude says of an account that is used up, in lower case, beside its weekly limit: each
+/// other limit its error reference lists (code.claude.com/docs/en/errors, read 2026-12-23), whole
+/// up to the word that ends it, so that an error about some other "session limit" is not one.
+/// "Session" is its five-hour window. Its "Opus limit" and "Sonnet limit" are left out on
+/// purpose: the account still answers on its other models.
+const CLAUDE_USED_UP: [&str; 7] = [
+    "hit your limit",
+    "hit your session limit",
+    "hit your individual usage limit",
+    "hit your individual spend limit",
+    // its own, its org's, its channel's
+    "monthly spend limit",
+    "team's shared budget",
+    "usage credits ran out",
+];
 
 /// What each brand's own program says of an account that is used up, in lower case, and where
 /// it was seen. No tool says these, so they count on stderr too ([`own_used_up`]).
@@ -10207,6 +10223,15 @@ mod tests {
         for said in [
             "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits",
             "You've hit your weekly limit \u{b7} resets 12pm (Asia/Taipei)",
+            "You've hit your session limit \u{b7} resets 5:30pm (Asia/Taipei)",
+            "You've hit your session limit",
+            "You've hit your individual usage limit",
+            "You've hit your individual spend limit",
+            "You've hit your monthly spend limit",
+            "You've hit your org's monthly spend limit",
+            "You've hit your channel's monthly spend limit",
+            "You've hit your team's shared budget",
+            "Usage credits ran out before the response was finished.",
             "You've hit your usage limit \u{2026} try again at Oct 27th, 2026 3:21 PM",
             "API Error: You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
             "Credit balance is too low",
@@ -10219,6 +10244,13 @@ mod tests {
             "Invalid API key \u{b7} Please run /login",
             "authentication_failed",
             "Not logged in",
+            // one model's limit: the account answers on its others
+            "You've hit your Opus limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei)",
+            "You've hit your Sonnet limit",
+            // some other session, some other limit
+            "ssh: session limit reached for this host (MaxSessions 10)",
+            "tmux: the session limit is 30",
+            "hit your context window",
         ] {
             assert!(
                 !is_usage_limit_text(other),
@@ -10263,6 +10295,13 @@ mod tests {
             reset_from_text(weekly, 1_797_307_201),
             Some(1_797_393_600),
             "reason: past_time_not_next_day"
+        );
+        // claude's five-hour limit, in the words of its error reference
+        let session = "You've hit your session limit \u{b7} resets 5:30pm (Asia/Taipei)";
+        assert_eq!(
+            limit_of(&limit_said(session, NOW), NOW),
+            Some(1_797_327_000),
+            "reason: session_end_not_read"
         );
         assert_eq!(
             reset_from_text("resets 3:30am (Asia/Taipei)", NOW),

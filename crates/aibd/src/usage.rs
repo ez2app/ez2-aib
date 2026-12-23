@@ -1051,6 +1051,7 @@ mod tests {
             "the server said authentication_error, please run /login",
             "Not logged in",
             "You've hit your weekly limit",
+            "You've hit your session limit \u{b7} resets 5:30pm (Asia/Taipei)",
         ] {
             let quoted = json!({"type": "result", "is_error": true, "result": said}).to_string();
             for line in [
@@ -1073,6 +1074,11 @@ mod tests {
         assert!(failed_after(
             json!({"type": "result", "is_error": true, "result": "API Error: status 402"})
         ));
+        assert!(
+            failed_after(json!({"type": "result", "is_error": true,
+                "result": "You've hit your session limit \u{b7} resets 5:30pm (Asia/Taipei)"})),
+            "reason: session_limit_not_heard"
+        );
     }
 
     /// A codex turn that failed on its account's limit is heard: its end is no result line, and

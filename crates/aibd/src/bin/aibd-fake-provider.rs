@@ -57,10 +57,13 @@ fn text_of(v: &serde_json::Value) -> Option<String> {
     Some(parts.concat())
 }
 
-/// What claude prints when the account it runs on is not paid for, or not signed in.
+/// What claude prints when the account it runs on is at its limit, not paid for, or not signed in.
 fn refused(text: &str) -> Option<&'static str> {
     match text {
         "unpaid" => Some("Claude Code can't use your Claude subscription, usually because a payment is past due \u{b7} Pay or renew at https://claude.ai/settings/billing"),
+        "at its limit" | "at its limit, with its numbers" => {
+            Some("You've hit your session limit \u{b7} resets 3pm (Asia/Taipei)")
+        }
         "signed out" => Some("Not logged in \u{b7} Please run /login"),
         _ => None,
     }
@@ -594,6 +597,16 @@ fn main() {
             .strip_prefix("usage ")
             .and_then(|n| n.trim().parse().ok())
             .unwrap_or(1000);
+        // the line a real claude may print of its account's windows before the turn's end
+        if text == "at its limit, with its numbers" {
+            let gone = serde_json::json!({"utilization": 1.0, "resetsAt": 4_102_444_800_u64,
+                "status": "rejected"});
+            let info = serde_json::json!({"status": "rejected", "rateLimitType": "five_hour",
+                "resetsAt": 4_102_444_800_u64, "isUsingOverage": false,
+                "unifiedWindows": {"five_hour": gone}});
+            let line = serde_json::json!({"type": "rate_limit_event", "rate_limit_info": info});
+            let _ = writeln!(out, "{line}");
+        }
         for msg in [
             serde_json::json!({"type": "system", "subtype": "init", "pid": pid,
                 "model": "claude-fake", "tools": tools_of(&args)}),
