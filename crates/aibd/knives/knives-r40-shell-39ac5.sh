@@ -9,6 +9,9 @@ KNIFE_MISS=
 k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS r40/$1: $2" >&2; }; }
+kp() { python3 -I scripts/knife.py "apps/web/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS r40/$1: $2" >&2; }; }
 # RS1 data-st 沒用 CSSOM 套上,CSP 下版面全跑掉(r40_data_st_not_applied)
 k r40-data.js "el.style.cssText = v || ''" 'void v'
 # RS2 模板又寫回行內 style(r40_shell_inline_style)
@@ -806,9 +809,9 @@ k r40-perm.js "toSafe.length > 1 ? tr('關掉「{x}」其中任何一項" "toSaf
 # RS402 剛取消過指紋窗(pair_touch_cooling)寫成「先關掉另一個驗證視窗」(afb95 附錄 7 N1;ez_add_forbidden_cooling_says_wait)
 w "if (r === 'pair_touch_cooling') return ezW('forbidCool');" "if (r === 'pair_touch_coolingX') return ezW('forbidCool');"
 # RS403 網站清單量測沒守門就開瀏覽器(本人那台也會開;r43_browser_tests_only_on_test_machine)
-k ../../test/meters-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
+kp test/meters-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
 # RS404 品牌圖量測沒守門就開瀏覽器(r43_browser_tests_only_on_test_machine)
-k ../../test/logo-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
+kp test/logo-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
 # RS405 貼卡冷卻秒數跟 aibd TOUCH_COOL 對不上(afb95 附錄 9 N1;r43_cooling_words_follow_touch_cool)
 w "等一下(約 30 秒)再按一次" "等一下(約 20 秒)再按一次"
 # RS406 閒著時打開權限頁,之後開始做事不會變灰(只在打開時就忙才讀;aeb5c VERIFY-r42-86911aa61f L1;r43_perm_goes_grey_when_turn_starts)
@@ -968,7 +971,7 @@ k widgets/r40-widgets.css ".send>.hb{position:absolute;top:-17px;" ".send>.hb{po
 # RS490 主機卡沒站到膠囊底,頭頂不露(r45_hostcap_head_above)
 k widgets/r40-widgets.css ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-24px}" ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-12px}"
 # RS491 產生器沒把 .gs 的邊、圈、底拿掉(r45_hostcap_one_rule)
-k ../../tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold-pale);height:32px}', 'C49');"
+kp tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold-pale);height:32px}', 'C49');"
 # RS492 主機的箭頭又自己一套(r45_hostcap_one_rule)
 k widgets/r40-widgets.css ".cbarw,.hb .hbarw{flex:none;" ".cbarw{flex:none;"
 # RS493 設定面板蓋到露出來的頭(r45_hostcap_arrow_pops;r45 定稿小窗拿掉、改設定面板)
@@ -1218,7 +1221,7 @@ k r40-extra.css ':root[data-theme=light] .cmdpop{background:var(--panel);' ':roo
 # RS652 淺色裡頂列分頁膠囊還是黑框(9ad07 同類;r45_pv3_light_like_dark)
 k r40-extra.css ':root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,' ':root[data-theme=light] .head .lk,'
 # RS653 平台認不出來就當 Mac(9ad07 預覽 3;r45_pv3_os_from_browser)
-k ../aib-page.js "? 'mac' : ''; };" "? 'mac' : 'mac'; };"
+kp dist/aib-page.js "? 'mac' : ''; };" "? 'mac' : 'mac'; };"
 # RS654 右上角認不出來的電腦寫成「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
 k shell.js ":'這台電腦'};" ":'這台 Mac'};"
 # RS655 主機卡在 Windows 以外一律寫「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
@@ -1230,19 +1233,19 @@ k r40-owner.js "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Touch ID' })" "
 # RS658 讀 sessions 時不再把新跑起來的席放進左欄(換版後還在接回的席一直不出現;r45 M3 A;r45_m3_sess_adds_live)
 k r40-data.js " if (on && liveAdd(p, x)) ch = true; }" " }"
 # RS659 只有斷線又接上才請外框讀 sessions,第一次接上不讀(開頁到接上之間開起來的席漏掉;r45 M3 B;r45_m3_connect_asks_sess)
-k ../ws.js "      if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }" "      if (R40_FRAME && PUSH.up) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }"
+kp dist/ws.js "      if (R40_FRAME) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }" "      if (R40_FRAME && PUSH.up) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在 */ } }"
 # RS660 框沒換到那一房也清掉 whereBack(之後不再試,換版前停的那一席回不去;r45 M3 C;r45_m3_back_waits_for_room)
-k ../ws.js "      D.go(c); if (D.cur === c) S.whereBack = '';" "      D.go(c); S.whereBack = '';"
+kp dist/ws.js "      D.go(c); if (D.cur === c) S.whereBack = '';" "      D.go(c); S.whereBack = '';"
 # RS661 r40 框裡又直接改 S.mode(這一層在 B、框還在共同對話 ⇒ B 的草稿出現在共同對話;r45 M3 C;r45_m3_back_waits_for_room)
-k ../ws.js "    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }" "    { S.mode = wb; S.whereBack = ''; return; }"
+kp dist/ws.js "    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }" "    { S.mode = wb; S.whereBack = ''; return; }"
 # RS662 框裡加了席不再請這一層再試換房(要等下一次剛好重畫;r45 M3 C;r45_m3_back_waits_for_room)
 k r40-chat-data.js "    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack(); // r45 M3:換版前停的那一席剛進來 ⇒ 現在才換過去" "    // (拿掉)"
 # RS663 重整後要回去的那一席還沒進左欄就放棄(r45 M3 D;r45_m3_back_waits_for_seat)
 k r40-data.js "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return;" "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return clearInterval(t);"
 # RS664 換版前停的那一席過了兩分鐘還帶人回去(B 幾分鐘後才被開起來,畫面沒人碰就自己跳;aeb5c VERIFY-r45-pv4 M;r45_m3_back_not_after_long)
-k ../ws.js "    if (S.whereBackAt && Date.now() - S.whereBackAt > 120000) { S.whereBack = ''; return; }" "    if (false) { S.whereBack = ''; return; }"
+kp dist/ws.js "    if (S.whereBackAt && Date.now() - S.whereBackAt > 120000) { S.whereBack = ''; return; }" "    if (false) { S.whereBack = ''; return; }"
 # RS665 放回時沒記下是什麼時候放的(兩分鐘的期限永遠不到;r45_m3_back_not_after_long)
-k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack = kw; } };"
+kp dist/ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack = kw; } };"
 # RS666 開頁時一席都還沒接回(空畫面)就不再讀 sessions(席都回來了還寫「還沒有開 AI」,要手動重整;aeb5c VERIFY-r45-pv5 M;r45_empty_page_rereads_sessions)
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (true) return clearInterval(emptyT); sessRead(); }, 3000);"
 # RS667 左欄已經有席了還一直讀(沒停;r45_empty_page_rereads_sessions)

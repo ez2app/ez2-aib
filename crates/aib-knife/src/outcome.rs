@@ -170,8 +170,9 @@ pub fn decide(anchor: usize, restored: Option<bool>, run: Option<&Run>, expect: 
     }
 }
 
-/// The noop of one command: green, not dirty, and (with `--require-pass-line`) every
-/// expected test of the knives using it is seen passing.
+/// The noop of one command: green, not dirty, no test told as failed (a test program may say so
+/// and still exit 0), and, where asked, every expected test of the knives using it seen passing
+/// (exit 0 alone is said by a run that stopped half way, or ran nothing, too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Noop {
     Green,
@@ -190,6 +191,9 @@ pub fn decide_noop(r: &Run, require_pass: Option<&[String]>) -> Noop {
     }
     if !not_run_in(r.output.as_deref().unwrap_or("")).is_empty() {
         return Noop::Dirty(Why::NotRunHere);
+    }
+    if !failed_names(r.output.as_deref().unwrap_or("")).is_empty() {
+        return Noop::Red;
     }
     if let Some(want) = require_pass {
         let passed = passed_names(r.output.as_deref().unwrap_or(""));
@@ -392,6 +396,22 @@ mod tests {
         );
         let r = run(0, "test m::x ... ok\ntest m::z ... ok\n");
         assert_eq!(decide_noop(&r, Some(&want[..])), Noop::Green);
+    }
+
+    #[test]
+    fn a_noop_that_says_failed_and_exits_0_is_red() {
+        let want = ["x".to_string()];
+        for out in [
+            "test m::x ... FAILED\n",
+            "test m::x ... ok\ntest m::y ... FAILED\n",
+        ] {
+            assert_eq!(decide_noop(&run(0, out), None), Noop::Red, "{out}");
+            assert_eq!(
+                decide_noop(&run(0, out), Some(&want[..])),
+                Noop::Red,
+                "{out}"
+            );
+        }
     }
 
     #[test]

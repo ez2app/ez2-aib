@@ -124,8 +124,8 @@ kp crates/aib-knife/src/runner.rs '        Source::InPlace => None,' \
 kp crates/aib-knife/src/runner.rs '    "--no-concurrent-sparkplug",' \
   '    "--no-warnings",' \
   page_knives_route_to_node_directly
-kp crates/aib-knife/src/runner.rs '        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) => Noop::Red,' \
-  '        Noop::Green if is_page_knife(k) && !said(PAGE_PASSED) && k.old.is_empty() => Noop::Red,' \
+kp crates/aib-knife/src/runner.rs '        Noop::Green if page && !said(PAGE_PASSED) => Noop::Red,' \
+  '        Noop::Green if page && !said(PAGE_PASSED) && k.old.is_empty() => Noop::Red,' \
   a_page_passes_only_when_it_says_so
 kp crates/aib-knife/src/runner.rs '    if r.rc == Some(0) && said(PAGE_PASSED) {' \
   '    if r.rc == Some(0) {' \
@@ -157,3 +157,28 @@ kp crates/aib-knife/src/read_sh.rs '    let known = names.iter().all(|n| ["Darwi
 kp crates/aib-knife/src/read_sh.rs '            (Some(_), _) if in_case && t.contains(";;") => {' \
   '            (Some(_), _) if in_case && t.contains(";;;") => {' \
   a_case_on_the_system_reads_its_arm_where_bash_runs_it
+# KP58-KP65 exit 0 is no green start: the test a knife names is seen passing, each its own
+kp crates/aib-knife/src/runner.rs '    match decide_noop(r, named) {' \
+  '    match decide_noop(r, named.filter(|_| k.old.is_empty())) {' \
+  a_start_is_green_only_when_the_named_test_is_seen_passing
+kp crates/aib-knife/src/runner.rs '    let named = (!page).then_some(std::slice::from_ref(&k.expect_fail));' \
+  '    let named = (!page || true).then_some(std::slice::from_ref(&k.expect_fail));' \
+  a_page_passes_only_when_it_says_so
+kp crates/aib-knife/src/outcome.rs '        if !missing.is_empty() {' \
+  '        if !missing.is_empty() && passed.is_empty() {' \
+  a_start_is_green_only_when_the_named_test_is_seen_passing
+kp crates/aib-knife/src/outcome.rs '        if !missing.is_empty() {' \
+  '        if !missing.is_empty() && !passed.is_empty() {' \
+  a_start_is_green_only_when_the_named_test_is_seen_passing
+kp crates/aib-knife/src/outcome.rs '    if !failed_names(r.output.as_deref().unwrap_or("")).is_empty() {' \
+  '    if failed_names(r.output.as_deref().unwrap_or("")).len() > 9 {' \
+  a_noop_that_says_failed_and_exits_0_is_red
+kp crates/aib-knife/src/runner.rs '            if noop != Noop::Green {' \
+  '            if noop != Noop::Green && base.is_none() {' \
+  each_knife_of_a_command_is_asked_for_its_own_test
+kp crates/aib-knife/src/runner.rs '            if matches!(noop, Noop::Green | Noop::NotSeenPassing(_)) {' \
+  '            if matches!(noop, Noop::Green) {' \
+  each_knife_of_a_command_is_asked_for_its_own_test
+kp crates/aib-knife/src/runner.rs '        Noop::NotSeenPassing(_) if several_passed(k, r) => Noop::Green,' \
+  '        Noop::NotSeenPassing(_) if several_passed(k, r) && page => Noop::Green,' \
+  a_start_is_green_only_when_the_named_test_is_seen_passing

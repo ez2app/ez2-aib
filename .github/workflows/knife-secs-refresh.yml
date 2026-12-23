@@ -32,6 +32,8 @@ jobs:
             if gh run download "$r" -R "${{ github.repository }}" -p "knife-secs-*" -D "$d" 2>/dev/null; then
               n=$((n + 1))
             fi
+            # each knife's own time, for the Linux groups (xtask/knife-times.tsv)
+            gh run download "$r" -R "${{ github.repository }}" -p "knife-results-linux-*" -D "$d-results" 2>/dev/null || true
           done
           echo "downloaded_runs=$n"
           if [ "$n" -eq 0 ]; then
@@ -43,19 +45,25 @@ jobs:
           head -n 2 crates/aib-knife/knife-secs.tsv > /tmp/knife-secs.new
           cargo run -q --locked -p aib-xtask -- knife-shards secs $(cat /tmp/knife-logs.txt) >> /tmp/knife-secs.new
           mv /tmp/knife-secs.new crates/aib-knife/knife-secs.tsv
-      - name: open PR if knife-secs.tsv changed
+          find /tmp/knife-secs-logs -type f -name "linux-*.tsv" > /tmp/knife-results.txt
+          [ -s /tmp/knife-results.txt ] || { echo "no results of the Linux groups found"; exit 0; }
+          grep '^#' xtask/knife-times.tsv > /tmp/knife-times.new
+          xargs cargo run -q --locked -p aib-xtask -- knife-groups learn --job rust --only-os unix,any \
+            < /tmp/knife-results.txt >> /tmp/knife-times.new
+          mv /tmp/knife-times.new xtask/knife-times.tsv
+      - name: open PR if knife-secs.tsv or knife-times.tsv changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- crates/aib-knife/knife-secs.tsv; then
-            echo "knife-secs.tsv unchanged"
+          if git diff --quiet -- crates/aib-knife/knife-secs.tsv xtask/knife-times.tsv; then
+            echo "knife-secs.tsv and knife-times.tsv unchanged"
             exit 0
           fi
           br="chore/knife-secs-$(date -u +%Y%m%d)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$br"
-          git add crates/aib-knife/knife-secs.tsv
+          git add crates/aib-knife/knife-secs.tsv xtask/knife-times.tsv
           git commit -m "chore(knives): refresh knife-secs.tsv from recent main runs"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "$br"
           gh pr view "$br" -R "${{ github.repository }}" >/dev/null 2>&1 || \

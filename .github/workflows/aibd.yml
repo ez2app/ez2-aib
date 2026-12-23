@@ -4182,23 +4182,54 @@ jobs:
   # S88-split (f1fae 11-20; Andy 11-20 00:2x "刀步拆平行那條直接做"): the crates/*/knives/*.sh scripts of job rust,
   # E3: platform-independent crate knives run on ubuntu-latest (14 cells); the os=macos scripts (3 cells)
   # run in crate-knives-macos below. crate-knives-gate keeps the required check name `crate knives (macOS)`.
+  # How many Linux cells the knives need today (Andy 12-23: on GitHub the knives have to be split, or they always
+  # hit the limit). `aib-xtask knife-groups` weighs every script by its measured time (xtask/knife-times.tsv),
+  # cuts the long ones into parts and takes as many groups as keep each under two hours and forty minutes. Nobody sets the
+  # number: a new knife script changes it here by itself, and one not measured yet is taken to need a third more.
+  # Before: fourteen cells by hand, twelve of them cut at 300 minutes, 5,297 of 15,072 knives never reached (#1038)
+  crate-knives-plan:
+    name: crate knives plan
+    needs: changes
+    if: ${{ !cancelled() }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      count: ${{ steps.plan.outputs.count }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.run != 'false'
+        with:
+          persist-credentials: false
+      - id: plan
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN: ${{ needs.changes.outputs.run != 'false' }}
+        run: |
+          # no Rust path changed, or changes is red: one cell, which says so (its first two steps)
+          if [ "$RUN" != true ] || [ "$CHANGES" != success ]; then
+            printf '%s\n' 'groups=["1/1"]' 'count=1' 'plan=none' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rustup show active-toolchain || rustup toolchain install
+          cargo run -q --locked -p aib-xtask -- knife-groups plan --job rust --only-os unix,any --github \
+            > "$RUNNER_TEMP/groups.out"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/groups.out"
+
   crate-knives:
     name: crate knives (Linux, ${{ matrix.shard }})
-    needs: changes
+    needs: [changes, crate-knives-plan]
     # changes red / skipped ⇒ still reach the step below that turns the cell red
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
+      # how many of the groups run at once. The account runs at most 40 hosted jobs for every pull request
+      # together; this leaves the others twelve. This one number is all there is to change
+      max-parallel: 28
       matrix:
-        # 8 (12-09): the job-rust scripts with no os= line (164) and 7 bare os=macos ones each ran green once
-        # on ubuntu (trial runs 48246856470 / 48252237082, about 627 minutes of scripts) and are os=unix now;
-        # with them four cells would plan past the 300-minute step (the four took 146-187 minutes on main
-        # run 48177742367 before), eight keep about that
-        # 14 (12-10): the eight took 153-186 minutes on main run 48440490013, the slowest part of the run; the
-        # same 505 scripts plan 5953 s a cell over fourteen, 10418 s over eight. The account ran at most 40 hosted
-        # jobs at once on 12-09 (others waited at 40); one push takes about 35 with fourteen cells here
-        shard: ["1/14", "2/14", "3/14", "4/14", "5/14", "6/14", "7/14", "8/14", "9/14", "10/14", "11/14", "12/14",
-                "13/14", "14/14"]
+        shard: ${{ fromJSON(needs.crate-knives-plan.outputs.groups) }}
     # 330 / step 300 (11-29 20:1x, as the macOS cells: #906 cells 1/4 and 3/4 took 99 and 103 of their 140 minutes,
     # 2/4 and 4/4 were past 107 and not done; the four cells plan about 130 minutes each); before 150 / 140
     timeout-minutes: 330
@@ -4303,7 +4334,10 @@ jobs:
         timeout-minutes: 300
         shell: bash
         env:
-          AIB_KNIVES_SHARD: ${{ matrix.shard }}
+          GROUP: ${{ matrix.shard }}
+          PLAN: ${{ needs.crate-knives-plan.outputs.plan }}
+          # the checkout is a merge into the base: the results say the merge, its tree and this one
+          KNIFE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           # E3: these cells take the os=unix / os=any scripts; os=macos ones are crate-knives-macos's
           # (run-knives.sh and knife-anchors read the same list, so no script is run by two cells)
           AIB_KNIVES_ONLY_OS: "unix,any"
@@ -4313,69 +4347,71 @@ jobs:
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           # 519d0 11-20: the runner image in the summary, so an image change shows at a glance (#865 seat_input)
-          echo "crate knives $AIB_KNIVES_SHARD on ${ImageOS:-?} ${ImageVersion:-?} ($RUNNER_NAME)" >> "$GITHUB_STEP_SUMMARY"
-          # Shards by time (Andy 11-22): each cell makes the same plan from the scripts that run here and the
-          # committed seconds (crates/aib-knife/knife-secs.tsv), heaviest first to the lightest cell. Name order
-          # gave #875 63 / 90 / 139 / 88 minutes. A step that cannot make the plan is red, not a guess.
-          AIB_KNIVES_SHARD=1/1 AIB_KNIVES_LIST=1 bash crates/aib-knife/run-knives.sh rust > "$RUNNER_TEMP/knives-list.out" \
+          echo "crate knives $GROUP on ${ImageOS:-?} ${ImageVersion:-?} ($RUNNER_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          # the tools are run from out of the tree: some knives build aib-knife or aib-xtask again
+          cargo build -q --locked -p aib-xtask -p aib-knife
+          mkdir -p "$RUNNER_TEMP/knife-tools"
+          cp "${CARGO_TARGET_DIR:-target}/debug/aib-xtask" "${CARGO_TARGET_DIR:-target}/debug/aib-knife" "$RUNNER_TEMP/knife-tools/"
+          shasum -a 256 "$RUNNER_TEMP/knife-tools/"*
+          # this cell works the plan out again, from what run-knives.sh says runs here; another plan than the one
+          # the cells were made from would run a knife twice and another never
+          AIB_KNIVES_LIST=1 bash crates/aib-knife/run-knives.sh rust > "$RUNNER_TEMP/knives-list.out" \
             || { cat "$RUNNER_TEMP/knives-list.out"; exit 1; }
           sed -n 's/^KNIVES-ELIGIBLE //p' "$RUNNER_TEMP/knives-list.out" > "$RUNNER_TEMP/knives-list.txt"
-          cargo run -q --locked -p aib-xtask -- knife-shards plan --shards "${AIB_KNIVES_SHARD#*/}" \
-            --secs crates/aib-knife/knife-secs.tsv --list "$RUNNER_TEMP/knives-list.txt" > "$RUNNER_TEMP/knives-plan.tsv"
-          cargo run -q --locked -p aib-xtask -- knife-shards limits \
-            --secs crates/aib-knife/knife-secs.tsv > "$RUNNER_TEMP/knives-limits-1x.tsv"
-          # a slow runner (ebab8 / 3e53b 11-29 20:1x): each script gets three times its limit, at most the 240
-          # minutes run-knives.sh takes — the afternoon's scripts ran up to 2.99 times their seconds in the table
-          # (90856, #905 run 46243805982) and tonight's runners were about twice as slow. A line that is not
-          # <minutes><tab><path> stops the step (run-knives.sh would refuse the file anyway)
-          awk -F'\t' 'NF != 2 || $1 !~ /^[0-9]+$/ { print "knives-limits line not understood: " $0 > "/dev/stderr"; bad = 1; next }
-            { m = $1 * 3; if (m > 240) m = 240; print m "\t" $2 }
-            END { exit bad }' "$RUNNER_TEMP/knives-limits-1x.tsv" > "$RUNNER_TEMP/knives-limits.tsv"
-          test -s "$RUNNER_TEMP/knives-limits.tsv"
-          export AIB_KNIVES_PLAN="$RUNNER_TEMP/knives-plan.tsv"
-          export AIB_KNIVES_LIMITS="$RUNNER_TEMP/knives-limits.tsv"
-          # every script's seconds are kept (the artifact below): the table the plan is made from
-          # is the median of several runs, and it is only as fresh as the runs it can read
-          # the knives are run by an aib-knife out of the tree (its own knives would build it again), the same
-          # one for the whole cell; run-knives.sh says what each file's knives came to (KNIVES-COUNT)
-          cargo build -q --locked -p aib-knife
-          mkdir -p "$RUNNER_TEMP/knife-runner"
-          cp "${CARGO_TARGET_DIR:-target}/debug/aib-knife" "$RUNNER_TEMP/knife-runner/aib-knife"
-          shasum -a 256 "$RUNNER_TEMP/knife-runner/aib-knife"
-          export AIB_KNIVES_RUNNER="$RUNNER_TEMP/knife-runner/aib-knife"
-          bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
-      - name: keep each script's seconds
+          "$RUNNER_TEMP/knife-tools/aib-xtask" knife-groups plan --list "$RUNNER_TEMP/knives-list.txt" > "$RUNNER_TEMP/knives-plan.tsv"
+          here=$(git hash-object --no-filters "$RUNNER_TEMP/knives-plan.tsv")
+          [ "$here" = "$PLAN" ] || { echo "::error::this cell's plan is $here, the cells were made from $PLAN"; exit 1; }
+          # GitHub's computers are on UTC, and a few knives that put UTC for the local time cannot bite there: those
+          # alone are run on the zone they ask for (`# knife-zone:`), all others on UTC as before
+          # no script is begun after the stop time (the longest is planned at 30 minutes), and every knife not
+          # reached is named. The head it prints is what the results are of
+          "$RUNNER_TEMP/knife-tools/aib-xtask" knife-groups run --plan "$RUNNER_TEMP/knives-plan.tsv" --group "${GROUP%%/*}" \
+            --runner "$RUNNER_TEMP/knife-tools/aib-knife" --results "$RUNNER_TEMP/knives-results.tsv" --stop-mins 240 \
+            --zone-cmd xtask/ci/knife-zone.sh \
+            2>&1 | tee "$RUNNER_TEMP/knives-run.out"
+      # A red cell says which red it is: a hole (a knife that did not bite) or no time (knives not reached). Also after
+      # a step that was cut: what it had done is in the results, the rest is not reached
+      - name: what this group's knives came to
+        if: env.RUN == 'true' && always()
+        shell: bash
+        env:
+          GROUP: ${{ matrix.shard }}
+          KNIFE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          "$RUNNER_TEMP/knife-tools/aib-xtask" knife-groups report --plan "$RUNNER_TEMP/knives-plan.tsv" --group "${GROUP%%/*}" \
+            --github "$RUNNER_TEMP/knives-results.tsv" | tee "$RUNNER_TEMP/knives-report.out"
+      - name: keep the results
         if: env.RUN == 'true' && always()
         shell: bash
         run: |
+          {
+            echo '```'
+            tail -c 60000 "$RUNNER_TEMP/knives-report.out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # for the last job, and for whoever checks them later: what was checked out (commit, tree, the pull request's
+          # own commit), RUSTFLAGS, the image, the plan, each knife's name and what became of it, and beside it the
+          # lines aib-knife printed; the attempt in the name, so a cell run again leaves both
+          mkdir -p knife-results
+          at="knife-results/linux-${{ strategy.job-index }}-a${{ github.run_attempt }}"
+          cp "$RUNNER_TEMP/knives-results.tsv" "$at.tsv" || true
+          cp "$RUNNER_TEMP/knives-run.out" "$at.log" || true
           mkdir -p knife-secs
-          grep -E '^KNIVES-(SCRIPT|PLAN|OK|RED|NONE) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-${{ strategy.job-index }}.txt" 2>/dev/null || true
-          wc -l knife-secs/*.txt || true
-          # which scripts the plan was wrong about (far over their seconds in the table, or heavy
-          # and not in it): said as a warning, never a failure. The table is then due a refresh
-          cargo run -q -p aib-xtask --locked -- knife-shards grew --secs crates/aib-knife/knife-secs.tsv knife-secs/*.txt \
-            | sed -E 's/^(KNIVES-(GREW|NEW-HEAVY) )/::warning::\1/' || true
+          grep -E '^KNIVES-(SCRIPT|PART|GROUP) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-${{ strategy.job-index }}.txt" 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: env.RUN == 'true' && always()
         timeout-minutes: 3
         with:
-          name: knife-secs-${{ strategy.job-index }}
-          path: knife-secs/*.txt
+          name: knife-results-linux-${{ strategy.job-index }}-a${{ github.run_attempt }}
+          path: knife-results/*
           if-no-files-found: warn
           retention-days: 30
-      # every line of run-knives.sh, for the count below; the attempt in the name, so a cell run again leaves both
-      - name: keep what each script's knives came to
-        if: env.RUN == 'true' && always()
-        shell: bash
-        run: |
-          mkdir -p knife-count
-          grep -E '^KNIVES-' "$RUNNER_TEMP/knives-run.out" > "knife-count/linux-${{ strategy.job-index }}-a${{ github.run_attempt }}.txt" || true
       - uses: actions/upload-artifact@v4
         if: env.RUN == 'true' && always()
         timeout-minutes: 3
         with:
-          name: knife-count-linux-${{ strategy.job-index }}-a${{ github.run_attempt }}
-          path: knife-count/*.txt
+          name: knife-secs-${{ strategy.job-index }}-a${{ github.run_attempt }}
+          path: knife-secs/*.txt
           if-no-files-found: warn
           retention-days: 30
       - name: knife-affected (shadow)
@@ -4603,18 +4639,19 @@ jobs:
 
   crate-knives-gate:
     name: crate knives (macOS)
-    needs: [changes, crate-knives, crate-knives-macos]
+    needs: [changes, crate-knives-plan, crate-knives, crate-knives-macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       actions: read
+      contents: read
     steps:
       - name: all crate knives cells passed
         env:
           CELLS: ${{ needs.crate-knives.result }}
           MACOS_CELL: ${{ needs.crate-knives-macos.result }}
-          SHARDS: "14"
+          SHARDS: ${{ needs.crate-knives-plan.outputs.count }}
           MAC_SHARDS: "3"
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -4635,6 +4672,7 @@ jobs:
             echo "crate knives: linux=$CELLS macos=$MACOS_CELL (all must be success)" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          case "$SHARDS" in ''|*[!0-9]*|0) echo "::error::no plan said how many cells there are"; exit 1 ;; esac
           TAB=$(printf '\t')
           rows=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | startswith("crate knives (Linux, ")) | "\(.name)\t\(.conclusion)"') || {
@@ -4665,6 +4703,60 @@ jobs:
             exit 1
           fi
           echo "crate knives: linux=$ok/$SHARDS + macos=$mok/$MAC_SHARDS success" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The whole Linux round added up, green or not: should run = ran + could not be judged + not reached, group by
+      # group and together, with the names. A group run again ("re-run failed jobs") counts by its last attempt, and
+      # one that passed before is taken in without being run again; results of another commit are not, not one knife.
+      # A group that has no computer yet is said to wait, one that was cancelled to be cancelled, not broken
+      - uses: actions/checkout@v4
+        if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+        continue-on-error: true
+        with:
+          pattern: knife-results-linux-*
+          path: knife-results
+          merge-multiple: true
+      - name: every Linux knife accounted for
+        if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+        shell: bash
+        env:
+          PLAN: ${{ needs.crate-knives-plan.outputs.plan }}
+          # as the cells had it: results built with other flags are not counted
+          RUSTFLAGS: "-D warnings"
+          KNIFE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build -q --locked -p aib-xtask
+          x=target/debug/aib-xtask
+          "$x" knife-groups plan --job rust --only-os unix,any > "$RUNNER_TEMP/plan.tsv"
+          here=$(git hash-object --no-filters "$RUNNER_TEMP/plan.tsv")
+          [ "$here" = "$PLAN" ] || { echo "::error::the plan here is $here, the cells were made from $PLAN"; exit 1; }
+          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv' > "$RUNNER_TEMP/jobs.tsv"
+          mkdir -p knife-count
+          rc=0
+          find knife-results -name 'linux-*.tsv' -print0 2>/dev/null | sort -z | xargs -0 "$x" knife-groups report \
+            --plan "$RUNNER_TEMP/plan.tsv" --jobs "$RUNNER_TEMP/jobs.tsv" --github \
+            --counts "knife-count/linux-all-a${{ github.run_attempt }}.txt" \
+            > "$RUNNER_TEMP/round.out" || rc=1
+          cat "$RUNNER_TEMP/round.out"
+          { echo '```'; tail -c 60000 "$RUNNER_TEMP/round.out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      # whole scripts again, the parts of each added up, for `knife count` below
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
+        timeout-minutes: 3
+        with:
+          name: knife-count-linux-all-a${{ github.run_attempt }}
+          path: knife-count/*.txt
+          if-no-files-found: warn
+          retention-days: 30
 
   # Did every knife that should have run, bite? (DESIGN-knife-count r3 §3: what the cells said against what the
   # files hold, and the files against those of the commit before.) The first round only says it: red here is a
@@ -4672,7 +4764,7 @@ jobs:
   # cell's lines and reads the lines, not that job's result.
   knife-count:
     name: knife count (says only)
-    needs: [changes, rust, crate-knives, crate-knives-macos]
+    needs: [changes, rust, crate-knives-gate, crate-knives-macos]
     if: ${{ !cancelled() && needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
