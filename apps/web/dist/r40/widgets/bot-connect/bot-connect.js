@@ -1,7 +1,7 @@
 /* BOT 串接(duet-mailbox 這個內建外掛的一格;共用核心計畫第 12 節、第 4 批，Andy 12-20「外掛打開要先能設定共用類的，設定好，下方才是 tab
    各個 tab 就是對應不同品牌的ai」、選「變灰顯示」)。畫在外掛面板那一列底下(slot "card",r40-plug.js 給格子和 ctx)。
    上方共用設定：信箱 repo、GitHub 通行碼、私人同步 repo、安全上限、附件資料夾與保留天數、排程喚醒預設;每項寫「已設好」或還缺什麼。
-   下方品牌分頁(Claude Duet、Grok、Dots、Muse):綁定狀態、API 金鑰、「測一下」(五段)。共用沒設好時分頁看得到但變灰，上面寫先完成哪一項。
+   下方品牌分頁(Claude Duet、Grok、Dots、Muse):綁定狀態、API 金鑰、「測一下」(五段)。信箱沒設好時，靠信箱的分頁看得到但變灰，上面寫先完成哪一項;別的送法不用信箱，照常能設定。
    只走 ctx:不 fetch、不打 /api、不寫瀏覽器儲存。動作:
      bot_connect_status {} → {store, shared:{ready, first_missing, items[{id,title,ok,required,say}]}, settings:{revision, values, fields}, tabs[{brand,title,soon,bots[]}]}
      plugin_settings_get / plugin_settings_set {id:'duet-mailbox', expected_revision, patch}(只送改了的格)
@@ -44,7 +44,7 @@
     ['第二大腦還沒設資料夾：先到「第二大腦」外掛設好，這一格才能用。', 'The Second brain has no folder yet. Set it in the Second brain plugin first, then this field can be used.', 'セカンドブレインのフォルダがまだありません。先に「セカンドブレイン」プラグインで設定すると、この欄を使えます。', '세컨드 브레인 폴더가 아직 없습니다. 먼저 「세컨드 브레인」 플러그인에서 정하면 이 칸을 쓸 수 있습니다.'],
     ['存檔中…', 'Saving…', '保存中…', '저장 중…'],
     ['存共用設定', 'Save shared settings', '共通設定を保存', '공용 설정 저장'],
-    ['先完成「{0}」:{1}。完成後下面的分頁才能用。', 'First finish "{0}": {1}. The tabs below can be used after that.', '先に「{0}」を済ませてください:{1}。済むと下のタブが使えます。', '먼저 「{0}」을(를) 끝내세요: {1}. 끝나면 아래 탭을 쓸 수 있습니다.'],
+    ['先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁現在就能設定。', 'First finish "{0}": {1}. "{2}" can be used after that; the other tabs can be set up now.', '先に「{0}」を済ませてください:{1}。済むと「{2}」が使えます。他のタブは今すぐ設定できます。', '먼저 「{0}」을(를) 끝내세요: {1}. 끝나면 「{2}」을(를) 쓸 수 있습니다. 다른 탭은 지금 설정할 수 있습니다.'],
     ['長時間不限制', 'No hourly limit', '長時間の制限なし', '시간당 제한 없음'],
     ['開著:不受每小時上限，直到你關掉', 'On: no hourly limit until you switch it off', 'オン:オフにするまで 1 時間の上限なし', '켜짐: 끌 때까지 시간당 상한 없음'],
     ['關著', 'Off', 'オフ', '꺼짐'],
@@ -250,7 +250,10 @@
     const S = { st: null, err: '', tab: 'claude', busy: '', msg: '', check: {}, form: {}, key: {}, api: {}, codex: {} };
     let dead = false;
     const said = (e) => (ERR[e && e.code] ? t(ERR[e.code]) : ctx.said(e) || t('沒有成功'));
-    const ready = () => !!(S.st && S.st.shared && S.st.shared.ready);
+    // what must be set first is the GitHub mailbox's: only a bot that goes by it waits for it
+    const tabsOf = () => (Array.isArray(S.st && S.st.tabs) ? S.st.tabs : []), mail = (b) => b.via === 'github_mailbox';
+    const ready = (id) => !!(S.st && S.st.shared && (S.st.shared.ready || !tabsOf().some((x) => (x.bots || []).some((b) => b.id === id && mail(b)))));
+    const greyTab = (x) => (x.bots || []).some((b) => !ready(b.id));
 
     function sharedHtml() {
       const sh = S.st.shared || {}, items = Array.isArray(sh.items) ? sh.items : [];
@@ -267,7 +270,7 @@
         return `<label class="bc-lab${grey ? ' bc-grey' : ''}">${esc(t(label))}<input class="bc-in" type="${type}" spellcheck="false" data-bcf="${k}" value="${esc(cur)}"${S.busy || grey ? ' disabled' : ''}></label>`
           + (grey ? `<small class="bc-dim">${esc(t('第二大腦還沒設資料夾：先到「第二大腦」外掛設好，這一格才能用。'))}</small>` : '');
       }).join('') + `<button type="button" class="bc-sm" data-bc="save"${S.busy ? ' disabled' : ''}>${esc(S.busy === 'save' ? t('存檔中…') : t('存共用設定'))}</button></div>`;
-      if (!sh.ready && sh.first_missing) h += `<p class="bc-gate" role="status">${esc(t('先完成「{0}」:{1}。完成後下面的分頁才能用。', T(sh.first_missing.title), T(sh.first_missing.say)))}</p>`;
+      if (!sh.ready && sh.first_missing) h += `<p class="bc-gate" role="status">${esc(t('先完成「{0}」:{1}。完成後「{2}」才能用，其他分頁現在就能設定。', T(sh.first_missing.title), T(sh.first_missing.say), tabsOf().filter(greyTab).map((x) => x.title).join(t('、'))))}</p>`;
       return h;
     }
 
@@ -279,7 +282,7 @@
       // the seat's own name where the page knows it (the code alone otherwise, small)
       const nm = (s) => { try { return typeof window.__seatNameOf === 'function' ? String(window.__seatNameOf(s) || '') : ''; } catch (e) { return ''; } };
       if (P.length) h += '<ul class="bc-items">' + P.map((p) => `<li><b>${esc(nm(p.seat) || p.seat)}</b>${nm(p.seat) ? ` <small class="bc-dim">${esc(p.seat)}</small>` : ''}<span class="bc-st bad">${esc(t('已暫停(bot 互相回覆)'))}</span>`
-        + `<button type="button" class="bc-sm" data-bc="resume" data-bcseat="${esc(p.seat)}"${dis}>${esc(S.busy === 'resume:' + p.seat ? t('處理中…') : t('繼續'))}</button></li>`).join('') + '</ul>';
+        + `<button type="button" class="bc-sm" data-bc="resume" data-bcid="${esc(id)}" data-bcseat="${esc(p.seat)}"${dis}>${esc(S.busy === 'resume:' + p.seat ? t('處理中…') : t('繼續'))}</button></li>`).join('') + '</ul>';
       return h;
     }
 
@@ -326,8 +329,8 @@
       return h + '</div>';
     }
 
-    function museHtml(tab, off) {
-      const m = tab.muse || {}, dis = off || S.busy ? ' disabled' : '', v = (S.st.settings && S.st.settings.values) || {};
+    function museHtml(tab) {
+      const m = tab.muse || {}, dis = S.busy ? ' disabled' : '', v = (S.st.settings && S.st.settings.values) || {};
       const L = S.st.local || {};
       let h = `<div class="bc-bot" data-bcbot="muse"><div class="bc-line"><b>${esc(tab.title)}</b><span class="bc-st dim">${esc(t('還沒接上(等 Muse 規格書)'))}</span></div>`;
       h += `<p class="bc-dim">${esc(t('送法:{0}。在共同對話 @Muse 時，aibd 把信放進本機資料夾裡這一席的 inbox(只有你讀得到),Muse 大約每分鐘看一次、從 outbox 回到同一串。不用網址、模型或金鑰。', T(m.via_title || '本機資料夾')))}</p>`;
@@ -344,15 +347,15 @@
     }
 
     function tabsHtml() {
-      const off = !ready(), tabs = Array.isArray(S.st.tabs) ? S.st.tabs : [];
+      const tabs = tabsOf();
       if (!tabs.some((x) => x.brand === S.tab) && tabs.length) S.tab = tabs[0].brand;
-      let h = `<div class="bc-tabs${off ? ' bc-grey' : ''}" role="tablist">` + tabs.map((x) => `<button type="button" role="tab" data-bctab="${esc(x.brand)}" aria-selected="${x.brand === S.tab}"${off ? ' aria-disabled="true"' : ''}>${esc(x.title)}</button>`).join('') + '</div>';
+      let h = '<div class="bc-tabs" role="tablist">' + tabs.map((x) => `<button type="button" role="tab" data-bctab="${esc(x.brand)}" aria-selected="${x.brand === S.tab}"${greyTab(x) ? ' class="bc-grey" aria-disabled="true"' : ''}>${esc(x.title)}</button>`).join('') + '</div>';
       const tab = tabs.find((x) => x.brand === S.tab);
-      h += `<div class="bc-pane${off ? ' bc-grey' : ''}" role="tabpanel">`;
+      h += `<div class="bc-pane${tab && greyTab(tab) ? ' bc-grey' : ''}" role="tabpanel">`;
       if (!tab) h += '<p class="bc-dim">—</p>';
-      else if (tab.muse) h += museHtml(tab, off);
+      else if (tab.muse) h += museHtml(tab);
       else if (tab.soon) h += `<p class="bc-dim">${esc(t('{0} 還沒開放，之後接上會出現在這裡。', tab.title))}</p>`;
-      else h += tab.bots.map((b) => botHtml(b, off)).join('');
+      else h += tab.bots.map((b) => botHtml(b, !ready(b.id))).join('');
       return h + '</div>';
     }
 
@@ -429,14 +432,14 @@
       if (b.hasAttribute('data-bctab')) { S.tab = b.getAttribute('data-bctab'); paint(); return; }
       const k = b.getAttribute('data-bc'), bot = b.getAttribute('data-bcid');
       if (k === 'save') saveShared(FIELDS, 'save');
-      else if (k === 'muse' && ready()) saveShared(MUSE_FIELDS, 'muse');
-      else if (k === 'long' && ready()) longRun(bot, !!b.checked);
-      else if (k === 'resume' && ready()) { const seat = b.getAttribute('data-bcseat'); run('resume:' + seat, async () => { await ctx.act('bot_resume', { seat }); S.msg = t('已繼續'); await status(); }); }
-      else if (k === 'key' && ready()) keySet(bot);
-      else if (k === 'api' && ready()) apiSet(bot);
-      else if (k === 'codex' && ready()) codexSet(bot);
-      else if (k === 'forget' && ready()) run('forget:' + bot, async () => { await ctx.act('bot_key_forget', { bot }); S.msg = t('金鑰已刪掉'); await status(); });
-      else if (k === 'check' && ready()) run('check:' + bot, async () => { S.check[bot] = await ctx.act('bot_check', { bot }); });
+      else if (k === 'muse' && ready(bot)) saveShared(MUSE_FIELDS, 'muse');
+      else if (k === 'long' && ready(bot)) longRun(bot, !!b.checked);
+      else if (k === 'resume' && ready(bot)) { const seat = b.getAttribute('data-bcseat'); run('resume:' + seat, async () => { await ctx.act('bot_resume', { seat }); S.msg = t('已繼續'); await status(); }); }
+      else if (k === 'key' && ready(bot)) keySet(bot);
+      else if (k === 'api' && ready(bot)) apiSet(bot);
+      else if (k === 'codex' && ready(bot)) codexSet(bot);
+      else if (k === 'forget' && ready(bot)) run('forget:' + bot, async () => { await ctx.act('bot_key_forget', { bot }); S.msg = t('金鑰已刪掉'); await status(); });
+      else if (k === 'check' && ready(bot)) run('check:' + bot, async () => { S.check[bot] = await ctx.act('bot_check', { bot }); });
     };
     const input = (e) => {
       const t = e.target; if (!t || !t.getAttribute) return;

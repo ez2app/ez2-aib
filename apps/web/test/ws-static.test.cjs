@@ -22285,6 +22285,13 @@ lateChecks.push((async () => {
   const r = {};
   try {
     const g = mountWith((t) => (t === 'bot_connect_status' ? ST(false) : null)); await tick(); r.grey = g.el.innerHTML; g.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.greySent = g.sent.map((s) => s[0]);
+    // 信箱沒設時，不靠信箱的分頁照樣能設定、能按「繼續」
+    const f = mountWith((t) => { const s = ST(false); s.tabs[1].bots[0].paused = [{ seat: 'seat_g1', since: 1 }]; s.tabs[2].bots = [{ id: 'codexbot', name: 'Dots（bot）', wired: true, via: 'codex_desktop', codex: {} }]; return t === 'bot_connect_status' ? s : { done: true }; }); await tick();
+    f.press({ 'data-bctab': 'grok' }); r.free = [f.el.innerHTML];
+    f.inputs['grokapi:base_url'] = { value: 'https://api.example.test/v1' }; f.inputs['grokapi:model'] = { value: 'm-1' }; f.inputs.grokapi = { value: 'xai-SECRETKEY123456' };
+    for (const b of [{ 'data-bc': 'api', 'data-bcid': 'grokapi' }, { 'data-bc': 'key', 'data-bcid': 'grokapi' }, { 'data-bc': 'long', 'data-bcid': 'grokapi' }, { 'data-bc': 'resume', 'data-bcid': 'grokapi', 'data-bcseat': 'seat_g1' }, { 'data-bc': 'check', 'data-bcid': 'grokapi' }]) { f.press(b); await tick(); }
+    f.press({ 'data-bctab': 'codex' }); r.free.push(f.el.innerHTML); f.press({ 'data-bc': 'check', 'data-bcid': 'codexbot' }); await tick();
+    f.press({ 'data-bc': 'check', 'data-bcid': 'claudebot' }); await tick(); r.freeSent = f.sent.filter((s) => s[0] !== 'bot_connect_status').map((s) => s[0] + ':' + (s[1].bot || s[1].seat || s[1].id)).join(' ');
     let ready = true;
     const a = mountWith((t, b) => t === 'bot_connect_status' ? ST(ready) : t === 'bot_check' ? { bot: b.bot, ok: false, line: '卡在「金鑰或授權有效」:通行碼沒勾到信箱 repo', steps: [{ step: 'settings', title: '設定在不在', state: 'pass', say: '過了' }, { step: 'credentials', title: '金鑰或授權有效', state: 'fail', say: '通行碼沒勾到信箱 repo' }, { step: 'send', title: '信寄得出去', state: 'not_run', say: '前一段沒過，這段沒測' }] }
       : t === 'bot_key_set' || t === 'bot_api_set' ? { done: true } : t === 'plugin_settings_set' ? { revision: 4 } : null);
@@ -22309,9 +22316,13 @@ lateChecks.push((async () => {
     && JSON.stringify(man.permissions.acts) === JSON.stringify(reg.permissions.acts) && man.first_party === true
     && plug.includes("bs.src = 'widgets/bot-connect/bot-connect.js'") && plug.includes("bc.href = 'widgets/bot-connect/bot-connect.css'") && css.includes('.bc-grey'),
   'reason: bot_connect_registers_as_the_mailbox_plugins_card ' + (r.err || ''));
-  // 共用在上、分頁在下;沒設好 ⇒ 分頁灰、寫先完成哪一項、按鈕不能按、按了也不送
-  ok(r.grey.indexOf('共用設定') < r.grey.indexOf('role="tablist"') && r.grey.includes('class="bc-tabs bc-grey"') && r.grey.includes('class="bc-pane bc-grey"')
-    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後下面的分頁才能用') && r.grey.includes('aria-disabled="true"')
+  ok(r.free && r.free.every((h) => !h.includes('class="bc-pane bc-grey"') && !/data-bc="(api|key|long|resume|check|codex)"[^>]*disabled/.test(h) && /data-bctab="claude"[^>]*class="bc-grey"/.test(h) && !/data-bctab="(grok|codex|muse)"[^>]*(bc-grey|aria-disabled)/.test(h))
+    && r.free[0].includes('data-bc="resume" data-bcid="grokapi" data-bcseat="seat_g1"')
+    && r.freeSent === 'bot_api_set:grokapi bot_key_set:grokapi plugin_settings_set:duet-mailbox bot_resume:seat_g1 bot_check:grokapi bot_check:codexbot',
+  'reason: bot_connect_no_mailbox_stops_the_other_bots ' + r.freeSent);
+  // 共用在上、分頁在下;沒設好 ⇒ 靠信箱的分頁灰、寫先完成哪一項、按鈕不能按、按了也不送
+  ok(r.grey.indexOf('共用設定') < r.grey.indexOf('role="tablist"') && /data-bctab="claude"[^>]*class="bc-grey"/.test(r.grey) && r.grey.includes('class="bc-pane bc-grey"')
+    && r.grey.includes('先完成「信箱 repo」:還沒填信箱 repo 和 PR 號碼。完成後「Claude Duet」才能用，其他分頁現在就能設定') && r.grey.includes('aria-disabled="true"')
     && /data-bc="check"[^>]*disabled/.test(r.grey) && !r.greySent.includes('bot_check') && r.grey.includes('要先完成') && r.grey.includes('Claude Duet</button>') && r.grey.includes('Muse</button>'),
   'reason: bot_connect_tabs_grey_until_shared_is_set');
   ok(!r.ok.includes('bc-grey') && !r.ok.includes('先完成') && r.ok.includes('已設好:me/box,PR #7') && r.ok.includes('共送出 3 封、收回 2 封') && !/data-bc="check"[^>]*disabled/.test(r.ok)
