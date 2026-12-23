@@ -85,6 +85,11 @@
 - 不編 aibd 也能用真的刀檔切:在 `PATH` 最前面放一支叫 `cargo` 的小腳本,只認 `test -p aibd --locked --test page_static …` 這一句,改跑 `node ws-static.test.cjs`,沒過就印 `test the_page_is_checked_without_a_browser ... FAILED`。39 把約 13 分鐘。交件時要寫明是這樣跑的。
 - 刀的字串不能用變數(讀刀程式只吃寫死的字)。要放隱形字元時,樣式表用 `\200B` 這種寫法,不要把真的隱形字元放進檔裡。
 
+### 測試不要卡「幾秒以內」
+- 測試裡拿「整段開始時讀的時刻」去比頁面記的時刻、只放幾秒,機器忙就會誤紅:中間等的每一步都會變慢。要在頁面讀的**前一刻和後一刻**各讀一次,驗它夾在中間;這樣比較嚴,也不怕慢。
+- 倒數類的檢查,要用的現在時刻當場讀,不要沿用前面的。
+- 想自己重現「機器忙」:用 `node -r` 先載一支小程式,每一輪都空轉幾十毫秒(60 毫秒時整份約兩分多鐘),並把 `AIB_PAGE_STATIC_DEADLINE_MS` 調大。
+
 ### 看 GitHub 檢查
 - **Windows 那一格會停在 `owner_batch_collect_all`(堆疊用完)。** 更早的版本就有,只在除錯編譯碰到上限。它停了以後,後面的流程測試檔都沒跑到,所以 Windows 有一大段等於沒測。
 - 先看紅的那一格是不是底下那條分支本來就紅,再決定要不要改。`smoke` 在 Ubuntu 紅在 `test-invisible-chars-d07f9-1021.py`、`cargo-audit` 紅在 `fips204`,都是 68167a1f 就有的。
